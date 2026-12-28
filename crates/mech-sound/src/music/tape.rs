@@ -62,12 +62,40 @@ impl Layer {
 pub enum Sting {
     /// The first shot, or a rival's name.
     Contact,
+    /// A goal is reached, and it goes on.
+    Turn,
+    /// Something as large as a hill comes down.
+    Strike,
+    /// Leads up to that. It ends where the blow is.
+    Rise,
+    /// The end of it, played out.
     Won,
     Lost,
 }
 
 impl Sting {
-    pub const ALL: [Self; 3] = [Self::Contact, Self::Won, Self::Lost];
+    pub const ALL: [Self; 6] = [Self::Contact, Self::Turn, Self::Strike, Self::Rise, Self::Won, Self::Lost];
+
+    /// How many bars it is played for, and for how many more it rings.
+    fn bars(self, bar: f32) -> (u32, u32) {
+        match self {
+            Self::Rise => ((8.5 / bar).round() as u32, 0),
+            Self::Won => (6, 2),
+            Self::Turn => (1, (2.0 / bar).ceil() as u32),
+            Self::Contact | Self::Strike | Self::Lost => (1, (6.0 / bar).ceil() as u32),
+        }
+    }
+
+    /// How loud, as [`Layer::loud`].
+    fn loud(self) -> f32 {
+        match self {
+            Self::Contact | Self::Lost => -21.0,
+            Self::Turn => -23.0,
+            Self::Strike => -18.5,
+            Self::Rise => -18.5,
+            Self::Won => -15.5,
+        }
+    }
 }
 
 /// 16 bits a sample, left and right.
@@ -95,7 +123,7 @@ impl Suite {
         let score = Score::of(theme);
         let bar = (score.steps as f32 * 15.0 / score.bpm * RATE / 2.0).round() as u32 * 2;
         let layer = |layer: Layer| {
-            let mut page = Page::new(score, bar, layer.bars(), 0, layer as u32 + 1);
+            let mut page = Page::new(score, bar, layer.bars(), None, layer as u32 + 1);
             match layer {
                 Layer::Air => page.air(),
                 Layer::Pulse => page.pulse(),
@@ -117,13 +145,14 @@ impl Suite {
             page.finish(hall, (push, floor), layer.loud(), layer.is_dull())
         };
         let sting = |sting: Sting| {
-            let mut page = Page::new(score, bar, 1, 4, 40 + sting as u32);
+            let (bars, rings) = sting.bars(bar as f32 / RATE);
+            let mut page = Page::new(score, bar, bars, Some(rings), 40 + sting as u32);
             page.sting(sting);
-            page.finish((3.4, 4_000.0), (0.5, 38.0), -21.0, false)
+            page.finish((3.4, 4_000.0), (0.5, 38.0), sting.loud(), false)
         };
         // Nobody waits for it, so half of the machine is left alone. The longest go first.
         let mut all: Vec<_> = Layer::ALL.map(Ok).into_iter().chain(Sting::ALL.map(Err)).collect();
-        all.sort_by_key(|part| std::cmp::Reverse(part.map_or(4, |layer: Layer| layer.bars())));
+        all.sort_by_key(|part| std::cmp::Reverse(part.map_or(8, |layer: Layer| layer.bars())));
         let threads = std::thread::available_parallelism().map_or(1, |count| count.get() / 2).clamp(1, 4);
         let next = AtomicUsize::new(0);
         let work = || {
@@ -183,6 +212,8 @@ struct Page<'a> {
     step: f32,
     /// Where it starts over. What still sounds past that goes back to the start, or on if it is heard once.
     loops: bool,
+    /// Whether what was struck may ring on after the last bar.
+    rings: bool,
     end: usize,
     near: Wide,
     far: Wide,
@@ -196,14 +227,16 @@ struct Page<'a> {
 const TAIL: f32 = 6.0;
 
 impl<'a> Page<'a> {
-    fn new(score: &'a Score, bar: u32, bars: u32, extra: u32, seed: u32) -> Self {
-        let end = ((bars + extra) * bar) as usize;
-        let whole = end + if extra == 0 { (TAIL * RATE) as usize } else { 0 };
+    /// `rings` is how many bars it goes on for after that, if it is heard once.
+    fn new(score: &'a Score, bar: u32, bars: u32, rings: Option<u32>, seed: u32) -> Self {
+        let end = ((bars + rings.unwrap_or(0)) * bar) as usize;
+        let whole = end + if rings.is_none() { (TAIL * RATE) as usize } else { 0 };
         Self {
             score,
             bars,
             step: bar as f32 / score.steps as f32,
-            loops: extra == 0,
+            loops: rings.is_none(),
+            rings: rings != Some(0),
             end,
             near: Wide::new(whole),
             far: Wide::new(whole),
@@ -523,17 +556,23 @@ impl<'a> Page<'a> {
     fn sting(&mut self, sting: Sting) {
         let (tonic, steps) = (self.score.tonic, self.score.steps as f32);
         let chord = self.score.chords[0];
-        let all = |page: &mut Self, notes: [i32; 3], long: f32, level: f32| {
+        // Everybody together, for as long as that.
+        let all = |page: &mut Self, at: f32, notes: [i32; 3], long: f32, level: f32| {
             for note in notes {
-                page.note(Voice::Trombones, 0.0, tonic + 12 + note, long, put(0.5 * level, 0.1, 0.8, 0.6));
-                page.note(Voice::Horns, 0.0, tonic + 24 + note, long, put(0.42 * level, -0.1, 0.8, 0.6));
-                page.note(Voice::Choir, 0.0, tonic + 24 + note, long * 1.1, put(0.3 * level, 0.0, 1.0, 0.7));
+                page.note(Voice::Trombones, at, tonic + 12 + note, long, put(0.5 * level, 0.1, 0.8, 0.6));
+                page.note(Voice::Horns, at, tonic + 24 + note, long, put(0.42 * level, -0.1, 0.8, 0.6));
+                page.note(Voice::Choir, at, tonic + 24 + note, long * 1.1, put(0.3 * level, 0.0, 1.0, 0.7));
             }
-            page.note(Voice::Trombones, 0.0, tonic, long, put(0.8 * level, 0.0, 0.8, 0.5));
-            page.note(Voice::Power, 0.0, tonic, long * 1.3, put(0.5 * level, 0.0, 1.0, 0.2));
+            let root = near(tonic + notes[0], tonic + 1);
+            page.note(Voice::Trombones, at, root, long, put(0.8 * level, 0.0, 0.8, 0.5));
+            page.note(Voice::Power, at, root, long * 1.3, put(0.5 * level, 0.0, 1.0, 0.2));
         };
-        self.hit(Drum::Quake, 0.0, put(1.0, 0.0, 0.3, 0.3));
-        self.hit(Drum::Great, 0.0, put(1.0, 0.0, 0.5, 0.5));
+        if !matches!(sting, Sting::Rise) {
+            self.hit(Drum::Great, 0.0, put(1.0, 0.0, 0.5, 0.5));
+        }
+        if !matches!(sting, Sting::Rise | Sting::Turn) {
+            self.hit(Drum::Quake, 0.0, put(1.0, 0.0, 0.3, 0.3));
+        }
         match sting {
             Sting::Contact => {
                 // The root and the half tone over it, in each other's way.
@@ -543,21 +582,121 @@ impl<'a> Page<'a> {
                 self.hit(Drum::Plate, 0.0, put(0.7, 0.0, 0.9, 0.7));
                 self.hit(Drum::Crash, 0.0, put(0.4, 0.0, 0.9, 0.4));
             }
-            Sting::Won => {
-                all(self, [0, 4, 7], steps * 1.8, 1.0);
-                self.hit(Drum::Crash, 0.0, put(0.5, 0.0, 0.9, 0.4));
-                for (index, step) in [6.0, 12.0].into_iter().enumerate() {
-                    self.note(Voice::Horns, step, tonic + 24 + [7, 12][index], steps * 1.5, put(0.5, -0.1, 0.7, 0.7));
+            Sting::Turn => {
+                // Short, because the theme begins with it.
+                self.hit(Drum::Crash, 0.0, put(0.6, 0.2, 0.9, 0.4));
+                self.hit(Drum::Anvil, 0.0, put(0.4, -0.3, 0.8, 0.7));
+                for (index, note) in [0, 7, 12].into_iter().enumerate() {
+                    self.note(Voice::Stab, 0.0, tonic + note, 3.0, put(0.8 - 0.2 * index as f32, 0.0, 0.9, 0.7));
+                }
+                for (step, hard) in [(2.0, 0.5), (3.0, 0.7), (4.0, 1.0)] {
+                    self.hit(Drum::Tall, step, put(0.6 * hard, 0.4, 0.7, 0.5));
                 }
             }
+            Sting::Strike => self.strike(),
+            Sting::Rise => self.rise(),
+            Sting::Won => self.finale(all),
             Sting::Lost => {
-                all(self, [0, chord.third, chord.fifth], steps * 1.2, 0.8);
+                all(self, 0.0, [0, chord.third, chord.fifth], steps * 1.2, 0.8);
                 for (index, step) in [8.0, 16.0, 24.0].into_iter().enumerate() {
                     self.note(Voice::Piano, step, tonic + 12 + [12, 7, 1][index], steps, put(0.5, 0.0, 1.0, 0.9));
                 }
                 self.note(Voice::Low, 24.0, tonic + 12, steps * 1.4, put(0.4, 0.0, 0.9, 0.9));
             }
         }
+    }
+
+    /// Nothing but the key's own note and its fifth, in every octave there is, and all that can be struck.
+    fn strike(&mut self) {
+        let (tonic, long) = (self.score.tonic, self.score.steps as f32 * 1.7);
+        for (note, level) in [(-12, 1.0), (0, 1.0), (7, 0.6), (12, 0.6)] {
+            self.note(Voice::Trombones, 0.0, tonic + note, long, put(level, 0.0, 0.9, 0.7));
+        }
+        for (note, level) in [(12, 0.5), (19, 0.4), (24, 0.35)] {
+            self.note(Voice::Low, 0.0, tonic + note, long * 1.3, put(level, 0.0, 1.0, 0.9));
+        }
+        self.note(Voice::Power, 0.0, tonic, long, put(0.6, 0.0, 1.0, 0.2));
+        for (drum, level, pan) in
+            [(Drum::Plate, 0.8, -0.2), (Drum::Crash, 0.6, 0.3), (Drum::Anvil, 0.4, 0.0), (Drum::Tall, 0.8, 0.4)]
+        {
+            self.hit(drum, 0.0, put(level, pan, 0.9, 0.7));
+        }
+        // And once more from the other side of the valley.
+        self.hit(Drum::Great, 6.0, put(0.35, 0.4, 0.8, 1.2));
+        self.hit(Drum::Great, 11.0, put(0.18, -0.4, 0.8, 1.2));
+    }
+
+    /// Higher, louder and faster, with nothing at the end of it.
+    fn rise(&mut self) {
+        let (tonic, steps) = (self.score.tonic, (self.bars * self.score.steps) as f32);
+        // The fifth lies under it all and wants to go home.
+        let half = self.score.steps as f32 / 2.0;
+        let parts = self.bars * 2;
+        for part in 0..parts {
+            let at = part as f32 * half;
+            let share = (part + 1) as f32 / parts as f32;
+            let loud = share.powf(1.6);
+            let up = (12.0 * share).round() as i32;
+            // Two half tones apart, which nobody can stand for long.
+            for (note, side) in [(up, -0.5), (up + 1, 0.5)] {
+                self.note(Voice::Tremolo, at, tonic + 31 + note, half * 1.02, put(0.4 * loud, side, 0.8, 0.5));
+            }
+            self.note(Voice::Trombones, at, tonic - 5, half * 1.04, put(0.7 * loud, 0.0, 0.8, 0.4));
+            if share > 0.45 {
+                self.note(Voice::Choir, at, tonic + 19 + up / 2, half * 1.04, put(0.5 * loud, 0.0, 1.0, 0.7));
+                self.note(Voice::Horns, at, tonic + 7 + up / 2, half * 1.04, put(0.5 * loud, 0.1, 0.8, 0.6));
+            }
+        }
+        // Each beat a little sooner than the last.
+        let (mut at, mut gap) = (0.0, 8.0_f32);
+        while at < steps - 0.5 {
+            let share = at / steps;
+            self.hit(Drum::Great, at, put(0.15 + 0.75 * share * share, 0.0, 0.5, 0.4));
+            if share > 0.5 {
+                self.hit(Drum::Tall, at + gap / 2.0, put(0.7 * share * share, 0.4, 0.7, 0.4));
+            }
+            gap = (8.0 * (1.0 - share).powf(0.8)).max(1.0);
+            at += gap;
+        }
+        let whole = self.score.steps as f32;
+        self.hit(Drum::Swell, steps - 2.0 * whole, put(0.25, 0.0, 1.0, 0.3));
+        self.hit(Drum::Swell, steps - whole, put(0.7, 0.0, 1.0, 0.3));
+    }
+
+    /// Two steps up to the same key in major, which it never was before, and the start of the theme over that.
+    fn finale(&mut self, all: impl Fn(&mut Self, f32, [i32; 3], f32, f32)) {
+        let (tonic, bar) = (self.score.tonic, self.score.steps as f32);
+        let up = if tonic > 41 { 12 } else { 24 };
+        all(self, 0.0, [8, 12, 15], bar * 0.97, 0.9);
+        all(self, bar, [10, 14, 17], bar * 0.97, 0.95);
+        all(self, 2.0 * bar, [0, 4, 7], bar * 1.9, 1.0);
+        all(self, 4.0 * bar, [0, 4, 7], bar * 2.4, 1.05);
+        let eighth = bar / 8.0;
+        let melody =
+            [(0.0, 12, 3.0), (3.0, 15, 5.0), (8.0, 14, 3.0), (11.0, 17, 5.0), (16.0, 19, 6.0), (22.0, 16, 2.0), (24.0, 19, 4.0)];
+        for (at, note, long) in melody.into_iter().chain([(28.0, 21, 2.0), (30.0, 23, 2.0), (32.0, 24, 12.0)]) {
+            let (at, long) = (at * eighth, long * eighth * 0.96);
+            self.note(Voice::Horns, at, tonic + up - 12 + note, long, put(0.9, -0.15, 0.7, 0.6));
+            self.note(Voice::Strings, at, tonic + up + note, long, put(0.5, 0.2, 1.0, 0.7));
+        }
+        for at in 0..3 {
+            let at = at as f32 * bar;
+            self.hit(Drum::Great, at, put(0.9, 0.0, 0.5, 0.5));
+            self.hit(Drum::Crash, at, put(0.45, 0.2, 0.9, 0.4));
+            for (step, hard) in [(0.75, 0.5), (0.875, 0.8)] {
+                self.hit(Drum::Tall, at + step * bar, put(0.6 * hard, 0.4, 0.7, 0.5));
+            }
+        }
+        // A roll into the last of it.
+        for step in 0..16 {
+            let share = step as f32 / 16.0;
+            self.hit(Drum::Great, (3.0 + share) * bar, put(0.1 + 0.5 * share * share, 0.0, 0.5, 0.4));
+        }
+        self.hit(Drum::Swell, 3.0 * bar, put(0.5, 0.0, 1.0, 0.3));
+        self.hit(Drum::Quake, 4.0 * bar, put(1.0, 0.0, 0.3, 0.3));
+        self.hit(Drum::Great, 4.0 * bar, put(1.0, 0.0, 0.5, 0.6));
+        self.hit(Drum::Plate, 4.0 * bar, put(0.6, 0.0, 0.9, 0.7));
+        self.hit(Drum::Crash, 4.0 * bar, put(0.7, 0.0, 0.9, 0.5));
     }
 
     /// Puts it in its hall, evens it out and keeps it.
@@ -574,7 +713,10 @@ impl<'a> Page<'a> {
                 let (once, past) = side.split_at_mut(self.end);
                 once.iter_mut().zip(past).for_each(|(sample, past)| *sample += *past);
             } else {
-                super::parts::close(side, 1.0);
+                // What leads up to something breaks off right before it, and everybody holds their breath.
+                let end = if self.rings { side.len() } else { side.len() - (0.16 * RATE) as usize };
+                super::parts::close(&mut side[..end], if self.rings { 1.0 } else { 0.1 });
+                side[end..].fill(0.0);
             }
             side.truncate(self.end);
             // The guns need the floor to themselves. Twice round, so that the filter has no start to be heard.

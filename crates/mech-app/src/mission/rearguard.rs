@@ -2,10 +2,11 @@
 
 use super::{Bar, GOLD, LOST, Now, PALE, SHOWN, Said, Show, WON, guns, left};
 use crate::background::{Drive, Scene, When};
-use crate::radio::{call, script::rearguard as lines};
+use crate::radio::{self, call, script::rearguard as lines};
 use crate::rearguard;
 use crate::sim::Sim;
 use crate::sim::vec3;
+use crate::sound::Wish;
 use bevy::prelude::*;
 use mech_art::background::{Burns, Ends, Group, Lights, Path, Traffic, Up, War, models};
 use mech_sim::{Fixture, FixtureKind, Objective, StandPart, TICKS_PER_SECOND, World};
@@ -36,8 +37,46 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.won(1.0), lines::WON).waits(6.0),
         call(|now| now.won(9.6), lines::THE_LIFT).waits(6.0),
     ],
+    music,
     ..SHOWN
 };
+
+/// Two armies run at each other, and each thing that comes for the cable goes down with a blow. When there is nobody else
+/// it is as good as silent, until somebody falls out of the sky.
+fn music(now: &radio::Scene) -> Wish {
+    let (wish, world) = (Wish::NONE, now.world);
+    let Some(stand) = world.last_stand() else { return wish };
+    if let Some(since) = now.is_won() {
+        return wish.strikes(rearguard::CUTS[1] - since);
+    }
+    let since = (world.tick - stand.since) as f32 / TICKS_PER_SECOND as f32;
+    match stand.part {
+        StandPart::Charge if since < MEET => wish.least(0.6).most(1.0).strikes(MEET - since),
+        StandPart::Charge => wish.least(2.4).strikes(MEET - since),
+        StandPart::Tide => {
+            let next = world.arena.surge.map(|surge| i64::from(surge.next(world.tick)) - i64::from(world.tick));
+            wish.least(1.8).strikes_in(next.filter(|left| *left < 60 * i64::from(TICKS_PER_SECOND)))
+        }
+        StandPart::Crawlers => {
+            let blown = stand.crawlers.iter().filter_map(|crawler| crawler.blown).max();
+            wish.least(2.0).strikes_at(world, blown)
+        }
+        StandPart::Guns => {
+            let falls = world.ruins.toppling.iter().map(|falls| i64::from(falls.left)).min();
+            wish.least(2.0).strikes_in(falls)
+        }
+        StandPart::Line => wish.least(0.6).most(1.0),
+        StandPart::Friend => {
+            let comes = world.arrivals().iter().find(|arrival| arrival.unit == rearguard::FRIEND);
+            let wish = if stand.landed.is_none() { wish.most(0.6) } else { wish.least(2.8) };
+            wish.strikes_at(world, comes.map(|comes| comes.began + u32::from(comes.takes))).strikes_at(world, stand.landed)
+        }
+        StandPart::Lift => wish.most(1.0),
+    }
+}
+
+/// Seconds until the two armies are among each other.
+const MEET: f32 = 6.2;
 
 /// What it is all for, and what comes for it: people leave by the cable, boats bring more of them, and the front burns
 /// on the horizon and comes nearer with every part of it.

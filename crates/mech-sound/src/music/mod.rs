@@ -8,7 +8,7 @@ mod score;
 mod tape;
 
 pub use conductor::Conductor;
-pub use player::MusicLevel;
 pub(crate) use player::Player;
+pub use player::{MusicLevel, ONE_BLOW};
 pub use score::Theme;
 pub use tape::{Layer, Sting, Suite, Tape};

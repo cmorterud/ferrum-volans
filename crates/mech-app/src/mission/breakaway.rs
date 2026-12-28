@@ -2,8 +2,9 @@
 
 use super::{LOST, PALE, SHOWN, Show, goals, rival};
 use crate::halyard;
-use crate::radio::{call, script::breakaway as lines};
-use mech_sim::Objective;
+use crate::radio::{self, call, script::breakaway as lines};
+use crate::sound::Wish;
+use mech_sim::{Objective, TICKS_PER_SECOND};
 
 pub(super) const SHOW: Show = Show {
     par: 180,
@@ -30,5 +31,24 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.won(1.0), lines::WON).waits(15.0),
     ],
     background: halyard::scenes,
+    music,
     ..SHOWN
 };
+
+/// It comes in at full speed, and so does the music.
+fn music(now: &radio::Scene) -> Wish {
+    let (wish, world) = (Wish::NONE, now.world);
+    let Some(rend) = world.rend() else { return wish };
+    if let Some(ticks) = world.arm_goes() {
+        return wish.strikes(halyard::GOES - ticks as f32 / TICKS_PER_SECOND as f32);
+    }
+    let next = rend.next_goes(&world.tuning).map(i64::from);
+    let wish = wish.least(if now.mission.goal == 0 { 2.0 } else { 1.6 }).strikes_at(world, rend.parted);
+    match rend.gone {
+        // The whole arm rolls over with the first piece that goes.
+        0 if rend.parted.is_some() => wish.strikes_in(next),
+        0 => wish,
+        1 => wish.strikes_in(halyard::rolls_since(world).map(|since| -i64::from(since))),
+        _ => wish.least(2.9),
+    }
+}

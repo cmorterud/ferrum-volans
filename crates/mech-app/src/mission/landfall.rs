@@ -3,10 +3,11 @@
 use super::{PALE, SHOWN, Show, rival};
 use crate::background::{Scene, When};
 use crate::beacon;
-use crate::radio::{call, script::landfall as lines};
+use crate::radio::{self, call, script::landfall as lines};
+use crate::sound::Wish;
 use bevy::prelude::*;
 use mech_art::background::{Ends, Group, Lights, Path, Traffic, War, models};
-use mech_sim::{FixtureKind, Objective};
+use mech_sim::{FixtureKind, LIGHT_LANDS, Objective};
 
 pub(super) const SHOW: Show = Show {
     par: 210,
@@ -40,8 +41,23 @@ pub(super) const SHOW: Show = Show {
     moment: beacon::shot,
     ends: |sim| sim.world.light_falls().map(|_| beacon::ENDS),
     is_outside: beacon::is_outside,
+    music,
     ..SHOWN
 };
+
+/// Nothing but wind until the coast is in sight, and nothing again from the last cut until the light is in the sea.
+fn music(now: &radio::Scene) -> Wish {
+    let (wish, since) = (Wish::NONE, now.goes_on());
+    let falls = now.world.light_falls().map(|ticks| i64::from(LIGHT_LANDS) - i64::from(ticks));
+    match now.mission.goal {
+        _ if falls.is_some() => wish.strikes_in(falls),
+        0 if since < 5.0 => wish.most(0.5),
+        // The nearer the coast is, the more comes from it.
+        0 => wish.least(if since < 18.0 { 2.0 } else { 2.9 }),
+        4 => wish.least(2.9),
+        _ => wish.least(1.0),
+    }
+}
 
 /// Warships fight the coast on both sides of the way over, until its last guns are dark. Meanwhile whoever can get out of
 /// the fortress drives off along the cliffs, and it burns behind them.

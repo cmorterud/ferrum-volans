@@ -27,7 +27,7 @@ use mech_sim::{Crawler, EventKind, FixtureKind, MissionKind, Outcome, Place, Sta
 use std::{f32::consts::TAU, sync::LazyLock};
 
 /// The one who comes back, by their place among the full mechs.
-const FRIEND: usize = 1;
+pub const FRIEND: usize = 1;
 /// Where the axle of a crawler's saw is on it, and how fast that turns while it wades and while it cuts, in turns a second.
 const SAW: Vec3 = Vec3::new(0.0, 18.0, -72.0);
 const SPINS: (f32, f32) = (0.45, 2.2);
@@ -41,7 +41,7 @@ const SPARK: Vec3 = Vec3::new(0.5, 0.8, 2.4);
 /// Seconds from the end of it to the words about that, for whoever is on the way up.
 const ENDS: f32 = 15.0;
 /// The cuts of that ride, in seconds from its end: from the deck, over the plain, and out of the air.
-const CUTS: [f32; 3] = [0.6, 4.4, 9.2];
+pub const CUTS: [f32; 3] = [0.6, 4.4, 9.2];
 /// How high the lift is where the air begins to end, and where there is none left.
 const AIR: (f32, f32) = (900.0, 3_300.0);
 

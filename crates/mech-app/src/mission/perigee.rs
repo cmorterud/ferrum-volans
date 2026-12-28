@@ -9,8 +9,9 @@ use crate::bindings::Act;
 use crate::camera::ChaseCamera;
 use crate::cinema::{Frame, Plays, Scenery, Shot, smooth};
 use crate::descent::BREAKS_UP;
-use crate::radio::{call, script::perigee as lines};
+use crate::radio::{self, call, script::perigee as lines};
 use crate::sim::{Sim, vec3};
+use crate::sound::Wish;
 use bevy::prelude::*;
 use mech_art::places::gravamen::LEVEL;
 use mech_sim::{Breath, FixtureKind, NEAR_ENOUGH, Objective, Outcome, Slot, TICKS_PER_SECOND, World};
@@ -60,8 +61,24 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(5, 0.5), lines::TURN_ROUND),
         call(|now| now.won(4.0), lines::WON).waits(15.0),
     ],
+    music,
     ..SHOWN
 };
+
+/// It is loud as it begins, and as the ship comes apart. When the two are face to face nobody breathes.
+fn music(now: &radio::Scene) -> Wish {
+    let (wish, since) = (Wish::NONE, now.goes_on());
+    match now.mission.goal {
+        _ if now.is_won().is_some() => wish,
+        // Until the camera is back with whoever flies.
+        0 if since < 5.6 => wish.most(1.0).strikes(5.4 - since),
+        BREAKS_UP => wish.least(2.9).strikes(-since),
+        3 => wish,
+        5 if since < 3.5 => wish.most(0.2).strikes(3.4 - since),
+        5 => wish.least(2.9),
+        _ => wish.least(2.0),
+    }
+}
 
 /// How full the great shot is: what holds the bar, and the bar.
 #[derive(Component)]

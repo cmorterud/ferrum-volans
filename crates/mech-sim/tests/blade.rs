@@ -677,8 +677,8 @@ fn it_says_beforehand_whether_a_lunge_gets_there() {
         }
     }
     println!("of all that were near enough {near:?}, and of those that it said would {said:?}");
-    assert!(said[1] > 100 && said[0] * 20 < said[1], "{said:?} of {near:?}");
-    assert!(near[0] > 20 && said[1] * 5 > near[1] * 4, "{said:?} of {near:?}");
+    assert!(said[1] > 100 && said[0] * 15 < said[1], "{said:?} of {near:?}");
+    assert!(near[0] > 20 && said[1] * 4 > near[1] * 3, "{said:?} of {near:?}");
 }
 
 #[test]

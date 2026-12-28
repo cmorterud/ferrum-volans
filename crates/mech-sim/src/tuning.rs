@@ -157,7 +157,7 @@ tuning! {
         climb_drain = "19", "0" ..= "200" by "1" "energy/s", "Cost of going up";
         hover_accel = "190", "10" ..= "1000" by "10" "m/s2", "How fast a hover stops a fall";
         hover_drain = "7", "0" ..= "200" by "1" "energy/s", "Cost of hovering";
-        air_boost_drain = "5", "0" ..= "200" by "1" "energy/s", "Cost of boosting in the air";
+        air_boost_drain = "5", "0" ..= "200" by "1" "energy/s", "What boosting in the air takes off the refill there. With the old dash it is a cost, and nothing refills meanwhile";
         gravity = "62", "0" ..= "300" by "2" "m/s2", "Pull downward";
         fall_speed = "95", "5" ..= "250" by "5" "m/s", "Fastest fall";
         heavy_landing = "50", "0" ..= "250" by "5" "m/s", "WEIGHT: landing faster than this makes the mech recover";
@@ -167,7 +167,7 @@ tuning! {
         regen_delay = "0.4", "0" ..= "3" by "0.05" "s", "From the last spend to refilling";
         regen_ground = "124", "0" ..= "500" by "2" "energy/s", "Refill standing or walking";
         regen_boost = "68", "0" ..= "500" by "2" "energy/s", "Refill boosting along the ground";
-        regen_air = "20", "0" ..= "500" by "1" "energy/s", "Refill in the air";
+        regen_air = "60", "0" ..= "500" by "1" "energy/s", "Refill in the air, unless it climbs or hovers";
         burnout_until = "45", "0" ..= "100" by "5" "% of tank", "An emptied tank locks the thrusters until this full";
         turn_speed = "420", "30" ..= "3000" by "30" "deg/s", "How fast the body turns to the aim";
         step_height = "2.5", "0" ..= "8" by "0.5" "m", "Ledges this low are walked straight over";
@@ -1148,7 +1148,7 @@ tuning! {
         step_crush = "1100", "0" ..= "10000" by "50" "armor", "ITS STEPS: what being under one costs";
         heave_damage = "260", "0" ..= "5000" by "10" "armor", "SHAKING OFF: what it costs whoever stands on it when it heaves";
         heave_reels = "2", "0" ..= "10" by "0.1" "s", "SHAKING OFF: how long whoever guards its hatch reels then";
-        spoke_damage = "270", "0" ..= "5000" by "10" "armor", "THE FURNACE: what one of its beams does";
+        spoke_damage = "420", "0" ..= "5000" by "10" "armor", "THE FURNACE: what one of its beams does";
         giant_fuse = "17", "2" ..= "120" by "1" "s", "THE FURNACE: how long there is to get away once it is broken";
     }
     drop {

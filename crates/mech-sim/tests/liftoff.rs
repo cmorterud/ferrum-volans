@@ -3,7 +3,7 @@
 
 use mech_sim::{
     Bot, Buttons, EventKind, FixtureKind, Fp, Input, Level, Loadout, MissionKind, Outcome, Pilot, Slot, Step, TroopKind, Tuning,
-    Vec3Fp, World, fp_int,
+    Vec3Fp, Weapon, World, fp_int,
 };
 
 fn liftoff() -> World {
@@ -477,4 +477,29 @@ fn a_fight_with_the_gunships_can_take_long() {
     assert_eq!((goal(&world), outcome(&world)), (6, None));
     assert!(world.fixtures()[ship].position.y < -5_000);
     assert!(nearest < 120, "no nearer than {nearest}: a short gun never reaches them");
+}
+
+/// Skipjack has one slug for each click, and nothing else to shoot with.
+#[test]
+fn one_magazine_of_slugs_breaks_a_cell_of_the_blockade() {
+    let rifle = made_of(&[(Slot::RightHand, "skipjack_gun")]);
+    let mut world = World::for_mission(MissionKind::Liftoff, Tuning::default(), rifle, Loadout::default());
+    let cell = world.fixtures().iter().position(|fixture| fixture.kind == FixtureKind::Generator).unwrap();
+    let mission = world.mission.as_mut().unwrap();
+    mission.goal = 7;
+    let here = mission.fixtures[cell].position;
+    mission.fixtures[cell].shut = false;
+    let (index, mut hits) = (world.first_fixture() + cell, 0);
+    let mut bot = Bot::new(1, 0);
+    while world.fixtures()[cell].standing() {
+        world.mechs[0].position = here + Vec3Fp::ints(0, 0, 120);
+        world.mechs[0].velocity = Vec3Fp::ZERO;
+        let input = bot.fight(&world, 0, index);
+        world.step(&[input, Input::default()]);
+        let hit =
+            |event: &&mech_sim::Event| event.mech == index && matches!(event.kind, EventKind::Hit { weapon: Weapon::Slug, .. });
+        hits += world.events.iter().filter(hit).count();
+        assert!(world.tick < 60 * 60, "{hits} hits, {} left", world.fixtures()[cell].armor);
+    }
+    assert_eq!(hits, 6);
 }

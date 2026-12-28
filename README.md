@@ -160,6 +160,10 @@ there. It never harms them.
 as much as a bolt from the laser cannon. The start of a dash shoves whoever is within half of that, and the flames after them burn.
 Hot engines blow 40 % harder. So launch with your back to somebody who has come too close, and don't chase right behind one.
 
+**Energy** comes back wherever you are, 0.4 seconds after you last spent any. Standing or walking fills the tank fastest, twice as fast
+as in the air, and skating along the ground is a little better than flying. Climbing, hovering, dashes and launches spend it. So you
+can stay up there for good on taps of Space, but you have more dashes on the ground.
+
 Cruising costs nothing and leaves the aim steady. The afterburner is the fastest and the cheapest way to get far, but
 it takes time to charge and hardly turns.
 

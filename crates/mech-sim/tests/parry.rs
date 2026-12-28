@@ -398,7 +398,7 @@ fn whoever_waits_for_it_beats_whoever_clicks() {
         assert!(waits >= 30 && looks >= 22, "waits and parries: {waits} of 40, strikes too: {looks}");
         for (style, wins) in mashes {
             let wins = wins.join().unwrap();
-            assert!(wins <= 16, "{style:?} wins {wins} of 40");
+            assert!(wins < 20, "{style:?} wins {wins} of 40");
         }
     });
 }

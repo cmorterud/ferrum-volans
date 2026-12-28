@@ -57,11 +57,11 @@ const WRECKS: &[Wreck] = &[
     wreck("picket", [-60, -90, 60], [10, -40, 8], 1),
 ];
 
-/// The blocks of a section, seen from its own middle.
-fn blocks(name: &str) -> Vec<Solid> {
+/// The blocks of a section, seen from its own middle, and as large as its model. On the fortress some are larger.
+fn blocks(name: &str) -> &'static [Solid] {
     let section = SECTIONS.iter().find(|section| section.name == name && section.lies == Lies::AsBuilt);
     let section = section.expect("a section of the fortress");
-    section.solids().map(|solid| Solid { min: solid.min - section.at, max: solid.max - section.at }).collect()
+    section.model()
 }
 
 /// The place once so many stages of its wreckage are gone.
@@ -69,7 +69,7 @@ pub(crate) fn arena(gone: usize) -> Arena {
     let left = WRECKS.iter().filter(|wreck| wreck.goes > gone);
     let hulks = left.map(|wreck| {
         let [x, y, z] = wreck.at;
-        Hulk::new(wreck.name, &blocks(wreck.name), MIDDLE + Vec3Fp::ints(x, y, z), wreck.turn)
+        Hulk::new(wreck.name, blocks(wreck.name), MIDDLE + Vec3Fp::ints(x, y, z), wreck.turn)
     });
     let hulks = hulks.collect();
     let starts = [(START, 0), (RIVAL, 0x8000)];

@@ -223,6 +223,11 @@ impl Section {
         })
     }
 
+    /// The blocks of its model, as large as that is, seen from its own middle.
+    pub(crate) fn model(&self) -> &'static [Solid] {
+        self.blocks
+    }
+
     /// How large it is beside its model.
     pub fn scale(&self) -> Fp {
         fp_int(self.halves) / 2

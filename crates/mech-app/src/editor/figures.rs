@@ -398,6 +398,7 @@ impl Volley {
                 )
             }
             // The most it can throw back. It goes when the trigger is let go.
+            Weapon::Bare | Weapon::Guard => (0.0, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO),
             Weapon::Ward => (
                 1.0,
                 own.ward_least + own.ward_most,

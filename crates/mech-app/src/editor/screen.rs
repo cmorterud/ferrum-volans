@@ -26,6 +26,8 @@ const RIGHT: f32 = 516.0;
 const MARGIN: f32 = 18.0;
 /// The most that a list may be high, with all that is above and below it.
 const ROOM: f32 = 584.0;
+/// How many choices that is room for one under the other. More stand side by side.
+const LONGEST: usize = 32;
 /// The plates under all of it. Darker than the menu's, because there is more to read on them.
 const PANE: Color = Color::srgba(0.022, 0.027, 0.036, 0.95);
 const LINE: Color = Color::srgba(0.94, 0.915, 0.86, 0.035);
@@ -424,8 +426,16 @@ fn list(pane: &mut ChildSpawnerCommands, shown: &Shown, choices: &[Choice], embl
         return;
     }
     // With all the numbers under it there is only room for the names, side by side and read column by column.
-    let names = shown.editor.builds().is_some() && editor.full;
-    let columns = if names { 3 } else { 1 };
+    let numbers = shown.editor.builds().is_some() && editor.full;
+    let many = choices.len() > LONGEST;
+    let names = numbers || many;
+    let columns = if numbers {
+        3
+    } else if many {
+        2
+    } else {
+        1
+    };
     let rows = choices.len().div_ceil(columns).max(1);
     // However many there are, they fit.
     let height = if names { 24.0 } else { (ROOM / rows as f32 - 1.0).clamp(17.0, 32.0) };

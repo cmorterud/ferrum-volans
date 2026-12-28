@@ -659,7 +659,11 @@ impl Bot {
                 self.wield(world, me, slot, far, habits, input);
                 continue;
             }
-            if sworn {
+            if sworn || weapon == Weapon::Bare {
+                continue;
+            }
+            if weapon == Weapon::Guard {
+                self.cover(world, me, slot, input);
                 continue;
             }
             let slow = match weapon {
@@ -739,6 +743,30 @@ impl Bot {
 }
 
 impl Bot {
+    /// Holds a shield up while something is coming, and for a moment after that.
+    fn cover(&mut self, world: &World, me: usize, slot: Slot, input: &mut Input) {
+        /// Ticks that it stays up for once nothing comes any more.
+        const STAYS: u16 = 24;
+        let mech = &world.mechs[me];
+        let mount = &mech.weapons[slot.mount()];
+        let patience = &mut self.patience[slot.mount()];
+        if mount.wait > 0 {
+            *patience = 0;
+            return;
+        }
+        // It lets a shot of its own go first, unless its other hand can fire from behind it.
+        let own = world.rig(me).weapons[slot.mount()];
+        let fires = own.guard_fires == 0 && slot.other_hand().is_some_and(|hand| mech.weapons[hand.mount()].windup > 0);
+        if threatened(world, me) && !fires {
+            *patience = STAYS;
+        } else {
+            *patience = patience.saturating_sub(1);
+        }
+        if *patience > 0 {
+            input.buttons = input.buttons.with(slot.button());
+        }
+    }
+
     /// Which of the two blows of a greatsword reaches whoever it is after, if either does and it is time for one.
     fn wield(&mut self, world: &World, me: usize, slot: Slot, far: Fp, habits: &Habits, input: &mut Input) {
         let mech = &world.mechs[me];

@@ -609,7 +609,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
             EventKind::NearMiss { at, way, close } if event.mech == PLAYER => {
                 combat.whips.push(Whip { at: vec3(at), way: vec3(way), close: close.to_num(), born: now });
             }
-            EventKind::Swallowed { at, .. } => {
+            EventKind::Swallowed { at, .. } | EventKind::Stopped { at, .. } => {
                 let way = (vec3(at) - vec3(world.unit(event.mech).middle())).normalize_or(Vec3::NEG_Z);
                 combat.ripples.push(Ripple { owner: event.mech, way, born: now });
             }
@@ -619,7 +619,8 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         if let EventKind::Hit { id, at, .. }
         | EventKind::Burst { id, at, .. }
         | EventKind::Swallowed { id, at }
-        | EventKind::ShotParried { id, at, .. } = event.kind
+        | EventKind::ShotParried { id, at, .. }
+        | EventKind::Stopped { id, at } = event.kind
             && let Some(trail) = combat.trails.iter_mut().find(|trail| trail.id == id)
         {
             trail.points.push_back((vec3(at), now));
@@ -751,10 +752,10 @@ fn muzzle(world: &World, index: usize, slot: Slot, shown: Vec3, look: &look::Loo
 }
 
 /// A weapon that glows because it is about to fire.
-struct Glow {
-    slot: Slot,
+pub(crate) struct Glow {
+    pub(crate) slot: Slot,
     /// From 0 to 1, when it fires.
-    full: f32,
+    pub(crate) full: f32,
     /// Next to a laser cannon's.
     size: f32,
     plasma: bool,
@@ -768,7 +769,7 @@ impl Glow {
     }
 }
 
-fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
+pub(crate) fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
     let mech = &world.mechs[index];
     Slot::MOUNTS.into_iter().filter(|_| mech.alive()).filter_map(move |slot| {
         let windup = mech.weapons[slot.mount()].windup;
@@ -866,6 +867,8 @@ fn react(
                     | Weapon::Sting
                     | Weapon::Crescent
                     | Weapon::Lure
+                    | Weapon::Bare
+                    | Weapon::Guard
                     | Weapon::Blade => {}
                 }
             }
@@ -932,6 +935,15 @@ fn react(
                     0.15,
                 );
             }
+            // So bright and so short that nobody takes it for a hit.
+            EventKind::Stopped { at, .. } => {
+                let hot = sides.of(event.mech, holding(&sim.world, event.mech, Weapon::Guard)).hot;
+                combat.flash(vec3(at), hot * 0.3 + 0.7, 4.0e8, 0.12);
+            }
+            EventKind::ShieldBroken { mount } => {
+                let hot = sides.of(event.mech, mount.into()).hot;
+                combat.flash(vec3(sim.world.unit(event.mech).middle()), hot * 0.4 + 0.2, 2.5e8, 0.35);
+            }
             EventKind::Arced { to, .. } => {
                 combat.flash(
                     vec3(to),
@@ -981,6 +993,7 @@ fn plain(world: &World, weapon: Weapon, by: usize, mount: usize, usual: f32) -> 
 fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32) {
     match weapon {
         Weapon::Cannon => combat.explode(at, 1.7 * size, colors.hot),
+        Weapon::Bare | Weapon::Guard => {}
         Weapon::Missile => combat.explode(at, 1.15 * size, Vec3::new(2.0, 1.0, 0.4)),
         Weapon::Plasma => combat.explode(at, 1.0 * size, colors.plasma),
         Weapon::Rotary => combat.explode(at, 0.4 * size, POWDER),
@@ -1545,6 +1558,14 @@ pub(crate) fn draw(
     }
     for (index, shown) in shown.0.iter().enumerate().take(sim.world.mechs.len()) {
         let mech = &sim.world.mechs[index];
+        if let Some(slot) = mech.guarding().filter(|_| mech.alive()) {
+            let ripples = combat.ripples.iter().filter(|ripple| ripple.owner == index);
+            let ripples: Vec<_> = ripples.map(|ripple| (ripple.way, now - ripple.born)).collect();
+            let worn = 1.0 - mech.guard_left(&sim.world.rig(index).weapons[slot.mount()]).to_num::<f32>();
+            let ahead = vec3(mech_sim::mech::look(mech.aim_yaw, 0));
+            let shield = Shield { middle: shown.position + Vec3::Y * 9.0, ahead, open: 1.0, store: worn * 0.6 };
+            draw_shield(&shield, &ripples, sides.of(index, slot.mount()).hot, now, view, &mut glow);
+        }
         let Some(slot) = mech.ward().filter(|_| mech.alive()) else { continue };
         let own = &sim.world.rig(index).weapons[slot.mount()];
         let left = seconds(mech.weapons[slot.mount()].left.into()) + behind;

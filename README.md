@@ -651,12 +651,12 @@ once its mission is won, and has the same three marks. Whoever goes down in one 
   through the end wall and all the air wants out through the hole. It takes everything along: scraps, cars, trucks, trams, the
   tops of buildings, their mechs and yours. In the air the wind has all of you, on your feet about a third, and behind a building
   hardly any, and it blows a light mech further than a heavy one, so fly with it to get there fast and use the buildings to get
-  back. **GUST COMING** means that for a few seconds it gets much worse. Look up the wind: what comes down it hits hard, but it can
-  be shot, and it hits them as well. Four cables hold the machine in the hole. One cut of the blade or one heavy hit is enough for
-  each, and then its loose end whips across the street, which nobody should stand in, least of all their light mechs. Then
-  Penitent, who broke the wall, comes walking up the wind. Halfway through that a tower falls across the avenue: get on its roof
-  and ride it into the rams that keep the emergency doors open, with Penitent up there as well. If you are dragged outside, you
-  have a few seconds to get back in before the doors shut.
+  back. **GUST COMING** means that for a few seconds it gets much worse. Look up the wind: what comes down it hits hard, but it
+  can be shot, and it hits them as well. Four cables hold the machine in the hole. One cut of the blade or one heavy hit is enough
+  for each, and then its loose end whips across the street, which nobody should stand in, least of all the Lancers and Drummers
+  that come flying in through the hole, ten at a time. Then Penitent, who broke the wall, comes walking up the wind. Halfway
+  through that a tower falls across the avenue: get on its roof and ride it into the rams that keep the emergency doors open, with
+  Penitent up there as well. If you are dragged outside, you have a few seconds to get back in before the doors shut.
 - **liftoff**: a rocket more than a kilometre tall has to get to orbit, and an army comes over the desert for it: first siege guns
   that crawl up to the pad, then a flight of raiders, then a beam from space that burns its way to the rocket for as long as a
   spotter shows it where. Hit any of them while they are about to fire, which does three times the damage. The rocket doesn't wait

@@ -980,7 +980,7 @@ tuning! {
         plate_gap = "1.7", "0.1" ..= "60" by "0.1" "s", "THE WELL: from one plate of its deck to the next, on average";
     }
     gale {
-        air_speed = "50", "0" ..= "150" by "1" "m/s", "THE BREACH: how fast the air carries whoever flies, far from the hole. Beside it, twice that";
+        air_speed = "44", "0" ..= "150" by "1" "m/s", "THE BREACH: how fast the air carries whoever flies, far from the hole. Beside it, twice that";
         air_feet = "30", "0" ..= "100" by "5" "% of that", "THE BREACH: and whoever has their feet on the ground";
         air_weight = "50", "0" ..= "100" by "5" "%", "THE BREACH: how much of a difference tons make to that. 100 blows a mech of 200 tons half as far";
         gust_adds = "45", "0" ..= "200" by "5" "%", "GUSTS: how much harder it blows in one";

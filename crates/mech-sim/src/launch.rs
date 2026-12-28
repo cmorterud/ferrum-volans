@@ -275,7 +275,7 @@ impl World {
         if let Some(stand) = &self.stand {
             return stand.comes_from(side);
         }
-        let (from, yaw) = self.arena.spawns[side];
+        let (from, yaw) = self.posts_of_the_light_ones(side).unwrap_or(self.arena.spawns[side]);
         if flies && side == 1 && self.rocket().is_some_and(|launch| launch.stage == Stage::Ground) {
             return (from.with_flat(from.flat() + mech::forward(yaw).scaled(NEARER)), yaw);
         }

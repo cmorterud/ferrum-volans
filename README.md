@@ -638,11 +638,14 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   Nobody sends for more light mechs after that, and those that are left only look on. Drive off the one who guards it, cut the hinge on the cliff behind it, and it
   falls across its own fortress. All the while warships trade fire with the coast, and trucks flee over the cliff roads.
 - **perigee**: a ship fourteen kilometres long is falling to Earth. Fly in between the two great engines at its stern. They burn
-  by turns: stay out of the fire, and hit each one in the few seconds that it stands open, which takes one or two good shots. Then
-  the ship comes apart, and the only way out is through it: the hull tears open on both sides, burning pieces cross your way, and
+  by turns: stay out of the fire, and hit each one in the few seconds that it stands open, which takes one or two good shots. The
+  other side's light mechs set out for the engines while you are still on the way: five quick **garfish**, which stand still to
+  aim, and three slow **groupers** with great guns and their tanks on their backs. The fire of the engines burns them like anybody
+  else. Then the ship comes apart, and the only way out is through it: the hull tears open on both sides, burning pieces cross your way, and
   fire rolls up behind you. At the bow somebody waits who leaves once half of their armor is gone. The ship's head falls on
   alone, nearly eight kilometres of armor with the reactor inside. Overtake it on the
-  afterburner: a great cannon waits far ahead of it and off to a side, the same one whatever your mech carries. The only way to the reactor is a shaft
+  afterburner: a great cannon waits far ahead of it and off to a side, the same one whatever your mech carries. The light mechs come for it once more, out of the dark ahead,
+  and the first of its light is the end of them. The only way to the reactor is a shaft
   in the middle of the head's face, and the head comes after you. Hold the afterburner, or a dash backwards: with the cannon in
   hand your engines swing round and burn astern, which stays ahead of it and costs nothing. Meanwhile you steer to all
   sides, first in front of the shaft, and with nothing held you drift back there. The lower it gets, the more of the air burns. Hold the trigger to charge, keep the sight on the reactor against the pull of the cannon,

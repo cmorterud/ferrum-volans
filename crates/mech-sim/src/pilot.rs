@@ -912,14 +912,28 @@ impl Pilot {
         let standing = drives.enumerate().filter(|(_, (_, fixture))| fixture.standing());
         let Some((drive, (index, engine))) = standing.min_by_key(|(drive, _)| opens(*drive)) else { return Input::default() };
         let mut input = self.bot.fight(world, 0, world.first_fixture() + index);
+        let arms = [Slot::RightHand, Slot::LeftHand].map(|hand| mech.loadout.weapon(hand));
         if opens(drive) == 2 {
             for button in [Buttons::RIGHT_HAND, Buttons::LEFT_HAND, Buttons::SHOULDERS] {
                 input.buttons = input.buttons.without(button);
             }
+            // The time to wind up what has to be, for when it opens.
+            if arms[0] == Weapon::Coil {
+                input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
+            }
         }
         // Back and forth, but never into a fire. A dash is for getting out of the way.
         let (cos, sin) = cos_sin((world.tick * 170) as u16);
-        let post = Vec3Fp::new(cos * 130, engine.muzzle().y + sin * 70, fp_int(gravamen::BETWEEN - 120));
+        let mut post = Vec3Fp::new(cos * 130, engine.muzzle().y + sin * 70, fp_int(gravamen::BETWEEN - 120));
+        if arms.contains(&Weapon::Scatter) {
+            // Right up to it, beside where its fire comes out.
+            let side = engine.muzzle().x.signum();
+            post = Vec3Fp { x: side * 215 + cos * 20, z: engine.muzzle().z + fp_int(50), ..post };
+            let near = (engine.muzzle() - mech.position).length() < 230;
+            if near && mech.locked && opens(drive) < 2 && mech.weapons[0].wait == 0 {
+                input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
+            }
+        }
         let way = post - mech.position;
         input.buttons = input.buttons.without(Buttons::AFTERBURNER).without(Buttons::JUMP).without(Buttons::HOVER);
         if mech.position.x.abs() > 170 || (way.length() < 200 && self.looks_in > 0) {

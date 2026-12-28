@@ -31,12 +31,14 @@ pub struct Fall {
     front: Option<Fp>,
     /// The ticks that the pieces set out in that go across the way through the ship. 0 is not yet.
     crossed: [u32; ACROSS.len()],
+    /// How often the light mechs have been called: for the engines, and for the great cannon.
+    called: u8,
 }
 
 impl Fall {
     pub(crate) fn new(from: Fp, to: i32, seconds: i32) -> Self {
         let total = seconds as u32 * 60;
-        Self { from, to: fp_int(to), left: total, total, front: None, crossed: [0; ACROSS.len()] }
+        Self { from, to: fp_int(to), left: total, total, front: None, crossed: [0; ACROSS.len()], called: 0 }
     }
 
     /// Falls on from here toward another height, for as long as that takes.
@@ -57,7 +59,7 @@ impl Fall {
     }
 
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { from, to, left, total, front, crossed } = self;
+        let Self { from, to, left, total, front, crossed, called } = self;
         sum.fp(*from);
         sum.fp(*to);
         sum.add(i64::from(*left) << 32 | i64::from(*total));
@@ -65,6 +67,7 @@ impl Fall {
             sum.fp(*front);
         }
         crossed.iter().for_each(|tick| sum.add(i64::from(*tick)));
+        sum.add(i64::from(*called));
     }
 }
 
@@ -238,6 +241,7 @@ impl World {
         if mission.kind == MissionKind::Perigee {
             self.roll_through(&mut mission);
             self.come_apart(&mut mission);
+            self.call_the_light_ones(&mut mission);
             self.mission = Some(mission);
             self.keep_to_themselves();
             self.burn_in_the_plumes();
@@ -284,9 +288,12 @@ impl World {
 
     /// As the ship begins to break up, all who fight at its stern go with that.
     pub(crate) fn clear_the_ship(&mut self) {
-        if self.mission.as_ref().is_none_or(|mission| mission.goal != THROUGH) {
-            return;
+        if self.mission.as_ref().is_some_and(|mission| mission.goal == THROUGH) {
+            self.clear_the_light_ones();
         }
+    }
+
+    fn clear_the_light_ones(&mut self) {
         for unit in self.mechs.len()..self.first_fixture() {
             if self.unit(unit).alive {
                 self.hurt(unit, unit, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
@@ -299,15 +306,69 @@ impl World {
     fn keep_to_themselves(&mut self) {
         /// Ticks until they would be back, which is again and again put off.
         const AWAY: u16 = 600;
+        /// Less than it ever is for somebody who has just been shot down.
+        const SOON: u16 = 100;
         let Some(goal) = self.mission.as_ref().map(|mission| mission.goal).filter(|goal| *goal >= THROUGH) else { return };
         if let Some(battle) = &mut self.battle {
-            battle.troops.iter_mut().filter(|troop| !troop.alive()).for_each(|troop| troop.down_ticks = AWAY);
+            // Those who are about to come for the cannon do come.
+            let away = battle.troops.iter_mut().filter(|troop| !troop.alive() && !(goal == LAST_LEG && troop.down_ticks < SOON));
+            away.for_each(|troop| troop.down_ticks = AWAY);
         }
         if self.meets_at_the_bow() && self.duel_with().is_some_and(|(_, left)| left * 100 <= fp_int(gravamen::RIVAL_LEAVES)) {
             self.withdraw(1);
         }
         if goal >= LAST_LEG && !self.mechs[1].alive() {
             self.mechs[1].down_ticks = AWAY;
+        }
+    }
+
+    /// Calls the light mechs. Both sides are on their way to the engines while the player still is. Once the player is
+    /// past the head, those of the other side come for the cannon as well, out of the dark ahead of it. That is all of
+    /// them that there are.
+    fn call_the_light_ones(&mut self, mission: &mut Mission) {
+        /// How far back the player is by the first time, and how far from the cannon by the second.
+        const NEAR: (Fp, Fp) = (fp_int(8_300), fp_int(2_900));
+        /// From one of them to the next, in ticks.
+        const APART: u16 = 9;
+        let (at, goal) = (self.mechs[0].position, mission.goal);
+        let Some(fall) = &mut mission.fall else { return };
+        let (call, sides) = match fall.called {
+            0 => (goal == 0 && at.z < NEAR.0 || goal > 0, 0..2),
+            1 => (goal == LAST_LEG && (at - gravamen::CANNON).length() < NEAR.1, 1..2),
+            _ => return,
+        };
+        if !call {
+            return;
+        }
+        fall.called += 1;
+        let Some(battle) = &mut self.battle else { return };
+        for (index, troop) in battle.troops.iter_mut().enumerate().filter(|(_, troop)| sides.contains(&troop.side)) {
+            troop.down_ticks = 1 + (index % 8) as u16 * APART;
+        }
+    }
+
+    /// Whether light mechs have any business here now, if this is a mission that says so itself.
+    pub(crate) fn light_ones_are_called(&self) -> Option<bool> {
+        let mission = self.mission.as_ref().filter(|mission| mission.kind == MissionKind::Perigee)?;
+        Some(match mission.fall?.called {
+            0 => false,
+            1 => mission.goal < THROUGH,
+            _ => mission.goal == LAST_LEG,
+        })
+    }
+
+    /// Where the light mechs of a side come to, and which way they face, if that isn't where the place has them: the other
+    /// side's between the fires of the engines, and later right before the cannon.
+    pub(crate) fn posts_of_the_light_ones(&self, side: usize) -> Option<(Vec3Fp, u16)> {
+        let fall = self.mission.as_ref().filter(|mission| side == 1 && mission.kind == MissionKind::Perigee)?.fall?;
+        Some((if fall.called > 1 { gravamen::BEFORE_THE_CANNON } else { gravamen::BETWEEN_THE_FIRES }, 0x8000))
+    }
+
+    /// The great cannon wakes in the hands of whoever takes it, and the first of its light is more than those around it
+    /// can take.
+    pub(crate) fn clear_the_cannon(&mut self) {
+        if self.has_great_shot() {
+            self.clear_the_light_ones();
         }
     }
 
@@ -381,17 +442,22 @@ impl World {
         }
         let plumes: Vec<_> = self.plumes().collect();
         let damage = per_tick(self.tuning.plume_damage * BITE as i32);
-        for index in 0..self.mechs.len() {
-            let mech = &self.mechs[index];
-            let at = mech.middle();
+        for index in 0..self.first_fixture() {
+            let unit = self.unit(index);
+            let at = unit.middle();
             let inside = |(from, long, radius): &(Vec3Fp, Fp, Fp)| {
                 let off = at - *from;
                 let near = off.x.abs().max(off.y.abs()) < *radius && (Fp::ZERO..*long).contains(&off.z);
                 near && Vec2Fp::new(off.x, off.y).length_squared() < wide_mul(*radius, *radius)
             };
-            if mech.alive() && plumes.iter().any(inside) {
+            if !unit.alive || !plumes.iter().any(inside) {
+                continue;
+            }
+            if self.is_mech(index) {
                 self.tell(index, EventKind::Burned { damage });
                 self.scorch(index, damage);
+            } else {
+                self.hurt(index, index, damage, Fp::ZERO, Vec2Fp::ZERO);
             }
         }
     }

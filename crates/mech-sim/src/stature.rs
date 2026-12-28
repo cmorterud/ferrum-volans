@@ -32,6 +32,8 @@ impl Weapon {
             | Self::Plasma
             | Self::Ward
             | Self::Rotary
+            | Self::Downpour
+            | Self::Slug
             | Self::Shell
             | Self::Scatter
             | Self::Rocket

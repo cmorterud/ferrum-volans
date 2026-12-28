@@ -7,6 +7,7 @@ use crate::Draw;
 use crate::art::Drawn;
 use crate::barrage::{self, Barrage};
 use crate::beacon;
+use crate::bulwark;
 use crate::camera::ChaseCamera;
 use crate::commit::{self, Plan};
 use crate::cuts::{self, Cut};
@@ -725,7 +726,10 @@ fn leave_the_barrel(sim: Res<Sim>, shown: Res<Shown>, look: Res<look::Look>, gun
 
 /// Whether what this weapon fires flies out of a barrel in a hand.
 fn from_a_barrel(weapon: Weapon) -> bool {
-    matches!(weapon, Weapon::Cannon | Weapon::Plasma | Weapon::Rotary | Weapon::Shell | Weapon::Scatter | Weapon::Harpoon)
+    matches!(
+        weapon,
+        Weapon::Cannon | Weapon::Plasma | Weapon::Rotary | Weapon::Shell | Weapon::Slug | Weapon::Scatter | Weapon::Harpoon
+    )
 }
 
 /// The mount of the first weapon of this kind that a mech carries.
@@ -847,6 +851,7 @@ fn react(
                     Weapon::Missile => combat.muzzle(at, -way, 0.45, Vec3::new(3.0, 1.4, 0.5)),
                     Weapon::Plasma => combat.muzzle(at, way, 0.8, colors.plasma),
                     Weapon::Rotary => combat.muzzle(at, way, 0.7, POWDER),
+                    Weapon::Slug => combat.muzzle(at, way, 1.7, POWDER),
                     Weapon::Shell | Weapon::Cluster | Weapon::Harpoon => combat.muzzle(at, way, 2.6, POWDER),
                     Weapon::Scatter => combat.muzzle(at, way, 1.2, POWDER),
                     Weapon::Rocket => combat.muzzle(at, -way, 0.7, Vec3::new(3.0, 1.4, 0.5)),
@@ -864,6 +869,7 @@ fn react(
                     | Weapon::Fan
                     | Weapon::Hammer
                     | Weapon::Greatsword
+                    | Weapon::Downpour
                     | Weapon::Sting
                     | Weapon::Crescent
                     | Weapon::Lure
@@ -996,7 +1002,8 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Bare | Weapon::Guard => {}
         Weapon::Missile => combat.explode(at, 1.15 * size, Vec3::new(2.0, 1.0, 0.4)),
         Weapon::Plasma => combat.explode(at, 1.0 * size, colors.plasma),
-        Weapon::Rotary => combat.explode(at, 0.4 * size, POWDER),
+        Weapon::Rotary | Weapon::Downpour => combat.explode(at, 0.4 * size, POWDER),
+        Weapon::Slug => combat.explode(at, 0.9 * size, POWDER),
         Weapon::Shell => combat.explode(at, 2.1 * size, POWDER),
         Weapon::Scatter => combat.explode(at, 0.45 * size, POWDER),
         Weapon::Rocket => combat.explode(at, 1.25 * size, Vec3::new(2.0, 1.0, 0.4)),
@@ -1561,7 +1568,16 @@ pub(crate) fn draw(
         if let Some(slot) = mech.guarding().filter(|_| mech.alive()) {
             let ripples = combat.ripples.iter().filter(|ripple| ripple.owner == index);
             let ripples: Vec<_> = ripples.map(|ripple| (ripple.way, now - ripple.born)).collect();
+            let plate = guns
+                .iter()
+                .find(|(drawn, _)| drawn.mech == index && look.shown == Style::Art)
+                .and_then(|(_, body)| body.bulwark());
             let worn = 1.0 - mech.guard_left(&sim.world.rig(index).weapons[slot.mount()]).to_num::<f32>();
+            if let Some(plate) = plate {
+                let state = bulwark::State { worn, fresh: mech.weapons[slot.mount()].windup > 0, blows: &ripples };
+                bulwark::draw(&plate, &state, sides.of(index, slot.mount()).hot, now, view, &mut glow);
+                continue;
+            }
             let ahead = vec3(mech_sim::mech::look(mech.aim_yaw, 0));
             let shield = Shield { middle: shown.position + Vec3::Y * 9.0, ahead, open: 1.0, store: worn * 0.6 };
             draw_shield(&shield, &ripples, sides.of(index, slot.mount()).hot, now, view, &mut glow);

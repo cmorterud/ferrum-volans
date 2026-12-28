@@ -36,6 +36,7 @@ pub fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Missile => 1.1,
         Weapon::Plasma => plasma::WAKE,
         Weapon::Rotary | Weapon::Scatter => 0.32,
+        Weapon::Slug => 0.5,
         Weapon::Shell | Weapon::Cluster => 1.0,
         Weapon::Rocket => 0.8,
         Weapon::Mortar => 1.0,
@@ -52,6 +53,7 @@ pub fn trail_life(weapon: Weapon) -> f32 {
         | Weapon::Fan
         | Weapon::Hammer
         | Weapon::Greatsword
+        | Weapon::Downpour
         | Weapon::Sting
         | Weapon::Crescent
         | Weapon::Harpoon
@@ -89,7 +91,7 @@ pub fn lights(weapon: Weapon, colors: &Side, might: f32) -> (Vec3, f32) {
         Weapon::Cannon => (colors.hot, 2.2e7),
         Weapon::Shell | Weapon::Cluster => (POWDER, 2.0e7),
         Weapon::Mortar => (POWDER, 4.0e7),
-        Weapon::Missile | Weapon::Rocket => (POWDER, 5.0e6),
+        Weapon::Missile | Weapon::Rocket | Weapon::Slug => (POWDER, 5.0e6),
         Weapon::Spear => (colors.hot, 1.2e7),
         _ => (Vec3::ONE, 0.0),
     };
@@ -147,6 +149,26 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
             let core = (paint(WHITE_HOT, 0.2), paint(WHITE_HOT, 1.0));
             glow.stripe(tail(13.0 * big), at + way * 1.5 * big, (0.12, thin), (0.2, 0.85), view, core);
             glow.spot(at, 2.5 * big, view, paint(POWDER, 0.9));
+        }
+        // Long and thin, and gone before anybody can count them.
+        Weapon::Slug => {
+            glow.stripe(
+                tail(34.0),
+                at + way * 2.5,
+                (0.3, (1.5 * seen).max(1.1)),
+                (0.1, 0.85),
+                view,
+                (paint(colors.hot, 0.2), paint(colors.hot, 1.1)),
+            );
+            glow.stripe(
+                tail(15.0),
+                at + way * 2.5,
+                (0.2, seen.max(0.5)),
+                (0.2, 0.9),
+                view,
+                (paint(WHITE_HOT, 0.3), paint(WHITE_HOT, 1.4)),
+            );
+            glow.spot(at, 3.4, view, paint(colors.hot, 0.6));
         }
         // Heavy enough to push the air out of its way: that stands round it in a cone.
         Weapon::Shell | Weapon::Cluster => {
@@ -212,6 +234,7 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
         | Weapon::Fan
         | Weapon::Hammer
         | Weapon::Greatsword
+        | Weapon::Downpour
         | Weapon::Sting
         | Weapon::Lure
         | Weapon::Bare
@@ -270,6 +293,7 @@ fn cloud(trail: &Trail, colors: &Side, age: f32, rough: f32) -> (f32, Paint) {
         Weapon::Rocket => (0.7 + 2.3 * age.sqrt() * (1.0 + 0.28 * rough), lit(20.0).extend(0.44 * left.powf(1.4))),
         Weapon::Plasma => ((0.8 + 1.8 * left) * might.sqrt(), (colors.plasma * 0.45).extend(1.0) * left * left),
         // The slug is gone in a moment, but the line that it tore stays for one.
+        Weapon::Slug => (0.3 + 0.9 * age, lit(11.0).extend(0.26 * left * left)),
         Weapon::Rotary | Weapon::Scatter => (0.22 + 0.75 * age, lit(9.0).extend(0.17 * left * left)),
         Weapon::Shell | Weapon::Cluster => {
             ((0.9 + 2.9 * age.sqrt()) * (1.0 + 0.25 * rough * age.sqrt()), lit(14.0).extend(0.5 * left.powf(1.3)))
@@ -287,6 +311,7 @@ fn cloud(trail: &Trail, colors: &Side, age: f32, rough: f32) -> (f32, Paint) {
         | Weapon::Fan
         | Weapon::Hammer
         | Weapon::Greatsword
+        | Weapon::Downpour
         | Weapon::Sting
         | Weapon::Crescent
         | Weapon::Harpoon
@@ -321,7 +346,14 @@ pub fn draw_trail(trail: &Trail, colors: &Side, now: f32, view: &Transform, glow
     }
     let smokes = matches!(
         trail.weapon,
-        Weapon::Missile | Weapon::Shell | Weapon::Cluster | Weapon::Rocket | Weapon::Mortar | Weapon::Rotary | Weapon::Scatter
+        Weapon::Missile
+            | Weapon::Shell
+            | Weapon::Cluster
+            | Weapon::Rocket
+            | Weapon::Mortar
+            | Weapon::Rotary
+            | Weapon::Scatter
+            | Weapon::Slug
     );
     if smokes { &mut *smoke } else { &mut *glow }.ribbon(&line, view);
     if matches!(trail.weapon, Weapon::Shell | Weapon::Cluster) {

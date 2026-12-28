@@ -23,6 +23,11 @@ use mech_art::{
 
 use crate::paints::Look;
 
+/// One of the mechs that nobody puts together, in the paint of its design.
+fn ready_made(livery: Livery, kit: Kit) -> Look {
+    Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() }
+}
+
 pub fn look(name: &str) -> Option<Look> {
     match name.split('-').next()? {
         "ammonite" => {
@@ -222,6 +227,46 @@ pub fn look(name: &str) -> Option<Look> {
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
+        "cloudburst" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.402, 0.337, 0.222),
+                accent: Vec3::new(0.0648, 0.0497, 0.0382),
+                bone: Vec3::new(0.604, 0.539, 0.423),
+                sensor: Vec3::new(7.0, 3.0, 0.35),
+                wear: 0.5,
+                ..LIONFISH
+            },
+            Kit {
+                head: "cloudburst_head",
+                torso: "cloudburst_torso",
+                arms: "cloudburst_arms",
+                legs: "cloudburst_legs",
+                engines: "cloudburst_engines",
+                right_hand: "cloudburst_gun",
+                left_hand: "cloudburst_gun",
+                shoulders: "bare",
+            },
+        )),
+        "skipjack" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.133, 0.168, 0.205),
+                accent: Vec3::new(0.266, 0.238, 0.037),
+                bone: Vec3::new(0.624, 0.591, 0.497),
+                sensor: Vec3::new(4.6, 6.4, 0.7),
+                wear: 0.4,
+                ..LIONFISH
+            },
+            Kit {
+                head: "skipjack_head",
+                torso: "skipjack_torso",
+                arms: "skipjack_arms",
+                legs: "skipjack_legs",
+                engines: "skipjack_engines",
+                right_hand: "skipjack_gun",
+                left_hand: "skipjack_gun",
+                shoulders: "bare",
+            },
+        )),
         "moving" => {
             let kit = Kit {
                 head: "lookout",
@@ -241,7 +286,7 @@ pub fn look(name: &str) -> Option<Look> {
 pub fn pose(name: &str, m: &mut Mech) {
     let drive = &mut m.drive;
     (drive.aim, drive.open, drive.wound) = match name.split_once('-') {
-        Some((_, "carried")) => (0.0, 0.0, 0.0),
+        Some((_, "carried" | "grip-carried")) => (0.0, 0.0, 0.0),
         Some((_, "half")) => (1.0, 0.12, 0.5),
         _ => (1.0, 1.0, 1.0),
     };
@@ -253,6 +298,11 @@ pub fn pose(name: &str, m: &mut Mech) {
         Some((_, "struck")) => (0.0, 0.6, 1.0),
         _ => (0.0, 0.0, 0.0),
     };
+    if name.starts_with("seawall") && !name.ends_with("-carried") {
+        // Only the arm with the gun is up. The other one has the shield.
+        let far = m.at + Vec3::new(0.0, 9.0, -200.0);
+        (m.drive.aims.hands, m.drive.aims.raised) = ([Some(far); 2], [1.0, 0.0]);
+    }
     if name.starts_with("man_o_war") {
         m.drive.aim = if name.ends_with("-throw") { 1.0 } else { 0.0 };
         m.drive.storm = if name.contains("-storm") { 1.0 } else { 0.0 };
@@ -305,6 +355,32 @@ pub fn pose(name: &str, m: &mut Mech) {
             (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
         }
     }
+    if let Some(does) = name.strip_prefix("cloudburst").or(name.strip_prefix("skipjack")) {
+        let is = |what: &str| does.contains(what);
+        m.drive = Drive { aim: 1.0, seared: 0.8, heat: 0.3, ..default() };
+        if is("-carried") {
+            m.drive = Drive::default();
+        }
+        if is("-spent") {
+            m.drive.spent = 1.0;
+        }
+        if is("-kneels") {
+            m.drive.land = 1.0;
+        }
+        if is("-charge") {
+            m.drive.charge = 0.9;
+        }
+        if is("-skate") {
+            (m.drive.skate, m.drive.thrust, m.going) = (1.0, 1.0, Vec3::NEG_Z * 70.0);
+        }
+        if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            m.drive = Drive { launch: 1.0, thrust: 1.3, heat: 0.7, petals: 1.0, ..default() };
+        }
+    }
+    if name.contains("-guard") {
+        (m.drive.aim, m.drive.guard) = (0.0, 1.0);
+    }
     if name.starts_with("moving") {
         let (rests, launches, dashes) = (name.contains("-rest"), name.contains("-launch"), name.contains("-dash"));
         m.drive = if rests {
@@ -322,7 +398,7 @@ pub fn pose(name: &str, m: &mut Mech) {
         };
     }
     let swing = match name.split_once('-') {
-        Some((_, "blade")) => Some(Swing::Low),
+        Some((_, "blade" | "blade-left" | "blade-behind")) => Some(Swing::Low),
         Some((_, "lunge")) => Some(Swing::Lunge),
         Some((_, "cut")) => Some(Swing::Through(0.55)),
         _ => None,
@@ -338,10 +414,14 @@ pub fn view(name: &str, at: Vec3) -> (Vec3, Vec3, f32) {
         "behind" | "half" | "storm-behind" => (Vec3::new(9.0, 14.0, 31.0), Vec3::new(0.5, 10.5, 0.0)),
         "drawn" | "leap" | "struck" => (Vec3::new(30.0, 11.0, -22.0), Vec3::new(0.0, 10.0, -3.0)),
         "left" => (Vec3::new(-31.0, 13.0, -14.0), Vec3::new(0.0, 10.5, -3.0)),
+        // The hand that holds the gun, up close, from both sides.
+        "grip" => (Vec3::new(16.0, 9.0, -15.0), Vec3::new(4.6, 9.6, -5.0)),
+        "grip-inside" => (Vec3::new(-7.0, 7.5, -15.0), Vec3::new(4.6, 9.6, -4.5)),
+        "grip-carried" => (Vec3::new(16.0, 8.0, -14.0), Vec3::new(4.8, 8.5, -2.5)),
         "above" => (Vec3::new(10.0, 36.0, -12.0), Vec3::new(0.5, 11.0, -2.0)),
         side if side.ends_with("behind") => (Vec3::new(13.0, 13.0, 34.0), Vec3::new(0.5, 10.5, 0.0)),
         side if side.ends_with("left") => (Vec3::new(-36.0, 11.0, -3.0), Vec3::new(0.0, 10.0, 0.0)),
-        "carried" => (Vec3::new(-13.0, 7.0, -34.0), Vec3::new(0.5, 10.8, 0.0)),
+        "carried" | "front" => (Vec3::new(-13.0, 7.0, -34.0), Vec3::new(0.5, 10.8, 0.0)),
         _ => (Vec3::new(22.0, 10.0, -33.0), Vec3::new(0.5, 11.0, -3.0)),
     };
     // Its legs reach further than those of others.

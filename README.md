@@ -783,8 +783,8 @@ as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
 | `seawall` | A beam cannon with a short charge | A shield | average |
 | `groundswell` | A great cannon with a long charge | | 85% |
 | `carapace` | A short, wide beam gun | A shield that stops everything, and it shoots from behind it | 85% |
-| `skipjack` | A quick gun | A small shield | 125% |
-| `cloudburst` | Gatling guns | A barrage of missiles | average |
+| `skipjack` | A rifle that fires once a click, six rounds to a magazine | A small shield | 125% |
+| `cloudburst` | A gatling gun on each arm, both at once | A barrage of missiles | average |
 | `crosscurrent` | One beam cannon | The other one | average |
 | `marlin` | A long beam cannon | | average |
 
@@ -792,6 +792,9 @@ as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
 Once it has taken 900 it breaks and is gone for five seconds. While it is down it mends. Your gun waits while it is up. **Raise it in the
 last fifth of a second before something hits, and it stops all of that for nothing.** Tapping it all the time doesn't work: it has to
 be down for a moment before that counts again. The numbers are in the group `guard`, and the bar over the weapon shows what is left.
+
+**Skipjack's rifle** remembers a click that comes while the bolt is still back, and fires it as soon as it can. Holding the button does
+nothing more. The magazine changes by itself when it is empty. Its shield takes a third of what Seawall's does.
 
 `cargo test --release -p mech-sim --test guard lineup_table -- --ignored --nocapture` has bots fight with all of them.
 

@@ -851,6 +851,9 @@ as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
 | `crosscurrent` | The beam cannon in the right hand | The one in the left. Both together join into one great blast, and then both are empty for 2.5 seconds | average |
 | `marlin` | A long rifle: a thin beam through everybody on its line | Holds it steady: the next shot goes farther and hits far harder | average |
 
+A bigger tank is built into the torso of each, as nothing can be fitted to them: a third more energy than the default mech, as in a
+`spare_tank`, and half as much again for `cloudburst` and `skipjack`, whose dashes cost less too.
+
 **A shield** is up for as long as you hold it, and only covers your front. It takes most of each hit on itself, and 30% gets through.
 Once it has taken 900 it breaks and is gone for five seconds. While it is down it mends. Your gun waits while it is up. **Raise it in the
 last fifth of a second before something hits, and it stops all of that for nothing.** Tapping it all the time doesn't work: it has to

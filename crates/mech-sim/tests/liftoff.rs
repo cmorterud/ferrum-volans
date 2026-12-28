@@ -212,7 +212,7 @@ fn every_ready_made_mech_can_win_on_normal() {
             scope.spawn(move || {
                 let runs = (1..=8).map(|seed| play_at(Level::Normal, seed, mech));
                 let won = runs.filter(|run| outcome(&run.world) == Some(Outcome::Won)).count();
-                assert!(won >= 3, "{name} wins {won} of 8");
+                assert!(won >= 5, "{name} wins {won} of 8");
             });
         }
     });

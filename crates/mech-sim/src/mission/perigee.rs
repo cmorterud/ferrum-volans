@@ -9,6 +9,7 @@ use crate::arena::Place;
 use crate::fixtures::FixtureKind;
 use crate::math::fp_int;
 use crate::places::gravamen;
+use crate::troops::TroopKind::{Garfish, Grouper};
 
 pub(super) const PLAN: Plan = Plan {
     name: "perigee",
@@ -17,6 +18,8 @@ pub(super) const PLAN: Plan = Plan {
     line: gravamen::BOW,
     start: (gravamen::START, 0),
     light: 8,
+    // A squad of quick ones, and the slow ones with the great guns.
+    foes: &[Garfish, Garfish, Garfish, Garfish, Garfish, Grouper, Grouper, Grouper],
     rival: (gravamen::RIVAL, 0x8000),
     ace: Ace::Volans,
     fixtures: gravamen::fixtures,
@@ -25,6 +28,7 @@ pub(super) const PLAN: Plan = Plan {
     too_late: |world| world.mission.as_ref().and_then(|mission| mission.fall).is_some_and(|fall| fall.left == 0),
     goes_on: |world, _| {
         world.clear_the_ship();
+        world.clear_the_cannon();
         world.turn_round();
     },
     ..USUAL
@@ -45,7 +49,6 @@ const GOALS: &[Goal] = &[
         order: "BREAK ITS TWO ENGINES",
         falls: Some((90, |tuning| tuning.fall_time)),
         gap: Some(130),
-        lands: true,
         ..PLAIN
     },
     Goal {

@@ -389,6 +389,10 @@ pub(crate) const HEART: Vec3Fp = Vec3Fp::ints(0, LEVEL - 110, FACE + 800);
 /// Where the great cannon waits: far in front of the head, and off to a side of it. From there the shaft can't be seen into
 /// yet.
 pub(crate) const CANNON: Vec3Fp = Vec3Fp::ints(1_250, LEVEL + 280, FACE - 2_500);
+/// Where the other side's light mechs come to: over the engines' mouths and in between their fires, and later on the last of
+/// the way to the cannon.
+pub(crate) const BETWEEN_THE_FIRES: Vec3Fp = Vec3Fp::ints(0, LEVEL + 130, 5_800);
+pub(crate) const BEFORE_THE_CANNON: Vec3Fp = Vec3Fp::ints(1_250, LEVEL + 280, FACE - 2_260);
 /// How far to each side of the middle the head reaches at its widest, and how far ahead it goes with its tusks.
 pub(crate) const HEAD: (i32, i32) = (1_700, FACE - 1_560);
 

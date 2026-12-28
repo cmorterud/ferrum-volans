@@ -475,6 +475,7 @@ impl World {
         let beats = |goal: &Goal| matches!(goal.objective, Objective::Beat(_));
         let beaten = so_far.iter().any(beats) && !mission.kind.goals()[so_far.len() - 1..].iter().any(beats);
         let (lands, rival) = (lands && whole, rival && whole && !beaten);
+        let lands = self.light_ones_are_called().unwrap_or(lands);
         if !rival && let Some(mech) = self.mechs.get_mut(1) {
             mech.down_ticks = AWAY;
         }

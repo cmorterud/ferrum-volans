@@ -3,7 +3,7 @@
 
 use mech_sim::{
     Ace, Bot, Breath, Buttons, EventKind, FixtureKind, Fp, GreatShot, Input, Loadout, MissionKind, Outcome, Pilot, PropKind,
-    Slot, Tuning, Vec3Fp, World, fp_int,
+    Slot, TroopKind, Tuning, Vec3Fp, World, fp_int,
     math::{angle_of, yaw_of},
 };
 
@@ -349,6 +349,74 @@ fn the_rival_at_the_bow_leaves_at_half_of_their_armor() {
     assert_eq!(goal(&world), CANNON);
     assert!(world.is_leaving(1) && world.rival(1).unwrap().beaten == 0, "they are seen to go, and nobody has beaten them");
     wait(&mut world, 60 * 20, Input::default(), |world| assert!(!world.mechs[1].alive(), "they don't come back"));
+}
+
+/// How many light mechs of a side are there.
+fn light_ones(world: &World, side: u8) -> usize {
+    world.battle.as_ref().unwrap().troops.iter().filter(|troop| troop.side == side && troop.alive()).count()
+}
+
+/// They are on their way before the player is there, and a few are quick and the others heavy.
+#[test]
+fn the_light_ones_come_to_the_engines_while_the_player_does() {
+    let mut world = perigee();
+    let mut pilot = Pilot::new(3);
+    let (mut came, mut nearest) = (None, i32::MAX);
+    while goal(&world) == 0 {
+        let input = pilot.think(&world);
+        world.step(&[input, Input::default()]);
+        if came.is_none() && light_ones(&world, 1) > 0 {
+            came = Some(world.tick);
+            let foes = &world.battle.as_ref().unwrap().troops[8..];
+            let gaps = foes.iter().filter(|troop| troop.alive()).map(|troop| troop.position - world.mechs[0].position);
+            nearest = gaps.map(|gap| gap.length().to_num()).min().unwrap();
+        }
+    }
+    assert!(came.is_some_and(|came| world.tick - came > 200) && nearest > 2_000, "{came:?} of {}, {nearest} m off", world.tick);
+    assert_eq!((light_ones(&world, 0), light_ones(&world, 1)), (8, 8));
+    let count = |kind| world.battle.as_ref().unwrap().troops[8..].iter().filter(|troop| troop.kind == kind).count();
+    assert_eq!((count(TroopKind::Garfish), count(TroopKind::Grouper)), (5, 3));
+}
+
+/// Once, and only once the player is past the head. Whoever takes the cannon is rid of them.
+#[test]
+fn the_light_ones_come_for_the_cannon_once_and_it_is_the_end_of_them() {
+    let mut world = alone();
+    world.mission.as_mut().unwrap().fall.as_mut().unwrap().left = 60 * 90;
+    assert_eq!((light_ones(&world, 0), light_ones(&world, 1)), (0, 0), "it is quiet on the way there");
+    let cannon = world.great_cannon().unwrap();
+    // On the way to it, and out of its reach.
+    let near = cannon + Vec3Fp::ints(0, 0, 1_400);
+    hang(&mut world, near, 300, Input::default());
+    assert_eq!((light_ones(&world, 0), light_ones(&world, 1)), (0, 8));
+    let first = world.mechs.len() + 8;
+    world.battle.as_mut().unwrap().troops[8].armor = Fp::ZERO;
+    world.battle.as_mut().unwrap().troops[8].down_ticks = 200;
+    hang(&mut world, near, 60 * 12, Input::default());
+    assert!(light_ones(&world, 1) == 7 && !world.unit(first).alive, "nobody comes a second time");
+    hang(&mut world, cannon, 1, Input::default());
+    assert!(world.has_great_shot() && light_ones(&world, 1) == 0);
+    hang(&mut world, IN_FRONT, 60 * 12, Input::default());
+    assert_eq!(light_ones(&world, 1), 0);
+}
+
+/// A gun that has to be wound up, and one that only does anything from close by, each with nothing beside it. Neither gets
+/// the pilot stuck. Nobody shoots back, as that is not what this is about.
+#[test]
+fn slow_guns_and_short_ones_break_the_engines_too() {
+    let harmless = Tuning { gar_damage: Fp::ZERO, group_damage: Fp::ZERO, ..Tuning::default() };
+    for gun in ["volute", "thresher"] {
+        for seed in 1..=6 {
+            let mech = made_of(&[(Slot::RightHand, gun), (Slot::LeftHand, "floodgate"), (Slot::Shoulders, "falselight")]);
+            let mut world = World::for_mission(MissionKind::Perigee, harmless, mech, Loadout::default());
+            let mut pilot = Pilot::new(seed);
+            while goal(&world) <= ENGINES {
+                let input = pilot.think(&world);
+                world.step(&[input, Input::default()]);
+                assert!(world.tick < 60 * 60 && world.mechs[0].alive(), "{gun}, seed {seed}: still there");
+            }
+        }
+    }
 }
 
 /// The player in front of the falling head, with the great cannon. It hangs where it is put.

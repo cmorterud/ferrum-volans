@@ -6,9 +6,10 @@ use super::{Goal, Objective, PLAIN, Plan, USUAL};
 use crate::aces::Ace;
 use crate::arena::Place;
 use crate::fixtures::FixtureKind;
-use crate::launch::{self, Launch, Step};
+use crate::launch::{self, FOES, Launch, Step};
 use crate::math::fp_int;
 use crate::places::spaceport;
+use crate::troops::TroopKind::{self, Drummer, Lancer, Skate};
 use crate::world::World;
 
 pub(super) const PLAN: Plan = Plan {
@@ -16,7 +17,8 @@ pub(super) const PLAN: Plan = Plan {
     place: Place::Spaceport,
     goals: GOALS,
     start: (spaceport::START, 0),
-    light: 15,
+    light: FOES,
+    foes: &OVER_THE_DESERT,
     rival: (spaceport::RIVAL, 0x8000),
     ace: Ace::Merrin,
     fixtures: spaceport::fixtures,
@@ -28,6 +30,15 @@ pub(super) const PLAN: Plan = Plan {
     },
     ..USUAL
 };
+
+/// Who comes for the rocket. The first five go for it while it stands, the next five for whoever defends it, and the
+/// last five for the rocket all the way.
+#[rustfmt::skip]
+const OVER_THE_DESERT: [TroopKind; FOES] = [
+    Lancer, Drummer, Lancer, Drummer, Lancer,
+    Lancer, Drummer, Skate, Lancer, Skate,
+    Skate, Lancer, Skate, Lancer, Skate,
+];
 
 const GOALS: &[Goal] = &[
     Goal {
@@ -90,4 +101,7 @@ fn set_up_the_rocket(world: &mut World) {
     cells.for_each(|cell| cell.armor = cell.armor.min(fp_int(1_000)));
     mission.launch = Some(launch);
     world.set_ship(true);
+    // Those that fly aren't there yet. They come over the others' heads.
+    let fly = (0..FOES).filter(|place| OVER_THE_DESERT[*place].flies());
+    fly.zip(0..).for_each(|(place, after)| world.calls_up(FOES + place, 90 + after * 12));
 }

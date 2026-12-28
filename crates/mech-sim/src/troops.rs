@@ -524,7 +524,7 @@ impl Battle {
         if troop.down_ticks > 0 {
             return;
         }
-        let (start, yaw) = world.comes_from(usize::from(troop.side));
+        let (start, yaw) = world.comes_from(usize::from(troop.side), troop.kind.flies());
         // Everybody over a place of their own, further back than where they first stood.
         let each = self.troops.len() / 2;
         let place = index % each.max(1);

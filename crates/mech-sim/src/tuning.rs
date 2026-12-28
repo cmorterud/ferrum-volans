@@ -995,7 +995,7 @@ tuning! {
         ram_armor = "2000", "10" ..= "20000" by "50" "armor", "RAMS: what one takes";
     }
     launch {
-        rocket_armor = "9000", "100" ..= "30000" by "500" "armor", "THE ROCKET: what its hull takes. From the next restart";
+        rocket_armor = "10000", "100" ..= "30000" by "500" "armor", "THE ROCKET: what its hull takes. From the next restart";
         rocket_repair = "1000", "0" ..= "20000" by "100" "armor", "THE ROCKET: what it gets back for each goal reached";
         rocket_share = "60", "0" ..= "500" by "5" "%", "THE ROCKET: how much of a light mech's damage gets through its hull";
         siege_time = "18", "5" ..= "120" by "1" "s", "THE PAD: how long the siege guns have before the next attack";
@@ -1013,10 +1013,10 @@ tuning! {
         charge_weak = "300", "100" ..= "1000" by "25" "% of the usual", "SIEGE GUNS, RAIDERS, GUNSHIPS: damage to one that is about to shoot";
         raider_armor = "420", "10" ..= "20000" by "20" "armor", "RAIDERS: what one takes";
         raider_bite = "650", "0" ..= "20000" by "50" "armor", "RAIDERS: what one beam takes off the rocket";
-        spotter_armor = "600", "10" ..= "20000" by "50" "armor", "BEAM FROM SPACE: what the one takes that shows it the way";
+        spotter_armor = "440", "10" ..= "20000" by "10" "armor", "BEAM FROM SPACE: what the one takes that shows it the way";
         torch_bite = "3000", "0" ..= "20000" by "100" "armor", "BEAM FROM SPACE: what it takes off the rocket if it gets there";
         torch_damage = "900", "0" ..= "10000" by "50" "armor per s", "BEAM FROM SPACE: damage to a mech in it";
-        gunship_armor = "850", "10" ..= "20000" by "50" "armor", "GUNSHIPS: what one takes";
+        gunship_armor = "740", "10" ..= "20000" by "10" "armor", "GUNSHIPS: what one takes";
         gunship_damage = "210", "0" ..= "5000" by "10" "armor", "GUNSHIPS: damage of their sweeping beam";
         gunship_bite = "120", "0" ..= "20000" by "10" "armor", "GUNSHIPS: what one beam takes off the rocket";
         backwash_damage = "150", "0" ..= "5000" by "10" "armor", "EXHAUST: what falling off the rocket costs. It throws you back up";

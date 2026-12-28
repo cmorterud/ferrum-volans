@@ -22,20 +22,20 @@ The first build takes several minutes, because it builds the engine too.
 It opens with a menu, worked with the mouse, the keys or a gamepad:
 
 - **First flight** [teaches the moves](#first-flight) one at a time, in about three minutes. It is at the top until you have been
-  in a fight, and further down after that.
-- **Deploy** picks the place, and who is there: one enemy, a [battle](#battles), a target to
-  [practice](#practice-range) on, or nobody. With nobody it is **free roam**: your mech has the
-  place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also who it
-  is, the bot or an [ace](#rival-aces), [how well they play](#easy-normal-and-hard), and whether it is a duel of
-  [nothing but blades](#nothing-but-blades).
-- **Campaign** has the [missions](#missions), one mech against a place and all that defends it, and the [hunts](#hunts).
-  A row that has more in it than fits moves along with the arrows, the wheel, a sideways swipe on a trackpad, or the mouse at
+  in a fight. After that it is under **Free play**, with the options of the practice range.
+- **Campaign** has the [missions](#missions), one mech against a place and all that defends it, and the [hunts](#hunts). It opens
+  on the next one, and Enter launches it. A row that has more in it than fits moves along with the arrows, the wheel, a sideways swipe on a trackpad, or the mouse at
   the left or right side of the screen, faster the nearer it is to the edge.
-- **Hangar** is where the mechs are [built](#build-a-mech).
+- **Free play** opens on **Launch**, with everything as you had it the last time, so two presses lead into a fight. Below that is
+  one line each for the place, the kind of fight and your [mech](#build-a-mech). Left and right change a line, and Enter on the
+  place shows pictures of all of them. The fight is a duel, a [battle](#battles), a target to [practice](#practice-range) on, or **free
+  roam**: your mech has the place to itself, takes no damage, and no fight begins or ends.
+- **More options**, the last line there, has what is left for that kind of fight. For a duel that is who the enemy is, the bot or an
+  [ace](#rival-aces), [how well they play](#easy-normal-and-hard), and whether it is a duel of [nothing but blades](#nothing-but-blades).
 - **Settings** has the volume, the controls and the picture, and a page to [pick your own keys](#your-own-keys).
 
-Esc in the middle of a fight stops it, with a way to start over, to the hangar and back to the menu. The settings, the
-place, the rival and the level picked last are kept in `garage/settings.toml`.
+Esc in the middle of a fight stops it, with a way to start over, to another mech and back to the menu. The settings, the
+place, the mech, the rival and the level picked last are kept in `garage/settings.toml`.
 
 | | Keyboard and mouse | Gamepad |
 | --- | --- | --- |
@@ -287,7 +287,7 @@ of the F2 panel.
 
 ### Nothing but blades
 
-`Blades only`, at the end of the last line on the Deploy page of a duel, or `--blades-only`: both of you have the firebrand out from the
+`Weapons`, under **More options** of a duel in **Free play**, or `--blades-only`: both of you have the firebrand out from the
 start. It never burns out and is never put away, and nothing else does anything, neither guns and missiles nor shields and cores. It
 works in every arena and against every ace, and whoever comes back comes back with it. The view follows your rival until you turn that
 off. What the two buttons do is what `Blade strikes` in the settings says, and this is a good place to try `Lunge and parry`.
@@ -419,8 +419,8 @@ numbers are in the section `joust` of the [tuning panel](#tune-it). Scripted run
 
 ### Practice range
 
-**Practice** under Deploy, in any arena, or `cargo run --release -- --practice moves --arena colony`. The other mech never attacks:
-it flies about and dodges, or stands still, which the row under the fights and the pause both change (`--practice stands`). Destroy
+**Practice** as the fight in **Free play**, in any arena, or `cargo run --release -- --practice moves --arena colony`. The other mech never attacks:
+it flies about and dodges, or stands still, which **More options** and the pause both change (`--practice stands`). Destroy
 it and it comes back.
 
 - Your nerve is full again a second after you spent it, and your core two seconds after it is done. The armor that `molt` throws off
@@ -433,7 +433,7 @@ The two times are in the section `practice` of the tuning panel.
 
 ### First flight
 
-**First flight** in the menu, or `cargo run --release -- --first-flight`. You come down over the colony in the mech that you picked,
+**First flight** at the top of the menu, or later under **More options** of the practice range, or `cargo run --release -- --first-flight`. You come down over the colony in the mech that you picked,
 and learn the moves by doing them, one at a time: move, dash, climb, afterburner, lock and fire, the firebrand,
 [Commit](#commit), and then a target that dodges, to destroy any way you like. It is a [practice range](#practice-range), so
 nothing there attacks you.
@@ -589,7 +589,7 @@ are bright blue, your friends' a paler teal, and the enemy's red.
   that works shows at once. Your own shots and your friends' look the same as always.
 - **An arrow round the middle** points to a heavy shot from somebody you can't see: amber and beating while they wind up, red once
   it is on its way.
-- **Easy, normal and hard** are on the Deploy page and in the pause, or `--level easy`. They set how well the bots of both sides
+- **Easy, normal and hard** are under **More options** in **Free play** and in the pause, or `--level easy`. They set how well the bots of both sides
   play, and how many of the enemies turn to you. Every other friend plays one level better.
 
 `--battle-of 4x30` sets how many full and how many light mechs each side has.
@@ -611,7 +611,7 @@ come in tens, so each has a warning to heed and a way to be beaten that is quick
 In a battle the other side is a **mixed army** of them: seven Lancers, two Drummers, three Stokers and three Skates for every fifteen, and in
 the Drift four Garfish for every Grouper. None of them has rockets, so on the ground their side can lose 230 and not 200, and in
 the Drift, where they are the better shots, 180. With that a battle takes about as long and ends as close as one against
-**lances and rockets**, which are what your own side has, and which the Deploy page still offers. `--enemies mixed` and
+**lances and rockets**, which are what your own side has, and which **More options** still offers. `--enemies mixed` and
 `--enemies rockets` pick one from the command line, and scripted runs have rockets unless they are told otherwise.
 
 `--enemies` also takes the kinds one by one, and puts them on the other side in turn:
@@ -745,8 +745,8 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
 
 The campaign has its own mechs: the [ready-made ones](#the-ready-made-mechs) that have a model. You begin with `seawall`, and the first
 win of a mission can open another. The page of the mission says which one, and the page after the win says so again. Pick one with
-**Your mech** beside Launch, or with Tab. What you built in the hangar is the last on that list, and always there. Free play has
-all of them from the start, and so does a mission started with `--mission`.
+**Mech** beside Launch, or with Tab. What you built in the hangar is on that list too, and always there. Free play has the same list
+with all of them open from the start, and remembers its own pick, and so does a mission started with `--mission`.
 
 ### Hunts
 
@@ -827,7 +827,8 @@ In the drift every mech floats, and flying costs no energy. Up on the screen is 
 
 A mech is a part or weapon in each of eight slots, and room for two small fittings and a core. Heavier ones speed up, turn and stop slower, and hits shove them less.
 
-Pick Hangar in the menu or in a pause, or press Tab there, or Y on a gamepad. It opens on the finished mechs, each with a word on
+Pick **Hangar** at the end of the list of mechs, which Tab opens from the menu, or Y on a gamepad: a second Tab goes on to the
+hangar. Whatever you change there is what you fly from then on, and a pause leads straight back to it. It opens on the finished mechs, each with a word on
 what it is like. Take one as it is, or as a start. What the mech has is on the left, and what could go there is on the right, each
 with its kind and one line about it. Point at a choice to try it. Five bars show what it makes of the whole mech: armor, speed, dash,
 energy and firepower. Under the list are the few things you would notice in a fight, better (green) and worse (red). F, or Y on a

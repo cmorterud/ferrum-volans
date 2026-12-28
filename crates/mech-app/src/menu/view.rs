@@ -354,7 +354,7 @@ fn look(
     mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
 ) {
     let seconds = time.delta_secs().min(0.1);
-    let up = matches!(menu.page(), Some(Page::Deploy | Page::Mission));
+    let up = matches!(menu.page(), Some(Page::FreePlay | Page::Places | Page::Options | Page::Mission));
     if up && !menu.is_live() {
         // Behind the picture nobody sees it move.
         *flight = Flight { share: 1.0, adrift: 0.0 };

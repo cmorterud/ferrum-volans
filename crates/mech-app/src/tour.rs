@@ -45,7 +45,7 @@ enum Step {
     Shot(&'static str),
     /// Saves the picture of the place, without what lies on top.
     Card,
-    /// Saves the screen with the place on it, as `deploy-NAME.png`, as `fight-NAME.png` in a fight, or as
+    /// Saves the screen with the place on it, as `free-play-NAME.png`, as `fight-NAME.png` in a fight, or as
     /// `campaign-NAME.png` where NAME is the mission.
     Page,
     /// Goes to this fight, and waits until it has begun.
@@ -66,9 +66,8 @@ use KeyCode::{
 };
 use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Told, Win, Wreck};
 
-/// At the side of the screen, and next to the rivals there.
+/// At the side of the screen.
 const RIGHT: Vec2 = Vec2::new(0.985, 0.5);
-const LOW_RIGHT: Vec2 = Vec2::new(0.985, 0.85);
 
 fn steps() -> Vec<Step> {
     let mut steps = vec![Rest(0.3), Shot("starting-up"), Ready, Rest(2.4), Shot("title")];
@@ -83,40 +82,29 @@ fn steps() -> Vec<Step> {
     }
     steps.push(Press(Escape));
     steps.extend([Rest(0.6), Ready]);
-    steps.extend(settings(3));
-    steps.extend((0..2).flat_map(|_| [Press(ArrowUp), Rest(0.3)]).chain([Press(Enter)]));
-    steps.extend([Rest(2.2), Shot("deploy")]);
+    steps.extend(settings(2));
+    steps.extend([Press(ArrowUp), Rest(0.3), Press(Enter), Rest(2.2), Shot("free-play"), Press(ArrowDown), Rest(0.4)]);
     // All the way round and back to the first: right after a place was picked, the camera is where the picture is from.
     for _ in Place::ALL {
         steps.extend([Press(ArrowRight), Rest(0.6), Ready, Card, Rest(1.0), Page]);
     }
-    steps.extend([
-        Press(ArrowDown),
-        Rest(0.4),
-        // One of the aces, and back to the bot.
-        Press(ArrowDown),
-        Rest(0.4),
-        Mouse(Some(LOW_RIGHT)),
-        Rest(1.0),
-        Shot("aces-moving"),
-        Mouse(None),
-        Press(ArrowRight),
-        Rest(0.4),
-        Shot("ace-chosen"),
-        Press(ArrowLeft),
-        Rest(0.2),
-        Press(ArrowUp),
-        Rest(0.2),
-        Press(ArrowRight),
-        Rest(0.4),
-        Shot("battle-chosen"),
-        Press(ArrowRight),
-        Rest(0.4),
-        Shot("practice-chosen"),
-        Press(ArrowRight),
-        Rest(0.4),
-    ]);
-    steps.extend([Press(Enter), Rest(0.6), Shot("free-roam-chosen")]);
+    steps.extend([Press(Enter), Rest(1.0), Shot("places"), Mouse(Some(RIGHT)), Rest(1.0), Shot("places-moving")]);
+    steps.extend([Mouse(None), Press(Escape), Rest(0.4), Press(ArrowDown), Rest(0.4)]);
+    // What else there is to pick for each kind of fight, and one of the aces.
+    let down = |rows: usize, key: KeyCode| (0..rows).flat_map(move |_| [Press(key), Rest(0.2)]);
+    let options = |names: [&'static str; 2]| {
+        let there = [Rest(0.3), Shot(names[0])].into_iter().chain(down(2, ArrowDown)).chain([Press(Enter), Rest(1.0)]);
+        there.chain([Shot(names[1])])
+    };
+    steps.extend(options(["duel-picked", "duel-options"]));
+    steps.extend([Press(ArrowRight), Rest(0.4), Shot("ace-picked"), Press(ArrowLeft), Rest(0.2)]);
+    for names in [["battle-picked", "battle-options"], ["practice-picked", "practice-options"]] {
+        steps.extend([Press(Escape), Rest(0.4)].into_iter().chain(down(2, ArrowUp)).chain([Press(ArrowRight)]));
+        steps.extend(options(names));
+    }
+    steps.extend([Press(Escape), Rest(0.4)].into_iter().chain(down(2, ArrowUp)).chain([Press(ArrowRight), Rest(0.4)]));
+    steps.extend([Shot("free-roam-picked"), Press(ArrowDown), Rest(0.2), Press(Enter), Rest(2.0), Shot("mechs")]);
+    steps.extend([Press(Escape), Rest(0.4)].into_iter().chain(down(3, ArrowUp)));
     // A short run and a launch, and then the camera leaves the mech and backs away over the rooftops.
     steps.extend([
         Press(Enter),
@@ -132,6 +120,7 @@ fn steps() -> Vec<Step> {
     steps.extend([Free(KeyW), Press(KeyP), Hold(KeyS), Hold(Space), Rest(1.0), Shot("free-camera"), Free(Space), Press(KeyH)]);
     steps.extend([Rest(1.2), Shot("nothing-but-the-picture"), Free(KeyS), Hold(KeyD), Rest(1.2), Free(KeyD), Press(KeyH)]);
     steps.extend([Press(KeyP), Rest(0.4), Press(Escape), Rest(1.0), Shot("pause")]);
+    steps.extend([Press(Tab), Rest(0.6), Ready, Rest(2.0), Shot("mechs-from-the-pause")]);
     steps.extend([Press(Tab), Rest(1.0), Shot("hangar"), Press(Tab), Rest(0.8), Shot("back-from-the-hangar")]);
     steps
 }
@@ -144,7 +133,7 @@ fn campaign() -> Vec<Step> {
         Page,
         Press(ArrowDown),
         Rest(0.3),
-        Press(ArrowLeft),
+        Press(ArrowRight),
         Rest(0.3),
         Press(Enter),
         Rest(2.0),
@@ -175,12 +164,11 @@ fn settings(down: usize) -> Vec<Step> {
 
 /// Every page of the hangar, and a few things changed on the way.
 fn hangar() -> Vec<Step> {
-    let mut steps = vec![Ready, Rest(1.0)];
-    // Past the first flight, the campaign and the fights.
-    steps.extend((0..3).flat_map(|_| [Press(ArrowDown), Rest(0.4)]));
+    // By the page with the mechs.
+    let mut steps = vec![Ready, Rest(1.0), Press(Tab), Rest(1.0), Press(Tab)];
     let down = |rows: usize| (0..rows).flat_map(|_| [Press(ArrowDown), Rest(0.1)]);
     // One of the finished mechs, a part for it, and a weapon out of one group, each also with all the numbers.
-    steps.extend([Press(Enter), Rest(1.0), Shot("hangar")]);
+    steps.extend([Rest(1.0), Shot("hangar")]);
     steps.extend(down(2).chain([Rest(1.4), Shot("hangar-finished"), Press(Enter), Rest(0.2)]));
     steps.extend(down(4).chain([Press(ArrowRight), Rest(0.1)]).chain(down(9)).chain([Rest(1.4), Shot("hangar-legs")]));
     steps.extend([Press(KeyF), Rest(0.2), Shot("hangar-legs-numbers"), Press(KeyF), Press(Escape), Rest(0.2)]);
@@ -286,8 +274,8 @@ pub fn plugin(app: &mut App) {
             }
             None if options.campaign => campaign(),
             None if options.hangar => hangar(),
-            // Past the first flight, the campaign, the fights and the hangar.
-            None if options.settings => [Ready, Rest(1.0)].into_iter().chain(settings(4)).collect(),
+            // Past the first flight, the campaign and free play.
+            None if options.settings => [Ready, Rest(1.0)].into_iter().chain(settings(3)).collect(),
             None => steps(),
         };
         let mut steps = if options.fights { fights(options.flight) } else { steps }.into_iter();
@@ -381,7 +369,7 @@ fn walk(
                 let name = match menu.page() {
                     None => format!("fight-{}.png", sim.place().name()),
                     Some(menu::Page::Mission) => format!("campaign-{}.png", menu.fight.name()),
-                    Some(_) => format!("deploy-{}.png", sim.place().name()),
+                    Some(_) => format!("free-play-{}.png", sim.place().name()),
                 };
                 save(screen(), name);
             }

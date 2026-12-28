@@ -1,11 +1,12 @@
 //! What the settings page shows, and the file it is kept in. Whatever is on that page is kept
 //! however it was changed: there, with a key in the middle of a fight, or in the tuning panel.
 
-use super::Menu;
+use super::{Menu, after};
 use crate::Options;
 use crate::bindings::Bindings;
-use crate::campaign::Campaign;
+use crate::campaign::{self, Campaign};
 use crate::controls::Controls;
+use crate::design::{Design, Designs};
 use crate::editor::Editor;
 use crate::grab;
 use crate::graphics::{Edges, Graphics, Preset, Shadows};
@@ -287,7 +288,7 @@ impl Knobs<'_, '_> {
             let own = ALL.iter().any(|(setting, _)| *setting == Setting::Number(param_name(name)));
             match (name.as_str(), value.as_bool(), number) {
                 // The fight's, read elsewhere.
-                ("arena" | "enemy" | "fight" | "level" | "rival" | "weapons" | "target" | "flown", ..) => {}
+                ("arena" | "enemy" | "fight" | "level" | "rival" | "army" | "weapons" | "target" | "mech" | "flown", ..) => {}
                 ("keys", ..) if value.is_table() => {
                     let (bindings, wrong) = Bindings::from_table(value.as_table().expect("it is one"));
                     *self.bindings = bindings;
@@ -345,12 +346,6 @@ impl Knobs<'_, '_> {
     }
 }
 
-/// The one so many places on, round and round.
-fn after<T: Copy + PartialEq>(all: &[T], now: T, steps: i32) -> T {
-    let at = all.iter().position(|one| *one == now).unwrap_or(0) as i32;
-    all[(at + steps).rem_euclid(all.len() as i32) as usize]
-}
-
 /// The name as the list of settings has it, or nothing it could have.
 fn param_name(name: &str) -> &'static str {
     ViewTuning::PARAMS.iter().find(|param| param.name == name).map_or("", |param| param.name)
@@ -399,6 +394,7 @@ impl Kept {
 pub fn load(
     options: Res<Options>,
     card: Option<Res<RenderAdapterInfo>>,
+    designs: Res<Designs>,
     mut kept: ResMut<Kept>,
     mut knobs: Knobs,
     mut menu: ResMut<Menu>,
@@ -424,6 +420,11 @@ pub fn load(
             menu.army = options.army.or(army).unwrap_or(menu.army);
             // Whoever has never seen the offer sees it once, new or not.
             menu.flown = table.get("flown").and_then(|flown| flown.as_bool()).unwrap_or(false);
+            // One that was named to the program is flown.
+            if options.designs[0].is_none() {
+                let named = table.get("mech").and_then(|name| name.as_str());
+                menu.mech = named.map_or_else(|| first_mech(&designs.chosen[0]), campaign::mech_named);
+            }
             if !options.straight() {
                 let target = table.get("target").and_then(|name| name.as_str()).and_then(Target::named);
                 menu.target = target.unwrap_or(menu.target);
@@ -443,6 +444,14 @@ pub fn load(
     kept.table = all(&knobs, &menu);
 }
 
+/// The mech for whoever has never picked one: the first of the ready-made, or what they had put together before there was a
+/// choice.
+fn first_mech(own: &Design) -> usize {
+    let mechs = campaign::mechs();
+    let same = mechs.iter().position(|mech| mech.design == *own);
+    same.unwrap_or(if *own == Design::default() { 0 } else { mechs.len() })
+}
+
 /// What a duel is fought with, if that is nothing but blades.
 const BLADES: &str = "blades";
 
@@ -455,6 +464,7 @@ fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     table.insert("target".into(), menu.target.name().into());
     table.insert("army".into(), menu.army.name().into());
     table.insert("flown".into(), menu.flown.into());
+    table.insert("mech".into(), campaign::name_of(menu.mech).into());
     table.insert("weapons".into(), if menu.sabers { BLADES } else { "all" }.into());
     if let Some(ace) = menu.rival {
         table.insert("rival".into(), ace.id().into());
@@ -495,6 +505,7 @@ mod tests {
         world.init_resource::<Graphics>();
         world.init_resource::<Bindings>();
         world.init_resource::<Campaign>();
+        world.insert_resource(Designs::named(&[None, None]));
         world.insert_resource(Sim::new(default(), default(), default(), &[default(); 2]));
         world.init_resource::<Options>();
         world.init_resource::<Menu>();
@@ -526,6 +537,7 @@ mod tests {
         first.resource_mut::<Menu>().army = Army::Rockets;
         first.resource_mut::<Menu>().rival = Some(Ace::Odile);
         first.resource_mut::<Menu>().sabers = true;
+        first.resource_mut::<Menu>().mech = 3;
         let kick = crate::bindings::Key::Board(KeyCode::KeyK);
         first.resource_mut::<Bindings>().put(crate::bindings::Act::Blade, 0, kick);
         first.resource_mut::<Controls>().playing = true;
@@ -545,9 +557,16 @@ mod tests {
         let menu = second.resource::<Menu>();
         assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
         assert_eq!((menu.rival, menu.sabers, menu.target, menu.flown), (Some(Ace::Odile), true, Target::Stands, true));
-        assert_eq!(menu.army, Army::Rockets);
+        assert_eq!((menu.army, menu.mech), (Army::Rockets, 3));
         assert_eq!(second.resource::<Bindings>(), first.resource::<Bindings>());
         assert_ne!(*second.resource::<Bindings>(), Bindings::default());
+    }
+
+    #[test]
+    fn whoever_never_picked_a_mech_flies_what_they_built_or_else_the_first() {
+        assert_eq!(first_mech(&Design::read(&Design::default().write()).unwrap()), 0);
+        assert_eq!(first_mech(&Design::find("skipjack").unwrap()), campaign::mech_named("skipjack"));
+        assert_eq!(first_mech(&Design::find("kestrel").unwrap()), campaign::mechs().len());
     }
 
     #[test]

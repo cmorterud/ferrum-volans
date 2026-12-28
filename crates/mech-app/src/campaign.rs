@@ -183,6 +183,16 @@ pub fn mechs() -> &'static [Mech] {
     &MECHS
 }
 
+/// Under which name a file has one of [`mechs`]. The one after the last is what the player built.
+pub fn name_of(at: usize) -> &'static str {
+    mechs().get(at).map_or(OWN, |mech| mech.prize.mech)
+}
+
+/// Where the one with this name stands. What isn't there is the player's own.
+pub fn mech_named(name: &str) -> usize {
+    mechs().iter().position(|mech| mech.prize.mech == name).unwrap_or(mechs().len())
+}
+
 /// The mech that the first win of this opens.
 pub fn opened_by(fight: Fight) -> Option<&'static Mech> {
     mechs().iter().find(|mech| mech.prize.wants() == Some(fight))
@@ -389,17 +399,11 @@ impl Campaign {
     /// Which of them the player flies.
     pub fn flies(&self) -> usize {
         let named = self.kept.get(MECH).and_then(toml::Value::as_str);
-        let at = named.map(|name| mechs().iter().position(|mech| mech.prize.mech == name).unwrap_or(mechs().len()));
-        at.filter(|at| self.may_fly(*at)).unwrap_or(0)
-    }
-
-    /// That one as it is built, or none if it is the player's own.
-    pub fn mech(&self) -> Option<&'static Design> {
-        mechs().get(self.flies()).map(|mech| &mech.design)
+        named.map(mech_named).filter(|at| self.may_fly(*at)).unwrap_or(0)
     }
 
     pub fn fly(&mut self, at: usize) {
-        self.kept.insert(MECH.into(), mechs().get(at).map_or(OWN, |mech| mech.prize.mech).into());
+        self.kept.insert(MECH.into(), name_of(at).into());
         self.save();
     }
 
@@ -600,7 +604,7 @@ mod tests {
         campaign.fly(mechs().len());
         let read = Campaign::kept_in(&folder);
         assert!((0..=mechs().len()).all(|at| read.may_fly(at)));
-        assert_eq!((read.flies(), read.mech().is_none()), (mechs().len(), true));
+        assert_eq!(read.flies(), mechs().len());
         // One that isn't known any more, or never was, is no trouble.
         let mut fresh = Campaign::default();
         fresh.kept.insert(MECH.into(), 3.into());

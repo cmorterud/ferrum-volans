@@ -30,6 +30,9 @@
 #
 # GPU_PROFILE_WHAT=graphics times what the settings offer, from low to best, in the colony and in a battle.
 #
+# GPU_PROFILE_WHAT=battles times main and the branch in turns in what costs the most: a battle, and Freefall with its base full
+# of enemies. For a change that is meant to make them cheaper.
+#
 # GPU_PROFILE_WHAT=background times arenas and missions with and without what goes on far from the fight, in turns: the
 # ones in GPU_PROFILE_ARENAS, or else the speeding starship.
 #
@@ -168,6 +171,20 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
     play branch "$out/$name-pictures" --autotest 12 --every 90 --shots "$out/pictures/$name" ${how[$name]} || true
   done
   shrink_pictures
+  exit
+fi
+if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
+  declare -A how=([battle]="--battle --autotest 60" [freefall]="--mission freefall --autotest 100")
+  for round in 1 2; do
+    for name in battle freefall; do
+      for build in "${builds[@]}"; do
+        echo "Round $round: $name, $build"
+        # shellcheck disable=SC2086 # These are several options.
+        play "$build" "$out/arena-$name-$build-$round" --no-vsync ${how[$name]} || echo "::warning::The run ended with a failure."
+      done
+    done
+  done
+  python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
   exit
 fi
 if [[ "${GPU_PROFILE_WHAT:-arenas}" == missions ]]; then

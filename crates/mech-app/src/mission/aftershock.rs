@@ -18,11 +18,12 @@ pub(super) const SHOW: Show = Show {
         let (said, soon) = ostinato::says(&now.sim.world);
         (said, if soon { LOST } else { PALE })
     },
-    // What stands on the deck of a fortress when that heaves is thrown off.
+    // What stands on the deck of a fortress when that heaves is thrown off, and whoever guards it reels.
     cries: |world| {
         let hides = matches!(gun(world), Some(MawPhase::Opens(_) | MawPhase::Warns(_)));
         let hides = hides.then_some("GET BEHIND A TOWER");
-        ostinato::jump_now(world).then_some("JUMP").or(hides)
+        let strikes = ostinato::guard_reels(world).then_some("STRIKE NOW");
+        ostinato::jump_now(world).then_some("JUMP").or(strikes).or(hides)
     },
     bar: rival,
     marks: |now, me| {

@@ -676,8 +676,9 @@ once its mission is won, and has the same three marks. Whoever goes down in one 
   opens its main gun on you. The beam comes down beside you and burns a trench through the town to where you are. A tower holds it up
   until it falls, a dash across its way leaves it behind, and it can't point under its own hull. At the third leg the hull
   comes down on its keel, still crawling. Climb it and break the three locks on its decks. When its lamps blink it is about to
-  heave, and whoever isn't in the air then is thrown off. Old Patience comes down on the deck to guard the hatch: bring them to half
-  their armor and they go down with it. Drop in through the top. The furnace inside turns behind three plates while it burns, and its fire
+  heave, and whoever isn't in the air then is thrown off. Old Patience comes down on the deck to guard the hatch, behind a
+  shield that throws back what it stops. They won't jump when the hull heaves, so they reel for two seconds after each, and have
+  no shield then: that is when to strike. Bring them to half their armor and they go down with the hatch. Drop in through the top. The furnace inside turns behind three plates while it burns, and its fire
   comes in sheets, by turns low enough to jump and high enough to stay under. Then the plates sink, and it can be struck: three good
   volleys put it out. After that there are seventeen seconds to be nine hundred metres away. If the fortress gets to the
   city, the mission is lost. The town empties along the roads beside you meanwhile, and the army shells the fortress, to no avail.

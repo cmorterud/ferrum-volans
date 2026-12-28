@@ -528,6 +528,12 @@ impl Giant {
         (self.stands() && self.is_near(at)).then(|| Deck { frame: self.frame, solids: &self.solids, under: fp_int(-118) })
     }
 
+    /// Whether this is on its main deck, or not far over it.
+    fn is_over_its_deck(&self, at: Vec3Fp) -> bool {
+        let own = self.frame.own(at);
+        own.x.abs() < 125 && own.z.abs() < 380 && own.y > -6 && own.y < 80
+    }
+
     /// Everything of it that is solid: the frame of each part, and its blocks as seen from there. For whoever has to look
     /// past it or draw on it.
     pub fn bodies(&self) -> impl Iterator<Item = (Frame, &[Solid])> {
@@ -790,6 +796,14 @@ impl World {
         let own = giant.frame.own(mech.position);
         let to = HOME - own;
         if to.x.abs() < NEAR.x && to.z.abs() < NEAR.z && own.y > -4 {
+            if self.side(me) == 1 {
+                // Down on it in time, and there they stay, whatever comes.
+                let left = giant.heave.unwrap_or(u16::MAX);
+                let buttons =
+                    if left < WARNS * 2 { input.buttons.without(Buttons::JUMP).without(Buttons::HOVER) } else { input.buttons };
+                let buttons = if left < WARNS { buttons.without(Buttons::QUICK_BOOST) } else { buttons };
+                return Input { buttons, ..input };
+            }
             let heaves = giant.heave.is_some_and(|left| left < 26) && giant.carries(me);
             return if heaves { with(input, Buttons::JUMP) } else { input };
         }
@@ -982,6 +996,15 @@ impl World {
         }
         for index in 0..self.mechs.len() {
             giant.burnt[index] = giant.burnt[index].saturating_sub(1);
+            let mech = &self.mechs[index];
+            if mech.alive() && heaves && self.side(index) == 1 && giant.is_over_its_deck(mech.position) {
+                // Whoever holds the hatch won't leave the deck for that, and can't raise a shield or a gun for a while.
+                let reels = ticks(self.tuning.heave_reels);
+                let mech = &mut self.mechs[index];
+                mech.stagger(&self.tuning);
+                mech.stagger_ticks = reels;
+                self.tell(index, EventKind::Staggered);
+            }
             let mech = &self.mechs[index];
             if !mech.alive() || self.side(index) == 1 {
                 continue;

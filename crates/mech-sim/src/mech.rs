@@ -711,7 +711,7 @@ impl Mech {
         if tuning.dash_holds == 0 {
             return tuning.quick_accel;
         }
-        tuning.quick_accel.max(self.velocity.length() * 16)
+        tuning.quick_accel.max(self.velocity.length().saturating_mul_int(16))
     }
 
     /// Starts one on a press, and fires it once its wind-up is over.
@@ -999,7 +999,7 @@ impl Mech {
             } else if tuning.dash_holds == 0 {
                 tuning.quick_brake
             } else {
-                tuning.quick_brake.max((speed - fp_int(150)) * 5)
+                tuning.quick_brake.max((speed - fp_int(150)).saturating_mul_int(5))
             }
         } else if self.braced() {
             tuning.burn_brace_brake

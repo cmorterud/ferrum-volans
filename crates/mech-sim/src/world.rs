@@ -123,6 +123,17 @@ pub enum EventKind {
         from: Vec3Fp,
         to: Vec3Fp,
     },
+    /// A rifle's beam went from here to there, through everybody in between. `sharp` if it was held steady.
+    Needled {
+        id: u32,
+        from: Vec3Fp,
+        to: Vec3Fp,
+        sharp: bool,
+    },
+    /// It is braced for the gun in both its hands, and that is the better for it from now on.
+    Braced,
+    /// No more goes into its cannon.
+    Brimming,
     /// The weapon at this mount began to glow, and goes off when it is done.
     Primed {
         mount: u8,
@@ -913,6 +924,9 @@ impl World {
             "drone" => carried(Weapon::Drone),
             "ward" => carried(Weapon::Ward),
             "guard" => carried(Weapon::Guard),
+            "rifle" => carried(Weapon::Rifle),
+            "swell" => carried(Weapon::Swell),
+            "brace" => carried(Weapon::Brace),
             "scatter" => carried(Weapon::Scatter),
             "volley" => carried(Weapon::Rocket),
             "mortar" => carried(Weapon::Mortar),

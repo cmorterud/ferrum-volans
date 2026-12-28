@@ -7,7 +7,7 @@ use mech_art::fx::{Dice, Fx, Kind, Puff};
 use mech_sim::{Slot, World};
 
 /// Metres that the burst of a plain one reaches.
-const PLAIN: f32 = 16.0;
+pub const PLAIN: f32 = 16.0;
 /// Seconds that a bolt's wake takes to fade.
 pub const WAKE: f32 = 0.3;
 

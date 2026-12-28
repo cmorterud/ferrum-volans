@@ -2579,28 +2579,6 @@ impl Mech {
         }
     }
 
-    /// Takes the left arm off for good, with all that is in its hand: whoever wears this lost it in another fight.
-    pub fn lose_an_arm(&mut self) {
-        // As small as what is thrown off, see `shed`.
-        const GONE: Vec3 = Vec3::splat(0.004);
-        let mut gone = vec![false; self.nodes.len()];
-        // Parents come first.
-        for index in 0..self.nodes.len() {
-            let node = &self.nodes[index];
-            gone[index] = node.base == "upper_arm" && node.left || node.parent.is_some_and(|parent| gone[parent]);
-            if gone[index] {
-                let node = &mut self.nodes[index];
-                (node.whole, node.bulk) = (GONE, GONE);
-            }
-        }
-    }
-
-    /// Where that arm was, if it is gone.
-    pub fn stump(&self) -> Option<Vec3> {
-        let arm = self.nodes.iter().find(|n| n.base == "upper_arm" && n.left && n.whole.x < 0.01)?;
-        Some(arm.world.translation.into())
-    }
-
     /// The middles of the plates that it throws off, and the way out from each.
     pub fn plates(&self) -> Vec<(Vec3, Vec3)> {
         let worn = ["skirt_front", "skirt_side", "skirt_rear", "shoulder", "forearm", "shin", "thigh"];

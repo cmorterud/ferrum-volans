@@ -5,7 +5,7 @@
 //! mission's, and drawn in `fortress.rs`.
 
 use crate::Draw;
-use crate::art::{Drawn, Root};
+use crate::art::Root;
 use crate::camera::ChaseCamera;
 use crate::cinema::{self, Plays, Scenery, Shot, smooth};
 use crate::combat::Combat;
@@ -100,10 +100,10 @@ pub fn plugin(app: &mut App) {
         waiting: Vec::new(),
         dust: Dust { tint: SPRAY, dice: Dice(67) },
     })
-    .add_systems(Update, (place, maim).in_set(Draw::Mech))
+    .add_systems(Update, place.in_set(Draw::Mech))
     .add_systems(PostUpdate, muster)
     .add_systems(Update, look_back.in_set(Draw::Camera).run_if(not(menu::on_stage)))
-    .add_systems(Update, (stir, wade, answer, burst, bleed).chain().in_set(Draw::Effects));
+    .add_systems(Update, (stir, wade, answer, burst).chain().in_set(Draw::Effects));
 }
 
 /// Where a crawler is between two ticks.
@@ -202,16 +202,6 @@ fn muster(sim: Res<Sim>, editor: Res<Editor>, menu: Res<Menu>, mut designs: ResM
     let there = sim.world.last_stand().is_some() && !menu::on_stage(menu, editor);
     if there == designs.known.is_empty() {
         designs.known = if there { [0, 1].map(|place| (Role { side: 1, place }, HEAVY.clone())).into() } else { Vec::new() };
-    }
-}
-
-/// The one who comes back left an arm in the ship that burned.
-fn maim(sim: Res<Sim>, mut mechs: Query<(&Drawn, &mut mech_art::mech::Mech)>) {
-    if sim.world.last_stand().is_none() {
-        return;
-    }
-    for (_, mut mech) in mechs.iter_mut().filter(|(drawn, mech)| drawn.mech == FRIEND && mech.stump().is_none()) {
-        mech.lose_an_arm();
     }
 }
 
@@ -441,30 +431,6 @@ fn burst(look: Res<Look>, mut wades: ResMut<Wades>, mut fx: ResMut<Fx>, mut loos
         combat.flash(at, Vec3::new(1.0, 0.6, 0.28), 6.0e5 * size * size, 0.4);
         false
     });
-}
-
-/// Sparks where the arm was.
-fn bleed(time: Res<Time>, mut wades: ResMut<Wades>, mut fx: ResMut<Fx>, mechs: Query<(&Drawn, &mech_art::mech::Mech)>) {
-    let dice = &mut wades.dust.dice;
-    for (_, mech) in mechs.iter().filter(|(drawn, _)| drawn.present && drawn.mech == FRIEND) {
-        let Some(at) = mech.stump().filter(|_| dice.unit() < time.delta_secs() * 9.0) else { continue };
-        for _ in 0..4 {
-            let born = fx.now;
-            fx.puff(Puff {
-                kind: Kind::Streak,
-                born,
-                life: dice.range(0.25, 0.6),
-                at,
-                velocity: mech.going + dice.ball() * dice.range(6.0, 16.0) + Vec3::Y * 4.0,
-                drag: 0.6,
-                size: Vec2::new(0.14, 0.05),
-                color: SPARK * 2.4,
-                hide: 0.0,
-                seed: dice.unit(),
-                weight: 22.0,
-            });
-        }
-    }
 }
 
 /// What the camera shows of it by itself.

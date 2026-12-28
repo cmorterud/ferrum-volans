@@ -1397,7 +1397,7 @@ fn pose(
         }
         if carapace::has_one(mech) {
             let drive = &mut act.drive;
-            carapace::send(&mut drive.drones, &mut drive.plates, mech, body, shown.position, seconds);
+            carapace::send(&mut drive.drones, &mut drive.plates, mech, &body, shown.position, seconds);
             let own = &sim.world.rig(*index).weapons[Slot::LeftHand.mount()];
             toward(&mut drive.shell, mech.guard_left(own).to_num(), 9.0, 9.0, seconds);
         } else {

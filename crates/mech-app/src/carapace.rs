@@ -319,6 +319,7 @@ fn shatter(mut happened: MessageReader<Happened>, sim: Res<Sim>, shown: Res<Show
             for _ in 0..9 {
                 let on = Vec2::new(combat.dice() * 1.7 - 0.85, combat.dice() * 1.7 - 0.85);
                 let away = frame.out((plate.round + on.x * plate.wide).to_radians());
+                let life = 0.35 + 0.45 * combat.dice();
                 let velocity = shown.velocity * 0.6 + away * (14.0 + 26.0 * combat.dice()) + combat.scatter() * 13.0;
                 combat.add(Particle {
                     at: plate.point(&frame, on, Plate::face(on)),
@@ -326,7 +327,7 @@ fn shatter(mut happened: MessageReader<Happened>, sim: Res<Sim>, shown: Res<Show
                     drag: 1.6,
                     fall: 16.0,
                     age: 0.0,
-                    life: 0.35 + 0.45 * combat.dice(),
+                    life,
                     from: 0.5,
                     to: 0.08,
                     color: hot * 0.7 + 0.8,

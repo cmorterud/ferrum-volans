@@ -795,6 +795,8 @@ impl World {
             "ward" => carried(Weapon::Ward),
             "guard" => carried(Weapon::Guard),
             "scatter" => carried(Weapon::Scatter),
+            // Only looks.
+            "bolts" => false,
             "volley" => carried(Weapon::Rocket),
             "mortar" => carried(Weapon::Mortar),
             "cluster" => carried(Weapon::Cluster),

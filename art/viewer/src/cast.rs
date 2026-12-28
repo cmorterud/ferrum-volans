@@ -63,7 +63,7 @@ pub fn look(name: &str) -> Option<Look> {
                 engines: "crosscurrent_engines",
                 right_hand: "crosscurrent_gun",
                 left_hand: "crosscurrent_gun",
-                shoulders: "",
+                shoulders: "bare",
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
@@ -84,7 +84,7 @@ pub fn look(name: &str) -> Option<Look> {
                 engines: "carapace_engines",
                 right_hand: "carapace_gun",
                 left_hand: "carapace_gun",
-                shoulders: "",
+                shoulders: "bare",
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }

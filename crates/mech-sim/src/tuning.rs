@@ -298,6 +298,8 @@ tuning! {
         scatter_impact = "8", "0" ..= "500" by "1" "impact", "SCATTER CANNON: how far each goes toward a stagger";
         scatter_push = "7", "0" ..= "200" by "1" "m/s", "SCATTER CANNON: how hard each shoves the target";
         scatter_recoil = "44", "0" ..= "200" by "2" "m/s", "SCATTER CANNON: how hard a shot shoves the shooter";
+    }
+    bolts {
         scatter_light = "0", "0" ..= "1" by "1" "", "SCATTER CANNON: 1 makes its slugs bolts of light";
     }
     volley {

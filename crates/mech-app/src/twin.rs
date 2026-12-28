@@ -81,13 +81,14 @@ fn vent(
                 let at = port + combat.scatter() * 0.7;
                 let velocity = shown.0[drawn.mech].velocity * 0.7 + out * (7.0 + 5.0 * combat.dice()) + Vec3::Y * 6.0;
                 let color = Vec3::splat(0.42 + 0.2 * combat.dice());
+                let life = 0.5 + 0.35 * combat.dice();
                 combat.add(Particle {
                     at,
                     velocity,
                     drag: 2.2,
                     fall: -3.0,
                     age: 0.0,
-                    life: 0.5 + 0.35 * combat.dice(),
+                    life,
                     from: 0.35,
                     to: 1.9,
                     color,

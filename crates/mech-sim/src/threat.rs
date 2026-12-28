@@ -92,7 +92,7 @@ impl crate::Mech {
     fn winds_up_heavy(&self) -> bool {
         Slot::MOUNTS.into_iter().any(|slot| match self.loadout.weapon(slot) {
             Weapon::Cannon | Weapon::Plasma | Weapon::Shell | Weapon::Scatter => self.weapons[slot.mount()].windup > 0,
-            Weapon::Rocket | Weapon::Beam | Weapon::Rail | Weapon::Fan | Weapon::Rifle | Weapon::Swell => {
+            Weapon::Rocket | Weapon::Beam | Weapon::Rail | Weapon::Fan | Weapon::Twin | Weapon::Rifle | Weapon::Swell => {
                 self.weapons[slot.mount()].windup > 0
             }
             // It may stay wound for as long as it likes, and only what comes after that counts.

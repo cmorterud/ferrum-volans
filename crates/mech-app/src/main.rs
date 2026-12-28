@@ -24,6 +24,7 @@ mod bulwark;
 mod camera;
 mod campaign;
 mod candlemas;
+mod carapace;
 mod cinema;
 mod combat;
 mod commit;
@@ -109,6 +110,7 @@ mod targeting;
 mod tempest;
 mod topple;
 mod tour;
+mod twin;
 mod umbra;
 mod view_tuning;
 mod voyage;
@@ -513,7 +515,7 @@ fn main() -> AppExit {
                 rip::plugin,
                 greatsword::plugin,
                 downpour::plugin,
-                tempest::plugin,
+                (tempest::plugin, twin::plugin, carapace::plugin),
                 cuts::plugin,
                 lines::plugin,
                 strikes::plugin,

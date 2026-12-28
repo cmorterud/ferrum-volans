@@ -286,6 +286,7 @@ pub fn follow(
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
             EventKind::Launched { weapon: Weapon::Slug, .. } => chase.trauma += 0.22,
             EventKind::BeamFired => chase.trauma += 0.9,
+            EventKind::TwinFired { .. } => chase.trauma += 0.35,
             EventKind::Launched { weapon: Weapon::Ward, .. } => chase.trauma += 0.8,
             EventKind::Swallowed { .. } => chase.trauma += 0.08,
             EventKind::Stopped { .. } => chase.trauma += 0.3,
@@ -309,7 +310,7 @@ pub fn follow(
             EventKind::Stung { foe, .. } => chase.trauma += if foe { 0.09 } else { 0.05 },
             EventKind::Hit { weapon: Weapon::Fan, .. } => chase.trauma += 0.06,
             // Twelve a second.
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil, .. } => chase.trauma += 0.09,
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin, .. } => chase.trauma += 0.09,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             // A shot that goes by is felt, the nearer the more.
             EventKind::NearMiss { close, .. } => chase.trauma += 0.08 + 0.2 * close.to_num::<f32>(),
@@ -550,7 +551,7 @@ const RIFLE_ZOOM: f32 = 13.0;
 
 /// Whether a weapon burns on and on, instead of striking. The camera has its own way to feel those.
 fn steady(weapon: Weapon) -> bool {
-    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Fan | Weapon::Sting | Weapon::Blade)
+    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan | Weapon::Sting | Weapon::Blade)
 }
 
 /// How hard a gun throws the camera back, in m/s, and how many degrees wider the view is for a moment. For each of

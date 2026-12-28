@@ -214,7 +214,7 @@ impl Loadout {
     /// another gun in the left one.
     pub fn held_in_both(&self) -> bool {
         let pair = [Slot::RightHand, Slot::LeftHand].map(|hand| self.weapon(hand));
-        self.two_handed() && !matches!(pair, [_, Weapon::Guard] | [Weapon::Cannon, Weapon::Cannon])
+        self.two_handed() && !matches!(pair, [_, Weapon::Guard] | [Weapon::Twin, Weapon::Twin])
     }
 
     /// Puts the item with this id in a slot, or says why it can't go there and changes nothing.

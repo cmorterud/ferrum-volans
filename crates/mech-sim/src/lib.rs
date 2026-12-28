@@ -95,6 +95,7 @@ mod topple;
 mod tower;
 mod troops;
 pub mod tuning;
+mod twin;
 mod units;
 mod vents;
 mod ward;
@@ -175,6 +176,7 @@ pub use topple::{Fate, Footing, Landmark, Left, STANDS_OUT, Strip, Toppling, Wea
 pub use tower::{Course, FALLS as TOWER_FALLS, PUSHES as TOWER_PUSHES, Tower};
 pub use troops::{Army, Battle, Troop, TroopKind};
 pub use tuning::{Param, Tuning};
+pub use twin::JOINED;
 pub use units::{Size, Unit};
 pub use vents::{Blow, Vent};
 pub use world::{Event, EventKind, World};

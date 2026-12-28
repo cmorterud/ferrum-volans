@@ -51,6 +51,48 @@ pub fn look(name: &str) -> Option<Look> {
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
+        "crosscurrent" => {
+            let livery = Livery {
+                armor: Vec3::new(0.0953, 0.0723, 0.133),
+                accent: Vec3::new(0.0152, 0.0116, 0.0222),
+                bone: Vec3::new(0.527, 0.485, 0.539),
+                sensor: Vec3::new(3.6, 2.1, 6.5),
+                wear: 0.5,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "crosscurrent_head",
+                torso: "crosscurrent_torso",
+                arms: "crosscurrent_arms",
+                legs: "crosscurrent_legs",
+                engines: "crosscurrent_engines",
+                right_hand: "crosscurrent_gun",
+                left_hand: "crosscurrent_gun",
+                shoulders: "bare",
+            };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
+        "carapace" => {
+            let livery = Livery {
+                armor: Vec3::new(0.0704, 0.1022, 0.1144),
+                accent: Vec3::new(0.0242, 0.0369, 0.0452),
+                bone: Vec3::new(0.275, 0.296, 0.262),
+                sensor: Vec3::new(2.0, 4.2, 6.5),
+                wear: 0.5,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "carapace_head",
+                torso: "carapace_torso",
+                arms: "carapace_arms",
+                legs: "carapace_legs",
+                engines: "carapace_engines",
+                right_hand: "carapace_gun",
+                left_hand: "carapace_gun",
+                shoulders: "bare",
+            };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
         "hermit" => {
             let paint = |armor: [f32; 3], accent: [f32; 3], bone: [f32; 3]| Livery {
                 armor: armor.into(),
@@ -395,6 +437,23 @@ pub fn pose(name: &str, m: &mut Mech) {
             (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
         }
     }
+    if name.starts_with("crosscurrent") {
+        let is = |what: &str| name.contains(what);
+        m.drive = Drive { cells: [1.0, 1.0], heat: 0.2, ..default() };
+        if is("-joined") {
+            (m.drive.joined, m.drive.aim) = (1.0, 1.0);
+        }
+        if is("-aims") {
+            m.drive.aim = 1.0;
+        }
+        if is("-empty") {
+            (m.drive.cells, m.drive.doors) = ([0.15, 0.05], 1.0);
+        }
+        if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
+        }
+    }
     if let Some(does) = name.strip_prefix("marlin").or(name.strip_prefix("groundswell")) {
         let is = |what: &str| does.contains(what);
         let aims = f32::from(!is("-carried") && !is("-flying"));
@@ -406,6 +465,25 @@ pub fn pose(name: &str, m: &mut Mech) {
             (m.drive.walk, m.drive.stride) = (1.0, 0.3);
         }
         if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
+        }
+    }
+    if name.starts_with("carapace") {
+        m.drive = Drive { shell: 1.0, heat: 0.2, ..default() };
+        if name.contains("-out") {
+            let turned = Quat::from_rotation_y(std::f32::consts::PI);
+            for (i, jet) in m.drive.drones.iter_mut().enumerate() {
+                let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+                let (x, y) = [(4.4, 16.0), (8.0, 9.5), (4.4, 3.0)][i / 2];
+                *jet = mech_art::mech::Jet::Away(
+                    m.at + Vec3::new(x * side, y, -11.0 + 0.05 * x * x),
+                    Quat::from_rotation_y(-0.07 * x * side) * turned,
+                    1.0,
+                );
+            }
+        }
+        if name.contains("-flying") {
             (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
             (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
         }

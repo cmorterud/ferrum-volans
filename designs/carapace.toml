@@ -11,9 +11,9 @@ right_hand = "carapace_gun"
 shoulders = "bare"
 
 [paint]
-armor = "#3c4a4f"
-accent = "#232c31"
-bone = "#8f948c"
+armor = "#4b5a5f"
+accent = "#2b363c"
+bone = "#a3a89f"
 sensor = "#a8dcff"
 flame = "#4aa8ff"
 shots = "#a8dcff"

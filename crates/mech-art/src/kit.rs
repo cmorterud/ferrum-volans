@@ -68,6 +68,18 @@ pub(crate) const APART: &[(&str, &[&str])] = &[
     ("penitent", &["cowl", "sackcloth", "penance", "pilgrim", "censer", "vow", "litany"]),
     ("seawall", &["seawall_head", "seawall_torso", "seawall_arms", "seawall_legs", "seawall_engines", "seawall_gun"]),
     (
+        "crosscurrent",
+        &[
+            "crosscurrent_head",
+            "crosscurrent_torso",
+            "crosscurrent_arms",
+            "crosscurrent_legs",
+            "crosscurrent_engines",
+            "crosscurrent_gun",
+        ],
+    ),
+    ("carapace", &["carapace_head", "carapace_torso", "carapace_arms", "carapace_legs", "carapace_engines", "carapace_gun"]),
+    (
         "cloudburst",
         &["cloudburst_head", "cloudburst_torso", "cloudburst_arms", "cloudburst_legs", "cloudburst_engines", "cloudburst_gun"],
     ),

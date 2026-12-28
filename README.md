@@ -845,10 +845,10 @@ as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
 | --- | --- | --- | --- |
 | `seawall` | A beam cannon with a short charge | A shield | average |
 | `groundswell` | A great cannon: hold to charge, let go for a blast wider than a mech | Digs in: it stands still and charges in half the time | 85% |
-| `carapace` | A short, wide beam gun | A shield that stops everything, and it shoots from behind it | 85% |
+| `carapace` | A burst of fourteen bolts of light, for short to medium range | Six plates fly off its back and hold up a wall that stops everything until it breaks. It shoots from behind it | 85% |
 | `skipjack` | A rifle that fires once a click, six rounds to a magazine | A small shield | 125% |
 | `cloudburst` | A gatling gun on each arm, both at once | A barrage of missiles | average |
-| `crosscurrent` | One beam cannon | The other one | average |
+| `crosscurrent` | The beam cannon in the right hand | The one in the left. Both together join into one great blast, and then both are empty for 2.5 seconds | average |
 | `marlin` | A long rifle: a thin beam through everybody on its line | Holds it steady: the next shot goes farther and hits far harder | average |
 
 **A shield** is up for as long as you hold it, and only covers your front. It takes most of each hit on itself, and 30% gets through.

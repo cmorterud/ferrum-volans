@@ -68,7 +68,7 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         // As short as the shell of a cannon is long.
         Weapon::Slug => (Sound::Scatter, Sound::Round),
         Weapon::Shell => (Sound::Shell, Sound::BigBlast),
-        Weapon::Beam | Weapon::Coil => (Sound::Ray, Sound::Sear),
+        Weapon::Beam | Weapon::Coil | Weapon::Twin => (Sound::Ray, Sound::Sear),
         Weapon::Rail => (Sound::Rail, Sound::BigBlast),
         // It is heard as it goes off, whether it strikes anything or not.
         Weapon::Hammer => (Sound::Shell, Sound::Crumple),
@@ -112,6 +112,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Shell | Weapon::Slug => tuning.shell_damage,
             Weapon::Beam => tuning.beam_damage,
             Weapon::Coil => tuning.coil_damage,
+            Weapon::Twin => tuning.twin_damage,
             Weapon::Hammer => tuning.hammer_damage,
             Weapon::Rail => tuning.rail_damage,
             Weapon::Arc => tuning.arc_damage,
@@ -400,6 +401,11 @@ impl Director {
                 Some((near, heavy)) => vec![Play::at(Sound::Ray, near).level(0.8 + 0.5 * heavy).pitch(1.25 - 0.55 * heavy)],
                 None => vec![place(Sound::Ray)],
             },
+            // Short and hard. The two guns are a little apart, so that one can hear which it was.
+            EventKind::TwinFired { mount } => {
+                let pitch = if usize::from(mount) == Slot::LeftHand.mount() { 1.3 } else { 1.45 };
+                vec![place(Sound::Ray).level(0.75).pitch(pitch), place(Sound::Cannon).level(0.5).pitch(0.8)]
+            }
             EventKind::Flares => vec![place(Sound::Flares)],
             EventKind::Gates { open: true } => vec![place(Sound::GatesOpen)],
             EventKind::Gates { open: false } => vec![place(Sound::GatesClose)],
@@ -448,6 +454,7 @@ impl Director {
                     // The slug rams home, the shutters snap open, the tubes are uncovered, and all of them hum before they go off.
                     Weapon::Shell => return vec![place(Sound::GatesOpen).pitch(0.75), place(Sound::CannonCharge).pitch(0.55)],
                     Weapon::Scatter => return vec![place(Sound::GatesOpen).pitch(1.5), place(Sound::CannonCharge).pitch(0.9)],
+                    Weapon::Twin => return vec![place(Sound::CannonCharge).level(0.8).pitch(1.15)],
                     // Whoever hears that has as long as the flash lasts.
                     Weapon::Swell => {
                         return vec![place(Sound::GatesOpen).pitch(0.5), place(Sound::Crackle).level(1.3).pitch(0.6)];
@@ -509,7 +516,7 @@ impl Director {
             // A chain of them is one stroke.
             EventKind::Arced { lands, .. } => vec![place(Sound::Bolt).level(if lands { 1.0 } else { 0.6 })],
             // Twelve of these a second. It hisses through armor rather than ringing it.
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Fan, at, .. } => {
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan, at, .. } => {
                 vec![if mine { place(Sound::Sear).level(1.4) } else { there(Sound::Sear, at).level(1.2) }]
             }
             EventKind::Lobbed { at, .. } => {
@@ -585,11 +592,13 @@ impl Director {
                 vec![there(Sound::BigBlast, at).level(1.4).pitch(0.6), there(Sound::Discharge, at).pitch(0.7)]
             }
             EventKind::Launched { weapon, mount, at, .. } => {
-                let (fired, heavy) = (sounds_of(weapon).0, heaviness(world, event.mech, usize::from(mount), weapon));
+                let (fired, heavy) =
+                    (sounds_of(world.looks_like(event.mech, weapon)).0, heaviness(world, event.mech, usize::from(mount), weapon));
                 let play = if mine { Play::here(fired) } else { there(fired, at) };
                 vec![play.level(heavy.sqrt()).pitch(1.0 / heavy.sqrt())]
             }
-            EventKind::Hit { weapon, at, damage, .. } => {
+            EventKind::Hit { weapon, at, damage, by, .. } => {
+                let weapon = world.looks_like(by, weapon);
                 // Struck armor is heard through the frame when it is your own.
                 let hard = (0.7 + float(damage) / 300.0).min(1.4);
                 vec![place(Sound::Armor).level(if mine { 1.25 * hard } else { hard }), there(sounds_of(weapon).1, at)]

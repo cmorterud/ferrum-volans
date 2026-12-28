@@ -103,6 +103,7 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Quill => ("NEEDLES", "fan of needles", Color::srgb(1.0, 0.62, 0.35)),
         Weapon::Lure => ("LAMP", "false light", Color::srgb(0.8, 1.0, 0.7)),
         Weapon::Blade => ("FIREBRAND", "firebrand", Color::srgb(1.0, 0.8, 0.5)),
+        Weapon::Twin => ("BEAM", "beam cannon. Both together join", Color::srgb(0.78, 0.62, 1.0)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
 }
@@ -194,7 +195,11 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             if weapon == Weapon::Bare {
                 return None;
             }
-            let (own, name, color) = (&rig.weapons[slot.mount()], named(weapon, slot), label(weapon).2);
+            let own = &rig.weapons[slot.mount()];
+            let (name, color) = match (weapon, sim.world.looks_like(PLAYER, weapon)) {
+                (Weapon::Scatter, Weapon::Cannon) => ("BOLTS", label(Weapon::Cannon).2),
+                _ => (named(weapon, slot), label(weapon).2),
+            };
             let up = || sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
             // White is for what fills up while its trigger is held.
             let (full, color) = match weapon {
@@ -272,6 +277,12 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                     (share(seconds(state.windup), own.sword_windup), Color::WHITE)
                 }
                 Weapon::Greatsword => (loaded(state.wait, own.sword_reload), color),
+                // White as it gathers, and then what is left in its tank.
+                Weapon::Twin => {
+                    let cells = mech.cells(&rig).map_or([1.0; 2], |cells| cells.map(|cell| cell.to_num::<f32>()));
+                    let gathers = state.windup > 0 || mech.joins();
+                    (cells[usize::from(slot == Slot::LeftHand)], if gathers { Color::WHITE } else { color })
+                }
                 Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
                 Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
                 Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),

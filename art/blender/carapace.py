@@ -15,7 +15,7 @@ import random
 from mathutils import Vector
 
 from ammonite import both
-from crosscurrent import CALM, hatch, jet, on, rivets, slots
+from crosscurrent import CALM, dressed, hatch, jet, on, rivets, slots
 from kit import Part, V, basis, mirrored
 from plates import blade, hand as plated_hand, shell, tasset
 
@@ -329,6 +329,49 @@ def outline(k, z, w=WIDE, h=HIGH):
     return [V(x * k, y * k, z) for x, y in ((-w * 0.34, h / 2), (-w / 2, h * 0.22), (-w * 0.44, -h * 0.26), (-w * 0.2, -h / 2), (w * 0.2, -h / 2), (w * 0.44, -h * 0.26), (w / 2, h * 0.22), (w * 0.34, h / 2))]
 
 
+FIST = WRIST + V(0, 0.56, -0.87)     # the middle of its right fist, which holds the grip on the gun's back
+BORE, REAR, FRONT = -1.72, -2.1, 2.05
+
+
+def bore(y=0.0, x=0.0, z=0.0):
+    """A place on the gun: y along its bore from right under the fist, and x and z from that line."""
+    return FIST + V(x, y, BORE + z)
+
+
+def gun(p):
+    """Short and as thick as its forearm: a block of iron in armor, with a drum on each flank that shows how full it is."""
+    p.cyl(FIST + V(0, -0.9, 0), FIST + V(0, 0.9, 0), 0.2, "recess", 12)
+    for y in (-1.08, 1.08):
+        p.beam(FIST + V(0, y, 0.16), FIST + V(0, y * 1.1, -0.85), 0.46, 0.42, "steel", 0.06, up=(0, 1, 0))
+        p.cyl(FIST + V(-0.3, y, 0), FIST + V(0.3, y, 0), 0.2, "dark", 12)
+    p.beam(FIST + V(0, 0.5, -0.28), FIST + V(0, 0.44, -0.6), 0.14, 0.16, "steel", 0.02)
+    shell(p, bore(REAR), bore(FRONT), [(0, 1.5, 0.76, 0.66), (0.12, 2.1, 1.02, 0.94), (0.45, 2.26, 1.08, 1.12), (0.82, 2.24, 1.06, 1.08), (1, 2.12, 0.98, 0.98)], "armor", up=(0, 0, 1), cuts=(0.3, 0.72), rim="accent", steps=4, tech=0.25)
+    # A keel of bone under it, and a hump of dark armor on its back ahead of the grip.
+    blade(p, [bore(-1.7, z=-0.82), bore(-0.4, z=-1.14), bore(0.9, z=-1.16), bore(1.9, z=-0.9)], [(0, 0.2, 0.2), (0.5, 0.62, 0.34), (1, 0.2, 0.2)], "bone", up=(1, 0, 0), steps=3)
+    p.beam(bore(1.45, z=0.98), bore(2.2, z=0.92), 0.9, 0.34, "dark", 0.08, up=(0, 0, 1))
+    slots(p, bore(1.52, z=1.17), bore(2.1, z=1.12), 5, 0.62, (0, 0, 1), "steel", 0.08, 0.12)
+    for s in (1, -1):
+        side = V(s, 0, 0)
+        # The drum lies in a cradle, and light shows between its hoops.
+        p.beam(bore(-1.35, s * 1.09, -0.12), bore(1.45, s * 1.09, -0.12), 1.0, 0.16, "recess", 0.04, up=side)
+        p.lathe(bore(-1.3, s * 1.23, -0.12), bore(1.4, s * 1.23, -0.12), [(0, 0.2, "steel"), (0.1, 0.4, "steel"), (0.42, 0.44, "armor"), (0.48, 0.34, "glow"), (0.68, 0.34, "glow"), (0.74, 0.46, "armor"), (1.0, 0.46, "armor"), (1.06, 0.34, "glow"), (1.26, 0.34, "glow"), (1.32, 0.46, "armor"), (1.58, 0.46, "armor"), (1.64, 0.34, "glow"), (1.84, 0.34, "glow"), (1.9, 0.44, "armor"), (2.3, 0.4, "steel"), (2.42, 0.2, "steel")], "steel", 22)
+        for y in (-1.12, 1.12):
+            p.beam(bore(y, s * 1.15, 0.5), bore(y, s * 1.15, -0.76), 0.3, 0.3, "steel", 0.06, up=side)
+            for z in (0.4, -0.66):
+                p.bolt(bore(y, s * 1.32, z), side, 0.08)
+        p.pipe([bore(-1.3, s * 1.23, -0.12), bore(-1.85, s * 1.24, -0.16), bore(-2.25, s * 0.8, -0.1), bore(-2.3, s * 0.35, 0)], 0.12, "recess", ribs=1)
+        rivets(p, bore(1.55, s * 1.1, 0.3), bore(1.55, s * 1.1, -0.6), 4, side, 0.05)
+    p.lathe(bore(REAR + 0.1), bore(REAR - 0.4), [(0, 0.5, "steel"), (0.24, 0.52, "steel"), (0.3, 0.4, "recess"), (0.42, 0.4, "burnt"), (0.46, 0.48, "steel"), (0.62, 0.42, "steel"), (0.64, 0.24, "recess")], "steel", 20)
+    # What the muzzle slides in.
+    p.lathe(bore(FRONT - 0.15), bore(FRONT + 1), [(0, 0.8, "dark"), (0.22, 0.86, "steel"), (0.34, 0.86, "steel"), (0.38, 0.68, "chrome"), (1.2, 0.66, "chrome")], "chrome", 24)
+    p.mark(bore(-1.7, 4, 0.5), (-1, 0, 0), (0, 0, 1), 0.7, 0.2, "code")
+
+
+def barrel(p):
+    """Shorter than it is thick around. It is thrown back by a shot, and slides home again."""
+    dressed(p, bore(FRONT + 0.32), 1.1, 1.0, 2.75, 0.46, vents=1, k=1.2)
+
+
 def scute(p, seat):
     """One plate of the shell. Its keel looks away from the mech at rest, and at the enemy once it is out. Its pilot only sees the
     other side: four small engines round the coil that holds up the shield."""
@@ -397,4 +440,7 @@ def build_parts():
             parts.append(mirrored(lambda p, i=i: petal(p, i), f"carapace_engines/petal{i}_{letter}", petal_pivot(i)[0], f"carapace_engines/engine_{letter}", side))
         for i, seat in enumerate(SEATS):
             parts.append(mirrored(lambda p, seat=seat: scute(p, seat), f"carapace_gun/scute{i}_{letter}", seat, "torso", side))
+    # One gun, in its right hand.
+    parts.append(mirrored(gun, "carapace_gun/gun_R", FIST, "hand_R", 1))
+    parts.append(mirrored(barrel, "carapace_gun/barrel_R", bore(FRONT), "carapace_gun/gun_R", 1))
     return parts

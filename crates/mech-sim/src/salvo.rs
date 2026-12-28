@@ -46,6 +46,13 @@ const RAINS: Fp = Fp::lit("0.6");
 const SKY: Fp = fp_int(600);
 
 impl World {
+    /// What a shot of this unit looks and sounds like: a scatter cannon may fire bolts of light, like a laser cannon's.
+    pub fn looks_like(&self, unit: usize, weapon: Weapon) -> Weapon {
+        let light = weapon == Weapon::Scatter
+            && self.rigs.get(unit).is_some_and(|rig| rig.weapons.iter().any(|own| own.scatter_light > 0));
+        if light { Weapon::Cannon } else { weapon }
+    }
+
     /// All of them together, each a little off the line.
     pub(crate) fn launch_slugs(&mut self, index: usize, slot: Slot) {
         let tuning = self.rigs[index].weapons[slot.mount()];

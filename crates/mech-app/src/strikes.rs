@@ -166,7 +166,7 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
                 }
             }
             EventKind::Hit {
-                id, weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Fan, by, ..
+                id, weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin | mech_sim::Weapon::Fan, by, ..
             } => {
                 let guns = world.mission.iter().flat_map(|mission| &mission.rays).filter(|ray| ray.gun == by);
                 let guns = guns.map(|ray| (vec3(ray.to) - vec3(ray.from)).normalize_or(Vec3::NEG_Z));
@@ -193,7 +193,8 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
         mech_sim::Weapon::Rotary => Weapon::Rotary,
         mech_sim::Weapon::Shell => Weapon::Shell,
-        mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Fan | mech_sim::Weapon::Sting => Weapon::Ray,
+        mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin => Weapon::Ray,
+        mech_sim::Weapon::Fan | mech_sim::Weapon::Sting => Weapon::Ray,
         // A slug that goes on through throws up as much as a shell.
         mech_sim::Weapon::Rail | mech_sim::Weapon::Ward => Weapon::Shell,
         mech_sim::Weapon::Drone | mech_sim::Weapon::Harpoon | mech_sim::Weapon::Quill => Weapon::Rotary,
@@ -472,7 +473,7 @@ fn strike(
                 flashed.push((event.mech, mount));
                 let body = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech && sim.world.is_mech(event.mech));
                 let colors = sides.of(event.mech, usize::from(mount));
-                let weapon = leaves(fired, &colors);
+                let weapon = leaves(sim.world.looks_like(event.mech, fired), &colors);
                 let carried = shown.0[event.mech].velocity;
                 // From the drawn gun. A light mech is drawn as the simulation has it, and missiles leave the rack one by one, from where the simulation says.
                 let from = vec3(at) - vec3(sim.world.unit(event.mech).position) + shown.0[event.mech].position;
@@ -500,9 +501,20 @@ fn strike(
                 }
                 impacts.fire(&mut fx, &mut loose, &shot);
             }
+            EventKind::TwinFired { mount } => {
+                let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
+                let (at, _) = body.gun(usize::from(mount) == Slot::LeftHand.mount());
+                let way = (vec3(sim.world.points_at(event.mech, mount.into())) - at).normalize_or(Vec3::NEG_Z);
+                let icy = sim.world.arena.ground == Stuff::Ice;
+                let (carried, floor) = (shown.0[event.mech].velocity, art::floor_under(&sim, at));
+                let (weapon, tint) = (Weapon::Ray, tint(Weapon::Ray, &sides.of(event.mech, mount.into())));
+                impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried, breech: None, floor, icy, tint, power: 0.55 });
+            }
             EventKind::BeamFired | EventKind::Pierced { .. } => {
                 let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let (at, _) = body.gun(false);
+                // Two that join go off together.
+                let at = if sim.world.mechs[event.mech].has_twins() { at.midpoint(body.gun(true).0) } else { at };
                 let way = match event.kind {
                     EventKind::Pierced { from, to, .. } => (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z),
                     _ => sim.world.mechs[event.mech].beam.map_or(body.turn * Vec3::NEG_Z, vec3),

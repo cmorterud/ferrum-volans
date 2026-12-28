@@ -136,6 +136,8 @@ pub struct Drive {
     pub doors: f32,
     /// How much its shell of plates can still take, 0 to 1.
     pub shell: f32,
+    /// How far the plates of a shell have come from its back to where they stand before it.
+    pub plates: f32,
     /// Where the lamp is that hangs over its shoulder, and the spear of its harpoon gun.
     pub lamp: Jet,
     pub spear: Jet,

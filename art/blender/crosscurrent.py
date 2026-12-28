@@ -18,6 +18,7 @@ from mathutils.bvhtree import BVHTree
 
 import mech
 from ammonite import both
+from cannons import muzzle
 from kit import Part, V, basis, mirrored
 from plates import blade, hand as plated_hand, shell, tasset
 
@@ -391,7 +392,7 @@ def bore(y=0.0, x=0.0, z=0.0):
     return FIST + V(x, y, BORE + z)
 
 
-FIN = [(0, 0.5, 0.34, 0.3), (0.08, 0.86, 0.62, 0.52), (0.3, 1.12, 0.78, 1.15), (0.56, 1.14, 0.8, 1.75), (0.74, 1.04, 0.76, 1.2), (0.9, 0.94, 0.7, 0.78), (1, 0.86, 0.62, 0.62)]
+FIN = [(0, 0.8, 0.46, 0.4), (0.08, 1.26, 0.8, 0.68), (0.3, 1.5, 0.94, 1.2), (0.56, 1.52, 0.94, 1.78), (0.74, 1.5, 0.92, 1.3), (0.9, 1.47, 0.88, 0.94), (1, 1.42, 0.84, 0.84)]
 REAR, FRONT = -2.7, 4.3
 
 
@@ -409,101 +410,81 @@ def gun(p):
     blade(p, [bore(-1.5, z=-0.86), bore(-0.1, z=-1.38), bore(1.2, z=-1.78), bore(2.3, z=-1.4), bore(3.5, z=-0.88)], [(0, 0.08, 0.14), (0.5, 0.36, 0.4), (1, 0.08, 0.14)], "bone", up=(1, 0, 0), steps=3)
     for s in (1, -1):
         side = V(s, 0, 0)
-        # The line of light along each flank shows how full it is.
-        p.beam(bore(-0.7, s * 0.56, 0.36), bore(3.9, s * 0.47, 0.3), 0.3, 0.1, "dark", 0.03, up=side)
-        p.beam(bore(-0.55, s * 0.62, 0.36), bore(3.75, s * 0.53, 0.3), 0.15, 0.08, "glow", 0.02, up=side)
+        # A slab of iron along each flank, held by three bolts.
+        p.beam(bore(-0.7, s * 0.75, 0.4), bore(3.9, s * 0.73, 0.34), 0.36, 0.16, "dark", 0.05, up=side)
+        for k in range(3):
+            p.bolt(bore(-0.35 + 1.95 * k, s * 0.84, 0.4 - 0.025 * k), side, 0.085)
         # The hollow that a door covers: slats that are red hot after the great blast.
-        p.beam(bore(-0.45, s * 0.53, -0.45), bore(2.3, s * 0.54, -0.62), 0.92, 0.08, "recess", 0.02, up=side)
+        p.beam(bore(-0.45, s * 0.72, -0.45), bore(2.3, s * 0.73, -0.62), 0.92, 0.08, "recess", 0.02, up=side)
         for k in range(8):
             y = -0.3 + 0.35 * k
-            p.beam(bore(y, s * 0.6, -0.05), bore(y + 0.1, s * 0.6, -0.95), 0.1, 0.1, "burnt", 0.015, up=side)
+            p.beam(bore(y, s * 0.79, -0.05), bore(y + 0.1, s * 0.79, -0.95), 0.1, 0.1, "burnt", 0.015, up=side)
         # A brace at the back and one in front, bolted through.
-        for y, h, w in ((-1.55, 0.62, 0.43), (2.95, 0.72, 0.5)):
+        for y, h, w in ((-1.55, 0.72, 0.66), (2.95, 0.84, 0.74)):
             p.beam(bore(y, s * w, 0.55), bore(y + 0.12, s * w, -h), 0.34, 0.16, "steel", 0.04, up=side)
             for z in (0.4, -h + 0.2):
                 p.bolt(bore(y + 0.06, s * (w + 0.09), z), side, 0.07)
-        p.pipe([bore(-2.3, s * 0.36, -0.2), bore(-1.9, s * 0.6, -0.5), bore(-1.2, s * 0.56, -0.95), bore(-0.6, s * 0.44, -1.1)], 0.1, "recess", ribs=1)
-        rivets(p, bore(3.2, s * 0.5, -0.3), bore(4.05, s * 0.47, -0.3), 4, side)
+        p.pipe([bore(-2.3, s * 0.36, -0.2), bore(-1.9, s * 0.74, -0.5), bore(-1.2, s * 0.76, -0.95), bore(-0.6, s * 0.6, -1.15)], 0.1, "recess", ribs=1)
+        rivets(p, bore(3.2, s * 0.73, -0.3), bore(4.05, s * 0.71, -0.3), 4, side)
     # On its back: a rail, a sight and cooling slats ahead of the grip.
-    p.beam(bore(1.6, z=0.84), bore(4.0, z=0.74), 0.4, 0.22, "dark", 0.04, up=(0, 0, 1))
-    slots(p, bore(1.75, z=0.98), bore(2.9, z=0.94), 7, 0.5, (0, 0, 1), "steel", 0.07, 0.14)
-    p.cyl(bore(3.0, z=1.05), bore(3.7, z=1.03), 0.16, "dark", 14)
-    p.cyl(bore(3.68, z=1.03), bore(3.74, z=1.03), 0.12, "sensor", 14)
+    p.beam(bore(1.6, z=0.98), bore(4.0, z=0.92), 0.4, 0.22, "dark", 0.04, up=(0, 0, 1))
+    slots(p, bore(1.75, z=1.12), bore(2.9, z=1.09), 7, 0.5, (0, 0, 1), "steel", 0.07, 0.14)
+    p.cyl(bore(3.0, z=1.2), bore(3.7, z=1.18), 0.16, "dark", 14)
+    p.cyl(bore(3.68, z=1.18), bore(3.74, z=1.18), 0.12, "sensor", 14)
     # The tail: the coupling of the hose, and two vents.
     p.lathe(bore(REAR + 0.15), bore(REAR - 0.55), [(0, 0.3, "steel"), (0.2, 0.34, "steel"), (0.25, 0.27, "recess"), (0.4, 0.27, "recess"), (0.44, 0.34, "steel"), (0.66, 0.3, "steel"), (0.7, 0.16, "recess")], "steel", 18)
     p.pipe([bore(REAR - 0.4), bore(REAR - 0.95, z=0.1), bore(REAR - 0.9, z=0.7), bore(REAR - 0.1, z=1.05), bore(REAR + 0.75, z=0.8)], 0.15, "recess", ribs=1)
     # What the muzzle slides in.
-    p.lathe(bore(FRONT - 0.1), bore(FRONT + 1.0), [(0, 0.55, "dark"), (0.15, 0.62, "steel"), (0.3, 0.62, "steel"), (0.35, 0.46, "chrome"), (1.6, 0.44, "chrome")], "chrome", 22)
+    p.lathe(bore(FRONT - 0.1), bore(FRONT + 1.0), [(0, 0.7, "dark"), (0.15, 0.77, "steel"), (0.3, 0.77, "steel"), (0.35, 0.56, "chrome"), (1.6, 0.54, "chrome")], "chrome", 22)
     p.mark(bore(3.4, 4, -0.05), (-1, 0, 0), (0, 0, 1), 0.8, 0.2, "stripes")
     p.mark(bore(0.6, 4, 0.62), (-1, 0, 0), (0, 0, 1), 0.9, 0.2, "code")
 
 
-def ring8(w, h, y, x=0.0):
-    """Eight points round the bore: a box, w and h from its middle, with its edges cut off."""
-    k = min(w, h) * 0.34
-    return [bore(y, x + a, b) for a, b in ((w - k, h), (w, h - k), (w, -h + k), (w - k, -h), (-w + k, -h), (-w, -h + k), (-w, h - k), (-w + k, h))]
-
-
 def barrel(p):
-    """The coil, and a solid nose that narrows to two jaws with an upright blade of light between them. There is no tube to look into.
-    It is thrown back by a shot, and slides home again."""
+    """The coil that shows how full it is, and a thick barrel. It is thrown back by a shot, and slides home again."""
     for i in range(3):
         y = FRONT + 0.36 + 0.46 * i
-        p.lathe(bore(y), bore(y + 1), [(0, 0.5, "glow"), (0.13, 0.5, "glow"), (0.13, 0.7, "steel"), (0.18, 0.76, "steel"), (0.32, 0.76, "armor"), (0.38, 0.7, "steel"), (0.42, 0.5, "steel")], "steel", 26)
+        p.lathe(bore(y), bore(y + 1), [(0, 0.6, "glow"), (0.13, 0.6, "glow"), (0.13, 0.78, "steel"), (0.18, 0.83, "steel"), (0.32, 0.83, "armor"), (0.38, 0.78, "steel"), (0.42, 0.6, "steel")], "steel", 26)
     for t in (45, 135, 225, 315):
         o = V(math.cos(math.radians(t)), 0, math.sin(math.radians(t)))
-        p.cyl(bore(FRONT + 0.3, o.x * 0.68, o.z * 0.72), bore(FRONT + 1.9, o.x * 0.6, o.z * 0.82), 0.07, "dark", 8)
-    m = FRONT + 1.62
-    # How wide and how high it is, from its middle: from the coil to the root of the jaws, and to their ends.
-    size = lambda y: (0.6 - 0.05 * y, 0.94 - 0.085 * y)
-    band = lambda y, more: ring8(*(q + more for q in size(y)), m + y)
-    p.loft([ring8(0.5, 0.78, m), band(0.08, 0), band(0.78, 0)], "armor", tint=0.5)
-    p.loft([band(0.76, -0.05), band(0.86, -0.05)], "recess")
-    p.loft([band(0.84, 0), band(0.87, 0.07), band(1.12, 0.07), band(1.16, 0)], "accent", tint=0.5)
-    p.loft([band(1.14, -0.05), band(1.24, -0.05)], "recess")
-    p.loft([band(1.22, 0), band(1.56, 0)], "armor", tint=0.5)
-    root, tip, gap = 1.54, 2.95, 0.115
+        p.cyl(bore(FRONT + 0.3, o.x * 0.76, o.z * 0.78), bore(FRONT + 1.9, o.x * 0.76, o.z * 0.78), 0.07, "dark", 8)
+    dressed(p, bore(FRONT + 1.62), 0.78, 0.86, 3.4, 0.33)
+
+
+def dressed(p, at, w, h, long, r, vents=2, k=1.0):
+    """The end of a gun that points ahead, and what is bolted onto its sleeves: slats in both flanks, a rib along its back and
+    its belly, and hoops."""
+    at = Vector(at)
+    muzzle(p, at, (0, 1, 0), (0, 0, 1), w, h, long, r, vents, k=k)
     for s in (1, -1):
         side = V(s, 0, 0)
-
-        def jaw(y, less=0.0):
-            w, h = (q - less for q in size(y))
-            half = [(gap, h - 0.06), (w * 0.62, h - 0.02), (w, h * 0.62), (w, -h * 0.62), (w * 0.62, -h + 0.02), (gap, -h + 0.06)]
-            return [bore(m + y, s * a, b) for a, b in half][::s]
-        p.loft([jaw(root, 0.03), jaw(root + 0.06, 0.03), jaw(2.55), jaw(tip, 0.13)], "dark", tint=0.5)
-        # A plate over each jaw with slats let into it, and what bolts it to the block.
-        w = lambda y: size(y)[0]
-        p.beam(bore(m + 1.72, s * (w(1.72) - 0.01)), bore(m + 2.5, s * (w(2.5) - 0.01)), 0.62, 0.07, "armor", 0.025, up=side)
-        for k in range(4):
-            y = 1.86 + 0.16 * k
-            p.beam(bore(m + y, s * (w(y) + 0.03), -0.2), bore(m + y + 0.05, s * (w(y) + 0.03), 0.2), 0.05, 0.05, "burnt", 0.01, up=side)
-        for z in (0.62, -0.62):
-            p.beam(bore(m + 0.2, s * 0.56, z * 0.72), bore(m + 1.75, s * 0.5, z * 0.72), 0.13, 0.13, "steel", 0.03, up=side)
-            for y in (0.3, 1.0, 1.65):
-                p.bolt(bore(m + y, s * (0.65 - 0.05 * y), z * 0.72), side, 0.045)
-        p.mark(bore(m + 0.45, s * 4, 0.02), (-s, 0, 0), (0, 0, 1), 0.44, 0.2, "small")
-        # A pale ridge along the top and the bottom draws the line on from the body.
-        z = lambda y: s * (size(y)[1] - 0.02)
-        p.beam(bore(m + 0.1, z=z(0.1)), bore(m + 0.74, z=z(0.74)), 0.36, 0.1, "bone", 0.03, up=(0, 0, s))
-    # What is between the jaws, and the blade of light. It stands a little behind their ends.
-    h = lambda y: size(y)[1]
-    p.loft([[bore(m + y, a * gap * 1.02, b * (h(y) - 0.14)) for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))] for y in (root, 2.5)], "recess")
-    p.loft([[bore(m + y, a * gap * 0.8, b * (h(y) - q)) for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))] for y, q in ((root + 0.1, 0.09), (2.6, 0.09), (2.78, 0.26))], "glow")
+        p.beam(at + V(s * w, long * 0.06, 0), at + V(s * w, long * 0.27, 0), h * 0.95, 0.12 * k, "dark", 0.04 * k, up=side)
+        for i in range(4):
+            q = at + V(s * (w + 0.06 * k), long * (0.095 + 0.045 * i), 0)
+            p.beam(q + V(0, 0, h * 0.3), q - V(0, 0, h * 0.3), 0.07 * k, 0.06 * k, "burnt", 0.01, up=side)
+        for z in (1, -1):
+            p.bolt(at + V(s * (w + 0.06 * k), long * 0.255, z * h * 0.36), side, 0.06 * k)
+            p.bolt(at + V(s * w, long * 0.36, z * h * 0.5), side, 0.07 * k)
+        # A steel rib on the dark one, and what ties it to the brake.
+        up = V(0, 0, s)
+        p.beam(at + V(0, long * 0.2, s * (h * 0.95 + 0.12 * k)), at + V(0, long * 0.64, s * (h * 0.95 + 0.1 * k)), w * 0.34, 0.12 * k, "steel", 0.03 * k, up=up)
+        for y in (0.22, 0.42, 0.61):
+            p.bolt(at + V(0, long * y, s * (h * 0.95 + 0.17 * k)), up, 0.07 * k)
 
 
-DOOR = (0.0, 0.62, 0.02)     # the upper edge of a door, which it hangs from
+DOOR = (0.0, 0.81, 0.02)     # the upper edge of a door, which it hangs from
 
 
 def door(p, s):
     """The door over the slats in one flank. It stands open while a gun has nothing left."""
     side = V(s, 0, 0)
-    shell(p, bore(-0.62, s * 0.64, -0.5), bore(2.5, s * 0.64, -0.66), [(0, 0.66, 0.07, 0.07, 0, 0, 0.04), (0.14, 0.98, 0.08, 0.07, 0, 0, 0.05), (0.8, 1.12, 0.08, 0.07, 0, 0, 0.05), (1, 0.62, 0.06, 0.07, 0, 0, 0.04)], "armor", up=side, tech=0, rim="accent", cuts=(0.5,), lip=0.03, inside="dark")
+    shell(p, bore(-0.62, s * 0.83, -0.5), bore(2.5, s * 0.83, -0.66), [(0, 0.66, 0.07, 0.07, 0, 0, 0.04), (0.14, 0.98, 0.08, 0.07, 0, 0, 0.05), (0.8, 1.12, 0.08, 0.07, 0, 0, 0.05), (1, 0.62, 0.06, 0.07, 0, 0, 0.04)], "armor", up=side, tech=0, rim="accent", cuts=(0.5,), lip=0.03, inside="dark")
     # Its inner face is as hot as what it covers.
-    p.beam(bore(-0.3, s * 0.555, -0.5), bore(2.2, s * 0.555, -0.64), 0.7, 0.05, "heat", 0.01, up=side)
-    p.cyl(bore(-0.4, s * 0.68, 0.0), bore(2.2, s * 0.68, -0.1), 0.07, "steel", 10)
+    p.beam(bore(-0.3, s * 0.745, -0.5), bore(2.2, s * 0.745, -0.64), 0.7, 0.05, "heat", 0.01, up=side)
+    p.cyl(bore(-0.4, s * 0.87, 0.0), bore(2.2, s * 0.87, -0.1), 0.07, "steel", 10)
     for y in (0.1, 1.7):
-        p.beam(bore(y, s * 0.74, -0.08), bore(y, s * 0.74, -0.75), 0.18, 0.06, "dark", 0.02, up=side)
-        p.bolt(bore(y, s * 0.78, -0.66), side, 0.05)
+        p.beam(bore(y, s * 0.93, -0.08), bore(y, s * 0.93, -0.75), 0.18, 0.06, "dark", 0.02, up=side)
+        p.bolt(bore(y, s * 0.97, -0.66), side, 0.05)
 
 
 # What there is ---------------------------------------------------------------------------------

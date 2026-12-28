@@ -298,6 +298,7 @@ tuning! {
         scatter_impact = "8", "0" ..= "500" by "1" "impact", "SCATTER CANNON: how far each goes toward a stagger";
         scatter_push = "7", "0" ..= "200" by "1" "m/s", "SCATTER CANNON: how hard each shoves the target";
         scatter_recoil = "44", "0" ..= "200" by "2" "m/s", "SCATTER CANNON: how hard a shot shoves the shooter";
+        scatter_light = "0", "0" ..= "1" by "1" "", "SCATTER CANNON: 1 makes its slugs bolts of light";
     }
     volley {
         volley_count = "40", "2" ..= "100" by "2" "", "ROCKETS: how many in all";
@@ -502,8 +503,9 @@ tuning! {
         twin_windup = "0.45", "0" ..= "3" by "0.05" "s", "TWIN BEAMS: a gun glows this long before it burns, which is the warning";
         twin_flash = "0.2", "0" ..= "2" by "0.0167" "s", "TWIN BEAMS: how long before that it flashes and holds its aim. This is the time to dodge";
         twin_burn = "0.35", "0.05" ..= "5" by "0.05" "s", "TWIN BEAMS: how long one gun burns";
+        twin_turn = "28", "0" ..= "720" by "1" "deg/s", "TWIN BEAMS: how fast one follows its target while it burns. Lower is easier to dodge";
         twin_reload = "1.7", "0.1" ..= "30" by "0.1" "s", "TWIN BEAMS: from one shot of a gun to its next";
-        twin_damage = "58", "0" ..= "1000" by "2" "armor", "TWIN BEAMS: damage of one gun, 12 times a second";
+        twin_damage = "62", "0" ..= "1000" by "2" "armor", "TWIN BEAMS: damage of one gun, 12 times a second";
         twin_impact = "9", "0" ..= "500" by "1" "impact", "TWIN BEAMS: how far each of those goes toward a stagger";
         twin_push = "7", "0" ..= "200" by "1" "m/s", "TWIN BEAMS: how hard each of those shoves the target";
         twin_reach = "1200", "50" ..= "2000" by "50" "m", "TWIN BEAMS: how far they reach, alone and joined";

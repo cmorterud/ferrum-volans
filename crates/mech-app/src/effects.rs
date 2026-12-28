@@ -467,6 +467,7 @@ fn rumble(
             EventKind::Reaped { .. } => (1.0, 0.7, 0.4),
             EventKind::Launched { weapon: Weapon::Shell | Weapon::Scatter | Weapon::Cluster, .. } => (1.0, 0.7, 0.2),
             EventKind::BeamFired | EventKind::Pierced { .. } => (1.0, 1.0, 0.45),
+            EventKind::TwinFired { .. } => (0.5, 0.7, 0.14),
             EventKind::Arced { .. } => (0.5, 1.0, 0.2),
             EventKind::Stung { .. } => (0.2, 0.8, 0.1),
             EventKind::Launched { weapon: Weapon::Ward, .. } => (1.0, 0.8, 0.35),

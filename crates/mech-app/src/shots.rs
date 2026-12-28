@@ -18,6 +18,8 @@ const ALARM: Vec3 = Vec3::new(7.0, 0.7, 0.35);
 /// A shot as this frame shows it.
 pub struct Flying<'a> {
     pub shot: &'a Projectile,
+    /// What it looks like, which is not always what it is.
+    pub weapon: Weapon,
     pub at: Vec3,
     pub way: Vec3,
     /// How far it has come.
@@ -47,6 +49,7 @@ pub fn trail_life(weapon: Weapon) -> f32 {
         // Nothing of it flies.
         Weapon::Beam
         | Weapon::Coil
+        | Weapon::Twin
         | Weapon::Rail
         | Weapon::Arc
         | Weapon::Fan
@@ -103,7 +106,14 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
     // However far away, it never gets thinner than about a pixel.
     let seen = view.translation.distance(at) * 0.0011;
     let paint = |color: Vec3, bright: f32| (color * bright).extend(1.0);
-    match shot.weapon {
+    match one.weapon {
+        // One of many.
+        Weapon::Cannon if shot.weapon == Weapon::Scatter => {
+            let (hot, white) = (colors.hot.extend(1.0), Vec3::splat(5.0).extend(1.0));
+            glow.stripe(tail(26.0), at + way * 2.5, (0.5, 2.9), (0.2, 0.8), view, (hot * 0.3, hot));
+            glow.stripe(tail(20.0), at + way * 1.4, (0.2, 1.1), (0.3, 0.8), view, (white * 0.3, white));
+            glow.spot(at, 3.6, view, hot * 0.8);
+        }
         Weapon::Cannon => {
             let (hot, white) = (colors.hot.extend(1.0), Vec3::splat(5.0).extend(1.0));
             glow.stripe(tail(46.0), at + way * 4.0, (1.2, 5.0), (0.2, 0.8), view, (hot * 0.4, hot));
@@ -207,6 +217,7 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
         | Weapon::Harpoon
         | Weapon::Beam
         | Weapon::Coil
+        | Weapon::Twin
         | Weapon::Rail
         | Weapon::Arc
         | Weapon::Fan
@@ -282,6 +293,7 @@ fn cloud(trail: &Trail, colors: &Side, age: f32, rough: f32) -> (f32, Paint) {
         Weapon::Quill => (0.9 * left, (colors.hot * 0.35).extend(1.0) * left * left),
         Weapon::Beam
         | Weapon::Coil
+        | Weapon::Twin
         | Weapon::Rail
         | Weapon::Arc
         | Weapon::Fan

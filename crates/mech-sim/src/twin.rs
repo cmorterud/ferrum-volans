@@ -1,5 +1,5 @@
-//! Twin beams: a gun in each hand with a tank of its own. Each burns for a moment along a line that stood still since it flashed,
-//! and fills again by itself. Pulled together they join into one great stream, and that takes all there is in both of them.
+//! Twin beams: a gun in each hand with a tank of its own. Each burns for a moment, from where its aim stood still since it
+//! flashed, and fills again by itself. Pulled together they join into one great stream, and that takes all there is in both of them.
 
 use crate::beam::{AT_ONCE, BITE, LET_GO};
 use crate::combat::{Blow, Weapon};
@@ -111,8 +111,12 @@ impl World {
             return;
         }
         let from = self.clear_of_walls(index, self.mechs[index].muzzle(hand));
-        let way = self.sighted(index, hand, from, AT_ONCE);
+        // It drags after its target, but not as fast as somebody can dash.
+        let (now, want) = (self.sighted(index, hand, from, AT_ONCE), self.aim(index, from, AT_ONCE));
+        let way = now.turned_toward(want, radians_per_tick(own.twin_turn)).normalized();
         let mech = &mut self.mechs[index];
+        let far = (mech.sights[at] - from).length();
+        mech.sights[at] = from + way.scaled(far);
         let gun = &mut mech.weapons[at];
         let bites = gun.next == 0;
         gun.left -= 1;

@@ -181,7 +181,7 @@ pub fn build(loadout: &Loadout) -> &'static str {
 pub fn kind(slot: Slot, item: &Item) -> &'static str {
     match item.fires {
         Some(weapon) => match weapon {
-            Weapon::Cannon | Weapon::Fan => "Laser",
+            Weapon::Cannon | Weapon::Twin | Weapon::Fan => "Laser",
             Weapon::Beam | Weapon::Coil => "Great beam",
             Weapon::Plasma => "Plasma",
             Weapon::Arc | Weapon::Sting => "Lightning",

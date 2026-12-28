@@ -453,6 +453,7 @@ fn hold(
             EventKind::Lobbed { .. } => pose.squat.speed += 5.0 * view.squat,
             EventKind::Launched { weapon: Weapon::Missile, .. } => pose.squat.speed += 1.2 * view.squat,
             EventKind::BeamFired => pose.lean_forward.speed -= 5.0 * view.lean,
+            EventKind::TwinFired { .. } => pose.lean_forward.speed -= 2.2 * view.lean,
             EventKind::Launched { weapon: Weapon::Ward, .. } => pose.lean_forward.speed -= 6.0 * view.lean,
             EventKind::Swallowed { .. } => pose.lean_forward.speed -= 0.6 * view.lean,
             EventKind::Stopped { .. } => pose.lean_forward.speed += 1.5 * view.lean,
@@ -460,7 +461,7 @@ fn hold(
             EventKind::Released { .. } => pose.squat.speed += 1.6 * view.squat,
             EventKind::Core { .. } => pose.squat.speed += 9.0 * view.squat,
             EventKind::Pierced { .. } => pose.lean_forward.speed -= 8.0 * view.lean,
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Fan, .. } => {
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan, .. } => {
                 pose.lean_forward.speed -= 0.3 * view.lean
             }
             EventKind::Hit { damage, .. } => {

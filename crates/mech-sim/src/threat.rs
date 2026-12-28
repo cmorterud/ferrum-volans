@@ -32,7 +32,10 @@ impl Threat {
 /// Whether a word on the display tells of this weapon. A laser or a scatter gun goes off so often that the word would never
 /// go away, and nobody would read it any more: their own glow and flash have to do.
 pub(crate) fn loud(weapon: Weapon) -> bool {
-    matches!(weapon, Weapon::Plasma | Weapon::Shell | Weapon::Rocket | Weapon::Fan | Weapon::Drone | Weapon::Greatsword)
+    matches!(
+        weapon,
+        Weapon::Plasma | Weapon::Shell | Weapon::Rocket | Weapon::Fan | Weapon::Drone | Weapon::Greatsword | Weapon::Swell
+    )
 }
 
 /// Something heavy that is about to come for a mech, or is on its way to it.
@@ -89,7 +92,9 @@ impl crate::Mech {
     fn winds_up_heavy(&self) -> bool {
         Slot::MOUNTS.into_iter().any(|slot| match self.loadout.weapon(slot) {
             Weapon::Cannon | Weapon::Plasma | Weapon::Shell | Weapon::Scatter => self.weapons[slot.mount()].windup > 0,
-            Weapon::Rocket | Weapon::Beam | Weapon::Rail | Weapon::Fan | Weapon::Twin => self.weapons[slot.mount()].windup > 0,
+            Weapon::Rocket | Weapon::Beam | Weapon::Rail | Weapon::Fan | Weapon::Twin | Weapon::Rifle | Weapon::Swell => {
+                self.weapons[slot.mount()].windup > 0
+            }
             // It may stay wound for as long as it likes, and only what comes after that counts.
             Weapon::Coil => self.beam.is_some() && !self.winds() && self.weapons[slot.mount()].windup > 0,
             _ => false,

@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [seawall] [crosscurrent] [carapace] [cloudburst] [skipjack] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [keep] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [cantonment] [bolt_ons] [light]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [seawall] [crosscurrent] [carapace] [cloudburst] [skipjack] [marlin] [groundswell] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [keep] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [cantonment] [bolt_ons] [light]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -146,7 +146,7 @@ if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
-        "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "volans", "penitent", "seawall", "crosscurrent", "carapace", "cloudburst", "skipjack", "moving", "shipfall", "drum", "refinery", "forge",
+        "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "volans", "penitent", "seawall", "crosscurrent", "carapace", "cloudburst", "skipjack", "marlin", "groundswell", "moving", "shipfall", "drum", "refinery", "forge",
         "tether", "headlong", "drift", "cape", "keep", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "cantonment", "bolt_ons", "light",
     ]
     if "mech" in what:
@@ -233,6 +233,16 @@ if __name__ == "__main__":
         import penitent
         reset()
         export(penitent.build_parts(), out / "penitent.glb", 1.6, 24, 1.1, mech=mech.build_parts())
+    if "marlin" in what:
+        import marlin
+        import mech
+        reset()
+        export(marlin.build_parts(), out / "marlin.glb", 1.6, 24, 1.1, mech=mech.build_parts())
+    if "groundswell" in what:
+        import groundswell
+        import mech
+        reset()
+        export(groundswell.build_parts(), out / "groundswell.glb", 1.6, 24, 1.1, mech=mech.build_parts())
     if "seawall" in what:
         import mech
         import seawall

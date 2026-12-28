@@ -798,17 +798,23 @@ as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
 | | Left click | Right click | Speed |
 | --- | --- | --- | --- |
 | `seawall` | A beam cannon with a short charge | A shield | average |
-| `groundswell` | A great cannon with a long charge | | 85% |
+| `groundswell` | A great cannon: hold to charge, let go for a blast wider than a mech | Digs in: it stands still and charges in half the time | 85% |
 | `carapace` | A burst of fourteen bolts of light, for short to medium range | Six plates fly off its back and hold up a wall that stops everything until it breaks. It shoots from behind it | 85% |
 | `skipjack` | A rifle that fires once a click, six rounds to a magazine | A small shield | 125% |
 | `cloudburst` | A gatling gun on each arm, both at once | A barrage of missiles | average |
 | `crosscurrent` | The beam cannon in the right hand | The one in the left. Both together join into one great blast, and then both are empty for 2.5 seconds | average |
-| `marlin` | A long beam cannon | | average |
+| `marlin` | A long rifle: a thin beam through everybody on its line | Holds it steady: the next shot goes farther and hits far harder | average |
 
 **A shield** is up for as long as you hold it, and only covers your front. It takes most of each hit on itself, and 30% gets through.
 Once it has taken 900 it breaks and is gone for five seconds. While it is down it mends. Your gun waits while it is up. **Raise it in the
 last fifth of a second before something hits, and it stops all of that for nothing.** Tapping it all the time doesn't work: it has to
 be down for a moment before that counts again. The numbers are in the group `guard`, and the bar over the weapon shows what is left.
+
+**Two guns take both hands.** Marlin's rifle winds up for a third of a second and flashes, and then the beam is there at once. Held
+steady it slows the mech to less than half, the view narrows, and whoever it points at sees the line it is about to shoot along.
+Groundswell's cannon charges for a little over two seconds, or half of that dug in. Let go sooner and the blast is thinner and weaker,
+and with less than a quarter in it nothing comes. The flash tells you to dash: a step to the side is not enough. The numbers
+are `rifle_*`, `swell_*` and `brace_*` in the tuning panel.
 
 **Skipjack's rifle** remembers a click that comes while the bolt is still back, and fires it as soon as it can. Holding the button does
 nothing more. The magazine changes by itself when it is empty. Its shield takes a third of what Seawall's does.

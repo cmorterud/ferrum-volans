@@ -31,6 +31,9 @@ pub(crate) fn tell_of(weapon: Weapon, own: &Tuning) -> Option<Tell> {
         Weapon::Scatter => (own.scatter_windup, own.scatter_flash, own.scatter_reload, own.scatter_speed),
         Weapon::Rocket => (own.volley_windup, own.volley_flash, own.volley_reload, own.volley_speed),
         Weapon::Twin => (own.twin_windup, own.twin_flash, own.twin_reload, AT_ONCE),
+        Weapon::Rifle => (own.rifle_windup, own.rifle_flash, own.rifle_reload, AT_ONCE),
+        // From when it is let go.
+        Weapon::Swell => (own.swell_fuse, own.swell_flash, own.swell_reload, own.swell_speed),
         _ => return None,
     };
     Some(Tell { windup, flash, reload, speed })

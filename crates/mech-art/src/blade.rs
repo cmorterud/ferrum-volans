@@ -13,6 +13,9 @@ const PRONGS: Vec3 = Vec3::new(0.0, 0.0, -3.9);
 /// Where a gun hangs on the hips, from their joint, on the right.
 const HUNG: Vec3 = Vec3::new(3.5, -0.1, -1.4);
 
+/// Where the fist is and which way the blade points as it is held up across the front.
+const GUARDS: (Vec3, Vec3) = (Vec3::new(4.6, 0.8, -3.4), Vec3::new(-0.7, 0.66, -0.28));
+
 /// What the arm with the blade is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Swing {
@@ -31,6 +34,8 @@ pub enum Swing {
     Sweep(f32),
     /// Held up across the front, to catch another blade.
     Guard,
+    /// The same, snapped up there to turn a strike aside. From 0, where it holds, to 1 it beats that away.
+    Parry(f32),
     /// Thrown back up and to the right by the blade it met, from 0 to 1.
     Thrown(f32),
     /// From high over the head straight down in front, from 0 to 1.
@@ -80,7 +85,13 @@ impl Swing {
             Swing::Cleave(done) => cleaving(done),
             Swing::Sever { ahead, across, done, .. } => severing(ahead, across, done),
             // Two that face each other like this cross over their heads, where neither hides it.
-            Swing::Guard => place(Vec3::new(4.6, 0.8, -3.4), Vec3::new(-0.7, 0.66, -0.28), Vec3::new(0.0, 0.4, -1.0)),
+            Swing::Guard => place(GUARDS.0, GUARDS.1, Vec3::new(0.0, 0.4, -1.0)),
+            // Out of the way that it came, and up: nothing of it goes round the front as a cut does.
+            Swing::Parry(done) => place(
+                GUARDS.0.lerp(Vec3::new(5.4, 2.6, -2.2), done),
+                GUARDS.1.lerp(Vec3::new(0.62, 0.74, -0.24), done),
+                Vec3::new(0.0, 0.4, -1.0),
+            ),
             Swing::Thrown(done) => through(0.46 - 0.4 * done),
             Swing::Rip => place(Vec3::new(5.6, -2.0, 0.4), Vec3::new(0.95, -0.12, 0.28), Vec3::NEG_Z),
             Swing::Drag => place(Vec3::new(2.6, -5.0, 0.6), Vec3::new(0.16, -0.84, 0.52), Vec3::new(0.0, -0.52, -0.85)),
@@ -100,6 +111,7 @@ impl Swing {
             Swing::Cleave(done) => -22.0 + 40.0 * done,
             Swing::Sever { across, body, .. } => across.x.signum() * (-44.0 + 96.0 * body),
             Swing::Guard => -14.0,
+            Swing::Parry(done) => -14.0 - 26.0 * done,
             Swing::Thrown(done) => -10.0 - 30.0 * done,
             Swing::Drag => -24.0,
             Swing::Rip => -34.0,
@@ -127,7 +139,7 @@ impl Swing {
             Swing::Guard | Swing::Thrown(_) => 42.0,
             // Up over the head is a long way, and it takes its time for that.
             Swing::Cleave(0.0) => 20.0,
-            Swing::Through(_) | Swing::Sweep(_) | Swing::Cleave(_) => 70.0,
+            Swing::Through(_) | Swing::Sweep(_) | Swing::Cleave(_) | Swing::Parry(_) => 70.0,
             // From wherever it was, until it is exactly where the cut is.
             Swing::Sever { firm, .. } => 9.0 * 45.0_f32.powf(firm),
         }
@@ -264,6 +276,16 @@ mod tests {
     }
 
     #[test]
+    fn a_parry_stands_across_the_front_and_never_goes_round_it() {
+        let way = |done: f32| Swing::Parry(done).held(0.0).turn * Vec3::NEG_Z;
+        assert!(way(0.0).x < -0.5 && way(0.0).y > 0.5, "from the right hand up to the left: {}", way(0.0));
+        assert!(way(1.0).x > 0.4 && way(1.0).y > 0.5, "and then up to the right: {}", way(1.0));
+        for step in 0..=20 {
+            assert!(way(step as f32 / 20.0).y > 0.5, "a sweep is level: {}", way(step as f32 / 20.0));
+        }
+    }
+
+    #[test]
     fn a_cleave_comes_down_from_overhead() {
         let way = |done| cleaving(done).turn * Vec3::NEG_Z;
         assert!(way(0.0).y > 0.5 && way(0.0).z > 0.3, "it starts behind the head: {}", way(0.0));
@@ -296,6 +318,7 @@ mod tests {
                 Swing::Through(done),
                 Swing::Cleave(done),
                 Swing::Thrown(done),
+                Swing::Parry(done),
                 Swing::Sever { ahead, across, done, body: done, firm: 1.0 },
             ]
         })) {

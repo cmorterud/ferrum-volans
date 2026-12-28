@@ -12,7 +12,7 @@ use crate::mission;
 use crate::sim::{PLAYER, Sim};
 use crate::topple;
 use bevy::prelude::*;
-use mech_sim::{Slot, Steep, Stroke, Surge, Threat, Weapon};
+use mech_sim::{Slot, Steep, Strikes, Stroke, Surge, Threat, Weapon};
 
 /// It can be turned off by mistake, so whoever draws this says with which key it comes back.
 pub const BOOST_OFF: &str = "BOOST OFF";
@@ -121,13 +121,17 @@ fn state(sim: &Sim) -> &'static str {
     let mech = sim.player();
     if !mech.alive() {
         "DESTROYED"
-    } else if sim.world.tuning.parries() && (mech.blade.weight.bare > 0 || sim.world.open_to(PLAYER)) {
-        // The light of the blades says it, and what is round the enemy.
-        ""
+    } else if sim.world.tuning.parries() && mech.blade.weight.bare > 0 {
+        // Why neither button does anything for a moment.
+        if mech.blade.missed() { "PARRIED TOO EARLY" } else { "THEY PARRIED YOU" }
     } else if mech.blade.broken() {
         "GUARD BROKEN: DASH OUT"
     } else if mech.blade.lit() && sim.world.open_to(PLAYER) {
-        if sim.world.tuning.weighs_strikes() { "THEY ARE OPEN: STRIKE" } else { "THEIR GUARD IS BROKEN: STRIKE" }
+        match sim.world.tuning.strikes() {
+            Strikes::Parry => "THEY ARE OPEN: LUNGE",
+            Strikes::Heavy => "THEY ARE OPEN: STRIKE",
+            Strikes::Quick => "THEIR GUARD IS BROKEN: STRIKE",
+        }
     } else if mech.blade.weight.bare > 0 {
         "CAUGHT: DASH OUT"
     } else if mech.blade.lit() && !mech.blade.gathers() && sim.world.gathers_at(PLAYER) {
@@ -183,6 +187,9 @@ fn warning(sim: &Sim) -> (&'static str, bool) {
         (cry, true)
     } else if let Some(grabbed) = joust::warning(&sim.world).or_else(|| grab::warning(&sim.world)) {
         grabbed
+    } else if sim.world.could_parry(PLAYER) {
+        // Somebody gathers for a lunge. Whoever presses as soon as they read it is in time.
+        ("PARRY", true)
     } else if sim.world.reprisal_at(PLAYER) {
         ("REPRISAL: DODGE", true)
     } else if topple::warns(&sim.world) {

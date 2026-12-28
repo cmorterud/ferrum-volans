@@ -187,6 +187,8 @@ pub enum EventKind {
         by: usize,
         at: Vec3Fp,
     },
+    /// This mech holds its blade up to parry.
+    ParryRaised,
     /// This mech threw another's strike aside, and whoever struck reels.
     Parried {
         by: usize,

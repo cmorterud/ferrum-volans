@@ -562,6 +562,8 @@ impl Director {
             EventKind::Blocked { at, .. } => {
                 vec![there(Sound::Clash, at).level(0.8).pitch(1.45), there(Sound::Whip, at).level(0.7).pitch(1.3)]
             }
+            // Metal drawn short and high, and nothing of the long cut that a sweep is.
+            EventKind::ParryRaised => vec![place(Sound::Whip).level(0.7).pitch(1.9), place(Sound::Clash).level(0.3).pitch(2.6)],
             // The loudest of them, and it rings.
             EventKind::Parried { at, .. } => {
                 vec![

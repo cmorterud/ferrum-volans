@@ -27,6 +27,9 @@ const DULL: f32 = 0.45;
 const THROWN: f32 = 0.2;
 /// Seconds that the star at a blade that is about to lunge takes to be all there.
 const WARNS: f32 = 0.12;
+/// How much longer a blade gets that is held up to parry, and how much of a flare stays in it for as long.
+const PARRIES: f32 = 6.0;
+const UP: f32 = 0.55;
 /// How far the light of a parry reaches, in metres.
 const PARRIED: f32 = 54.0;
 /// Seconds that what a stroke leaves in the air stays there, and that it stays white-hot.
@@ -98,6 +101,8 @@ struct Edge {
     flare: f32,
     /// How much of a star stands at it because it is about to lunge, from 0 to 1, where that can be parried.
     warns: f32,
+    /// Whether it is held up to parry.
+    parries: bool,
     /// How far a heavy strike is gathered in it, from 0 to 1.
     gathered: f32,
     /// Where it was in the last frames, the newest last.
@@ -143,6 +148,9 @@ pub fn swing_of(mech: &Mech, own: &Tuning, since: Option<(Strike, f32)>, heavy: 
     if let Some(done) = blade.gathered(own) {
         return Swing::Gather(done.to_num());
     }
+    if blade.parries() {
+        return Swing::Parry(0.0);
+    }
     match blade.strike {
         // It stays up there all the way, and comes down on them at the end of it.
         Some(Strike::Lunge) if blade.weight.heavy => Swing::Cleave(0.0),
@@ -178,6 +186,7 @@ fn plain(mech: &Mech, shown: &ShownMech, swing: Swing) -> (Vec3, Vec3, Vec3) {
             Vec3::new(-angle.sin(), 0.5 - done, -angle.cos())
         }
         Swing::Guard => Vec3::new(-0.7, 0.66, -0.28),
+        Swing::Parry(done) => Vec3::new(1.32 * done - 0.7, 0.7, -0.28),
         Swing::Drag => Vec3::new(0.1, -0.86, 0.5),
         Swing::Rip => Vec3::new(0.96, -0.06, 0.26),
         Swing::Thrown(done) => Vec3::new(0.1 + 0.5 * done, 0.6, 0.9 * done - 0.6),
@@ -245,6 +254,11 @@ fn trace(
             edge.flare = 1.0;
         }
         edge.flare = (edge.flare - seconds / FLARES).max(0.0);
+        if blade.parries() {
+            // For exactly as long as it turns something aside it burns thick and white.
+            edge.flare = if edge.parries { edge.flare.max(UP) } else { 1.0 };
+        }
+        edge.parries = blade.parries();
         let warns = index != PLAYER && sim.world.warns(index);
         if warns && edge.warns == 0.0 {
             edge.flare = 0.8;
@@ -260,6 +274,7 @@ fn trace(
         }
         let out = match blade.strike {
             _ if edge.gathered > 0.0 => HEAVY * edge.gathered,
+            _ if blade.parries() => PARRIES,
             Some(Strike::Sweep) => SWEEP,
             Some(Strike::Lunge) if blade.windup == 0 => LUNGE,
             _ => 0.0,
@@ -886,7 +901,7 @@ mod tests {
             age: 0.02,
         };
         let strokes = (0..12).map(|step| stroke(step as f32 * 0.35)).collect();
-        let edge = Edge { lit: 1.0, drawn_out: SWEEP, heat: 1.0, flare: 1.0, gathered: 1.0, strokes, warns: 1.0 };
+        let edge = Edge { lit: 1.0, drawn_out: SWEEP, heat: 1.0, flare: 1.0, gathered: 1.0, strokes, warns: 1.0, parries: true };
         let edges = Edges { each: vec![edge], gashes: Vec::new(), grinds: Vec::new() };
         let mut glow = Quads::default();
         let view = Transform::from_xyz(0.0, 30.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y);

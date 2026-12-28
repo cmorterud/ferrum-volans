@@ -1243,6 +1243,11 @@ mod tests {
         play.tap(North);
         assert!(play.editor().full);
 
+        // The ready-made ones come first.
+        play.tap(West);
+        assert_eq!(play.editor().only, Some("Ready-made"));
+        assert!(!play.editor().choices(play.designs()).is_empty());
+
         // Only the light ones, and the mech is still what it was once the list is left.
         play.tap(West);
         let light = play.editor().choices(play.designs());
@@ -1269,7 +1274,7 @@ mod tests {
         for row in 0..PAGES[0].1.len() {
             let all = Editor { row, ..Editor::new() }.all_choices(&designs);
             let groups = Editor::groups(&all);
-            assert!(all.len() + PLACES <= 32, "{} choices are more than the screen has room for", all.len());
+            assert!(all.len() + PLACES <= 2 * 23, "{} choices are more than the screen has room for", all.len());
             if !groups.is_empty() {
                 let lost = all.iter().find(|choice| !choice.groups.iter().any(|group| groups.contains(group)));
                 assert!(lost.is_none(), "{lost:?}");

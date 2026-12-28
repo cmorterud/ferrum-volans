@@ -10,7 +10,7 @@ use crate::animate::{Engines, MechEngines};
 use crate::background;
 use crate::camera::ChaseCamera;
 use crate::candlemas;
-use crate::combat::Sides;
+use crate::combat::{Sides, glowing};
 use crate::cuts;
 use crate::descent;
 use crate::design::{Design, Designs, Paint, SIDES};
@@ -936,6 +936,8 @@ impl Act {
         const WATCHES: f32 = 0.75;
         /// Seconds that a gun stays on its target after a shot.
         const STAYS: f32 = 1.0;
+        /// How bright it is deep in a gun that rests.
+        const EMBERS: f32 = 0.18;
         let mech = &sim.world.mechs[index];
         let d = &mut self.drive;
         let armed = !mech.blade.open() && mech.alive() && mech.stagger_ticks == 0 && !mech.grab.busy();
@@ -949,6 +951,11 @@ impl Act {
             let state = mech.weapons[mount];
             state.windup > 0 || state.left > 0 || mech.beam.is_some() && holds_beam(mech.loadout.weapon(Slot::MOUNTS[mount]))
         };
+        let glows =
+            |slot: Slot| glowing(&sim.world, index).find(|glow| glow.slot == slot).map_or(EMBERS, |glow| glow.full.max(EMBERS));
+        for (side, slot) in [Slot::RightHand, Slot::LeftHand].into_iter().enumerate() {
+            toward(&mut d.loads[side], glows(slot), 30.0, 2.5, seconds);
+        }
         let mut mark = None;
         for (side, slot) in [Slot::RightHand, Slot::LeftHand].into_iter().enumerate() {
             let mount = slot.mount();

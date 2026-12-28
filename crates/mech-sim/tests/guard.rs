@@ -90,6 +90,11 @@ fn carapace_stops_all_of_it() {
     assert!(missing(&world) > 100.0);
 }
 
+/// The numbers of the shield itself, which the mech as a whole knows nothing of.
+fn own(world: &World) -> Tuning {
+    world.rig(1).weapons[HAND]
+}
+
 #[test]
 fn it_breaks_is_gone_for_a_while_and_comes_back_whole() {
     let mut world = range("carapace", |_| {});
@@ -98,7 +103,7 @@ fn it_breaks_is_gone_for_a_while_and_comes_back_whole() {
         [fires(if gone { Buttons(0) } else { Buttons::RIGHT_HAND }), holds(SHIELD)]
     });
     let broke = seen.iter().find(|(_, kind)| matches!(kind, EventKind::ShieldBroken { .. })).expect("it breaks").0;
-    let gone = (world.tuning_of(1).guard_gone * 60).to_num::<u32>();
+    let gone = (own(&world).guard_gone * 60).to_num::<u32>();
     let back =
         seen.iter().find(|(tick, kind)| *tick > broke && matches!(kind, EventKind::Primed { mount } if *mount == HAND as u8));
     let back = back.expect("it comes back").0;
@@ -112,7 +117,8 @@ fn it_mends_while_it_is_down() {
     // The last shots in the air run into it first.
     play(&mut world, 60, |_, _| [Input::default(), holds(SHIELD)]);
     assert!(missing(&world) >= had, "not while it is up");
-    play(&mut world, 60 * 6, |_, _| [Input::default(), holds(Buttons(0))]);
+    let mends = (own(&world).guard_mends * 60).to_num::<u32>();
+    play(&mut world, mends, |_, _| [Input::default(), holds(Buttons(0))]);
     assert_eq!(missing(&world), 0.0);
 }
 

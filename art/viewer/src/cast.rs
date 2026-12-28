@@ -180,6 +180,27 @@ pub fn look(name: &str) -> Option<Look> {
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
+        "seawall" => {
+            let livery = Livery {
+                armor: Vec3::new(0.0782, 0.1095, 0.0953),
+                accent: Vec3::new(0.0252, 0.0307, 0.0343),
+                bone: Vec3::new(0.5841, 0.5520, 0.4621),
+                sensor: Vec3::new(1.6, 6.0, 4.4),
+                wear: 0.4,
+                ..LIONFISH
+            };
+            let kit = Kit {
+                head: "seawall_head",
+                torso: "seawall_torso",
+                arms: "seawall_arms",
+                legs: "seawall_legs",
+                engines: "seawall_engines",
+                right_hand: "seawall_gun",
+                left_hand: "seawall_gun",
+                shoulders: "bare",
+            };
+            Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
+        }
         "penitent" => {
             let livery = Livery {
                 armor: Vec3::new(0.0252, 0.0152, 0.0116),
@@ -267,6 +288,7 @@ pub fn pose(name: &str, m: &mut Mech) {
         _ => (1.0, 1.0, 1.0),
     };
     m.drive.great = Some(Vec3::NEG_Z);
+    m.drive.loads = if name.ends_with("-carried") { [0.18; 2] } else { [1.0; 2] };
     (m.drive.drawn, m.drive.leap, m.drive.struck) = match name.split_once('-') {
         Some((_, "drawn")) => (1.0, 0.0, 0.0),
         Some((_, "leap")) => (1.0, 1.0, 0.0),

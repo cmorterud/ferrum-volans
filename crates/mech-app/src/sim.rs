@@ -191,6 +191,8 @@ pub struct Sim {
     enemies: Vec<TroopKind>,
     /// And what the battle has there, if it is.
     army: Army,
+    /// Whether the duel is one of nothing but blades.
+    sabers: bool,
     /// What the picked mech of each side was made of, whoever flies it by now.
     built: Vec<Loadout>,
     /// The ace who was to come, and how often they had been beaten before.
@@ -261,6 +263,7 @@ impl Sim {
             target: Target::default(),
             enemies: Vec::new(),
             army: Army::Rockets,
+            sabers: false,
             built: loadouts.to_vec(),
             guest: None,
             bots,
@@ -319,6 +322,16 @@ impl Sim {
     /// The same with a target that does this, if it is a practice range.
     pub fn on(mut self, target: Target) -> Self {
         self.set_target(target);
+        self
+    }
+
+    /// The same with nothing but blades, if it is a duel. Comes after [`Sim::against`], as an ace brings another mech.
+    pub fn with_only_sabers(mut self, so: bool) -> Self {
+        self.sabers = so && self.fight == Fight::Duel;
+        if self.sabers {
+            self.world.only_sabers(true);
+            self.before.clone_from(&self.world.mechs);
+        }
         self
     }
 
@@ -496,7 +509,8 @@ impl Sim {
             .fielding(self.army)
             .at(self.level)
             .on(self.target)
-            .against(ace, beaten.unwrap_or(0));
+            .against(ace, beaten.unwrap_or(0))
+            .with_only_sabers(self.sabers);
     }
 
     /// The player and whoever is on their side come in flying, for a fight that they were just seen on the way to. Not
@@ -689,6 +703,7 @@ pub fn plugin(app: &mut App) {
             // Scripted battles are compared with each other, and stay as they were.
             .fielding(options.army.unwrap_or(Army::Rockets))
             .against(options.ace, options.beaten)
+            .with_only_sabers(options.blades_only)
             .fencing(options.blades),
     )
     .insert_resource(designs)
@@ -886,6 +901,40 @@ mod tests {
             sim.restart();
             assert_eq!(sim.to_come(), Some((Ace::Marrow, vec![2])));
         }
+    }
+
+    /// Every ace in each of their mechs, and everything that comes as it is, with nothing but a blade.
+    #[test]
+    fn nobody_brings_a_gun_to_a_duel_of_blades() {
+        let tuning = Tuning { acts_on: mech_sim::fp_int(1), grab_on: mech_sim::fp_int(1), ..default() };
+        let tuning = tuning.with_strikes(mech_sim::Strikes::Parry);
+        let aces = Ace::ALL.into_iter().flat_map(|ace| (0..aces::mechs(ace).len() as u32).map(move |beaten| (Some(ace), beaten)));
+        let designs: Vec<_> = design::built_in().collect();
+        std::thread::scope(|scope| {
+            for (at, (ace, beaten)) in aces.chain(designs.iter().map(|_| (None, 0))).enumerate() {
+                let own = designs[at % designs.len()].loadout;
+                scope.spawn(move || {
+                    let sim = Sim::new(default(), Fight::Duel, tuning, &[own, own]).at(Level::Normal).against(ace, beaten);
+                    let mut sim = sim.with_only_sabers(true);
+                    let mut player = Bot::new(at as u32, sim.player().aim_yaw).with_blade(100);
+                    let mut cut = false;
+                    for tick in 0..60 * 60 {
+                        let inputs = [player.think(&sim.world, 0), sim.bots[0].think(&sim.world, 1)];
+                        sim.world.step(&inputs);
+                        let world = &sim.world;
+                        let whose = format!("{ace:?} {beaten}, {own:?} at {tick}");
+                        assert!(world.projectiles.is_empty() && world.beams.is_empty() && world.drones.is_empty(), "{whose}");
+                        for event in &world.events {
+                            if let EventKind::Hit { weapon, .. } = event.kind {
+                                assert_eq!(weapon, mech_sim::Weapon::Blade, "{whose}");
+                                cut = true;
+                            }
+                        }
+                    }
+                    assert!(cut, "{ace:?} {beaten} and {own:?} never get at each other");
+                });
+            }
+        });
     }
 
     #[test]

@@ -171,9 +171,10 @@ impl Mech {
 }
 
 impl World {
-    /// In a duel of nothing but blades the rival winds up for longer, or nobody could answer it.
+    /// In a duel of nothing but blades the rival winds up for longer, or nobody could answer it. Where a strike can be parried it
+    /// gives a warning as it is, and only a mission asks for more.
     pub(crate) fn slow_the_rival(&mut self) {
-        if self.blades_only()
+        if (self.is_down_to_blades() || self.sabers && !self.tuning.parries())
             && let Some(rig) = self.rigs.get_mut(1)
         {
             rig.body.lunge_windup = rig.body.lunge_windup.max(self.tuning.duel_windup);

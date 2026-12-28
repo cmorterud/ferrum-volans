@@ -153,6 +153,9 @@ struct Shows {
     won: Option<MissionWon>,
     target: Target,
     rival: Option<Ace>,
+    /// Whether a duel is one of nothing but blades, and whether those can parry.
+    sabers: bool,
+    parries: bool,
     /// Who is being fought, under a pause, and which of their mechs they have.
     against: Option<(Ace, u32)>,
     /// What is being fought, under a pause.
@@ -245,6 +248,21 @@ fn army(army: Army) -> (&'static str, &'static str) {
     }
 }
 
+/// The same for what a duel is fought with.
+fn weapons(sabers: bool, parries: bool) -> (&'static str, &'static str, &'static str) {
+    match (sabers, parries) {
+        (false, _) => ("All weapons", "Weapons: all", "Everything that both mechs carry"),
+        (true, true) => {
+            ("Blades only", "Weapons: blades only", "No guns for either of you. Blades never go out, and right click parries")
+        }
+        (true, false) => (
+            "Blades only",
+            "Weapons: blades only",
+            "No guns for either of you, and blades never go out. To parry, set Blade strikes in the settings to Lunge and parry",
+        ),
+    }
+}
+
 fn draw(
     mut commands: Commands,
     menu: Res<Menu>,
@@ -269,6 +287,8 @@ fn draw(
         won: menu.won.clone().filter(|_| page == Page::Won),
         target: menu.target,
         rival: menu.rival,
+        sabers: menu.sabers,
+        parries: knobs.sim.world.tuning.parries(),
         against: knobs.sim.ace().map(|rival| (rival.ace, rival.beaten)),
         now: knobs.sim.fight(),
         designs: [designs.own(), &designs.chosen[1]].map(|design| design.name.clone()),
@@ -452,6 +472,10 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Back => ("Back", "Your settings are kept".into()),
         Row::Level => {
             let (_, name, about) = level(shows.level, if shows.page == Page::Pause { shows.now } else { shows.fight });
+            (name, format!("{about}. Enter or A changes it"))
+        }
+        Row::Weapons => {
+            let (_, name, about) = weapons(shows.sabers, shows.parries);
             (name, format!("{about}. Enter or A changes it"))
         }
         Row::Target => {
@@ -1015,7 +1039,7 @@ fn plate(
 
 /// Who a duel is against, and how well they play.
 fn against(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
-    let index = |row: Row| shows.rows().iter().position(|other| *other == row).expect("a duel has both");
+    let index = |row: Row| shows.rows().iter().position(|other| *other == row).expect("a duel has all of them");
     let row = index(Row::Rival);
     // It takes what the plate next to it leaves.
     let outside = Node { flex_grow: 1.0, flex_basis: px(0), min_width: px(0), ..default() };
@@ -1031,6 +1055,10 @@ fn against(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) 
     });
     plates.spawn(Node { width: px(8), ..default() });
     how_well(plates, letters, shows);
+    let row = index(Row::Weapons);
+    let part = Part::new(On::Row(row), 0.32).fill(PLATE, PLATE_LIT);
+    let (name, ..) = weapons(shows.sabers, shows.parries);
+    plate(plates, letters, Press::Row(row), part, [name, "What you fight with"], [FAINT, BONE], 176.0);
 }
 
 /// Which army a battle is against, and how well everybody plays.
@@ -1443,6 +1471,8 @@ mod tests {
             board: Some(Board::new(&Campaign::default())),
             won: None,
             target: Target::Moves,
+            sabers: false,
+            parries: false,
             rival: None,
             against: None,
             now: Fight::Duel,

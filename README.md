@@ -26,7 +26,8 @@ It opens with a menu, worked with the mouse, the keys or a gamepad:
 - **Deploy** picks the place, and who is there: one enemy, a [battle](#battles), a target to
   [practice](#practice-range) on, or nobody. With nobody it is **free roam**: your mech has the
   place to itself, takes no damage, and no fight begins or ends. Against one enemy there is also who it
-  is, the bot or an [ace](#rival-aces), and [how well they play](#easy-normal-and-hard).
+  is, the bot or an [ace](#rival-aces), [how well they play](#easy-normal-and-hard), and whether it is a duel of
+  [nothing but blades](#nothing-but-blades).
 - **Campaign** has the [missions](#missions), one mech against a place and all that defends it, and the [hunts](#hunts).
   A row that has more in it than fits moves along with the arrows, the wheel, a sideways swipe on a trackpad, or the mouse at
   the left or right side of the screen, faster the nearer it is to the edge.
@@ -279,6 +280,16 @@ somebody who only clicks left about 20: `cargo test --release -p mech-sim --test
 
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.
+
+### Nothing but blades
+
+`Blades only`, at the end of the last line on the Deploy page of a duel, or `--blades-only`: both of you have the firebrand out from the
+start. It never burns out and is never put away, and nothing else does anything, neither guns and missiles nor shields and cores. It
+works in every arena and against every ace, and whoever comes back comes back with it. The view follows your rival until you turn that
+off. What the two buttons do is what `Blade strikes` in the settings says, and this is a good place to try `Lunge and parry`.
+
+With that on, somebody with slow reactions who waits and parries wins about 95 of 100 against the normal bot, and somebody who only
+clicks left about 10: `SABERS=1 cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
 
 ### Easy, normal and hard
 

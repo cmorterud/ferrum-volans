@@ -1292,7 +1292,7 @@ impl World {
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
         let duel = if self.plunge().is_some() {
             self.in_the_plunge(victim, by, damage)
-        } else if self.blades_only() {
+        } else if self.is_down_to_blades() {
             Some(self.in_a_duel(victim, by, damage))
         } else {
             self.on_the_station(victim, damage)

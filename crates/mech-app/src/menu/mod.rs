@@ -84,6 +84,8 @@ pub enum Row {
     Army,
     /// How well the bots play, and in a mission how much hurts.
     Level,
+    /// Whether a duel is fought with everything there is, or with nothing but blades.
+    Weapons,
     /// What there is to practice on does, on a practice range.
     Target,
     Go,
@@ -139,7 +141,9 @@ impl Page {
         match self {
             Self::Title if flown => &[Row::Campaign, Row::Deploy, Row::Hangar, Row::Settings, Row::FirstFlight, Row::Quit],
             Self::Title => &[Row::FirstFlight, Row::Campaign, Row::Deploy, Row::Hangar, Row::Settings, Row::Quit],
-            Self::Deploy if fight == Fight::Duel => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Rival, Row::Level],
+            Self::Deploy if fight == Fight::Duel => {
+                &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Rival, Row::Level, Row::Weapons]
+            }
             Self::Deploy if matches!(fight, Fight::Battle { .. }) => {
                 &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Army, Row::Level]
             }
@@ -212,6 +216,8 @@ pub struct Menu {
     pub army: Army,
     /// The ace in the bot's place, for a duel.
     pub rival: Option<Ace>,
+    /// Whether a duel is one of nothing but blades.
+    pub sabers: bool,
     /// What was picked on the other page, while a mission is.
     aside: Option<(Place, Fight)>,
     /// What the page after a win is about.
@@ -270,6 +276,7 @@ impl Default for Menu {
             target: Target::default(),
             army: Army::default(),
             rival: None,
+            sabers: false,
             aside: None,
             won: None,
             slot: 0,
@@ -317,12 +324,13 @@ pub fn plugin(app: &mut App) {
     }
     let (place, fight, level, target, ace) = (options.arena, options.fight, options.level, options.target, options.ace);
     let army = options.army;
+    let sabers = options.blades_only;
     let (straight, as_new, flies) = (options.straight(), options.as_new(), !options.plain);
     let mut menu = app.world_mut().resource_mut::<Menu>();
     (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
     (menu.level, menu.target, menu.army) = (level.unwrap_or(menu.level), target, army.unwrap_or(menu.army));
     // Until the settings say otherwise.
-    (menu.rival, menu.flies, menu.flown) = (ace, flies, false);
+    (menu.rival, menu.sabers, menu.flies, menu.flown) = (ace, sabers, flies, false);
     if straight {
         menu.open(Page::Starting);
     } else {
@@ -414,6 +422,7 @@ impl Menu {
             .at(self.level)
             .on(self.target)
             .against(ace, beaten)
+            .with_only_sabers(self.sabers)
     }
 
     /// Lets the player at it.
@@ -582,6 +591,11 @@ impl Menu {
         self.cues.push(Sound::Nudge);
     }
 
+    fn next_weapons(&mut self) {
+        self.sabers = !self.sabers;
+        self.cues.push(Sound::Nudge);
+    }
+
     fn next_target(&mut self) {
         self.target = if self.target == Target::Moves { Target::Stands } else { Target::Moves };
         self.cues.push(Sound::Nudge);
@@ -606,7 +620,7 @@ impl Menu {
                 let lines = [Some(0), Some(1), on(Row::Rival).or(on(Row::Army)).or(on(Row::Level)).or(on(Row::Target))];
                 let line = match rows[self.row] {
                     Row::Place => 0,
-                    Row::Rival | Row::Army | Row::Level | Row::Target => 2,
+                    Row::Rival | Row::Army | Row::Level | Row::Weapons | Row::Target => 2,
                     _ => 1,
                 };
                 let count = lines.iter().flatten().count() as i32;
@@ -668,6 +682,8 @@ impl Menu {
                 }
             }
             Some(Row::Level) if steps < 0 => self.go_to(row - 1),
+            Some(Row::Level) if self.rows().contains(&Row::Weapons) => self.go_to(row + 1),
+            Some(Row::Weapons) if steps < 0 => self.go_to(row - 1),
             Some(Row::Target) => self.next_target(),
             Some(Row::Go) if steps < 0 => self.go_to(row - 1),
             Some(Row::Setting(which)) => {
@@ -735,6 +751,7 @@ impl Menu {
                 self.go_to(go.unwrap_or(row));
             }
             Row::Level => self.next_level(1),
+            Row::Weapons => self.next_weapons(),
             Row::Target => self.next_target(),
             Row::Go => self.go(&knobs.campaign),
             Row::Resume => self.darken(Then::Play),
@@ -761,7 +778,7 @@ impl Menu {
 
     /// Where they are already, against the bot at its easiest.
     fn first_duel(&mut self) {
-        (self.aside, self.level, self.rival) = (None, Level::Easy, None);
+        (self.aside, self.level, self.rival, self.sabers) = (None, Level::Easy, None, false);
         self.launch(Place::Colony, Fight::Duel);
     }
 
@@ -1433,6 +1450,45 @@ mod tests {
         let world = &play.sim().world;
         assert!(play.sim().fight() == Fight::Duel && world.practice.is_none());
         assert!(!world.rewards_nerve() && !world.commits() && world.level(1) == Level::Normal);
+    }
+
+    #[test]
+    fn a_duel_of_nothing_but_blades_is_picked_stays_one_and_is_gone_with_the_next_fight() {
+        let only_blades = |play: &Play| {
+            let world = &play.sim().world;
+            world.blades_only() && world.mechs.iter().all(|mech| mech.blade.lit())
+        };
+        let mut play = Play::new();
+        play.taps([Start, DPadDown, DPadDown]);
+        play.taps([DPadRight; RIVALS.len() + 1]);
+        assert_eq!((play.row(), play.menu().sabers), (Row::Weapons, false));
+        play.tap(DPadRight);
+        assert_eq!(play.row(), Row::Weapons, "there is nothing after it");
+        play.tap(DPadLeft);
+        assert_eq!(play.row(), Row::Level);
+        play.taps([DPadRight, South]);
+        assert_eq!((play.row(), play.menu().sabers), (Row::Weapons, true));
+        assert!(!play.sim().world.blades_only(), "not behind the menu");
+        play.tap(Start);
+        assert!(play.is_on() && only_blades(&play));
+        // The key that puts the blade away does nothing.
+        play.controls().tap(mech_sim::Buttons::BLADE);
+        play.wait(60);
+        assert!(only_blades(&play));
+        play.app.world_mut().resource_mut::<Sim>().restart();
+        assert!(only_blades(&play));
+
+        play.controls().playing = false;
+        play.wait(1);
+        play.app.world_mut().resource_mut::<Menu>().launch(Place::default(), Fight::BATTLE);
+        play.wait(15);
+        assert!(!play.sim().world.blades_only() && !play.sim().player().blade.open(), "a battle has all weapons");
+        play.controls().playing = false;
+        play.wait(1);
+        play.app.world_mut().resource_mut::<Menu>().sabers = false;
+        play.app.world_mut().resource_mut::<Menu>().launch(Place::default(), Fight::Duel);
+        play.wait(15);
+        assert!(!play.sim().world.blades_only() && !play.sim().player().blade.open());
     }
 
     #[test]

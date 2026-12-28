@@ -50,6 +50,8 @@ case "$system" in
   *) fail "Which system?" ;;
 esac
 cp "$there/ferrum volans/"*.txt "$out"
+# Also when it goes wrong, and then above all.
+trap 'cp "$data/crashes/"*.txt "$data/logs/last-run.log" "$out" 2> /dev/null || true' EXIT
 # Started with a double click, the folder it starts in is anywhere.
 elsewhere="$(mktemp -d)"
 cd "$elsewhere"
@@ -83,7 +85,6 @@ grep -q "ready to draw" "$out/in a window.log" || { cat "$out/in a window.log"; 
 
 play "a crash on purpose" "$program" --no-window 640x360 --graphics low --autotest 30 --crash 1 && fail "It should have crashed."
 report="$(ls "$data/crashes/"crash-*.txt)" || fail "It left no crash report in $data."
-cp "$report" "$out"
 head -30 "$report"
 grep -q "crashed on purpose" "$report" || fail "The report doesn't say what happened."
 for name in "${USER:-}" "${USERNAME:-}" "$(hostname)"; do

@@ -746,6 +746,8 @@ impl Pilot {
                             && buttons.has(hand.button()))
                 }
                 Weapon::Coil => buttons.has(hand.button()) && !climbs,
+                // One pull for each slug.
+                Weapon::Slug => buttons.has(hand.button()) && !mech.held.has(hand.button()),
                 Weapon::Guard => {
                     let gathers = hand.other_hand().is_some_and(|other| mech.weapons[other.mount()].windup > 0);
                     !self.stubborn && !gathers && threatened(world, 0)

@@ -893,6 +893,7 @@ tuning! {
     plunge {
         plunge_open = "75", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the rival while its needles are out and it stands there";
         plunge_shut = "18", "1" ..= "500" by "5" "% of normal", "THE FALL: and at any other time";
+        plunge_softens = "70", "5" ..= "300" by "5" "s", "THE FALL: after how long with guns the heat has softened its shell so far that it counts as open at any time";
         plunge_player = "33", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the player while there are guns";
         plunge_rival = "80", "1" ..= "500" by "5" "% of normal", "THE FALL: what a blade does to the rival once there are only blades";
         plunge_blades = "120", "1" ..= "500" by "5" "% of normal", "THE FALL: and to the player";

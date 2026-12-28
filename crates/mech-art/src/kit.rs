@@ -57,7 +57,7 @@ pub enum Zone {
 pub const ZONES: usize = 8;
 
 /// Files of pieces that only a few mechs have. Each is loaded once somebody wears any of its items.
-pub(crate) const APART: [(&str, &[&str]); 11] = [
+pub(crate) const APART: &[(&str, &[&str])] = &[
     ("ammonite", &["anchorite", "whorl", "stevedore", "pedestal", "bellows", "volute"]),
     ("hermit", &["masthead", "barbette", "bosun", "outrigger", "stokehold", "epitaph"]),
     ("thumbsplitter", &["gimlet", "hogback", "pugilist", "hobnail", "catapult", "haymaker"]),
@@ -101,6 +101,8 @@ pub(crate) const GREAT: &str = "great";
 pub(crate) const HOOP: &str = "hoop";
 /// And of one that is a fan of spines on the back, and leaves both hands empty.
 pub(crate) const YOKE: &str = "yoke";
+/// What is on the shoulders of a mech that has nothing there: no racks either.
+const BARE: &str = "bare";
 /// What the blade that every mech has goes by in blade.glb.
 const BLADE: &str = "blade";
 /// What only a mech on four legs has. It has none of the default legs then, nor the skirts over them.
@@ -117,6 +119,12 @@ impl Kit {
         let worn = [self.head, self.torso, self.arms, self.legs, self.engines, self.right_hand, self.shoulders, self.left_hand];
         let any = move |(_, items): &(&str, &[&str])| worn.iter().any(|item| items.contains(item));
         APART.iter().enumerate().filter(move |(_, file)| any(file)).map(|(index, _)| index)
+    }
+
+    /// Whether every part of it has been modelled. The others show the default part where theirs is missing.
+    pub fn is_modelled(&self) -> bool {
+        let own = |item: &str| APART.iter().any(|(_, items)| items.contains(&item));
+        [self.head, self.torso, self.arms, self.legs, self.engines, self.right_hand].into_iter().all(own)
     }
 
     /// What a piece of the default mech is a part of.
@@ -215,6 +223,9 @@ impl Kit {
             if held && both || four && TWO_LEGS.contains(&base) || engines && zone == Zone::Engines {
                 continue;
             }
+            if zone == Zone::Shoulders && self.shoulders == BARE {
+                continue;
+            }
             // A weapon has pieces of its own number and kind, and a body part only takes the place of others.
             if fitted.clone().any(|(_, its, new)| its == item && (new == name || held && split(new).1 == left)) {
                 continue;
@@ -309,6 +320,12 @@ mod tests {
     fn a_weapon_for_both_hands_is_there_once_and_leaves_no_other() {
         let all = made(&Kit { right_hand: "solstice", left_hand: "solstice", ..default() });
         assert_eq!(names(&all), ["engine_L", "great", "hand_L", "hand_R", "jaw0", "rack_R", "thigh_R", "torso"]);
+    }
+
+    #[test]
+    fn bare_shoulders_have_no_racks() {
+        let all = made(&Kit { shoulders: BARE, ..default() });
+        assert!(!names(&all).contains(&"rack_R") && names(&all).contains(&"torso"));
     }
 
     #[test]

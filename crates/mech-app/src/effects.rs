@@ -471,6 +471,8 @@ fn rumble(
             EventKind::Stung { .. } => (0.2, 0.8, 0.1),
             EventKind::Launched { weapon: Weapon::Ward, .. } => (1.0, 0.8, 0.35),
             EventKind::Swallowed { .. } => (0.2, 0.4, 0.06),
+            EventKind::Stopped { .. } => (0.6, 1.0, 0.12),
+            EventKind::ShieldBroken { .. } => (1.0, 0.8, 0.4),
             EventKind::Released { .. } => (0.15, 0.5, 0.05),
             EventKind::BladeDrawn => (0.3, 0.6, 0.3),
             EventKind::BladeLit => (0.9, 0.9, 0.3),

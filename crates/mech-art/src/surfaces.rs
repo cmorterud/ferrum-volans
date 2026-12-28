@@ -428,6 +428,8 @@ fn mech_paint(name: &str, l: &Livery, t: &Textures) -> (StandardMaterial, u32, f
         "heat" => (lit(Vec3::ZERO), 2, 1.0),
         "decal" => (marking(t), 4, 0.0),
         "sensor" => (lit(l.sensor), 5, 0.0),
+        // The same light, but only as bright as the part it is on is hot: what charges.
+        "glow" => (lit(l.sensor), 6, 0.0),
         _ => (surface(&t.armor, grey(0.3), 0.6, 0.5), 0, 0.0),
     }
 }

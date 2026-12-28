@@ -182,9 +182,7 @@ impl World {
     /// A hit by something that is there at once, and was never in flight.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn sear(&mut self, victim: usize, by: usize, weapon: Weapon, at: Vec3Fp, damage: Fp, impact: Fp, push: Vec2Fp) {
-        if self.swallowed(victim, 0, at, damage) {
-            return;
-        }
+        let Some((damage, impact)) = self.past_the_shields(victim, 0, at, (damage, impact)) else { return };
         let mut part = Part::Torso;
         if let Some(mech) = self.mechs.get_mut(victim) {
             part = part_at(mech, at);

@@ -38,6 +38,7 @@ mod giant;
 mod grab;
 mod great_shot;
 mod greatsword;
+mod guard;
 mod hammer;
 mod harpoon;
 mod heavy;

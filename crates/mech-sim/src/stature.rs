@@ -49,6 +49,8 @@ impl Weapon {
             | Self::Hammer
             | Self::Sting
             | Self::Greatsword
+            | Self::Bare
+            | Self::Guard
             | Self::Blade => false,
         }
     }

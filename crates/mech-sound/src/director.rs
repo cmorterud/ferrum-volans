@@ -90,6 +90,8 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Mortar => (Sound::Shell, Sound::BigBlast),
         Weapon::Cluster => (Sound::Shell, Sound::Shower),
         Weapon::Bomblet => (Sound::Shower, Sound::Blast),
+        // Nothing ever leaves these.
+        Weapon::Bare | Weapon::Guard => (Sound::Ward, Sound::Swallow),
     }
 }
 
@@ -123,6 +125,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Rocket => tuning.volley_damage,
             Weapon::Mortar => tuning.mortar_damage,
             Weapon::Cluster | Weapon::Bomblet => tuning.cluster_damage,
+            Weapon::Bare | Weapon::Guard => Fp::ONE,
         })
     };
     let own = match world.battle.as_ref().filter(|_| !world.is_mech(unit)).map(|battle| &battle.troops[unit - world.mechs.len()])
@@ -331,6 +334,8 @@ impl Director {
                 vec![place(match weapon {
                     Weapon::Fan => Sound::Fan,
                     Weapon::Ward => Sound::Ward,
+                    // A slab of metal swung round.
+                    Weapon::Guard => return vec![place(Sound::GatesClose).level(0.7).pitch(0.8)],
                     // Two great springs, drawn over a ratchet.
                     Weapon::Hammer => {
                         return vec![place(Sound::GatesClose).pitch(0.8), place(Sound::SpinUp).level(0.6).pitch(1.3)];
@@ -441,6 +446,11 @@ impl Director {
             }
             EventKind::GuardBroken { .. } => vec![place(Sound::Rend).pitch(1.3), place(Sound::Gutter).level(1.3).pitch(0.8)],
             EventKind::Swallowed { at, .. } => vec![there(Sound::Swallow, at)],
+            // Clear as a bell: that was the moment.
+            EventKind::Stopped { at, .. } => {
+                vec![there(Sound::Clash, at).level(0.9).pitch(1.7), there(Sound::Swallow, at).level(0.8).pitch(1.4)]
+            }
+            EventKind::ShieldBroken { .. } => vec![place(Sound::Crumple).level(1.1), place(Sound::Gutter).level(1.2).pitch(0.7)],
             // From where the drone is, even one's own.
             EventKind::Launched { weapon: Weapon::Drone, at, .. } => vec![there(Sound::Sting, at)],
             // Heard when it was thrown, or when what it was in burst open, or with all the others.

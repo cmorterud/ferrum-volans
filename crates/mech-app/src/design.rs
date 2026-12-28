@@ -41,6 +41,13 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("wrecklight", include_str!("../../../designs/wrecklight.toml")),
     ("volans", include_str!("../../../designs/volans.toml")),
     ("penitent", include_str!("../../../designs/penitent.toml")),
+    ("seawall", include_str!("../../../designs/seawall.toml")),
+    ("groundswell", include_str!("../../../designs/groundswell.toml")),
+    ("carapace", include_str!("../../../designs/carapace.toml")),
+    ("skipjack", include_str!("../../../designs/skipjack.toml")),
+    ("cloudburst", include_str!("../../../designs/cloudburst.toml")),
+    ("crosscurrent", include_str!("../../../designs/crosscurrent.toml")),
+    ("marlin", include_str!("../../../designs/marlin.toml")),
 ];
 
 /// Where what is built in the game is kept, under the folder it is started from.
@@ -199,9 +206,11 @@ pub fn hired(role: Role) -> Design {
 /// Those among them whose every piece was made for them, around one idea.
 const SIGNATURE: &[&str] = &["Ammonite", "Hermit", "Thumbsplitter", "Man-o'-War", "Fiddler", "Wrecklight", "Volans", "Penitent"];
 
-/// The designs that come with the game.
+/// The designs that come with the game. A ready-made mech is one of them once it has a model of its own. Until then it
+/// can only be asked for by name.
 pub fn built_in() -> impl Iterator<Item = Design> {
-    BUILT_IN.iter().map(|(_, text)| Design::read(text).expect("a test reads every one of them"))
+    let all = BUILT_IN.iter().map(|(_, text)| Design::read(text).expect("a test reads every one of them"));
+    all.filter(|design| !design.loadout.is_ready_made() || design.kit().is_modelled())
 }
 
 #[derive(Clone, Debug, PartialEq)]

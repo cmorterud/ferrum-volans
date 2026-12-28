@@ -269,6 +269,8 @@ pub fn follow(
             EventKind::BeamFired => chase.trauma += 0.9,
             EventKind::Launched { weapon: Weapon::Ward, .. } => chase.trauma += 0.8,
             EventKind::Swallowed { .. } => chase.trauma += 0.08,
+            EventKind::Stopped { .. } => chase.trauma += 0.3,
+            EventKind::ShieldBroken { .. } => chase.trauma += 0.6,
             EventKind::Released { .. } => chase.trauma += 0.06,
             EventKind::Shield { shut: true } => chase.trauma += 0.12,
             EventKind::Gates { open } => chase.trauma += if open { 0.3 } else { 0.2 },

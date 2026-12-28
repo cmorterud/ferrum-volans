@@ -28,7 +28,7 @@ const LANDS: u32 = 300;
 /// Ticks from the end of a move to the next one, and from the end of the last to the page that says so.
 const RESTS: u32 = 75;
 const ENDS: u32 = 170;
-/// In the order that they are shown in. Every mech has all three.
+/// In the order that they are shown in. Nothing is asked about a place with nothing in it.
 const GUNS: [Slot; 3] = [Slot::RightHand, Slot::LeftHand, Slot::Shoulders];
 /// How many things a move is made of at the most.
 const MOST: usize = 5;
@@ -196,7 +196,7 @@ impl Lesson {
                     ask(Key(act), arms::label(world.mechs[PLAYER].loadout.weapon(slot)).1)
                 };
                 let lock = ask(Look, "keep the target in the middle until it is locked");
-                std::iter::once(lock).chain(GUNS.into_iter().map(gun)).collect()
+                std::iter::once(lock).chain(guns(world).map(gun)).collect()
             }
             Some(Move::Blade) => vec![
                 ask(Key(Act::Blade), "draw it"),
@@ -327,7 +327,7 @@ impl Lesson {
             Move::Fire => {
                 done[0] |= mech.locked;
                 self.hint = mech.blade.open().then_some("Put the firebrand away first.");
-                for (index, slot) in GUNS.into_iter().enumerate() {
+                for (index, slot) in guns(world).enumerate() {
                     let (was, is) = (self.weapons[slot.mount()], mech.weapons[slot.mount()]);
                     let goes = is.wait > was.wait || is.left > was.left || is.windup > was.windup;
                     done[index + 1] |= mech.locked && goes;
@@ -432,7 +432,7 @@ impl Pupil {
             }
             Move::Fire => {
                 input.move_right = if ticks % 240 < 120 { 90 } else { -90 };
-                let gun = GUNS.into_iter().zip(&done[1..]).find(|(_, done)| !**done).map(|(slot, _)| slot.button());
+                let gun = guns(world).zip(&done[1..]).find(|(_, done)| !**done).map(|(slot, _)| slot.button());
                 input.buttons = press(mech.locked && pulse(150, 120), gun.unwrap_or_default());
             }
             Move::Blade => {
@@ -745,6 +745,12 @@ fn ring_out(sim: Res<Sim>, mut menu: ResMut<Menu>, mut before: Local<(usize, usi
         menu.bypass_change_detection().cues.push(sound);
     }
     *before = now;
+}
+
+/// Those of the player's mech.
+fn guns(world: &SimWorld) -> impl Iterator<Item = Slot> + use<> {
+    let loadout = world.mechs[PLAYER].loadout;
+    GUNS.into_iter().filter(move |slot| loadout.weapon(*slot) != Weapon::Bare)
 }
 
 #[cfg(test)]

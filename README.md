@@ -700,7 +700,7 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   is behind a wreck when it does is in shadow, and everything else burns, you as much as those who hunt you there. So stay behind
   something, and fly on once the light is gone. It says at the top how long you have, and whether you are covered. The wreck that
   shades you doesn't last: the thin ones are gone after one shot, the thick ones after two. Odile Tarn is waiting near the cannon
-  in the Hermit, and its light burns the Hermit too. After that fly down the barrel between two shots, go up through the hatch and
+  in the Hermit, and a whole shot is more than the Hermit can stand. After that fly down the barrel between two shots, go up through the hatch and
   take the seat. Five living warships are on their way. Hold the trigger until the cannon is full, let go, and draw its light
   across them. It fires once. The one in the middle has to go, the others count for the pride of it.
 - **freefall**: hundreds of shells fall out of orbit onto a planet in winter, and you are in one of them. Steer it, and dash to

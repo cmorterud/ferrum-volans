@@ -288,6 +288,7 @@ impl World {
         if !self.grabs() {
             return;
         }
+        let largest = |way: Vec3Fp| way.x.abs().max(way.y.abs()).max(way.z.abs());
         for by in 0..self.mechs.len() {
             if !self.reaches_out(by) {
                 continue;
@@ -299,8 +300,12 @@ impl World {
                 let from = before[by] - before[victim];
                 let (own, theirs) = (self.mechs[by].position - before[by], self.mechs[victim].position - before[victim]);
                 let way = own - theirs;
+                // Whoever has just been put down somewhere else has come a very long way.
+                if largest(from) > 100 || largest(way) > 80 {
+                    continue;
+                }
                 let past = (from + way).flat().dot(way.flat()) > 0 && from.flat().dot(way.flat()) < 0;
-                if !past || from.x.abs().max(from.y.abs()).max(from.z.abs()) > 100 {
+                if !past {
                     continue;
                 }
                 if let Some(share) = crate::combat::touch(from + Vec3Fp::up(Size::MECH.middle), way, Size::MECH, RADIUS) {

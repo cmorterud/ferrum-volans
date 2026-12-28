@@ -114,7 +114,7 @@ done
 if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
   usage=$("$(realpath "$branch")" --help 2>&1 || true)
   aces=$(grep -oE -- '--ace [a-z|]+' <<< "$usage" | cut -d' ' -f2 | tr '|' '\n')
-  missions=$(grep -oE -- '--mission [a-z|]+' <<< "$usage" | cut -d' ' -f2 | tr '|' '\n')
+  missions=$(grep -oE -- '--mission [a-z|-]+' <<< "$usage" | cut -d' ' -f2 | tr '|' '\n')
   # What comes after "arena-" in the name of a run's folder, and the options it is played with.
   declare -A how=([nerve]="--nerve" [battle]="--nerve --battle")
   duels=()
@@ -329,7 +329,7 @@ END
 fi
 # A mission is long enough for the way in and a good part of what comes after, and the falling ship for all of it:
 # its last blast is the largest there is.
-missions=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--mission [a-z|]+' | cut -d' ' -f2 | tr '|' '\n' || true)
+missions=$( ("$(realpath "$branch")" --help 2>&1 || true) | grep -oE -- '--mission [a-z|-]+' | cut -d' ' -f2 | tr '|' '\n' || true)
 # The rocket takes longer to get to its blast.
 for mission in $missions; do
   echo "Branch, the mission $mission"

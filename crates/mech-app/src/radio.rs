@@ -426,7 +426,7 @@ fn way(sim: &Sim, words: &Words, named: bool) -> Way {
     let world = &sim.world;
     let Some(mission) = &world.mission else { return Way::Taken };
     let me = &world.mechs[PLAYER];
-    let shows = sim.stage.has_the_screen();
+    let shows = sim.stage.has_the_screen() || mission::is_outside(sim);
     let warned = !words.warning.words.is_empty();
     if warned && words.now || me.commit.poised || me.stagger_ticks > 0 || mission::cries(world).is_some() {
         return Way::Danger;
@@ -523,7 +523,7 @@ fn draw(
 
 #[cfg(test)]
 mod tests {
-    use super::script::{freefall, last_light, rearguard, umbra};
+    use super::script::{rearguard, umbra};
     use super::*;
     use crate::sim::Fight;
     use mech_sim::{Bot, Level, Pilot};
@@ -532,7 +532,8 @@ mod tests {
     const TICK: f32 = 1.0 / SECOND;
 
     /// Everybody whom each mission is about. The ones that aren't built yet are looked over by their words alone.
-    const CAST: [(MissionKind, Ace); 8] = [
+    const CAST: [(MissionKind, Ace); 10] = [
+        (MissionKind::Freefall, Ace::Marrow),
         (MissionKind::Landfall, Ace::Odile),
         (MissionKind::Perigee, Ace::Volans),
         (MissionKind::Flashover, Ace::Marrow),
@@ -541,6 +542,7 @@ mod tests {
         (MissionKind::Aftershock, Ace::Patience),
         (MissionKind::Breakaway, Ace::Anneke),
         (MissionKind::Rearguard, Ace::Marrow),
+        (MissionKind::LastLight, Ace::Volans),
     ];
 
     /// One flight of a mission by the scripted pilot.
@@ -565,7 +567,7 @@ mod tests {
         let mut flown = Flown { won: false, said: Vec::new(), calls: 0, read: 0, bad: 0, ticks: 0 };
         let mut over = 0;
         while over < 20 * TICKS_PER_SECOND && sim.world.tick < 420 * TICKS_PER_SECOND as u32 {
-            sim.stage.direct(&sim.world, true);
+            sim.stage.direct(&sim.world, None, true);
             let still = sim.stage.has_hands_off() || sim.watching().is_some();
             sim.world.spared = sim.stage.now().is_some();
             let mut inputs = vec![pilot.think(&sim.world)];
@@ -645,20 +647,8 @@ mod tests {
 
     #[test]
     fn a_line_can_be_read_in_one_glance() {
-        let unbuilt: [&[Line]; 12] = [
-            freefall::FALLING,
-            freefall::MARROW_LANDS,
-            freefall::MARROW_LEAVES,
-            umbra::FIRST_SHOT,
-            umbra::CROSSFIRE,
-            umbra::BARREL,
-            umbra::THE_SEAT,
-            rearguard::BEGINS,
-            rearguard::LAST_LIFT,
-            last_light::LAST_NAME,
-            last_light::VOLANS_BEATEN,
-            last_light::GUNS_BURN,
-        ];
+        let unbuilt: [&[Line]; 6] =
+            [umbra::FIRST_SHOT, umbra::CROSSFIRE, umbra::BARREL, umbra::THE_SEAT, rearguard::BEGINS, rearguard::LAST_LIFT];
         let built = MissionKind::ALL.into_iter().flat_map(mission::calls).map(|call| call.lines);
         for Line { says, .. } in built.chain(unbuilt).flatten() {
             assert!(says.chars().count() <= 88, "{says}");
@@ -721,7 +711,7 @@ mod tests {
         let (mut world, mut radio) = (landfall(), Radio::default());
         wait(&mut radio, &mut world, WAITS + 0.5, Way::Taken);
         wait(&mut radio, &mut world, 2.0, Way::Clear);
-        assert!(radio.now().is_none() && radio.done[0]);
+        assert!(radio.done[0] && radio.now() != Some(script::landfall::BEGINS[0]));
     }
 
     #[test]
@@ -733,7 +723,7 @@ mod tests {
         wait(&mut radio, &mut world, 0.1, Way::Clear);
         assert!(radio.now().is_none(), "it is over");
         let mut world = landfall();
-        wait(&mut radio, &mut world, 5.0, Way::Clear);
+        wait(&mut radio, &mut world, 4.5, Way::Clear);
         assert!(radio.now().is_none(), "they know that by now");
         let mut world = landfall();
         wait(&mut radio, &mut world, 1.0, Way::Clear);

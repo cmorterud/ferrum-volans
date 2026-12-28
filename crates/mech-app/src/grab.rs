@@ -13,11 +13,11 @@ use mech_art::scars::{Mark, Scar, Scars};
 use mech_sim::{Event, EventKind, Fp, Grip, Mech, TICKS_PER_SECOND, World};
 
 /// Hot metal, and what a dash that breaks free throws off.
-const HOT: Vec3 = Vec3::new(4.4, 2.3, 0.9);
+pub const HOT: Vec3 = Vec3::new(4.4, 2.3, 0.9);
 const FREE: Vec3 = Vec3::new(1.8, 3.2, 5.2);
 /// The ring, as it closes and as it is shut.
-const CLOSES: Vec3 = Vec3::new(7.0, 0.7, 0.35);
-const SHUT: Vec3 = Vec3::new(9.0, 8.0, 6.0);
+pub const CLOSES: Vec3 = Vec3::new(7.0, 0.7, 0.35);
+pub const SHUT: Vec3 = Vec3::new(9.0, 8.0, 6.0);
 /// What a trigger does for whoever holds somebody.
 pub const THROWS: &str = "FIRE TO THROW";
 /// Seconds before a grab from which on it stretches out its arms.
@@ -40,8 +40,10 @@ pub fn concerns(event: &Event) -> bool {
         EventKind::Grabbed { other, .. }
         | EventKind::Smashed { other, .. }
         | EventKind::Crashed { other, .. }
-        | EventKind::Threw { other, .. } => other,
-        EventKind::BrokeFree { from } => from,
+        | EventKind::Threw { other, .. }
+        | EventKind::SmashedThrough { other, .. } => other,
+        EventKind::BrokeFree { from } | EventKind::BlownApart { from, .. } => from,
+        EventKind::HeadOn { with, .. } => with,
         EventKind::Slipped { by } => by,
         _ => return false,
     };

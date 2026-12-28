@@ -1,13 +1,20 @@
-//! Perigee: how high the ship still is, the way through it, and the great shot at its end.
+//! Perigee: how high the ship still is, which of its engines can be hit, the way through it, what the camera shows by
+//! itself, and the great shot at its end.
+
+mod around;
 
 use super::{GOLD, LOST, Now, PALE, Piece, SHOWN, Said, Show, WON, across, clock, goals, on_edge, words};
 use crate::Draw;
 use crate::bindings::Act;
 use crate::camera::ChaseCamera;
+use crate::cinema::{Frame, Plays, Scenery, Shot, smooth};
+use crate::descent::BREAKS_UP;
 use crate::radio::{call, script::perigee as lines};
 use crate::sim::{Sim, vec3};
 use bevy::prelude::*;
-use mech_sim::{FixtureKind, NEAR_ENOUGH, Objective, Outcome, Slot, TICKS_PER_SECOND};
+use mech_art::places::gravamen::LEVEL;
+use mech_sim::{Breath, FixtureKind, NEAR_ENOUGH, Objective, Outcome, Slot, TICKS_PER_SECOND, World};
+use std::f32::consts::PI;
 
 /// Seconds from a great shot that hit to the words about it, which is worth a longer look.
 const AFTER_GREAT_SHOT: f32 = 8.0;
@@ -21,25 +28,35 @@ pub(super) const SHOW: Show = Show {
         match now.objective() {
             // Through a ship, that is through one opening after another.
             Some(Objective::Reach(_)) if let Some(at) = world.next_opening() => vec![vec3(at) + Vec3::Y * 9.0],
+            // The one that is open, or both.
+            Some(Objective::Destroy(FixtureKind::Drive)) => {
+                let all: Vec<_> = engines(world).collect();
+                let open = |breath: &Breath| *breath != Breath::Burns;
+                let any = all.iter().any(|(_, breath)| open(breath));
+                all.into_iter().filter(|(_, breath)| !any || open(breath)).map(|(at, _)| at).collect()
+            }
             Some(Objective::Take(_)) => world.great_cannon().map(vec3).into_iter().collect(),
             // The sight is there.
             Some(Objective::Destroy(_)) if world.has_great_shot() && world.lined_up() => Vec::new(),
             _ => goals(now, me),
         }
     },
+    warns: engine,
+    moment,
+    background: around::scenes,
     ends: |sim| {
         let won = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won));
         won.then_some(AFTER_GREAT_SHOT)
     },
     radio: &[
         call(|now| now.at(0, 0.0), lines::BEGINS),
-        call(|now| now.at(0, 16.0), lines::HALL),
         call(|now| now.at(1, 0.0), lines::DRIVES),
+        call(|now| now.at(2, 4.6), lines::HALL),
         call(|now| now.rival(1.0), lines::VOLANS_COMES),
-        call(|now| now.rival(0.5), lines::VOLANS_HURT),
-        call(|now| now.beaten, lines::VOLANS_LEAVES),
-        call(|now| now.at(3, 0.0), lines::BREAKS_UP),
-        call(|now| now.at(4, 0.0), lines::TURN_ROUND),
+        call(|now| now.rival(0.8), lines::VOLANS_HURT),
+        call(|now| now.beaten, lines::VOLANS_LEAVES).waits(15.0),
+        call(|now| now.at(4, 11.0), lines::BREAKS_UP),
+        call(|now| now.at(5, 0.5), lines::TURN_ROUND),
         call(|now| now.won(4.0), lines::WON).waits(15.0),
     ],
     ..SHOWN
@@ -91,6 +108,90 @@ fn line(wide: f32, high: f32) -> impl Bundle {
         ..default()
     };
     (node, BackgroundColor(Color::WHITE))
+}
+
+/// The main engines that still stand: where to hit them, and how they are doing.
+fn engines(world: &World) -> impl Iterator<Item = (Vec3, Breath)> {
+    let drives = world.fixtures().iter().filter(|fixture| fixture.kind == FixtureKind::Drive);
+    drives.enumerate().filter_map(|(index, drive)| Some((vec3(drive.muzzle()), world.breath(index)?)))
+}
+
+/// When to shoot at an engine.
+fn engine(now: &Now) -> Said {
+    if !matches!(now.objective(), Some(Objective::Destroy(FixtureKind::Drive))) || now.mission.outcome.is_some() {
+        return default();
+    }
+    let all: Vec<Breath> = engines(&now.sim.world).map(|(_, breath)| breath).collect();
+    if all.contains(&Breath::Open) {
+        ("OPEN   hit it now".into(), GOLD)
+    } else if all.iter().any(|breath| matches!(breath, Breath::Kindles(_))) {
+        ("about to burn again".into(), LOST)
+    } else {
+        ("shut while it burns".into(), PALE)
+    }
+}
+
+/// What the camera shows of it by itself.
+fn moment(world: &World) -> Option<Shot> {
+    let mission = world.mission.as_ref().filter(|mission| mission.outcome.is_none())?;
+    let since = world.tick - mission.since;
+    let me = &world.mechs[0];
+    if since > 20 || !me.alive() {
+        return None;
+    }
+    let from = vec3(me.position) + Vec3::Y * MIDDLE;
+    match mission.goal {
+        0 if world.tick < 20 => {
+            let view = move |_: &Scenery, since: f32| comes_in(from, since);
+            Some(Shot { name: "the fall", lasts: 6.0, blends: [0.0, 1.4], plays: Plays::HandsOff, view: Box::new(view) })
+        }
+        BREAKS_UP => {
+            let view = move |_: &Scenery, since: f32| tears_open(from, since);
+            Some(Shot { name: "it tears open", lasts: 4.6, blends: [0.0, 0.9], plays: Plays::HandsOff, view: Box::new(view) })
+        }
+        _ if world.has_great_shot() => {
+            let heart = vec3(world.fixtures().iter().find(|fixture| fixture.kind == FixtureKind::Heart)?.muzzle());
+            let view = move |scenery: &Scenery, since: f32| {
+                let me = scenery.shown.player().position + Vec3::Y * MIDDLE;
+                fills_the_sky(me, heart, since)
+            };
+            Some(Shot { name: "face to face", lasts: 5.4, blends: [0.35, 1.2], plays: Plays::HandsOff, view: Box::new(view) })
+        }
+        _ => None,
+    }
+}
+
+/// How high the middle of a mech is over its feet.
+const MIDDLE: f32 = 9.0;
+
+/// All of the ship from high up on its side, and down along it to its engines and to whoever is about to fly in there.
+fn comes_in(me: Vec3, since: f32) -> Frame {
+    let down = smooth(since / 5.0);
+    let eye = Vec3::new(3_600.0, LEVEL + 1_500.0, 3_600.0).lerp(me + Vec3::new(46.0, 12.0, 74.0), down);
+    let at = Vec3::new(0.0, LEVEL - 400.0, -600.0).lerp(Vec3::new(0.0, LEVEL + 60.0, 5_600.0), smooth(since / 3.4));
+    Frame { eye, at, lens: 58.0 - 8.0 * down, shakes: 0.1 + 0.15 * down }
+}
+
+/// From inside the hall, back at the stern: the second engine goes, a whole side of the ship is torn off, and blasts run
+/// along the walls toward the eye.
+fn tears_open(me: Vec3, since: f32) -> Frame {
+    let along = smooth(since / 4.6);
+    let eye = Vec3::new(-78.0, LEVEL - 120.0 + 60.0 * along, 4_075.0);
+    let at = Vec3::new(150.0 * along, LEVEL - 40.0, 5_000.0).lerp(me, 0.2);
+    Frame { eye, at, lens: 72.0, shakes: 0.4 + 0.45 * along }
+}
+
+/// Round the mech, until it stands small in front of the ship's head, which is all else there is to see. `heart` is the
+/// middle of that.
+fn fills_the_sky(me: Vec3, heart: Vec3, since: f32) -> Frame {
+    let round = smooth(since / 3.4);
+    let away = (me - heart).normalize_or(Vec3::NEG_Z);
+    let turn = Quat::from_rotation_y(PI * 0.8 * (1.0 - round));
+    // Far off and through a long lens, so that what is behind it looks as large as it is.
+    let eye = me + turn * away * (44.0 + 56.0 * round) - Vec3::Y * 9.0 * round;
+    // It only leaves the mech for what is behind that once the two are in one line.
+    let at = me.lerp(me - away * 700.0, round.powi(5));
+    Frame { eye, at, lens: 58.0 - 20.0 * round, shakes: 0.12 + 0.2 * round }
 }
 
 fn height(now: &Now) -> Said {

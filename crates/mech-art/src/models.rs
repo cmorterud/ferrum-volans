@@ -184,7 +184,8 @@ impl Models {
 
     /// Goes to another place: lets go of what only the last one needed.
     pub fn go_to(&mut self, own: Own) {
-        for last in &self.place {
+        // Two places can be built from the same file. What was made of that can't be made of it a second time.
+        for last in self.place.iter().filter(|last| !own.models.contains(last)) {
             self.prepared.retain(|file| *file != last.id());
             self.built.retain(|_, (file, _)| *file != last.id());
         }
@@ -1055,6 +1056,24 @@ impl Workshop<'_> {
             .clone()
     }
 
+    /// A paint of its own that looks the same now, for what is to change without the rest that has it. `whose` says whose it is.
+    pub fn own_paint(&mut self, slot: &str, whose: &str) -> Handle<ColonyMaterial> {
+        let name = format!("{slot} of {whose}");
+        if let Some(made) = self.models.paints.get(&name) {
+            return made.clone();
+        }
+        let paint = self.paint(slot);
+        let twin = self.colony.get(&paint).expect("a paint of ours").clone();
+        let made = self.colony.add(twin);
+        self.models.paints.insert(name, made.clone());
+        made
+    }
+
+    /// The light that a paint gives off.
+    pub fn shines(&self, paint: &Handle<ColonyMaterial>) -> LinearRgba {
+        self.colony.get(paint).map_or(LinearRgba::BLACK, |paint| paint.base.emissive)
+    }
+
     /// The same paint after a fire.
     pub fn scorched(&mut self, paint: &Handle<ColonyMaterial>) -> Handle<ColonyMaterial> {
         let name = format!("scorched {:?}", paint.id());
@@ -1068,6 +1087,14 @@ impl Workshop<'_> {
         let made = self.colony.add(material);
         self.models.paints.insert(name, made.clone());
         made
+    }
+
+    /// The same paint of a lamp or a window once there is no power. The day still shines on it.
+    pub fn unlit(&mut self, paint: &Handle<ColonyMaterial>) -> Handle<ColonyMaterial> {
+        let mut material = self.colony.get(paint).expect("a paint of ours").clone();
+        material.base.emissive = LinearRgba::rgb(0.02, 0.02, 0.022);
+        material.base.base_color = Color::linear_rgb(0.85, 0.9, 0.95);
+        self.colony.add(material)
     }
 
     /// The meshes and materials of something breakable, or of a scrap of it.

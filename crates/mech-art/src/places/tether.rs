@@ -240,8 +240,9 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         ));
     }
 
-    // One model covers the whole foot.
-    stand(scenery, commands, parent, "foot", Transform::default(), Far::No);
+    // One model covers the whole foot. It stands a little lower than all that is drawn from the middle, so that whoever
+    // cuts it finds it by itself.
+    stand(scenery, commands, parent, "foot", Transform::from_xyz(0.0, -0.2, 0.0), Far::No);
     let mut colony = Vec::new();
     for block in blocks {
         if !is_foot(block) && !stand(scenery, commands, parent, &part_name(block.size()), block.stand(), Far::No) {

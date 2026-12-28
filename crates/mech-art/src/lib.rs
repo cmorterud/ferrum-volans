@@ -21,6 +21,7 @@ pub mod ice;
 pub mod impacts;
 mod joined;
 pub mod kit;
+pub mod limbs;
 pub mod loose;
 pub mod marks;
 pub mod mech;
@@ -71,7 +72,7 @@ impl Plugin for ArtPlugin {
             "shaders/rush.wesl" "shaders/streaks.wesl" "shaders/track.wesl"
             "models/tether.glb" "shaders/tether.wesl" "models/headlong.glb"
             "shaders/black_hole.wesl" "shaders/ice_sea.wesl" "shaders/sea_mirror.wesl" "shaders/sea_mech.wesl" "textures/sea_gas.jpg" "textures/sea_sky.jpg"
-            "models/cape.glb" "shaders/cape.wesl" "textures/storm.jpg"
+            "models/cape.glb" "models/keep.glb" "shaders/cape.wesl" "textures/storm.jpg"
             "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
             "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png"
             "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"
@@ -92,6 +93,7 @@ impl Plugin for ArtPlugin {
             "models/outskirts.glb" "textures/dawn.jpg"
             "models/halyard.glb" "shaders/halyard.wesl" "shaders/rend.wesl" "textures/night.jpg"
             "models/moorings.glb"
+            "models/cantonment.glb" "shaders/karman.wesl" "shaders/plunge.wesl"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
             "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"
         ] {
@@ -126,8 +128,14 @@ impl Plugin for ArtPlugin {
         .add_plugins(MaterialPlugin::<background::BackgroundMaterial>::default())
         .add_plugins(places::gravamen::materials)
         .add_plugins((places::candlemas::materials, places::spaceport::materials))
-        .add_plugins((places::outskirts::plugin, places::fireball::materials, places::halyard::materials))
-        .add_plugins((severed::plugin, moving::plugin, MaterialPlugin::<voyage::VoyageMaterial>::default()))
+        .add_plugins((
+            places::outskirts::plugin,
+            places::fireball::materials,
+            places::halyard::materials,
+            places::cantonment::materials,
+            places::karman::materials,
+        ))
+        .add_plugins((severed::plugin, limbs::plugin, moving::plugin, MaterialPlugin::<voyage::VoyageMaterial>::default()))
         .init_resource::<fx::Fx>()
         .init_resource::<shadows::Shapes>()
         .init_resource::<scars::Scars>()
@@ -143,7 +151,7 @@ impl Plugin for ArtPlugin {
                 places::drum::pull,
                 places::refinery::burn,
                 places::forge::burn,
-                places::bulkhead::follow,
+                (places::bulkhead::follow, places::evening::go_on),
             ),
         )
         // Whatever this frame has put up gets its shape before the sun sees it, or it would be drawn into the shadows in
@@ -158,7 +166,7 @@ impl Plugin for ArtPlugin {
                 .before(VisibilitySystems::VisibilityPropagate),
         )
         .add_systems(PostUpdate, places::refinery::close_in)
-        .add_systems(PostUpdate, (scars::upload, places::tether::flow, places::cape::flow));
+        .add_systems(PostUpdate, (scars::upload, places::tether::flow, places::cape::flow, places::cape::feed));
         // Other shaders are written with these. They are found by name, once they are loaded.
         let assets = app.world().resource::<AssetServer>();
         let shared = ["scars", "coats", "sea_mirror"].map(|name| assets.load(format!("{ROOT}/shaders/{name}.wesl")));

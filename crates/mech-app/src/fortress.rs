@@ -3,6 +3,7 @@
 
 use crate::Draw;
 use crate::art::Root;
+use crate::beacon::Toppled;
 use crate::camera::ChaseCamera;
 use crate::combat::Combat;
 use crate::halyard;
@@ -77,11 +78,15 @@ fn size(fixture: &Fixture) -> (f32, f32) {
     match fixture.kind {
         FixtureKind::Needle | FixtureKind::Scythe | FixtureKind::Rake => (9.0, 18.0),
         FixtureKind::Generator => (20.0, 36.0),
+        FixtureKind::Dynamo => (20.0, 40.0),
+        FixtureKind::Brace => (17.0, 36.0),
+        FixtureKind::Hinge => (13.0, 26.0),
         FixtureKind::Lamp => (34.0, 60.0),
         FixtureKind::Drive => (100.0, 290.0),
         FixtureKind::Heart => (110.0, 220.0),
         FixtureKind::Anchor => (16.0, 34.0),
         FixtureKind::Ram => (20.0, 44.0),
+        FixtureKind::Lifter => (22.0, 44.0),
         FixtureKind::Breaker => (32.0, 52.0),
         FixtureKind::Gunship | FixtureKind::Raider | FixtureKind::Spotter => (32.0, 34.0),
         FixtureKind::Rocket => (0.1, 0.1),
@@ -140,6 +145,10 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             FixtureKind::Scythe => &[("gun_base", Along, base), ("scythe", Points, false)],
             FixtureKind::Rake => &[("gun_base", Along, base), ("rake", Points, false)],
             FixtureKind::Generator => &[("generator", Along, false)],
+            // Their shells, the braces themselves and all that falls with the lamp are in beacon.rs.
+            FixtureKind::Dynamo => &[("dynamo", Along, true), ("dynamo_heart", Along, false)],
+            FixtureKind::Brace => &[("brace_foot", Along, true)],
+            FixtureKind::Hinge => &[("hinge", Along, false)],
             FixtureKind::Lamp => &[("lamp_house", Along, false), ("lamp_lens", Points, false)],
             FixtureKind::Drive => &[("drive", Along, false)],
             FixtureKind::Heart => &[("heart", Along, false)],
@@ -155,7 +164,7 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             FixtureKind::Mast => &[("mast", Round, false)],
             FixtureKind::Stay => &[("stay", Along, false)],
             // It is a part of what the place is made of.
-            FixtureKind::Rocket => &[],
+            FixtureKind::Rocket | FixtureKind::Lifter => &[],
         };
         for &(name, moves, stays) in parts {
             let at = vec3(if moves == Points { fixture.muzzle() } else { fixture.position });
@@ -165,8 +174,10 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             };
             for (mesh, slot) in pieces {
                 let paint = workshop.paint(&slot);
-                let piece = Piece { of, moves, up: (at - vec3(fixture.position)).y, stays };
-                let place = Transform::from_translation(at);
+                // The heart is as large as the head that it is in, about its own middle.
+                let (scale, sinks) = if fixture.kind == FixtureKind::Heart { (1.5, 55.0) } else { (1.0, 0.0) };
+                let piece = Piece { of, moves, up: (at - vec3(fixture.position)).y - sinks, stays };
+                let place = Transform::from_translation(at - Vec3::Y * sinks).with_scale(Vec3::splat(scale));
                 let mut spawned = commands.spawn((piece, Mesh3d(mesh), MeshMaterial3d(paint), place, ChildOf(root.0)));
                 if slot.starts_with("beacon") || matches!(slot.as_str(), "grave_hot" | "tread_hot") {
                     spawned.insert(NotShadowCaster);
@@ -190,7 +201,7 @@ fn is_on_the_ship(sim: &Sim, fixture: &Fixture) -> bool {
 fn point(
     time: Res<Time>,
     (sim, all_shown): (Res<Sim>, Res<Shown>),
-    (ascent, air, stride, rending): (Res<Ascent>, Res<Outrush>, Res<Stride>, Res<Rending>),
+    (ascent, air, stride, rending, toppled): (Res<Ascent>, Res<Outrush>, Res<Stride>, Res<Rending>, Res<Toppled>),
     mut pieces: Query<(&Piece, &mut Transform, &mut Visibility)>,
     mut fell: Local<Vec<Option<f32>>>,
 ) {
@@ -219,6 +230,14 @@ fn point(
             } else {
                 Visibility::Hidden
             });
+            continue;
+        }
+        // The lamp of a lighthouse goes where that goes.
+        if let Some(moved) = toppled.moved(fixture) {
+            let to = Transform::default().looking_to(vec3(fixture.points()), Vec3::Y).rotation;
+            let stood = Transform::from_translation(vec3(fixture.position) + Vec3::Y * piece.up);
+            *place = moved * stood.with_rotation(if piece.moves == Moves::Points { to } else { Quat::IDENTITY });
+            visibility.set_if_neq(Visibility::Inherited);
             continue;
         }
         // Some of them fall.
@@ -284,12 +303,17 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
         let (size, blasts, burns) = match fixture.kind {
             FixtureKind::Lamp => (5.0, 26, BURNS),
             FixtureKind::Generator => (2.6, 9, BURNS),
+            FixtureKind::Dynamo => (3.0, 12, BURNS),
+            FixtureKind::Brace => (2.2, 8, BURNS),
+            FixtureKind::Hinge => (3.0, 12, 5.0),
             // They break away, and leave nothing behind that could smoke.
             FixtureKind::Drive => (9.0, 24, 5.0),
             // Most of its end is in descent.rs.
             FixtureKind::Heart => (7.0, 6, 3.0),
             FixtureKind::Anchor => (2.4, 8, 8.0),
             FixtureKind::Ram => (3.0, 12, 8.0),
+            // It leaves with the carrier, on fire or not.
+            FixtureKind::Lifter => (3.2, 14, 14.0),
             FixtureKind::Breaker => (3.4, 12, BURNS),
             FixtureKind::Gunship | FixtureKind::Raider | FixtureKind::Spotter => (2.4, 7, 1.6),
             // It has an end of its own, in liftoff.rs.
@@ -398,8 +422,14 @@ mod tests {
         let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/cape.glb")).unwrap();
         let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
         let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
-        for name in ["gun_base", "needle", "scythe", "rake", "generator", "lamp_house", "lamp_lens", "gate", "rim"] {
+        for name in ["gun_base", "needle", "scythe", "rake", "lamp_house", "lamp_lens", "gate", "rim"] {
             assert!(text.contains(&format!("\"{name}\"")), "art/blender/cape.py has to make {name}");
+        }
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/keep.glb")).unwrap();
+        let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+        let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
+        for name in ["dynamo", "dynamo_heart", "brace_foot", "hinge"] {
+            assert!(text.contains(&format!("\"{name}\"")), "art/blender/keep.py has to make {name}");
         }
         let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/spaceport.glb")).unwrap();
         let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;

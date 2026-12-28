@@ -80,6 +80,21 @@ fn a_launch_into_somebody_grabs_them_and_they_go_where_it_looks() {
     assert!(world.mechs[1].grab.thrown() && !world.mechs[0].grab.busy());
 }
 
+/// A launch let go right as it is full is the fastest there is: eleven meters in a tick.
+#[test]
+fn a_burst_never_flies_through_anybody() {
+    for far in 285..315 {
+        let mut world = facing(far, vec![], vec![]);
+        let mut burst = false;
+        let caught = (0..200).any(|tick| {
+            world.step(&[if tick < LAUNCH { with(Buttons::AFTERBURNER, 0) } else { still(0) }, still(0x8000)]);
+            burst |= saw(&world, |kind| *kind == EventKind::WellTimed) > 0;
+            world.mechs[0].grab.holds().is_some()
+        });
+        assert!(burst && caught, "{far}");
+    }
+}
+
 /// So whoever holds somebody can still get out of the way of a shot.
 #[test]
 fn a_dash_lets_go_of_them_and_goes_where_it_should() {

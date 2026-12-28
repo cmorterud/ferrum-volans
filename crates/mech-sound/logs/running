@@ -1,0 +1,4 @@
+version: 0.1.0
+system: linux on x86_64, 4 threads
+graphics card: llvmpipe (LLVM 20.1.2, 256 bits) (Cpu, Vulkan, llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2))
+playing: last-light in the karman, graphics: high, Graphics { shadows: Full, edges: Smooth, extras: true }

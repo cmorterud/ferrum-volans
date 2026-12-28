@@ -8,7 +8,7 @@
 use crate::combat::{Blow, Weapon, part_at, touch};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, ticks};
 use crate::mech::forward;
-use crate::mission::Objective;
+use crate::mission::{Objective, Outcome};
 use crate::troops::roll;
 use crate::tuning::Tuning;
 use crate::units::{Size, Unit};
@@ -51,6 +51,13 @@ pub enum FixtureKind {
     Lock,
     /// What drives it, behind plates that go round.
     Furnace,
+    /// It feeds a part of the fortress on the cape, in a shell that opens only after it has struck: `beacon.rs`.
+    Dynamo,
+    /// The foot of a brace that holds up the lighthouse, and the hinge that it hangs on in the end.
+    Brace,
+    Hinge,
+    /// One of the engines that lift a carrier off its pad. It shoots at nobody.
+    Lifter,
     /// The mast on the back of a crawler, which leads a surge away from it.
     Mast,
     /// What holds up a tower or a bridge that is to come down on something.
@@ -149,6 +156,10 @@ impl FixtureKind {
             Self::Ankle => (26, 42, 21),
             Self::Lock => (9, 16, 8),
             Self::Furnace => (26, 90, 45),
+            Self::Dynamo => (20, 40, 18),
+            Self::Brace => (17, 36, 16),
+            Self::Hinge => (13, 26, 13),
+            Self::Lifter => (22, 44, 22),
             Self::Mast => (6, 48, 26),
             Self::Stay => (11, 24, 12),
         };
@@ -164,6 +175,7 @@ impl FixtureKind {
             Self::Ankle => tuning.ankle_armor,
             Self::Lock => tuning.lock_armor,
             Self::Furnace => tuning.furnace_armor,
+            Self::Lifter => tuning.lifter_armor,
             Self::Mast => tuning.stand_mast,
             Self::Stay => tuning.stand_stay,
             // The great shot's own numbers say how long it lasts.
@@ -174,6 +186,9 @@ impl FixtureKind {
             Self::Spotter => tuning.spotter_armor,
             Self::Anchor => tuning.anchor_armor,
             Self::Ram => tuning.ram_armor,
+            Self::Dynamo => tuning.dynamo_armor,
+            Self::Brace => tuning.brace_armor,
+            Self::Hinge => tuning.hinge_armor,
         }
     }
 
@@ -204,12 +219,19 @@ impl FixtureKind {
             Self::Spotter => Some(shot(100, 16, 110, 3, tuning.needle_damage, 2_500)),
             Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
             Self::Ankle | Self::Lock | Self::Furnace | Self::Mast | Self::Stay => None,
+            Self::Dynamo | Self::Brace | Self::Hinge | Self::Lifter => None,
         }
     }
 
     pub fn is_gun(self) -> bool {
         !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket)
-            && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace | Self::Mast | Self::Stay)
+            && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace | Self::Lifter | Self::Mast | Self::Stay)
+            && !self.is_held()
+    }
+
+    /// Whether it is a part of what the fortress on the cape stands and falls with.
+    pub fn is_held(self) -> bool {
+        matches!(self, Self::Dynamo | Self::Brace | Self::Hinge)
     }
 
     /// Whether a line of one of these will burn this many seconds from now: from where to where, and how far
@@ -233,7 +255,8 @@ impl Fixture {
             velocity: Vec3Fp::ZERO,
             yaw,
             armor: kind.armor(tuning),
-            shut: !(kind.is_gun() || matches!(kind, FixtureKind::Generator | FixtureKind::Ankle)) || kind == FixtureKind::Lamp,
+            shut: !(kind.is_gun() || matches!(kind, FixtureKind::Generator | FixtureKind::Ankle | FixtureKind::Dynamo))
+                || kind == FixtureKind::Lamp,
             wait: 0,
             warning: 0,
             burning: 0,
@@ -277,6 +300,31 @@ impl Fixture {
     /// Where its beam comes from.
     pub fn muzzle(&self) -> Vec3Fp {
         self.position + Vec3Fp::up(self.kind.muzzle())
+    }
+
+    /// Where its beam toward a place comes from. The lamp's lens is out at its edge, or it would only shine on its own roof.
+    fn mouth(&self, at: Vec3Fp) -> Vec3Fp {
+        const LENS: Fp = fp_int(36);
+        /// From further off than this it makes no difference.
+        const FAR: i32 = 1_600;
+        let way = (at - self.muzzle()).flat();
+        if self.kind != FixtureKind::Lamp || way.x.abs().max(way.z.abs()) > FAR {
+            return self.muzzle();
+        }
+        self.muzzle() + Vec3Fp::ZERO.with_flat(way.normalized().scaled(LENS))
+    }
+
+    /// Nobody shoots with it or at it any more.
+    pub(crate) fn go_dark(&mut self) {
+        (self.shut, self.warning, self.burning) = (true, 0, 0);
+        self.wait = u16::MAX;
+    }
+
+    /// Shoots again after this many ticks at the most.
+    pub(crate) fn hurry(&mut self, rests: u16) {
+        if self.warning == 0 && self.burning == 0 {
+            self.wait = self.wait.min(rests);
+        }
     }
 
     /// The way it points: at what it burns or warns of, and otherwise ahead.
@@ -398,8 +446,15 @@ impl World {
     pub(crate) fn fire_guns(&mut self) {
         let Some(mut mission) = self.mission.take() else { return };
         mission.rays.clear();
+        if mission.keep.is_some() && mission.outcome == Some(Outcome::Won) {
+            // Nobody holds this fortress any more.
+            self.mission = Some(mission);
+            return;
+        }
         let target = self.unit(0);
-        if target.alive && mission.outcome.is_none() {
+        // All of them leave it to the great one while that is out.
+        let left_to_it = self.giant.as_ref().is_some_and(|giant| giant.maw.is_out());
+        if target.alive && mission.outcome.is_none() && !left_to_it {
             let (line, gap) = (fp_int(mission.kind.line()), mission.goal().and_then(|goal| goal.gap));
             self.order(&mut mission.fixtures, &mut mission.quiet, &mut mission.dice, &target, line, gap);
         }
@@ -432,6 +487,7 @@ impl World {
                 (ray.warning, ray.fixed) =
                     (Some(Fp::from_num(fixture.warning) / i32::from(shot.warning)), fixture.warning <= shot.fixed);
                 for (point, end) in fixture.points_at(Fp::ZERO).zip(fixture.points_at(Fp::ONE)) {
+                    ray.from = fixture.mouth(point);
                     let (to, lands) = self.line_ends(ray.from, point);
                     let ends = if end == point { to } else { self.line_ends(ray.from, end).0 };
                     mission.rays.push(Ray { to, lands, ends, ..ray });
@@ -450,6 +506,7 @@ impl World {
             fixture.burning -= 1;
             let mut near: Option<(Fp, Vec3Fp)> = None;
             for point in fixture.points_at(Fp::ONE - ray.left) {
+                ray.from = fixture.mouth(point);
                 let (to, lands) = self.line_ends(ray.from, point);
                 mission.rays.push(Ray { to, lands, ends: to, ..ray });
                 if rewards && !fixture.counted {
@@ -517,7 +574,7 @@ impl World {
         let sees = |fixture: &Fixture| {
             let giant = |way| self.giant.as_ref().and_then(|giant| giant.first_touch(fixture.muzzle(), way));
             fixture.reaches(target.middle(), tuning)
-                && self.arena.in_sight(&self.props, fixture.muzzle(), target.middle())
+                && self.arena.in_sight(&self.props, fixture.mouth(target.middle()), target.middle())
                 && giant(target.middle() - fixture.muzzle()).is_none()
         };
         // The lamp keeps its own time.
@@ -544,8 +601,10 @@ impl World {
             2 => FixtureKind::Rake,
             _ => FixtureKind::Needle,
         };
-        let start = usize::from(roll(dice)) % fixtures.len().max(1);
-        let round = (start..fixtures.len()).chain(0..start);
+        // What holds the lighthouse up comes last, and never shoots.
+        let count = fixtures.iter().filter(|fixture| !matches!(fixture.kind, FixtureKind::Brace | FixtureKind::Hinge)).count();
+        let start = usize::from(roll(dice)) % count.max(1);
+        let round = (start..count).chain(0..start);
         let ready = |kind: FixtureKind| round.clone().find(|index| fixtures[*index].kind == kind && sees(&fixtures[*index]));
         let Some(chosen) = ready(want).or_else(|| ready(FixtureKind::Needle)) else { return };
         // From -1 to 1.
@@ -563,9 +622,16 @@ impl World {
         fixtures[chosen].take_aim(Vec3Fp::ZERO.with_flat(off), tuning);
     }
 
+    /// What a blade takes off a joint or a lock of the fortress that walks: all there is, with one stroke.
+    pub(crate) fn takes_a_stroke(&self, victim: usize) -> Option<Fp> {
+        let fixture = self.fixtures().get(victim.checked_sub(self.first_fixture())?)?;
+        matches!(fixture.kind, FixtureKind::Ankle | FixtureKind::Lock).then_some(fixture.armor)
+    }
+
     /// Damages a gun, a generator or the lamp.
     pub(crate) fn hurt_fixture(&mut self, victim: usize, by: usize, damage: Fp) {
         let first = self.first_fixture();
+        let damage = self.through_the_shutters(victim - first, damage);
         let Some(mission) = &mut self.mission else { return };
         let fixture = &mut mission.fixtures[victim - first];
         if !fixture.standing() || fixture.shut || fixture.kind == FixtureKind::Heart {
@@ -575,11 +641,34 @@ impl World {
             self.hurt_rocket(damage);
             return;
         }
+        let damage = self.gets_through(victim, damage);
+        let Some(mission) = &mut self.mission else { return };
+        let fixture = &mut mission.fixtures[victim - first];
         let damage = if fixture.exposed() { mul(damage, self.tuning.charge_weak / 100) } else { damage };
+        let before = fixture.armor;
         fixture.armor = (fixture.armor - damage).max(Fp::ZERO);
-        if fixture.armor > 0 {
-            return;
+        if fixture.kind == FixtureKind::Furnace {
+            // It never loses more than a third before it shuts.
+            let third = self.tuning.furnace_armor / 3;
+            let keeps = [third * 2, third].into_iter().find(|keeps| before > *keeps).filter(|keeps| fixture.armor <= *keeps);
+            if let (Some(keeps), Some(giant)) = (keeps, &mut self.giant) {
+                (fixture.armor, fixture.shut) = (keeps, true);
+                giant.flare_up();
+                self.tell(victim, EventKind::FurnaceShuts);
+                return;
+            }
         }
+        if fixture.armor == 0 {
+            self.end_fixture(victim, by);
+        }
+    }
+
+    /// One of them is destroyed, and whoever wanted that gets something for it.
+    pub(crate) fn end_fixture(&mut self, victim: usize, by: usize) {
+        let first = self.first_fixture();
+        let Some(mission) = &mut self.mission else { return };
+        let fixture = &mut mission.fixtures[victim - first];
+        fixture.armor = Fp::ZERO;
         (fixture.warning, fixture.burning) = (0, 0);
         let kind = fixture.kind;
         if kind == FixtureKind::Drive

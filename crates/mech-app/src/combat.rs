@@ -6,6 +6,7 @@
 use crate::Draw;
 use crate::art::Drawn;
 use crate::barrage::{self, Barrage};
+use crate::beacon;
 use crate::camera::ChaseCamera;
 use crate::commit::{self, Plan};
 use crate::cuts::{self, Cut};
@@ -17,10 +18,12 @@ use crate::grab;
 use crate::great_cannon;
 use crate::greatsword::{self, Wakes};
 use crate::heed::Heed;
+use crate::joust;
 use crate::lesson;
 use crate::light;
 use crate::lines::{self, Lines};
 use crate::look::{self, Style};
+use crate::maw::{self, Barrel};
 use crate::passing::Passing;
 use crate::quills;
 use crate::rip::{self, Seams};
@@ -613,7 +616,10 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
             _ => {}
         }
         // Up to where it ended, which is never where a tick left it.
-        if let EventKind::Hit { id, at, .. } | EventKind::Burst { id, at, .. } | EventKind::Swallowed { id, at } = event.kind
+        if let EventKind::Hit { id, at, .. }
+        | EventKind::Burst { id, at, .. }
+        | EventKind::Swallowed { id, at }
+        | EventKind::ShotParried { id, at, .. } = event.kind
             && let Some(trail) = combat.trails.iter_mut().find(|trail| trail.id == id)
         {
             trail.points.push_back((vec3(at), now));
@@ -1416,7 +1422,15 @@ pub(crate) fn draw(
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
-    (barrage, edges, wakes, tempest, lines, plan): (Res<Barrage>, Res<Edges>, Res<Wakes>, Res<Tempest>, Res<Lines>, Res<Plan>),
+    (barrage, barrel, edges, wakes, tempest, lines, plan): (
+        Res<Barrage>,
+        Res<Barrel>,
+        Res<Edges>,
+        Res<Wakes>,
+        Res<Tempest>,
+        Res<Lines>,
+        Res<Plan>,
+    ),
     (lanes, seams): (Res<Lanes>, Res<Seams>),
     mut passing: ResMut<Passing>,
     (look, heed, set): (Res<look::Look>, Res<Heed>, Res<ViewTuning>),
@@ -1491,6 +1505,10 @@ pub(crate) fn draw(
         }
     }
     glow.brighter = 0.0;
+    if sim.world.jousts() {
+        joust::draw_light(&sim.world, &shown, now, view, &mut glow);
+        joust::draw_ring(&sim.world, &shown, -behind, view, &mut glow);
+    }
     if sim.world.grabs() {
         let middle = vec3(sim.player().middle()) - vec3(sim.player().position) + shown.0[PLAYER].position;
         grab::draw_ring(&sim.world, middle, -behind, view, &mut glow);
@@ -1626,6 +1644,7 @@ pub(crate) fn draw(
         draw_whip(whip, (now - whip.born).max(0.0), view, &mut glow);
     }
     barrage.draw(&sim.world, fixed.overstep_fraction(), view, &mut glow);
+    maw::draw(&barrel, now, view, &mut glow);
     let swords = guns.iter().filter(|(drawn, _)| look.shown == Style::Art && drawn.present);
     let swords =
         swords.filter(|(drawn, _)| sim.world.mechs.get(drawn.mech).is_some_and(|mech| mech.alive() && greatsword::has_one(mech)));
@@ -1670,6 +1689,7 @@ pub(crate) fn draw(
     }
     commit::draw(&plan, shown.player().position, view, &mut glow);
     topple::draw(&sim.world, &lanes, now, view, &mut glow);
+    beacon::draw(&sim.world, fixed.overstep_fraction(), shown.player().position, view, &mut glow);
     lesson::draw(&sim, fixed.overstep_fraction(), view, &mut glow);
 
     let (mut glow, mut smoke) = (Some(glow), Some(smoke));

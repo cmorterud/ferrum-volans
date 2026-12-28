@@ -5,11 +5,10 @@ use super::screen::{Shown, come_in};
 use super::{Menu, Press, RIVALS};
 use crate::campaign;
 use crate::letters::{BONE, DARK, ORANGE};
-use crate::sim::Fight;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::ui::{UiGlobalTransform, UiTransform};
-use mech_sim::{MissionKind, Place};
+use mech_sim::Place;
 
 /// A place's card, and the gap between two.
 pub(super) const CARD: f32 = 252.0;
@@ -89,7 +88,7 @@ impl Long {
 
     fn cards(self) -> Cards {
         match self {
-            Self::Missions => Cards { many: MissionKind::ALL.len(), wide: CARD, gap: GAP },
+            Self::Missions => Cards { many: campaign::STOPS, wide: CARD, gap: GAP },
             Self::Places => Cards { many: Place::ALL.len(), wide: CARD, gap: GAP },
             Self::Rivals => Cards { many: RIVALS.len(), wide: ACE, gap: NARROW },
         }
@@ -97,10 +96,7 @@ impl Long {
 
     fn chosen(self, menu: &Menu) -> usize {
         let chosen = match self {
-            Self::Missions => match menu.fight {
-                Fight::Mission(kind) => Some(campaign::number(kind)),
-                _ => None,
-            },
+            Self::Missions => campaign::number(menu.fight),
             Self::Places => Some(menu.place.index()),
             Self::Rivals => RIVALS.iter().position(|rival| *rival == menu.rival),
         };
@@ -475,7 +471,7 @@ mod tests {
                 .init_resource::<AccumulatedMouseScroll>()
                 .insert_resource(Menu {
                     page: Some(super::super::Page::Mission),
-                    fight: Fight::Mission(MissionKind::Landfall),
+                    fight: campaign::numbered(0),
                     cursor: Some(mouse * 2.0),
                     mouse_sleeps: true,
                     ..default()
@@ -525,8 +521,8 @@ mod tests {
         page.wait(90);
         assert_eq!(page.at(), 0.0);
         page.mouse(1420.0, 330.0);
-        // Long enough for however many there are.
-        page.wait(400);
+        // Long enough for however many missions there are.
+        page.wait(480);
         assert!((page.at() - Long::Missions.cards().most(1272.0)).abs() < 1.0, "{}", page.at());
         // An arrow is stronger, and brings the chosen one back.
         (page.menu().by_keys, page.menu().mouse_sleeps) = (true, true);
@@ -557,7 +553,7 @@ mod tests {
     #[test]
     fn a_card_that_is_clicked_on_stays_where_it_is() {
         let mut page = Page::new(Vec2::new(900.0, 600.0));
-        page.menu().fight = Fight::Mission(campaign::numbered(3));
+        page.menu().fight = campaign::numbered(3);
         page.wait(60);
         assert_eq!(page.at(), 0.0);
         // The arrows bring it to the middle.

@@ -42,7 +42,6 @@ const fn line(says: &'static str) -> Line {
 }
 
 /// The drop from orbit, onto a base that is asleep.
-#[allow(dead_code, reason = "the mission is still being built")]
 pub mod freefall {
     use super::*;
     const MARROW: Ace = Ace::Marrow;
@@ -63,7 +62,7 @@ pub mod freefall {
         rival(MARROW, "Good. Best night I've had since the peace."),
         registrar("That was Marrow. First name on the list, and not crossed out."),
     ];
-    pub const WON: &[Line] = &[registrar("Forty mechs that nobody has to fight. I like that number.")];
+    pub const WON: &[Line] = &[registrar("Thirty mechs that nobody has to fight. I like that number.")];
 }
 
 /// Across the sea to a lighthouse that is a gun.
@@ -80,6 +79,8 @@ pub mod landfall {
     pub const THE_LIGHT: &[Line] =
         &[rival(ODILE, "My mother kept this light to bring ships in."), rival(ODILE, "I keep it to stop them.")];
     pub const ODILE_BEATEN: &[Line] = &[rival(ODILE, "The coast is yours. I know longer distances than this.")];
+    /// The lighthouse has come loose, and the player is next to it.
+    pub const IT_FALLS: &[Line] = &[registrar("There goes the light. Get out from under it.")];
     pub const WON: &[Line] = &[registrar("The light is out. Ships are asking me if it's safe. I said yes.")];
 }
 
@@ -94,12 +95,10 @@ pub mod aftershock {
     ];
     pub const FIRST_LEG: &[Line] = &[registrar("It felt that.")];
     /// It stops for the player.
-    #[allow(dead_code, reason = "the mission is being rebuilt, and this is for its new turn")]
     pub const IT_TURNS: &[Line] = &[registrar("It's turning round. I think you have been noticed.")];
     pub const LAST_LEG: &[Line] = &[registrar("One more leg and it can't walk any further.")];
     pub const ON_TOP: &[Line] = &[rival(PATIENCE, "Up here already? Sit down, young one. Nobody is going anywhere.")];
     pub const THE_HATCH: &[Line] = &[rival(PATIENCE, "I have kept this door for thirty years. Knock properly.")];
-    #[allow(dead_code, reason = "the mission is being rebuilt, and nobody holds the hatch yet")]
     pub const PATIENCE_BEATEN: &[Line] =
         &[rival(PATIENCE, "Well. That was worth waiting for."), registrar("Old Patience, stood down. One line through.")];
     pub const FURNACE: &[Line] = &[registrar("That is its heart. The crew left when you got in. I counted them.")];
@@ -140,7 +139,6 @@ pub mod blowout {
     use super::*;
     const PENITENT: Ace = Ace::Penitent;
 
-    #[allow(dead_code, reason = "the mission is being rebuilt, and has no quiet street yet")]
     pub const QUIET: &[Line] =
         &[registrar("Penitent walked down this street an hour ago."), registrar("People live here. Walk, if you can.")];
     pub const THE_WALL: &[Line] = &[registrar("That was the end wall. The whole city is leaving through it.")];
@@ -149,7 +147,6 @@ pub mod blowout {
     pub const PENITENT_COMES: &[Line] = &[rival(PENITENT, "I broke the wall. I will not tell you it was an order.")];
     /// The sword comes out.
     pub const DRAWS: &[Line] = &[rival(PENITENT, "I swore I would not draw it again. So. That too.")];
-    #[allow(dead_code, reason = "the mission is being rebuilt, and nothing big tears loose yet")]
     pub const TOWER_LOOSE: &[Line] = &[registrar("That building is going your way. You could go with it.")];
     pub const RAMS: &[Line] = &[registrar("Only the rams are left. After that the doors do the rest.")];
     pub const PENITENT_BEATEN: &[Line] = &[rival(PENITENT, "Write it down, Registrar. All of it.")];
@@ -264,12 +261,11 @@ pub mod rearguard {
 }
 
 /// Two mechs on their way down through the edge of the air.
-#[allow(dead_code, reason = "the mission is still being built")]
 pub mod last_light {
     use super::*;
     const VOLANS: Ace = Ace::Volans;
 
-    pub const BEGINS: &[Line] = &[rival(VOLANS, "No armies, and no orders. You may approach.")];
+    pub const BEGINS: &[Line] = &[rival(VOLANS, "No armies, and no orders. At last.")];
     /// The first glow on the armor.
     pub const GLOWS: &[Line] = &[rival(VOLANS, "We are both falling. Either of us could stop.")];
     pub const HURT: &[Line] = &[rival(VOLANS, "You have read that list to its end, I hope.")];

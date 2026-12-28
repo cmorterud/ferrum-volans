@@ -11,7 +11,15 @@ struct Blaze {
     // x is how far astern the wall of fire is, along z, and y how wide the ring is that the last hall leaves free.
     // z is the middle of that ring, along z, and w how bright everything is.
     state: vec4<f32>,
+    // Which way the air of the last hall goes, by how much it takes the flames with it. w is how much of its side is gone.
+    air: vec4<f32>,
+    // How far it has taken the embers.
+    drift: vec4<f32>,
 }
+
+// Where the last hall begins, along z, and past what x its fire is on the wall that comes off.
+const LAST = -398.0;
+const TORN = 160.0;
 
 @group(3) @binding(0) var<uniform> blaze: Blaze;
 @group(3) @binding(1) var maps: texture_2d<f32>;
@@ -57,6 +65,8 @@ fn vertex(v: Vertex) -> Fire {
     if kind < 3.5 {
         if kind == SPREADS {
             strong = smoothstep(when, when + 0.12, tag);
+            // What it was on is no longer there.
+            strong *= 1.0 - blaze.air.w * step(TORN, p.x) * step(p.z, LAST);
         } else if kind == BEHIND {
             strong = smoothstep(blaze.state.x - 14.0, blaze.state.x + 10.0, p.z);
         } else if kind == OUTSIDE {
@@ -67,6 +77,7 @@ fn vertex(v: Vertex) -> Fire {
         let side = normalize(vec3(away.z, 0.0, -away.x) + vec3(1e-4, 0.0, 0.0));
         let grown = 0.35 + 0.65 * strong;
         p += side * corner.x * size.x * grown + vec3(0.0, corner.y * size.y * grown, 0.0);
+        p += blaze.air.xyz * corner.y * corner.y * size.y * grown * step(p.z, LAST);
         // Nothing at all where nothing burns.
         p = select(p, vec3(0.0, -9000.0, 0.0), strong <= 0.002);
     } else if kind == EMBER {
@@ -75,7 +86,8 @@ fn vertex(v: Vertex) -> Fire {
         let t = globals.time;
         let wind = vec3(3.0 * sin(t * 0.7 + seed * 40.0), 9.0 + 9.0 * when, -16.0 - 14.0 * when);
         let sway = vec3(sin(t * (1.1 + when) + seed * 60.0), 0.0, cos(t * (0.9 + when) + seed * 90.0)) * 3.0;
-        let place = vert.position * box + vec3(0.0, wind.y, wind.z) * t + sway - view.world_position;
+        let taken = blaze.drift.xyz * (0.7 + 0.6 * when);
+        let place = vert.position * box + vec3(0.0, wind.y, wind.z) * t + taken + sway - view.world_position;
         p = place - floor(place / box + 0.5) * box + view.world_position;
         let to_eye = view.world_position - p;
         let far = length(to_eye);
@@ -86,6 +98,8 @@ fn vertex(v: Vertex) -> Fire {
         p += side * corner.x * drawn + long * (corner.y - 0.5) * size.y;
         strong = tag * (size.x / drawn) * smoothstep(75.0, 50.0, far) * smoothstep(12.0, 30.0, far);
         strong *= 0.55 + 0.45 * sin(t * (5.0 + 9.0 * when) + seed * 80.0);
+    } else if kind == WALL {
+        p += blaze.air.xyz * corner.y * corner.y * size.y * 0.6 * step(p.z, LAST);
     }
     out.world = p;
     out.position = position_world_to_clip(p);
@@ -98,6 +112,12 @@ fn glow(heat: f32) -> vec4<f32> {
     let h = clamp(heat, 0.0, 1.3);
     let light = vec3(1.5, 0.165, 0.013) * h + vec3(2.7, 0.7, 0.06) * h * h + vec3(2.6, 1.75, 0.62) * h * h * h * h;
     return vec4(light, smoothstep(0.02, 0.6, h) * 0.86);
+}
+
+// The same for what the ship's drive runs on.
+fn drive_glow(heat: f32) -> vec3<f32> {
+    let h = clamp(heat, 0.0, 1.3);
+    return vec3(0.01, 0.4, 0.36) * h + vec3(0.03, 1.5, 1.3) * h * h + vec3(1.9, 2.9, 2.7) * h * h * h * h;
 }
 
 // Flames that rise. `at` is in repeats of the picture, and `up` from 0 at the foot to 1 at the top.
@@ -142,14 +162,14 @@ fn fragment(in: Fire) -> @location(0) vec4<f32> {
         return vec4(light * thick * blaze.state.w, thick * 0.93);
     }
     if kind == SEA {
-        // What burns down in the well: the whole of its bottom, in cells that rise and turn over.
+        // What the drive runs on, loose at the bottom of the well: it rises in cells that turn over.
         let t = globals.time;
-        let p = in.world.xz / 74.0;
+        let p = in.world.xz / 125.0;
         let pull = textureSample(maps, maps_sampler, p * 0.5 + vec2(t * 0.013, -t * 0.009)).b - 0.5;
         let one = textureSample(maps, maps_sampler, p + pull * 0.35 + vec2(t * 0.028, t * 0.017)).r;
         let two = textureSample(maps, maps_sampler, p.yx * 1.6 - pull * 0.3 + vec2(-t * 0.036, t * 0.021)).r;
-        let heat = one * two * 1.35 + 0.16 + 0.1 * sin(t * 2.1 + pull * 9.0);
-        return vec4(glow(heat).rgb * 0.9 * blaze.state.w, 1.0);
+        let heat = one * two * 1.5 + 0.2 + 0.1 * sin(t * 2.1 + pull * 9.0);
+        return vec4(drive_glow(heat) * 0.9 * blaze.state.w, 1.0);
     }
     if kind == WALL {
         // Forty metres high tongues, over a foot that is one white glare.

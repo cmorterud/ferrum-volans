@@ -5,7 +5,7 @@
 //! lies between two yards, and behind it the ground goes up in steps to a lighthouse.
 
 use crate::arena::{Arena, Place, Solid, Stuff, block};
-use crate::fixtures::FixtureKind::{self, Generator, Lamp, Needle, Rake, Scythe};
+use crate::fixtures::FixtureKind::{self, Brace, Dynamo, Hinge, Lamp, Needle, Rake, Scythe};
 use crate::math::{Vec3Fp, fp_int};
 use crate::props::{self, Prop, PropKind, Stack, boxed, stack};
 
@@ -16,6 +16,8 @@ const WALL: i32 = 110;
 const YARD: i32 = 14;
 const TERRACE: i32 = 44;
 const HILL: i32 = 96;
+/// The platform on the cliff behind it.
+const LEDGE: i32 = 344;
 /// Half of the gate's opening.
 const GATE: i32 = 80;
 
@@ -72,10 +74,13 @@ const FORT: &[Solid] = &[
     block(-110, -5040, 60, 110, 0, 170),
     block(110, -5040, 60, 110, 0, 170),
     block(0, -5040, 160, 50, 104, 134),
-    // Under each generator.
+    // Under each dynamo, and a mast beside it that reaches as far as that if it goes over.
     block(-890, -5560, 64, 64, YARD, YARD + 14),
     block(890, -5700, 64, 64, YARD, YARD + 14),
     block(0, -6240, 64, 64, TERRACE, TERRACE + 14),
+    block(-822, -5524, 30, 30, YARD, YARD + 120),
+    block(828, -5650, 30, 30, YARD, YARD + 120),
+    block(0, -6160, 30, 30, TERRACE, TERRACE + 120),
     // Halls and silos in the yards.
     block(-640, -5290, 120, 60, YARD, YARD + 40),
     block(640, -5320, 120, 60, YARD, YARD + 40),
@@ -104,6 +109,9 @@ const FORT: &[Solid] = &[
     block(0, -6680, 190, 190, HILL, HILL + 54),
     block(0, -6680, 110, 110, HILL + 54, 400),
     block(0, -6680, 60, 60, 400, 446),
+    // What it hangs on from behind: a platform on the edge of the cliff, and a girder from there to its neck.
+    block(0, -6935, 260, 90, LEDGE - 90, LEDGE),
+    block(0, -6811, 14, 152, LEDGE + 6, LEDGE + 18),
     // In the basin: piers, and ships that never got out.
     block(-380, -5640, 200, 24, 0, 12),
     block(380, -5330, 200, 24, 0, 12),
@@ -126,6 +134,42 @@ const GROUND: &[Solid] = &[
     block(-520, -6460, 200, 60, TERRACE, 70),
     block(520, -6460, 200, 60, TERRACE, 70),
 ];
+
+/// The roads along the cliffs on both sides, which lead away from here: out of the rock behind the lighthouse, over the gap
+/// beside it on piers, and round behind the headland. Nobody but whoever flees uses them.
+const ROADS: &[Solid] = &[
+    block(-ROAD, -5_990, 24, 1_680, 337, 345),
+    block(ROAD, -5_990, 24, 1_680, 337, 345),
+    block(-1_670, -5_162, 626, 24, 337, 345),
+    block(1_670, -5_162, 626, 24, 337, 345),
+    pier(-ROAD, -6_680),
+    pier(-ROAD, -6_480),
+    pier(-ROAD, -6_280),
+    pier(-ROAD, -6_080),
+    pier(-ROAD, -5_880),
+    pier(-ROAD, -5_680),
+    pier(-ROAD, -5_480),
+    pier(-ROAD, -5_280),
+    pier(-1_540, -5_162),
+    pier(-1_740, -5_162),
+    pier(-1_940, -5_162),
+    pier(1_540, -5_162),
+    pier(1_740, -5_162),
+    pier(1_940, -5_162),
+    pier(ROAD, -6_680),
+    pier(ROAD, -6_480),
+    pier(ROAD, -6_280),
+    pier(ROAD, -6_080),
+    pier(ROAD, -5_880),
+    pier(ROAD, -5_680),
+    pier(ROAD, -5_480),
+    pier(ROAD, -5_280),
+];
+const ROAD: i32 = 1_345;
+
+const fn pier(x: i32, z: i32) -> Solid {
+    block(x, z, 14, 20, 0, 337)
+}
 
 /// Out in the water: forts with a gun on each, rocks, and what is left of ships.
 const SEA: &[Solid] = &[
@@ -206,16 +250,16 @@ const LOOSE: &[Prop] = &[
     boxed(PropKind::Gate, 20, -5040, 40, 10, 0, 104),
     boxed(PropKind::Gate, 60, -5040, 40, 10, 0, 104),
     // Fuel, round the generators and on the piers.
-    tank(-840, -5500, YARD),
-    tank(-840, -5514, YARD),
+    tank(-850, -5488, YARD),
+    tank(-850, -5502, YARD),
     tank(-950, -5610, YARD),
     tank(-936, -5610, YARD),
-    tank(840, -5640, YARD),
-    tank(840, -5654, YARD),
+    tank(862, -5622, YARD),
+    tank(862, -5636, YARD),
     tank(946, -5750, YARD),
     tank(960, -5750, YARD),
-    tank(-54, -6190, TERRACE),
-    tank(-54, -6204, TERRACE),
+    tank(-54, -6196, TERRACE),
+    tank(-54, -6210, TERRACE),
     tank(54, -6290, TERRACE),
     tank(-330, -5640, 12),
     tank(-316, -5640, 12),
@@ -249,7 +293,14 @@ pub(crate) const START: Vec3Fp = Vec3Fp::ints(0, 0, 6_400);
 /// Past this line it is ashore: just inside the gate.
 pub(crate) const SHORE: i32 = -5_090;
 
-/// The guns, the generators and the lamp.
+/// What is on this side of it is a part of the base and not out at sea.
+pub(crate) const ASHORE: i32 = -4_800;
+/// The steps from the yards up to the terrace are here.
+pub(crate) const STEPS_UP: i32 = -5_990;
+/// Where the other side's full mech waits: up beside the hinge, over all of it.
+pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(80, LEDGE, -6_940);
+
+/// The guns, the dynamos, what holds the lighthouse up, and its lamp.
 pub(crate) fn fixtures() -> Vec<(FixtureKind, Vec3Fp)> {
     let at_sea = [Needle, Scythe, Rake, Needle, Scythe, Rake, Needle, Scythe, Rake, Needle];
     let forts = SEA.iter().filter(|solid| solid.max.y == FORT_TOP && solid.max.x - solid.min.x == 44);
@@ -266,15 +317,20 @@ pub(crate) fn fixtures() -> Vec<(FixtureKind, Vec3Fp)> {
         put(Needle, side * 300, TERRACE + 80, -6_070);
         put(Rake, side * 1_120, TERRACE + 80, -6_150);
     }
-    put(Generator, -890, YARD + 14, -5_560);
-    put(Generator, 890, YARD + 14, -5_700);
-    put(Generator, 0, TERRACE + 14, -6_240);
+    // In the order of `beacon::quarter`.
+    put(Dynamo, -890, YARD + 14, -5_560);
+    put(Dynamo, 890, YARD + 14, -5_700);
+    put(Dynamo, 0, TERRACE + 14, -6_240);
     put(Lamp, 0, 446, -6_680);
+    for side in [-1, 1] {
+        put(Brace, side * 170, TERRACE, -6_400);
+    }
+    put(Hinge, 0, LEDGE, -6_904);
     all
 }
 
 pub(crate) fn cape() -> Arena {
-    let solids = COAST.iter().chain(FORT).chain(GROUND).chain(SEA).copied().collect();
+    let solids = COAST.iter().chain(FORT).chain(GROUND).chain(ROADS).chain(SEA).copied().collect();
     let mut props = props::one_side(STACKS, LOOSE);
     // Lit buoys along the way in, which make the speed plain to see.
     for index in 0..27 {
@@ -283,7 +339,10 @@ pub(crate) fn cape() -> Arena {
     }
     // Where each side's light mechs come down.
     let landings = [(Vec3Fp::ints(0, 0, -5_250), 0), (Vec3Fp::ints(0, TERRACE, -6_330), 0x8000)];
-    let mut arena = Arena::new(fp_int(HALF), fp_int(900), solids, landings).in_place(Place::Cape).with_props(props);
+    let towers = [(-822, -5_524, YARD), (828, -5_650, YARD), (0, -6_160, TERRACE)];
+    let gun_towers = [-1_120, -300, 300, 1_120].map(|x: i32| (x, if x.abs() == 300 { -6_070 } else { -6_150 }, TERRACE));
+    let arena = Arena::new(fp_int(HALF), fp_int(900), solids, landings).in_place(Place::Cape);
+    let mut arena = arena.with_these_landmarks(&[&towers[..], &gun_towers].concat(), &[]).with_props(props);
     arena.ground = Stuff::Water;
     arena
 }

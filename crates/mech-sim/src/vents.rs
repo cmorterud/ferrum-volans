@@ -106,6 +106,7 @@ impl World {
     pub(crate) fn in_sight(&self, from: Vec3Fp, to: Vec3Fp) -> bool {
         self.arena.in_sight(&self.props, from, to)
             && self.giant.as_ref().is_none_or(|giant| giant.first_touch(from, to - from).is_none())
+            && self.tower().is_none_or(|tower| tower.first_touch(from, to - from).is_none())
             && self.stand.as_ref().is_none_or(|stand| stand.first_touch(from, to - from).is_none())
             && !self.arena.storm.is_some_and(|storm| storm.hides(from, to))
             && !self.arena.vents.iter().any(|vent| vent.erupts(self.tick) && vent.hides(from, to))

@@ -4,10 +4,13 @@
 pub mod black_hole;
 pub mod bulkhead;
 pub mod candlemas;
+pub mod cantonment;
 pub mod cape;
 pub mod drift;
 pub mod drum;
+pub mod evening;
 pub mod fireball;
+mod firestorm;
 pub mod forge;
 pub mod frozen_sea;
 pub mod gates;
@@ -76,6 +79,8 @@ pub enum Place {
     Outskirts,
     /// One arm of a space station, and the rest of that beyond its neck.
     Halyard,
+    /// A garrison on a plain in winter, and all the way down to it from orbit.
+    Cantonment,
     /// The edge of space over a planet at night, and the fire that two mechs make of its air.
     Karman,
 }
@@ -89,6 +94,8 @@ impl Place {
             let end = assets.load(format!("{}/models/bulkhead.glb", crate::ROOT));
             return Own { models: city.models.into_iter().chain([end]).collect(), ..city };
         }
+        // What of the fortress is taken apart has a file of its own.
+        let more = (self == Self::Cape).then_some("keep.glb");
         let (models, pictures): (_, &[Picture]) = match self {
             Self::Colony => (None, &[]),
             Self::Shipfall => (Some("shipfall.glb"), &[]),
@@ -107,11 +114,12 @@ impl Place {
             Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
             Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
             Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
+            Self::Cantonment => (Some("cantonment.glb"), &cantonment::PICTURES),
             // What is left of that ship.
             Self::Karman => (Some("gravamen.glb"), &karman::PICTURES),
         };
         Own {
-            models: models.iter().map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
+            models: models.into_iter().chain(more).map(|file| assets.load(format!("{}/models/{file}", crate::ROOT))).collect(),
             pictures: pictures.iter().map(|&(name, kind)| (name, kind.load(assets, name))).collect(),
         }
     }
@@ -136,6 +144,7 @@ impl Place {
             Self::Spaceport => spaceport::sun(),
             Self::Outskirts => outskirts::sun(),
             Self::Halyard => halyard::sun(),
+            Self::Cantonment => cantonment::sun(),
             Self::Karman => karman::sun(),
         }
     }
@@ -158,6 +167,9 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         drift::paint(name, textures)
     } else if textures.has(&cape::PICTURES) {
         cape::paint(name, textures)
+    } else if textures.has(&cantonment::PICTURES) {
+        // Before the next one, whose pictures it has as well.
+        cantonment::paint(name, textures)
     } else if textures.has(&spaceport::PICTURES) {
         // Before the next one, whose picture it has as well.
         spaceport::paint(name, textures)
@@ -348,6 +360,7 @@ pub struct Scenery<'w> {
     fall: ResMut<'w, Assets<karman::FallMaterial>>,
     rend: ResMut<'w, Assets<halyard::RendMaterial>>,
     ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
+    plunge: ResMut<'w, Assets<cantonment::PlungeMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
     fireball: ResMut<'w, Assets<fireball::FireballMaterial>>,
     scorches: ResMut<'w, Assets<reentry::ScorchMaterial>>,
@@ -385,6 +398,7 @@ impl Scenery<'_> {
             Place::Spaceport => spaceport::raise(self, commands, parent, arena),
             Place::Outskirts => outskirts::raise(self, commands, parent, blocks),
             Place::Halyard => halyard::raise(self, commands, parent, arena),
+            Place::Cantonment => cantonment::raise(self, commands, parent, arena),
             Place::Karman => karman::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);

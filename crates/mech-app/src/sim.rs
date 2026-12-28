@@ -1,11 +1,14 @@
 //! Runs the simulation, and works out where things are between its ticks.
 
 use crate::aces;
+use crate::campaign;
 use crate::cinema::Stage;
 use crate::design::{self, Designs};
+use crate::entrance;
 use crate::foresee::{self, Coming, Foresees};
 use crate::grab;
 use crate::lesson::Lesson;
+use crate::mission;
 use crate::{Options, controls::Controls, nerve};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
@@ -42,6 +45,8 @@ pub enum Fight {
     Roam,
     /// One mech against a place and all that defends it.
     Mission(MissionKind),
+    /// A duel against this ace in the last of their mechs, where the campaign says (`campaign::HUNTS`).
+    Hunt(Ace),
 }
 
 /// Which mech this is of which side. The first of each side is made of the design picked for it.
@@ -74,6 +79,16 @@ impl Fight {
             Self::Lesson => "first-flight",
             Self::Roam => "roam",
             Self::Mission(kind) => kind.name(),
+            Self::Hunt(ace) => match ace {
+                Ace::Marrow => "hunt-marrow",
+                Ace::Odile => "hunt-odile",
+                Ace::Hush => "hunt-hush",
+                Ace::Anneke => "hunt-anneke",
+                Ace::Merrin => "hunt-merrin",
+                Ace::Patience => "hunt-patience",
+                Ace::Volans => "hunt-volans",
+                Ace::Penitent => "hunt-penitent",
+            },
         }
     }
 
@@ -88,7 +103,7 @@ impl Fight {
         ((1..=6).contains(&full) && light <= 120).then_some(Self::Battle { full, light })
     }
 
-    /// A mission or the first flight by its name, or a duel in an arena, or a battle there if `-battle` follows.
+    /// A mission, a hunt or the first flight by its name, or a duel in an arena, or a battle there if `-battle` follows.
     pub fn at(name: &str) -> Option<(Place, Self)> {
         if let Some(kind) = MissionKind::named(name) {
             return Some((kind.place(), Self::Mission(kind)));
@@ -96,13 +111,25 @@ impl Fight {
         if name == Self::Lesson.name() {
             return Some((Place::Colony, Self::Lesson));
         }
+        if let Some(hunt) = campaign::HUNTS.iter().find(|hunt| Self::Hunt(hunt.ace).name() == name) {
+            return Some((hunt.place, Self::Hunt(hunt.ace)));
+        }
         let (name, fight) = name.strip_suffix("-battle").map_or((name, Self::Duel), |name| (name, Self::BATTLE));
         Place::named(name).map(|place| (place, fight)).filter(|(place, fight)| fight.fits(*place))
     }
 
+    /// Where it is fought, if that isn't to be picked.
+    pub fn place(self) -> Option<Place> {
+        match self {
+            Self::Mission(kind) => Some(kind.place()),
+            Self::Hunt(ace) => campaign::hunt(ace).map(|hunt| hunt.place),
+            _ => None,
+        }
+    }
+
     /// Whether there is a level to pick for it.
     pub fn has_levels(self) -> bool {
-        matches!(self, Self::Duel | Self::Battle { .. } | Self::Mission(_))
+        matches!(self, Self::Duel | Self::Battle { .. } | Self::Mission(_) | Self::Hunt(_))
     }
 
     /// Whether it can be fought there.
@@ -111,14 +138,14 @@ impl Fight {
             Self::Duel | Self::Practice | Self::Roam => !Place::OF_MISSIONS.contains(&place),
             Self::Lesson => place == Place::Colony,
             Self::Battle { .. } => place.holds_battles(),
-            Self::Mission(kind) => kind.place() == place,
+            Self::Mission(_) | Self::Hunt(_) => self.place() == Some(place),
         }
     }
 
     /// How many full mechs are in it, the player's included.
     pub fn crew(self) -> usize {
         match self {
-            Self::Duel | Self::Practice | Self::Lesson | Self::Mission(_) => 2,
+            Self::Duel | Self::Practice | Self::Lesson | Self::Mission(_) | Self::Hunt(_) => 2,
             Self::Battle { full, .. } => usize::from(full) * 2,
             Self::Roam => 1,
         }
@@ -176,6 +203,8 @@ pub struct Sim {
 
 /// How many ticks the look at an ace takes that a duel against them begins with.
 const OPENING: u32 = 135;
+/// For how many ticks from the start their name is over what a mission shows by itself.
+const NAMED: u32 = 300;
 /// How many ticks into a battle an ace may turn up.
 const TURNS_UP: u32 = 30 * TICKS_PER_SECOND as u32;
 
@@ -266,12 +295,20 @@ impl Sim {
                 self.before.clone_from(&self.world.mechs);
                 self.opens = true;
             }
+            // In the last of theirs, however often they were beaten.
+            Fight::Hunt(_) => {
+                self.world.cast(1, ace, &mechs, mechs.len() as u32 - 1);
+                self.before.clone_from(&self.world.mechs);
+                self.opens = true;
+            }
             // Always in the same mech, since there is nothing to it but how it moves.
             Fight::Mission(kind) if own.is_some() => {
                 self.world.cast(1, ace, &mechs[..1], 0);
                 self.before.clone_from(&self.world.mechs);
-                // The last one opens in its own way.
-                self.opens = kind != MissionKind::LastLight;
+                // Some have their own way to show that.
+                self.opens = kind != MissionKind::LastLight && mission::moment(&self.world).is_none();
+                // Before anything is drawn, or the fight would show for a frame first.
+                self.stage.direct(&self.world, None, true);
             }
             // Not in the place of the one whose design was picked, where there is another.
             Fight::Battle { full, .. } => {
@@ -304,8 +341,25 @@ impl Sim {
 
     /// The mech of the ace who is being looked at as they arrive, and how much of that is over, from 0 to 1.
     pub fn watching(&self) -> Option<(usize, f32)> {
-        let over = self.world.tick as f32 / OPENING as f32;
-        (self.opens && over < 1.0).then(|| (self.fight.lead(1), over))
+        let (mech, tick) = (self.fight.lead(1), self.world.tick as f32);
+        // Some take longer to get there than others.
+        let whole = match self.world.comes_in(mech) {
+            Some(left) => tick + (left + entrance::STAYS) as f32,
+            None if self.world.comes_and_goes() && self.world.rival(mech).is_some() => 0.0,
+            None => OPENING as f32,
+        };
+        let over = tick / whole.max(0.1);
+        (self.opens && (0.0..1.0).contains(&over)).then_some((mech, over))
+    }
+
+    /// How often the ace of this fight had been beaten before it.
+    pub fn beaten_before(&self) -> u32 {
+        self.guest.map_or(0, |(_, beaten)| beaten)
+    }
+
+    /// Whether an ace is seen for the first time, in one way or the other: then their name is all that there is to read.
+    pub fn names_the_ace(&self) -> bool {
+        self.watching().is_some() || self.ace().is_some() && self.world.tick < NAMED && self.stage.has_the_screen()
     }
 
     /// Takes effect at once, in the middle of a fight too. In a battle it goes for both sides, or friends would win it by
@@ -389,7 +443,7 @@ impl Sim {
         if self.world.tick > 0 {
             self.restart();
         }
-        if self.watching().is_none() {
+        if self.watching().is_none() && mission::moment(&self.world).is_none() {
             let ours: Vec<usize> = (0..self.world.mechs.len()).filter(|mech| self.team(*mech) != Team::Foe).collect();
             self.world.fly_in(&ours);
             self.before.clone_from(&self.world.mechs);
@@ -428,6 +482,10 @@ impl Sim {
 
     pub fn fight(&self) -> Fight {
         self.fight
+    }
+
+    pub fn level(&self) -> Level {
+        self.level
     }
 
     pub fn light(&self) -> &[Troop] {
@@ -488,7 +546,8 @@ impl Sim {
     /// Starts over with these loadouts, unless the mechs have them already. Says whether it did. An ace brings a
     /// mech of their own.
     pub fn refit(&mut self, loadouts: &[Loadout]) -> bool {
-        let sides = if self.fight == Fight::Duel && self.ace().is_some() { 1 } else { self.fight.crew().min(2) };
+        let sides =
+            if matches!(self.fight, Fight::Duel | Fight::Hunt(_)) && self.ace().is_some() { 1 } else { self.fight.crew().min(2) };
         let changed = self.built.iter().zip(loadouts).take(sides).any(|(is, wanted)| is != wanted);
         if changed {
             self.start_over(loadouts);
@@ -536,13 +595,27 @@ pub fn plugin(app: &mut App) {
         let always = mech_sim::fp_int(100);
         (tuning.grab_bot, tuning.normal_grabs, tuning.easy_grabs) = (always, always, always);
     }
-    tuning.topple_on = grab::switch(options.topples || !options.as_new());
+    tuning.joust_on = grab::switch(options.joust || !options.as_new());
+    if options.joust {
+        let always = mech_sim::fp_int(100);
+        (tuning.grab_on, tuning.joust_rest) = (mech_sim::Fp::ONE, mech_sim::Fp::ZERO);
+        (tuning.joust_bot, tuning.normal_jousts, tuning.easy_jousts) = (always, always, always);
+    }
+    tuning.topple_on = grab::switch(options.topples || options.bursts || !options.as_new());
     if options.topples {
         let always = mech_sim::fp_int(100);
         (tuning.topple_bot, tuning.normal_topples, tuning.easy_topples) = (always, always, always);
     }
-    // A trial: whoever plays has a setting for it.
-    tuning.heavy_on = grab::switch(options.heavy);
+    tuning.limb_on = grab::switch(options.limbs || !options.as_new());
+    if options.limbs {
+        // Soon enough to be seen in a short run.
+        tuning.limb_at = mech_sim::fp_int(85);
+    }
+    tuning.acts_on = grab::switch(options.acts || !options.as_new());
+    // Trials: whoever plays has a setting for them.
+    if let Some(strikes) = options.strikes() {
+        tuning = tuning.with_strikes(strikes);
+    }
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())
@@ -584,7 +657,8 @@ pub fn step(
     // Nobody does anything until the ace has arrived, or the player has seen enough of it.
     sim.opens &= !(controls.cuts_short(inputs[0].buttons) || controls.idle);
     if !controls.idle {
-        sim.stage.direct(&sim.world, sim.coming.is_none());
+        let own = entrance::cue(sim);
+        sim.stage.direct(&sim.world, own, sim.coming.is_none());
     }
     // Nor does a mission hurt whoever only watches.
     sim.world.spared = sim.stage.now().is_some();
@@ -596,10 +670,23 @@ pub fn step(
     if hands_off || sim.watching().is_some() {
         let still = |mech: &Mech| Input { yaw: mech.aim_yaw, pitch: mech.aim_pitch, ..default() };
         inputs = sim.world.mechs.iter().map(still).collect();
+        // But whoever is being looked at has some way to go yet.
+        for (index, bot) in sim.bots.iter_mut().enumerate() {
+            if sim.world.comes_in(index + 1).is_some() {
+                inputs[index + 1] = bot.think(&sim.world, index + 1);
+            }
+        }
     } else {
         inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
     }
     sim.world.step(&inputs);
+    if hands_off && entrance::is_on(sim) {
+        // Nobody falls out of the air because they had to look at somebody.
+        let (was, mech) = (&sim.before[PLAYER], &mut sim.world.mechs[PLAYER]);
+        if mech.alive() && !mech.grounded && !was.grounded {
+            (mech.position, mech.velocity) = (was.position, was.velocity);
+        }
+    }
     if let Some(lesson) = &mut sim.lesson {
         lesson.follow(&mut sim.world);
     }

@@ -5,8 +5,8 @@ mod common;
 
 use common::forms;
 use mech_sim::{
-    Ace, Act, Bot, Buttons, Choice, EventKind, Fp, HOLDS, Input, Level, Loadout, MissionKind, OPENS, Outcome, Pilot, Plunge,
-    TURNS, Tuning, Vec3Fp, Weapon, World, fp_int,
+    Ace, Act, Bot, Buttons, Choice, EventKind, FALL_TURNS, Fp, HOLDS, Input, Level, Loadout, MissionKind, OPENS, Outcome, Pilot,
+    Plunge, Tuning, Vec3Fp, Weapon, World, fp_int,
 };
 
 /// The ready-made mech that `WITH` names, as in `WITH=seawall`, or the usual one.
@@ -184,7 +184,7 @@ fn nobody_is_hurt_while_nobody_has_the_stick() {
         bare += u32::from(world.blades_only());
         assert!(armor(&world)[0] >= worn[0] && armor(&world)[1] == worn[1], "{:?} of {worn:?}", armor(&world));
     }
-    assert!(bare > 120 && bare < TURNS, "the guns go in the middle of it: {bare}");
+    assert!(bare > 120 && bare < FALL_TURNS, "the guns go in the middle of it: {bare}");
     assert!(armor(&world)[0] > worn[0], "the player gets some of it back");
     assert!(world.arena.hulks.is_empty(), "nothing is left but the two");
     assert!(world.mechs.iter().all(|mech| mech.blade.lit()));

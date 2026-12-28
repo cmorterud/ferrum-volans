@@ -344,7 +344,7 @@ impl World {
         self.mission.as_mut().expect("it was there").plunge = Some(plunge);
         // What a blow or a burn comes to depends on how far the fall is, so that has to be known again by now.
         if matches!(act, Act::Guns | Act::Blades) {
-            self.shut_in(room);
+            self.hem_in(room);
         }
         if meet {
             self.come_together();
@@ -432,7 +432,7 @@ impl World {
     }
 
     /// The fire presses whoever gets out into it back in, and burns them.
-    fn shut_in(&mut self, room: Fp) {
+    fn hem_in(&mut self, room: Fp) {
         let (push, burn) = (self.tuning.plunge_push, self.tuning.plunge_burn);
         for index in 0..self.mechs.len() {
             let mech = &mut self.mechs[index];

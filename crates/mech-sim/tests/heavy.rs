@@ -2,7 +2,7 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::math::yaw_of;
-use mech_sim::{Arena, Bot, Buttons, Event, EventKind, Fp, Input, Level, Mech, Tuning, Vec3Fp, Weapon, World};
+use mech_sim::{Arena, Bot, Buttons, Event, EventKind, Fp, Input, Level, Mech, Strikes, Tuning, Vec3Fp, Weapon, World};
 use std::collections::VecDeque;
 
 /// The game's numbers with heavy strikes on, but for those named in `SET`, as in `SET="heavy_bare=0.5 heavy_windup=0.9"`.
@@ -182,7 +182,7 @@ fn a_click_a_little_too_early_still_counts() {
 #[test]
 fn switched_off_nothing_is_heavy() {
     let mut world = fence(90);
-    world.set_heavy(false);
+    world.set_strikes(Strikes::Quick);
     let events = run(&mut world, 60, |_| [QUICK, NOTHING]);
     assert!(!events.iter().any(|event| event.kind == EventKind::Gathers));
     assert!(world.mechs[1].blade.heat > 0 && world.mechs[0].blade.weight == Default::default());

@@ -101,12 +101,10 @@ impl World {
             if share == 0 || !self.in_sight(exhaust.from, unit.middle()) {
                 continue;
             }
-            let damage = mul(damage, share);
-            if self.swallowed(victim, 0, exhaust.from, damage) {
-                continue;
-            }
+            let hit = (mul(damage, share), mul(impact, share));
+            let Some((damage, impact)) = self.past_the_shields(victim, 0, exhaust.from, hit) else { continue };
             self.tell(victim, if at_once { EventKind::Blasted { damage, by } } else { EventKind::Singed { damage, by } });
-            self.hurt(victim, by, damage, mul(impact, share), exhaust.way.flat().scaled(mul(push, share)));
+            self.hurt(victim, by, damage, impact, exhaust.way.flat().scaled(mul(push, share)));
         }
     }
 }

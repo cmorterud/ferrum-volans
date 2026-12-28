@@ -77,6 +77,8 @@ pub struct Levels {
     pub roar: (f32, Offset),
     /// How far everything is slowed down for a finishing cut, from 0 to 1. What belongs to that is heard as ever.
     pub slow: f32,
+    /// How much of the air is gone, from 0 to 1. Whatever is left to hear is dull and far off.
+    pub airless: f32,
     pub music: MusicLevel,
     /// 1 is as usual, next to the rest.
     pub music_volume: f32,
@@ -96,6 +98,7 @@ impl Default for Levels {
             ray_at: [0.0; 3],
             roar: (0.0, [0.0; 3]),
             slow: 0.0,
+            airless: 0.0,
             music: MusicLevel::default(),
             music_volume: 1.0,
         }
@@ -234,6 +237,9 @@ pub struct Mixer {
     /// Follows `slow`.
     slow: f32,
     slow_dull: [Soft; 2],
+    /// Follows `airless`.
+    airless: f32,
+    air_dull: [Soft; 2],
     music: Player,
     music_volume: f32,
 }
@@ -298,6 +304,8 @@ impl Mixer {
             heard: 0.0,
             slow: 0.0,
             slow_dull: Default::default(),
+            airless: 0.0,
+            air_dull: Default::default(),
             music: Player::new(rate),
             music_volume: 1.0,
         }
@@ -450,6 +458,13 @@ impl Mixer {
         let back = self.echo.run(send);
         out[0] += back[0] * 0.7;
         out[1] += back[1] * 0.7;
+        self.airless += (self.levels.airless - self.airless) * fade(0.5, rate);
+        if self.airless > 0.001 {
+            let dull = share(20_000.0 * (1.0 - 0.92 * self.airless.sqrt()), rate);
+            out = [0, 1].map(|ear| self.air_dull[ear].run(out[ear], dull) * (1.0 - 0.15 * self.airless));
+        } else {
+            self.air_dull = Default::default();
+        }
 
         // Held under a ceiling as a whole, so that a fight gets denser and not just louder.
         let now = out[0].abs().max(out[1].abs());

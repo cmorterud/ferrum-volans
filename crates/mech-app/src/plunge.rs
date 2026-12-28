@@ -22,7 +22,7 @@ use mech_art::{
     loose::{Loose, Thing},
     places::karman::{Fall, WIND, flame},
 };
-use mech_sim::{Ace, Act, Choice, GUNS_GO, HOLDS, OPENS, Plunge, THROWN_APART, TICKS_PER_SECOND, TURNS, World};
+use mech_sim::{Ace, Act, Choice, FALL_TURNS, GUNS_GO, HOLDS, OPENS, Plunge, THROWN_APART, TICKS_PER_SECOND, World};
 use mech_sound::Sound;
 use std::f32::consts::TAU;
 
@@ -318,7 +318,7 @@ fn shot(plunge: &Plunge, t: f32, [me, other]: [Vec3; 2], home: Shot, after: f32,
     let side = line.cross(Vec3::Y);
     let (whole, last) = match plunge.act {
         Act::Opens => (OPENS, TO_PLAYER),
-        Act::Turns => (TURNS, ANSWERS),
+        Act::Turns => (FALL_TURNS, ANSWERS),
         _ => (0, 0.0),
     };
     let whole = whole as f32 / TICKS_PER_SECOND as f32;
@@ -684,7 +684,7 @@ fn say(
     };
     let watched = match plunge.act {
         Act::Opens => 1.0 - over(-HOME, 0.0, t - OPENS as f32 / TICKS_PER_SECOND as f32),
-        Act::Turns => over(0.0, 0.5, t) * (1.0 - over(-HOME, 0.0, t - TURNS as f32 / TICKS_PER_SECOND as f32)),
+        Act::Turns => over(0.0, 0.5, t) * (1.0 - over(-HOME, 0.0, t - FALL_TURNS as f32 / TICKS_PER_SECOND as f32)),
         Act::Pass => over(0.0, 0.4, t) * (1.0 - over(1.6, 2.2, t)),
         Act::Falls => over(1.5, 2.5, t),
         Act::Order | Act::Done => 1.0,

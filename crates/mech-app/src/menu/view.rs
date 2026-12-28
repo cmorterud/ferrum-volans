@@ -5,9 +5,10 @@
 use super::{Menu, Page};
 use crate::Draw;
 use crate::camera::ChaseCamera;
+use crate::campaign;
 use crate::editor::{self, Stage};
 use crate::scene::Sky;
-use crate::sim::{Sim, vec3};
+use crate::sim::{Fight, Sim, vec3};
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use mech_sim::{MissionKind, Place};
@@ -163,6 +164,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/halyard.jpg"),
             card: include_bytes!("../../assets/places/halyard-card.jpg"),
         },
+        Place::Cantonment => Showing {
+            name: "The Cantonment",
+            about: "A garrison on a plain in winter, asleep an hour before sunrise, and a carrier on its pad.",
+            from: Vec3::new(330.0, 120.0, 430.0),
+            to: Vec3::new(-40.0, 40.0, -420.0),
+            picture: include_bytes!("../../assets/places/cantonment.jpg"),
+            card: include_bytes!("../../assets/places/cantonment-card.jpg"),
+        },
         Place::Karman => Showing {
             name: "The edge of space",
             about: "The wreckage of a fortress, falling into the air over the night side of a planet.",
@@ -191,15 +200,34 @@ pub struct Briefing {
     pub about: &'static str,
 }
 
-pub fn mission(kind: MissionKind) -> Briefing {
+/// The same for whatever is on the campaign's page.
+///
+/// # Panics
+/// If it is a fight whose place is to be picked.
+pub fn briefing(fight: Fight) -> Briefing {
+    match fight {
+        Fight::Mission(kind) => mission(kind),
+        Fight::Hunt(ace) => {
+            let hunt = campaign::hunt(ace).expect("only those that are on the page are hunted");
+            Briefing { name: hunt.name, about: hunt.about }
+        }
+        _ => unreachable!("not a part of the campaign"),
+    }
+}
+
+fn mission(kind: MissionKind) -> Briefing {
     match kind {
+        MissionKind::Freefall => Briefing {
+            name: "Freefall",
+            about: "Hundreds of shells fall from orbit on a base that is still asleep, and you are in one of them. Steer it through the flak and break out of it as late as you dare. Then wreck what is parked there before it wakes, and keep the carrier on the ground.",
+        },
         MissionKind::Landfall => Briefing {
             name: "Landfall",
-            about: "Eleven kilometres of open sea, flat out on the afterburner, and a fortress that sees you coming. Read the lines before they burn. Then break its generators and put out its light.",
+            about: "Eleven kilometres of open sea, flat out on the afterburner, and a fortress that sees you coming. Read the lines before they burn. Then put it in the dark, quarter by quarter, and bring its lighthouse down across it.",
         },
         MissionKind::Perigee => Briefing {
             name: "Perigee",
-            about: "A fortress nine kilometres long is falling to Earth. Fly in through its stern and out at its bow, and break the four drives that push it down. Then get ahead of what is left, take the great cannon that waits there, and burn backwards in front of it while that charges. Let go when the sight is on its heart.",
+            about: "A fortress nine kilometres long is falling to Earth. Fly in between its two great engines and hit each one when its fire stops. Then the ship comes apart, and the only way out is through it. Get ahead of what is left, take the great cannon that waits there, and burn backwards in front of it while that charges. Let go when the sight is on its heart.",
         },
         MissionKind::Flashover => Briefing {
             name: "Flashover",
@@ -207,7 +235,7 @@ pub fn mission(kind: MissionKind) -> Briefing {
         },
         MissionKind::Blowout => Briefing {
             name: "Blowout",
-            about: "The wall of a colony breaks open, and all of its air wants out. Fight your way up the wind, cut the machine in the hole loose and let the doors fall shut. Look up the wind: what it tears off comes past you. Behind a building it hardly pulls.",
+            about: "It is a quiet evening in a colony, until its wall breaks open and all of its air wants out. Cut the cables of the machine in the hole, face whoever sent it, and ride a falling tower into what holds the doors. Then get back in before they shut. Look up the wind: what it tears off comes past you.",
         },
         MissionKind::Liftoff => Briefing {
             name: "Liftoff",
@@ -215,7 +243,7 @@ pub fn mission(kind: MissionKind) -> Briefing {
         },
         MissionKind::Aftershock => Briefing {
             name: "Aftershock",
-            about: "The Ostinato marches on a city, on six legs as long as skyscrapers are tall. Break three of them, climb it while it tries to shake you off, and drop in through the top. Put out its furnace, and get far away.",
+            about: "The Ostinato marches on a city, on six legs as long as skyscrapers are tall. Break three of them, and hide behind the towers when its main gun looks for you. Climb it while it tries to shake you off, throw Old Patience off the hatch, and drop in through the top. Put out its furnace, and get far away.",
         },
         MissionKind::Breakaway => Briefing {
             name: "Breakaway",

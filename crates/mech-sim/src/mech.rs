@@ -7,6 +7,7 @@ use crate::commit::Commit;
 use crate::cores::Core;
 use crate::grab::Grab;
 use crate::harpoon::Line;
+use crate::limbs::Lost;
 use crate::loadout::{CHEST, Loadout, MOUNTS, Slot};
 use crate::math::{
     Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, radians_per_tick, ticks, turn_per_tick, turn_toward,
@@ -222,6 +223,8 @@ pub struct Mech {
     pub wards: [Fp; 2],
     /// How its moving parts stand.
     pub moving: Moving,
+    /// Which arms it has lost.
+    pub lost: Lost,
     /// What it is made of. It stays the same for a whole game.
     pub loadout: Loadout,
     pub(crate) quick_pressed: u16,
@@ -300,6 +303,7 @@ impl Mech {
             grab: Grab::default(),
             wards: [Fp::ZERO; 2],
             moving: Moving::default(),
+            lost: Lost::default(),
             beam: None,
             loadout,
             quick_pressed: 0,
@@ -711,7 +715,8 @@ impl Mech {
         if tuning.dash_holds == 0 {
             return tuning.quick_accel;
         }
-        tuning.quick_accel.max(self.velocity.length() * 16)
+        // No faster than this for the product to fit.
+        tuning.quick_accel.max(self.velocity.length().min(fp_int(2_000)) * 16)
     }
 
     /// Starts one on a press, and fires it once its wind-up is over.
@@ -836,7 +841,7 @@ impl Mech {
     /// How far it was wound up past what a tap has, squared: the last bit of a charge is worth the most.
     pub fn full_wind(&self, tuning: &Tuning) -> Fp {
         let least = tuning.burn_least_charge / 100;
-        let share = ((self.charge - least) / (Fp::ONE - least).max(Fp::DELTA)).clamp(Fp::ZERO, Fp::ONE);
+        let share = ((self.charge - least).max(Fp::ZERO) / (Fp::ONE - least).max(Fp::DELTA)).min(Fp::ONE);
         mul(share, share)
     }
 

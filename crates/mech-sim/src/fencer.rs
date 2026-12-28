@@ -4,6 +4,8 @@
 //! A blade that is up catches what comes from the front, so a good one goes round it, or keeps at it until the guard
 //! breaks.
 //!
+//! Where a sweep is a parry it answers with that, by its level.
+//!
 //! With heavy strikes switched on it breaks a guard with one of those instead, and strikes at whoever gathers one.
 //!
 //! What can be learned about it: it strikes out of a dash straight in, and after its last strike it stands there for a
@@ -89,8 +91,17 @@ struct Skill {
 }
 
 impl Skill {
-    /// The further on, the harder.
     fn of(world: &World, me: usize) -> Self {
+        let skill = Self::plain(world, me);
+        if !world.tuning.parries() {
+            return skill;
+        }
+        // Where its own blade can turn one aside, it hardly steps out of the way.
+        Self { steps: skill.steps / 2, parries: 60, ..skill }
+    }
+
+    /// The further on, the harder.
+    fn plain(world: &World, me: usize) -> Self {
         let hall = world.blaze().map_or(world.fury(), |blaze| blaze.hall) as u16;
         if me == 0 {
             // Somebody who plays: patient, and not very quick.
@@ -140,14 +151,21 @@ impl Bot {
     pub(crate) fn fence(&mut self, world: &World, me: usize, target: usize) -> Input {
         let (mech, foe) = (&world.mechs[me], &world.unit(target));
         let own = world.tuning_of(me);
-        let skill = Skill::of(world, me);
+        let mut skill = Skill::of(world, me);
+        if own.parries() && me != 0 {
+            self.watch_the_clicks(world, target);
+            // Nothing is ever worn down here, so it comes sooner, and parries better the further on it is.
+            let hall = world.blaze().map_or(0, |blaze| blaze.hall) as u16;
+            skill.parries = self.parries_how_often(&world.level(me).habits(&own)) + hall * 8;
+            (skill.circles, skill.rests) = ((skill.circles.0 / 2, skill.circles.1 / 2), (skill.rests.0 / 2, skill.rests.1));
+        }
         // Over its last strike it doesn't turn after anybody, and that is the way past its guard. Not where a strike
         // that is caught is one already.
-        if self.fencer.phase != Phase::Rests || own.weighs_strikes() {
+        if self.fencer.phase != Phase::Rests || own.opens_strikers() {
             self.look_at(foe, mech, turn_per_tick(fp_int(260)));
         }
         let mut input = self.at_ease();
-        if !mech.alive() || !foe.alive || world.rival(me).is_some_and(|rival| rival.arrives > 0) {
+        if !mech.alive() || !foe.alive || world.is_cutting_in() || world.rival(me).is_some_and(|rival| rival.arrives > 0) {
             return input;
         }
         let gap = (foe.middle() - mech.middle()).flat();
@@ -293,7 +311,7 @@ impl Bot {
     /// Whether it strikes at once, because its blade just caught another or broke a guard.
     fn uses_the_opening(&mut self, world: &World, me: usize, target: usize, skill: &Skill, far: Fp, sight: bool) -> bool {
         let bare = world.mechs.get(target).is_some_and(|other| other.blade.is_bare());
-        if !world.tuning.weighs_strikes() || !bare {
+        if !world.tuning.opens_strikers() || !bare {
             self.fencer.opening = None;
             return false;
         }
@@ -364,7 +382,10 @@ impl Bot {
                 answer
             }
         };
-        if blade.windup > SOON || mech.blade.strike.is_some() {
+        let parries = world.tuning.parries() && answer == Answer::Strikes && blade.strike == Some(Strike::Lunge);
+        let soon = if parries { world.lunge_is_close(me, target) } else { blade.windup <= SOON };
+        // A lunge that isn't on its way yet can still be thought better of.
+        if !soon || mech.blade.strike.is_some_and(|strike| !(parries && strike == Strike::Lunge && mech.blade.windup > 0)) {
             return false;
         }
         match answer {
@@ -376,7 +397,7 @@ impl Bot {
                 true
             }
             Answer::Strikes => {
-                if mech.blade.wait == 0 {
+                if mech.blade.wait == 0 || world.can_parry(me) {
                     input.buttons = input.buttons.with(Buttons::SHOULDERS);
                 }
                 go(input, ahead);

@@ -75,6 +75,8 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Drone => ("DRONES", "pack of drones", Color::srgb(0.8, 0.95, 0.6)),
         Weapon::Spear => ("REPRISAL", "reprisal", Color::srgb(1.0, 0.38, 0.8)),
         Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
+        Weapon::Guard => ("SHIELD", "shield, hold, or raise it just before a hit", Color::srgb(0.6, 0.85, 1.0)),
+        Weapon::Bare => ("", "", PALE),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
         Weapon::Coil => ("COIL", "coil, hold and let go", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Hammer => ("HAMMERS", "hammers, hold and let go", Color::srgb(1.0, 0.62, 0.35)),
@@ -132,6 +134,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let (own, color) = (&rig.body, label(Weapon::Blade).2);
             let (name, wait, tells) = match slot {
                 Slot::RightHand => ("LUNGE", own.lunge_wait, sim.world.lunge_connects(PLAYER).is_some()),
+                Slot::LeftHand if sim.world.tuning.parries() => ("PARRY", own.sweep_wait, sim.world.could_parry(PLAYER)),
                 Slot::LeftHand => ("SWEEP", own.sweep_wait, sim.world.sweep_connects(PLAYER)),
                 _ => return None,
             };
@@ -143,8 +146,8 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let (name, color, full) = gathered.map_or((name, color, full), |done| ("HEAVY", Color::WHITE, done.to_num::<f32>()));
             (name, color, full, ready, tells)
         }
-        // Nothing wears it down where only a heavy strike breaks it.
-        Spot::Blade if sim.world.blades_only() && sim.world.tuning.weighs_strikes() => return None,
+        // Nothing wears it down where one that holds isn't any hotter for it.
+        Spot::Blade if sim.world.blades_only() && sim.world.tuning.opens_strikers() => return None,
         // There it is never put away, and all that heats it is what it catches.
         Spot::Blade if sim.world.blades_only() => {
             let (heat, broken) = (mech.blade.heat.to_num::<f32>(), mech.blade.broken());
@@ -172,6 +175,9 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
         }
         Spot::Arm(slot) => {
             let (state, weapon) = (mech.weapons[slot.mount()], mech.loadout.weapon(slot));
+            if weapon == Weapon::Bare {
+                return None;
+            }
             let (own, name, color) = (&rig.weapons[slot.mount()], named(weapon, slot), label(weapon).2);
             let up = || sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
             // White is for what fills up while its trigger is held.
@@ -251,10 +257,13 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                     (share(store, own.ward_most).max(0.03), Color::WHITE)
                 }
                 Weapon::Ward => (loaded(state.wait, own.ward_reload), color),
+                // What is left of it, white while it is up. Once broken it fills until it is back.
+                Weapon::Guard if state.wait > 0 => (loaded(state.wait, own.guard_gone), color),
+                Weapon::Guard => (mech.guard_left(own).to_num(), if state.left > 0 { Color::WHITE } else { color }),
                 Weapon::Beam if mech.beam.is_some() => (share(seconds(state.left), own.beam_burn), color),
                 Weapon::Beam => (loaded(state.wait, own.beam_vent), color),
                 // It is no gun, and has a place of its own.
-                Weapon::Blade => (0.0, color),
+                Weapon::Blade | Weapon::Bare => (0.0, color),
             };
             // The two ways that a great gun fires share its barrel.
             let ready = state.wait == 0 && state.left == 0 && mech.beam.is_none();
@@ -398,15 +407,20 @@ fn build(mut commands: Commands) {
             });
         }
     });
-    let word = Node { display: Display::None, ..line(142.0, 9.0) };
-    commands.spawn((Piece::Word, word)).with_children(|word| {
-        word.spawn((Piece::WordKey, BackgroundColor(PALE), BorderColor::all(PALE), chip())).with_child((
-            Piece::WordKey,
-            Text::default(),
-            TextFont { font_size: FontSize::Px(17.0), ..default() },
-            TextColor(DARK),
-        ));
-        word.spawn((Piece::WordText, Text::default(), small(17.0), TextColor(PALE)));
+    // In a line of its own, because that is what gets put away with everything else, whatever this one does.
+    let word = Node { display: Display::None, column_gap: px(9), align_items: AlignItems::Center, ..default() };
+    let mut row = commands.spawn(line(142.0, 9.0));
+    row.with_children(|row| {
+        let mut word = row.spawn((Piece::Word, word));
+        word.with_children(|word| {
+            word.spawn((Piece::WordKey, BackgroundColor(PALE), BorderColor::all(PALE), chip())).with_child((
+                Piece::WordKey,
+                Text::default(),
+                TextFont { font_size: FontSize::Px(17.0), ..default() },
+                TextColor(DARK),
+            ));
+            word.spawn((Piece::WordText, Text::default(), small(17.0), TextColor(PALE)));
+        });
     });
 }
 
@@ -435,7 +449,7 @@ fn show(
         flash[at] = if ready && !before[at] { FLASH } else { (flash[at] - seconds).max(0.0) };
         before[at] = ready;
     }
-    if sim.world.tick == 0 || sim.alone() || !sim.player().alive() {
+    if sim.world.tick == 0 || sim.alone() || !sim.player().alive() || sim.stage.has_the_screen() {
         *forgotten = default();
     }
     // One thing at a time: a reprisal that waits to be let go is worth more than any of these, and so is a warning.

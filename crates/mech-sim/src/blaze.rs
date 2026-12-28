@@ -8,6 +8,7 @@
 //! are what they always were.
 
 use crate::blade::Stance;
+use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, ticks};
 use crate::mech::Mech;
 use crate::mission::{Mission, MissionKind, Objective, Outcome};
@@ -34,6 +35,11 @@ pub struct Blaze {
     pub ring: Fp,
     /// Ticks for which each of the things that come down has done so, girders first. 0 is one that still holds.
     pub loose: Vec<u16>,
+    /// Ticks since the side of the last hall tore off and let its air out. 0 is not yet. It is only to be seen: nobody is
+    /// drawn out through it, and nobody gets out that way.
+    pub torn: u32,
+    /// Ticks until the rival is through the first gate, which they cut open for themselves. Nothing happens before that.
+    pub enters: u16,
     /// Ticks until the next one.
     next: u16,
     dice: u32,
@@ -52,8 +58,30 @@ const LONG_AGO: u16 = 2_000;
 const RING: (i32, i32) = (215, 84);
 /// Ticks from one bite of a fire to the next.
 const BITE: u32 = 6;
+/// The side of the last hall goes once the rival has only this much of all their armor left, or a good third of its time
+/// is over. They come into it with a quarter, and keep so many percent of it for as long as it holds.
+const TEARS: Fp = Fp::lit("0.16");
+const HOLDS_OUT: i32 = 6;
 /// This much of its armor the rival can lose while both are on the way to the next hall, in percent.
 const ON_THE_WAY: i32 = 8;
+
+/// Ticks from the first cut in the gate to when the rival is through it, and the one in which what they cut out of it
+/// is kicked in.
+pub const ENTERS: u16 = 264;
+pub const KICKS: u16 = 165;
+/// They follow it this much later.
+const FOLLOWS: u16 = 16;
+
+/// Where the rival is, so many ticks after they began to cut, and how fast along z.
+fn enters_at(since: u16) -> (Fp, Fp) {
+    let (from, to) = (candlemas::BEHIND.z, candlemas::THROUGH.z);
+    let (since, takes) = (since.saturating_sub(KICKS + FOLLOWS), ENTERS - KICKS - FOLLOWS);
+    let part = |ticks: u16| Fp::from_num(ticks.min(takes)) / Fp::from_num(takes);
+    // Fast through the hole, and slower and slower after it.
+    let at = |ticks: u16| Fp::ONE - mul(Fp::ONE - part(ticks), Fp::ONE - part(ticks));
+    let z = from + mul(to - from, at(since));
+    (z, if since == 0 { Fp::ZERO } else { (z - from - mul(to - from, at(since - 1))) * crate::TICKS_PER_SECOND })
+}
 
 /// How high the underside of a girder is, so many ticks after it began to groan.
 pub fn hangs_at(ticks: u16) -> Fp {
@@ -73,6 +101,8 @@ impl Blaze {
             front: fp_int(HALLS[0].from),
             ring: fp_int(RING.0),
             loose: vec![0; LOOSE],
+            torn: 0,
+            enters: ENTERS,
             next: 200,
             dice: 9_157,
         }
@@ -111,8 +141,8 @@ impl Blaze {
     }
 
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { hall, left, total, going, front, ring, loose, next, dice } = self;
-        for value in [*hall as u32, *left, *total, *going, u32::from(*next), *dice] {
+        let Self { hall, left, total, going, front, ring, loose, torn, enters, next, dice } = self;
+        for value in [*hall as u32, *left, *total, *going, *torn, u32::from(*enters), u32::from(*next), *dice] {
             sum.add(i64::from(value));
         }
         sum.fp(*front);
@@ -134,15 +164,43 @@ impl World {
         self.mission.as_ref()?.blaze.as_ref()
     }
 
+    /// Whether the rival is still on their way in. Nobody fights before that, and nothing hurts them.
+    pub(crate) fn is_cutting_in(&self) -> bool {
+        self.blaze().is_some_and(|blaze| blaze.enters > 0)
+    }
+
+    /// Another tick of the rival's way in: they stand behind the gate, and then come through the hole in it.
+    fn cut_in(&mut self, blaze: &mut Blaze) {
+        blaze.enters -= 1;
+        let (z, speed) = enters_at(ENTERS - blaze.enters);
+        let mech = &mut self.mechs[1];
+        (mech.position, mech.velocity) = (Vec3Fp::new(Fp::ZERO, Fp::ZERO, z), Vec3Fp::new(Fp::ZERO, Fp::ZERO, speed));
+        mech.grounded = true;
+        if ENTERS - blaze.enters == KICKS {
+            self.tell(1, EventKind::KickedIn);
+        }
+    }
+
     /// Whether there is nothing to fight with here but blades, which never go out.
     pub fn blades_only(&self) -> bool {
         self.mission.as_ref().is_some_and(|mission| mission.kind == MissionKind::Flashover)
             || self.plunge().is_some_and(crate::Plunge::is_bare)
     }
 
-    /// Whether one rival is all that there is to this mission, or what it comes down to.
+    /// Whether one rival is all that there is to this mission, or what it comes down to for now.
     pub(crate) fn is_a_duel(&self) -> bool {
-        self.blades_only() || self.plunge().is_some() || self.rend().is_some_and(|rend| rend.parted.is_some())
+        let guarded = || {
+            self.mission
+                .as_ref()
+                .and_then(|mission| mission.goal())
+                .is_some_and(|goal| matches!(goal.objective, Objective::Beat(_)))
+        };
+        self.blades_only()
+            || self.plunge().is_some()
+            || self.rend().is_some_and(|rend| rend.parted.is_some())
+            || self.duels_on_the_cliff()
+            || self.giant.is_some() && guarded()
+            || self.meets_at_the_bow()
     }
 
     /// Whom it is a duel with, and how much of its armor is left, from 0 to 1.
@@ -172,9 +230,17 @@ impl World {
     /// What a hit on this mech comes to in a duel of blades, and how much armor it can't cost it yet: the rival holds
     /// out until the hall that they are in has to go.
     pub(crate) fn in_a_duel(&self, victim: usize, by: usize, damage: Fp) -> (Fp, Fp) {
-        let share = if victim == 0 { self.tuning.duel_player } else { self.tuning.duel_rival };
+        let own = &self.tuning;
+        let share = match (own.parries(), victim) {
+            (true, 0) => own.parry_player,
+            (true, _) => own.parry_rival,
+            (false, 0) => own.duel_player,
+            (false, _) => own.duel_rival,
+        };
         let kept = match self.mission.as_ref().and_then(Mission::goal).map(|goal| goal.objective) {
             _ if victim == 0 => 0,
+            _ if self.is_cutting_in() => 100,
+            _ if self.blaze().is_some_and(|blaze| blaze.is_last() && blaze.torn == 0) => HOLDS_OUT,
             Some(Objective::Beat(left)) => left,
             _ => {
                 let mission = self.mission.as_ref().expect("a duel is a mission");
@@ -196,6 +262,11 @@ impl World {
     /// Another tick of the fire, and of all that comes down.
     pub(crate) fn burn_down(&mut self) {
         let Some(mut blaze) = self.mission.as_mut().and_then(|mission| mission.blaze.take()) else { return };
+        if blaze.enters > 0 {
+            self.cut_in(&mut blaze);
+            self.mission.as_mut().expect("it was there").blaze = Some(blaze);
+            return;
+        }
         let over = self.mission.as_ref().is_some_and(|mission| mission.outcome.is_some());
         let hall = HALLS[blaze.hall];
         if blaze.going > 0 {
@@ -214,11 +285,17 @@ impl World {
             if blaze.is_last() {
                 let (wide, narrow) = (fp_int(RING.0), fp_int(RING.1));
                 blaze.ring = wide - mul(wide - narrow, blaze.gone());
+                if blaze.torn == 0 && (blaze.left * 5 < blaze.total * 3 || self.duel_with().is_some_and(|(_, left)| left < TEARS))
+                {
+                    self.tell(0, EventKind::SideGoes);
+                    blaze.torn = 1;
+                }
             } else if blaze.hall == 0 {
                 // It began at the stern.
                 blaze.front = fp_int(hall.from) - blaze.gone() * 60;
             }
         }
+        blaze.torn += u32::from(blaze.torn > 0);
         if !over {
             self.shake_loose(&mut blaze);
         }
@@ -229,6 +306,10 @@ impl World {
         self.mission.as_mut().expect("it was there").blaze = Some(blaze);
         if !over {
             self.throw_out_of_the_well();
+        } else if self.is_leaving(1) && !self.mechs[1].lost.left {
+            // The last cut went through the arm without the blade, and it stays behind.
+            let way = self.mechs[1].position - self.mechs[0].position;
+            self.take_arm(1, Slot::LeftHand, way);
         }
     }
 

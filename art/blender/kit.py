@@ -83,6 +83,14 @@ SLOTS = [
     "candle_trim", # its brass
     "candle_lit", # its lamps
     "candle_hot", # where the fire shows
+    "candle_room", # rooms and landings with the light on, that people are seen against
+    "candle_core", # what drives it, wherever that shows
+    "candle_cut", # where a blade has just gone through it
+    "candle_suit", # what its crew wears
+    "candle_box_a", # containers: rust
+    "candle_box_b", # faded blue
+    "candle_box_c", # faded green
+    "candle_box_d", # and bone
     "rocket",      # the rocket: white plates
     "rocket_dark", # what is between them, and its decks
     "rocket_band", # its painted bands
@@ -112,7 +120,20 @@ SLOTS = [
     "yard_glow",  # its lines of light
     "yard_hot",   # wherever it is torn or cut
     "yard_ember", # and where that has cooled a little
+    "camp",       # the garrison: concrete and steel, painted for a plain
+    "camp_dark",  # the same in the shade
+    "camp_trim",  # its painted edges
+    "camp_lit",   # its lamps and windows
+    "haul",       # the carrier that stands there
+    "haul_dark",  # what is between its plates
+    "haul_band",  # its painted bands
+    "shell",      # what everybody comes down in, scorched
+    "shell_dark", # what is under that
+    "shell_hot",  # and where it still glows
 ]
+# The first three halls of the burning ship are painted each in its own way, and the rest of it like the last.
+SLOTS += [f"{name}@{hall}" for name in ("candle", "candle_dark", "candle_deck", "candle_trim", "candle_lit", "candle_room") for hall in range(3)]
+SLOTS += ["glow"]   # light inside a gun, as bright as the gun is hot
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.
 SEAM = 0.55

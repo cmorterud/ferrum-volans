@@ -3,6 +3,7 @@
 //!
 //! How each of them fights is in `style`. What their mechs are made of is up to whoever puts them in a fight.
 
+use crate::acts::Turn;
 use crate::greatsword::Vow;
 use crate::level::Level;
 use crate::loadout::Loadout;
@@ -74,7 +75,9 @@ pub struct Rival {
     /// Ticks until they have finished arriving. Until then they hold their fire.
     pub arrives: u16,
     /// Ticks that they can still be seen getting away for.
-    leaves: u16,
+    pub(crate) leaves: u16,
+    /// What half of their armor was worth to them: see [`World::turn`].
+    pub(crate) turn: Turn,
     /// They are still on the way, and come as soon as one of these mechs is next replaced after this tick.
     due: Option<(u32, Range<usize>)>,
     /// They come once, and whoever had the mech before has it again after them.
@@ -104,7 +107,7 @@ impl Rival {
     }
 
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { ace, mech, forms, beaten, arrives, leaves, due, before, vow } = self;
+        let Self { ace, mech, forms, beaten, arrives, leaves, turn, due, before, vow } = self;
         for value in [*ace as i64, *mech as i64, i64::from(*beaten), i64::from(*arrives)] {
             sum.add(value);
         }
@@ -116,16 +119,21 @@ impl Rival {
         if *ace == Ace::Penitent {
             sum.fp(vow.drawn());
         }
+        match turn {
+            Turn::Whole => {}
+            Turn::Turns(left) => sum.add(i64::from(*left)),
+            Turn::Turned => sum.add(-1),
+        }
     }
 }
 
 /// Ticks that a beaten ace can be seen getting away, and until they are back.
-const LEAVES: u16 = 210;
+pub(crate) const LEAVES: u16 = 210;
 const RETURNS: u16 = 330;
 /// They come down from this high, this fast, and take so long over it and what comes after.
 const DROP: Fp = fp_int(150);
 const FALLS: Fp = fp_int(80);
-const ARRIVAL: u16 = 170;
+pub(crate) const ARRIVAL: u16 = 170;
 
 impl World {
     /// Puts an ace at the controls of a mech, which becomes the next of `forms` that they haven't been beaten in.
@@ -136,7 +144,18 @@ impl World {
     pub fn cast(&mut self, mech: usize, ace: Ace, forms: &[Loadout], beaten: u32) {
         assert!(!forms.is_empty(), "an ace needs a mech");
         let forms = forms.to_vec();
-        let rival = Rival { ace, mech, forms, beaten, arrives: ARRIVAL, leaves: 0, due: None, before: None, vow: Vow::Sealed };
+        let rival = Rival {
+            ace,
+            mech,
+            forms,
+            beaten,
+            arrives: ARRIVAL,
+            leaves: 0,
+            turn: Turn::Whole,
+            due: None,
+            before: None,
+            vow: Vow::Sealed,
+        };
         let Mech { position, aim_yaw, .. } = self.mechs[mech];
         self.mechs[mech] = Mech::with_loadout(position, aim_yaw, &self.tuning, rival.loadout());
         self.rivals.retain(|other| other.mech != mech);
@@ -153,7 +172,18 @@ impl World {
         assert!(!forms.is_empty(), "an ace needs a mech");
         let (mech, forms) = (among.start, forms.to_vec());
         let due = Some((self.tick + after, among));
-        self.rivals.push(Rival { ace, mech, forms, beaten, arrives: ARRIVAL, leaves: 0, due, before: None, vow: Vow::Sealed });
+        self.rivals.push(Rival {
+            ace,
+            mech,
+            forms,
+            beaten,
+            arrives: ARRIVAL,
+            leaves: 0,
+            turn: Turn::Whole,
+            due,
+            before: None,
+            vow: Vow::Sealed,
+        });
     }
 
     /// The ace who flies this mech, if one does.
@@ -176,7 +206,7 @@ impl World {
     pub(crate) fn replacement(&mut self, mech: usize) -> Option<(Loadout, bool)> {
         let now = self.tick;
         if let Some(at) = self.rivals.iter().position(|rival| rival.mech == mech && rival.due.is_none()) {
-            self.rivals[at].vow = Vow::Sealed;
+            (self.rivals[at].vow, self.rivals[at].turn) = (Vow::Sealed, Turn::Whole);
             let Some(before) = self.rivals[at].before else { return Some((self.rivals[at].loadout(), true)) };
             self.rivals.remove(at);
             return Some((before, false));
@@ -199,13 +229,24 @@ impl World {
 
     /// Counts a defeat of an ace, and says how long they stay away. Nothing if nobody known flies this mech.
     pub(crate) fn beat(&mut self, mech: usize) -> Option<u16> {
+        let acts = self.comes_and_goes();
         // The last one doesn't get away.
         let last = self.plunge().is_some();
         let rival = self.rivals.iter_mut().find(|rival| rival.mech == mech && rival.due.is_none())?;
         rival.beaten += 1;
-        rival.leaves = LEAVES;
+        rival.leaves = if acts { rival.ace.leaves() } else { LEAVES };
         rival.arrives = ARRIVAL;
         (!last).then_some(RETURNS)
+    }
+
+    /// Has an ace leave the fight as if they were beaten, but without that. Anybody else is just gone.
+    pub(crate) fn withdraw(&mut self, mech: usize) {
+        if let Some(rival) = self.rivals.iter_mut().find(|rival| rival.mech == mech && rival.due.is_none()) {
+            (rival.leaves, rival.arrives) = (LEAVES, ARRIVAL);
+            self.mechs[mech].down_ticks = RETURNS;
+        } else if self.mechs[mech].alive() {
+            self.hurt(mech, mech, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
+        }
     }
 
     /// Whoever was beaten goes up and away from the middle of the fight. Nothing is in their way: they are out of it.
@@ -213,6 +254,7 @@ impl World {
         const AWAY: Fp = fp_int(190);
         const UP: Fp = fp_int(170);
         const THRUST: Fp = fp_int(130);
+        let acts = self.comes_and_goes();
         for index in 0..self.rivals.len() {
             let rival = &mut self.rivals[index];
             let mech = &mut self.mechs[rival.mech];
@@ -228,11 +270,18 @@ impl World {
                 continue;
             }
             rival.leaves -= 1;
+            if acts {
+                self.walk_off(index);
+                continue;
+            }
             // It falls back for a moment, and then the engines catch.
             if rival.leaves > LEAVES - 25 {
                 continue;
             }
             let from_middle = mech.position.flat();
+            let gap = self.mission.as_ref().and_then(|mission| mission.blaze.as_ref()).is_some_and(|blaze| blaze.torn > 0);
+            // There is a way out of a burning ship, and it is the shortest.
+            let from_middle = if gap { Vec2Fp::new(Fp::ONE, Fp::ZERO) } else { from_middle };
             let out = if from_middle == Vec2Fp::ZERO { Vec2Fp::new(Fp::ONE, Fp::ZERO) } else { from_middle.normalized() };
             let step = per_tick(THRUST);
             let flat = mech.velocity.flat().approach(out.scaled(AWAY), step);
@@ -245,10 +294,16 @@ impl World {
         }
     }
 
-    /// Lets a mech that stands at its start come down to it from above, if there is nothing over it.
+    /// Lets a mech that stands at its start come down to it from above, if there is nothing over it, or in a rival's own way.
     pub(crate) fn drop_in(&mut self, mech: usize) {
-        // Without gravity there is no falling.
-        if self.arena.space.is_some() {
+        if !self.enter(mech) {
+            self.fall_in(mech);
+        }
+    }
+
+    pub(crate) fn fall_in(&mut self, mech: usize) {
+        // Without gravity there is no falling, and through the gate of a garrison one walks.
+        if self.arena.space.is_some() || self.drop().is_some() {
             return;
         }
         let at = self.mechs[mech].position;

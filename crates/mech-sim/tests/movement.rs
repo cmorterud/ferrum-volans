@@ -184,6 +184,40 @@ fn holding_jump_climbs_until_the_tank_runs_dry_then_it_falls() {
     assert_eq!(world.mechs[0].energy, world.tuning.energy_max);
 }
 
+/// How much energy a second does with this held, once the wait after the last spending is over. From 10 in the tank.
+fn fills(height: i32, input: Input) -> f64 {
+    let mut world = flat();
+    let mech = &mut world.mechs[0];
+    (mech.position.y, mech.grounded, mech.energy) = (fp_int(height), height == 0, fp_int(10));
+    hold(&mut world, input, 30, |_| ());
+    let before = world.mechs[0].energy;
+    hold(&mut world, input, 60, |_| ());
+    (world.mechs[0].energy - before).to_num()
+}
+
+/// It must not take a landing to get anything back.
+#[test]
+fn the_tank_fills_in_the_air_whichever_way_it_is_pushed() {
+    let (falls, flies) = (fills(300, Input::default()), fills(300, stick(0, 127)));
+    assert!(flies > 40.0, "a second of flying gives {flies}");
+    assert!(falls > flies, "boosting takes a little off that: {falls} and {flies}");
+    let (skates, stands) = (fills(0, stick(0, 127)), fills(0, Input::default()));
+    assert!(flies < skates && falls * 1.5 < stands, "the ground is still better: {skates} and {stands}");
+}
+
+#[test]
+fn nothing_gets_into_the_air_or_holds_itself_there_for_free() {
+    let up = |buttons| {
+        let mut world = flat();
+        world.mechs[0].position.y = fp_int(300);
+        world.mechs[0].grounded = false;
+        let full = world.mechs[0].energy;
+        hold(&mut world, press(stick(0, 127), buttons), 60, |_| ());
+        (full - world.mechs[0].energy).to_num::<f64>()
+    };
+    assert!(up(Buttons::HOVER) > 5.0 && up(Buttons::JUMP) > 40.0, "{} {}", up(Buttons::HOVER), up(Buttons::JUMP));
+}
+
 #[test]
 fn hover_holds_its_height_and_costs_energy() {
     let mut world = flat();

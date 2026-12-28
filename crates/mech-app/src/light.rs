@@ -699,6 +699,10 @@ fn pose(
             // After a fight is won nobody comes back, and what lies about stays.
             let left = sim.world.battle.as_ref().is_none_or(|battle| battle.winner.is_none());
             let left = left.then(|| f32::from(troop.down_ticks) / TICKS_PER_SECOND as f32);
+            if left.is_some_and(|left| left < 0.05) {
+                // Too small to see by now. Whoever isn't coming back doesn't have to be drawn.
+                gait.fall = None;
+            }
             let mut dice = Dice(sim.world.tick.wrapping_mul(7_919) ^ (of as u32 * 104_729 + 1));
             if let Some(Fall::Wreck(wreck)) = &mut gait.fall
                 && troop.is_falling()

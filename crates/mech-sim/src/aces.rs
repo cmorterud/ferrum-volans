@@ -191,6 +191,15 @@ impl World {
         self.aces().find(|rival| rival.mech == mech)
     }
 
+    /// Merrin gets nothing back up there. Having to come down is what gives everybody else their turn.
+    pub(crate) fn tire_who_never_lands(&mut self) {
+        for index in 0..self.rigs.len() {
+            if self.rival(index).is_some_and(|rival| rival.ace == Ace::Merrin) {
+                self.rigs[index].body.regen_air = Fp::ZERO;
+            }
+        }
+    }
+
     /// All who are there.
     pub fn aces(&self) -> impl Iterator<Item = &Rival> {
         self.rivals.iter().filter(|rival| rival.due.is_none())

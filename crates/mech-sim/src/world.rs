@@ -768,6 +768,7 @@ impl World {
         self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
         self.mind_landmarks();
         self.slow_the_rival();
+        self.tire_who_never_lands();
         let shut_in = self.shut_in(inputs);
         let (steers, inputs) = (inputs.first().copied(), shut_in.as_deref().unwrap_or(inputs));
         let led = self.take_the_sticks(inputs);

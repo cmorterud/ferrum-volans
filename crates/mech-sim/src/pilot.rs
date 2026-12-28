@@ -10,7 +10,7 @@ use crate::gale::Stretch;
 use crate::giant::{Giant, from_under};
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, cos_sin, fp_int, mul, ticks, turn_per_tick, turn_toward, yaw_of};
-use crate::mech::{Buttons, Input, forward, look};
+use crate::mech::{Buttons, Input, Mech, forward, look};
 use crate::mission::{MissionKind, Objective};
 use crate::places::halyard::LEGS;
 use crate::places::spaceport::DECKS;
@@ -143,7 +143,7 @@ impl Pilot {
                             return self.stay_aboard(world, input);
                         }
                         if kind == FixtureKind::Hinge {
-                            return stay_beside(fixture.position, mech.position, input);
+                            return stay_beside(fixture.position, mech, world.tick, input);
                         }
                         // Up to where it stands, and a little over it to see it. From the ground a jump takes a new
                         // press.
@@ -597,7 +597,9 @@ impl Pilot {
             }
             3 => {
                 let (hatch, here) = (giant.openings()[0], giant.frame.own(feet));
-                let to = if (hatch - feet).flat().length() < 14 {
+                let off = (hatch - feet).flat().length();
+                // Once it is in the shaft it goes on down, or it would climb out again every time it brushes a wall.
+                let to = if off < 14 || off < 40 && here.y < 130 {
                     giant.frame.place(Vec3Fp::ints(0, -115, -90))
                 } else if let Some(out) = from_under(here) {
                     giant.frame.place(out)
@@ -1120,13 +1122,21 @@ impl Pilot {
 }
 
 /// Stands on the ledge beside the hinge, rather than back away from it and off the cliff.
-fn stay_beside(hinge: Vec3Fp, at: Vec3Fp, mut input: Input) -> Input {
+fn stay_beside(hinge: Vec3Fp, mech: &Mech, tick: u32, mut input: Input) -> Input {
+    let at = mech.position;
     let side = if at.x < hinge.x { Fp::NEG_ONE } else { Fp::ONE };
     let way = hinge.flat() + Vec2Fp::new(side * 70, fp_int(-34)) - at.flat();
     (input.move_forward, input.move_right) = (0, 0);
     let moves = [Buttons::JUMP, Buttons::QUICK_BOOST, Buttons::AFTERBURNER];
     input.buttons = moves.into_iter().fold(input.buttons, Buttons::without);
-    if way.length() > 12 { steer(input, way) } else { input }
+    if way.length() <= 12 {
+        return input;
+    }
+    // Over whatever holds it up on the way there. A jump takes a new press.
+    if mech.velocity.flat().length() < 8 && !tick.is_multiple_of(4) || !mech.grounded && at.y < hinge.y + fp_int(8) {
+        input.buttons = input.buttons.with(Buttons::JUMP);
+    }
+    steer(input, way)
 }
 
 /// The way out from under the hoops over the line on the arm's back: on through them to the neck.

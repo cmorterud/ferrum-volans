@@ -1031,7 +1031,8 @@ impl Mech {
         if self.landing_ticks > 0 || self.stagger_ticks > 0 {
             rate = mul(rate, tuning.landing_grip / 100);
         }
-        if boosting && !self.grounded && stick != Vec2Fp::ZERO {
+        if tuning.dash_holds == 0 && boosting && !self.grounded && stick != Vec2Fp::ZERO {
+            // It used to keep the tank from filling at all. Now it only slows that down.
             self.spend(per_tick(tuning.air_boost_drain), tuning, event);
         }
         self.velocity = self.velocity.with_flat(heading.approach(stick.scaled(top), per_tick(rate)));
@@ -1167,7 +1168,9 @@ impl Mech {
             } else if !self.grounded && in_space {
                 tuning.space_regen
             } else if !self.grounded {
-                tuning.regen_air
+                let boosts = tuning.dash_holds > 0 && self.boosting && moving && !self.burnout;
+                let takes = if boosts { tuning.air_boost_drain } else { Fp::ZERO };
+                (tuning.regen_air - takes).max(Fp::ZERO)
             } else if self.boosting && moving && !self.burnout {
                 tuning.regen_boost
             } else {

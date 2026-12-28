@@ -163,7 +163,7 @@ pub static ITEMS: &[Item] = &[
             energy_max * "1.25",
             regen_ground * "1.1",
             regen_boost * "1.15",
-            regen_air * "1.25",
+            regen_air * "1.1",
             quick_cooldown * "0.85",
             armor_max * "0.96",
             heat_cool * "0.4",
@@ -201,7 +201,7 @@ pub static ITEMS: &[Item] = &[
         changes![
             gravity * "0.7",
             fall_speed * "0.6",
-            regen_air * "2.5",
+            regen_air * "1.6",
             energy_max * "1.1",
             armor_max * "0.92",
             stagger_limit * "0.95"
@@ -216,7 +216,7 @@ pub static ITEMS: &[Item] = &[
             energy_max * "1.12",
             regen_ground * "1.15",
             regen_boost * "1.3",
-            regen_air * "1.3",
+            regen_air * "1.15",
             turn_speed * "1.15",
             armor_max * "0.96"
         ],
@@ -603,7 +603,7 @@ pub static ITEMS: &[Item] = &[
             dash_speed * "1.08",
             dash_turn * "0.8",
             climb_drain * "1.2",
-            regen_air * "0.8"
+            regen_air * "0.85"
         ],
     ),
     part(
@@ -972,7 +972,7 @@ pub static ITEMS: &[Item] = &[
         ("spare_tank", "Spare tank"),
         5,
         "A third more energy, and it comes back sooner in the air",
-        changes![energy_max * "1.35", regen_air * "1.5"],
+        changes![energy_max * "1.35", regen_air * "1.15"],
     ),
     part(
         Fits::Fitting,

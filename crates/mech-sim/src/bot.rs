@@ -172,18 +172,23 @@ impl Bot {
     /// What it does this tick with the mech at `me`.
     pub fn think(&mut self, world: &World, me: usize) -> Input {
         let mech = &world.mechs[me];
-        for timer in [&mut self.strafe_ticks, &mut self.climb_ticks, &mut self.dodge_rest] {
-            *timer = timer.saturating_sub(1);
-        }
         let idle = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         let Some(target) = self.pick(world, me).filter(|_| mech.alive()) else {
+            self.count_down();
             return idle;
         };
         self.fight(world, me, target)
     }
 
+    fn count_down(&mut self) {
+        for timer in [&mut self.strafe_ticks, &mut self.climb_ticks, &mut self.dodge_rest] {
+            *timer = timer.saturating_sub(1);
+        }
+    }
+
     /// The same, against this unit and no other.
     pub fn fight(&mut self, world: &World, me: usize, target: usize) -> Input {
+        self.count_down();
         if world.is_down_to_blades() {
             let input = self.fence(world, me, target);
             return world.keeps_in_the_fall(me, target, input);
@@ -393,6 +398,11 @@ impl Bot {
             Some(_) => input.move_forward = -127,
             None => {}
         }
+        // High enough. The tank fills up there too, so that nothing else would ever bring it down from the clouds.
+        let enough = fp_int(if sight { 90 } else { 200 });
+        if tuning.dash_holds > 0 && world.arena.space.is_none() && mech.position.y > target.position.y + enough {
+            self.climb_ticks = 0;
+        }
         // A jump takes a new press, and climbing takes a held one.
         if self.climb_ticks > 0 && spare && !(mech.grounded && world.tick.is_multiple_of(12)) {
             input.buttons = input.buttons.with(Buttons::JUMP);
@@ -507,7 +517,8 @@ impl Bot {
     /// Whether it gets out of the way upward this time: a new press, and something to pay for it with.
     fn goes_up(&mut self, world: &World, me: usize) -> bool {
         let (mech, tuning) = (&world.mechs[me], &world.tuning);
-        let ready = tuning.dash_holds > 0 && world.arena.space.is_none() && mech.vault_rest == 0;
+        let low = mech.position.y < 120;
+        let ready = tuning.dash_holds > 0 && world.arena.space.is_none() && mech.vault_rest == 0 && low;
         let spare = mech.energy > mul(world.tuning_of(me).energy_max, Fp::lit("0.4"));
         ready && spare && !mech.held.has(Buttons::JUMP) && fp_int(i32::from(self.roll(100))) < tuning.vault_bot
     }

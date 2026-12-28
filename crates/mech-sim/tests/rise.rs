@@ -199,7 +199,8 @@ fn a_burst_up_works_in_the_middle_of_a_dash_and_throws_the_aim_off() {
     assert!(world.mechs[0].sway > Fp::lit("0.3"), "{}", world.mechs[0].sway);
 }
 
-/// Nothing carries a mech up for long: how high a full tank takes it, by every way there is.
+/// How high one full tank takes it, by every way there is. Taps with a rest in between go on for as long as somebody
+/// likes, since the tank fills in the air: fights between bots say that there is nothing to be won up there.
 #[test]
 fn a_full_tank_only_goes_so_high() {
     let high = |input: fn(u32) -> Input| {
@@ -224,7 +225,7 @@ fn a_full_tank_only_goes_so_high() {
     for (name, way) in ways {
         let (metres, seconds) = high(way);
         println!("{name}: {metres:.0} m in {seconds:.1} s");
-        assert!(name == "afterburner" || metres < 560.0, "{name}: {metres} m");
+        assert!(name == "afterburner" || metres < 640.0, "{name}: {metres} m");
     }
 }
 

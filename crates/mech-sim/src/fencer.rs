@@ -18,6 +18,7 @@ use crate::bot::Bot;
 use crate::level::Level;
 use crate::math::{Fp, Vec2Fp, fp_int, mul, turn_per_tick};
 use crate::mech::{Buttons, Input};
+use crate::places::candlemas::LINTEL;
 use crate::style::go;
 use crate::world::World;
 
@@ -180,6 +181,10 @@ impl Bot {
             self.fencer.phase = Phase::Circles;
             let way = (to - mech.position.flat()).normalized();
             self.run(world, me, way, can_dash || mech.dash_ticks > 0, &mut input);
+            if mech.position.y > LINTEL - 24 {
+                // Any higher and it comes out over the door, against the wall.
+                input.buttons = input.buttons.without(Buttons::JUMP);
+            }
             return input;
         }
         // What it is on the way out of comes first, and then a blade.

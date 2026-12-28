@@ -64,6 +64,7 @@ jobs:
       matrix:
         include:
           - { name: Linux, os: ubuntu-latest }
+          - { name: macOS, os: macos-latest }
           - { name: Windows, os: windows-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -106,6 +107,7 @@ jobs:
       matrix:
         include:
           - { name: Linux, os: ubuntu-latest }
+          - { name: macOS, os: macos-latest }
           - { name: Windows, os: windows-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -114,20 +116,23 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show
-      # Cargo builds a library in this repository again when its files are newer than what was built, and here they are
-      # always as new as the checkout. Our copy of bevy_render hardly ever changes, and much of Bevy is built on it. So its
-      # files are made old, and the cache's key has their contents in it: other contents never meet an old build.
-      - name: Let the cache keep our copy of bevy_render
-        shell: bash
-        run: find vendor -type f -exec touch -t 202001010000 {} +
-      # Keeps the built libraries, mostly Bevy. When Cargo.lock changes it starts from the last build and compiles only
-      # what is new.
+      # Keeps the built libraries, mostly Bevy, and leaves out our own crates, which change every time. When Cargo.lock
+      # changes it starts from the last build and compiles only what is new.
+      #
+      # It would leave out vendor/bevy_render too, as something of ours, and much of Bevy is built on that. So what was
+      # built of it is kept in a folder of its own.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         id: cache
         with:
           shared-key: app-${{ hashFiles('vendor/**') }}
-          # Or it leaves out bevy_render. Our own crates are taken out again below.
-          cache-workspace-crates: true
+          cache-directories: built-vendor
+      # Cargo builds it again when its files are newer than what was built, and here they are as new as the checkout. They
+      # can be made old because the cache's key has their contents in it: other contents never meet an old build.
+      - name: Put the built bevy_render back
+        shell: bash
+        run: |
+          find vendor -type f -exec touch -t 202001010000 {} +
+          if [ -d built-vendor ]; then mkdir -p target/ci && cp -Rp built-vendor/. target/ci/; fi
       - name: Install what Bevy needs
         if: runner.os == 'Linux'
         run: .github/install-bevy-libraries.sh
@@ -138,10 +143,14 @@ jobs:
       # Everything else in the workspace, so that a new crate is tested without being named here.
       - name: Test the app
         run: cargo test --locked --profile ci --workspace --exclude mech-sim
-      # They change every time, and have the art in them.
-      - name: Keep our own crates out of the cache
+      - name: Keep the built bevy_render
         if: steps.cache.outputs.cache-hit != 'true'
-        run: cargo clean --profile ci -p mech-sim -p mech-sound -p mech-art -p mech-app -p art-viewer
+        shell: bash
+        run: |
+          rm -rf built-vendor
+          mkdir -p built-vendor/deps built-vendor/.fingerprint
+          cp -Rp target/ci/deps/*bevy_render-* built-vendor/deps/
+          cp -Rp target/ci/.fingerprint/bevy_render-* built-vendor/.fingerprint/
 
   gate:
     name: Merge gate

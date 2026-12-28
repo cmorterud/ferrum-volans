@@ -26,6 +26,10 @@ pub enum Drum {
     Heart,
     /// Air drawn in for one bar.
     Swell,
+    /// One foot, tight and hard.
+    Kick,
+    /// One snare, hit as hard as it goes.
+    Crack,
 }
 
 /// Everything that has a pitch.
@@ -545,6 +549,8 @@ impl Drum {
             Self::Crash => 3.0,
             Self::Heart => 0.8,
             Self::Swell => 1.7,
+            Self::Kick => 0.35,
+            Self::Crack => 0.45,
         }
     }
 
@@ -664,6 +670,32 @@ impl Drum {
                         *sample += level * (TAU * phase).sin() * (age / 0.006).min(1.0) * (-age / 0.11).exp();
                     }
                 }
+            }
+            Self::Kick => {
+                let mut phase = 0.0_f32;
+                let mut click = Sieve::default();
+                let click_at = pitch(3_400.0, RATE);
+                for (index, sample) in out.iter_mut().enumerate() {
+                    let age = index as f32 / RATE;
+                    phase = (phase + (52.0 + 150.0 * (-age / 0.012).exp()) * tune / RATE).fract();
+                    let snap = click.run(noise.next(), click_at, 0.9).band * (-age / 0.006).exp();
+                    *sample = 1.3 * (TAU * phase).sin() * (-age / 0.085).exp() + 1.9 * snap;
+                }
+                drive(&mut out, 2.2);
+            }
+            Self::Crack => {
+                let [mut wires, mut top] = [Sieve::default(); 2];
+                let (wires_at, top_at) = (pitch(1_800.0, RATE), pitch(4_800.0, RATE));
+                for (index, sample) in out.iter_mut().enumerate() {
+                    let age = index as f32 / RATE;
+                    let hiss = noise.next();
+                    let rattle = 1.1 * wires.run(hiss, wires_at, 1.0).band + 0.8 * top.run(hiss, top_at, 1.0).band;
+                    let loud = 1.2 * (-age / 0.012).exp() + 0.8 * (-age / 0.11).exp();
+                    let bend = 1.0 + 0.35 * (-age / 0.01).exp();
+                    let shell = [(1.0, 1.3, 0.1), (1.58, 0.8, 0.06), (2.24, 0.4, 0.04)];
+                    *sample = rattle * loud + sines(age * bend, &shell, 196.0 * tune, 0.0);
+                }
+                drive(&mut out, 2.4);
             }
             Self::Swell => {
                 let mut high = Sieve::default();

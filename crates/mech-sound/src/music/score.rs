@@ -3,6 +3,7 @@
 //! All the melodies are this game's own.
 
 use super::band::{Drum, Voice};
+use super::song::{DAYBREAK, Song};
 use mech_sim::Ace;
 
 /// Whose music it is.
@@ -19,6 +20,8 @@ pub enum Theme {
     Patience,
     Volans,
     Penitent,
+    /// Nobody's: what a duel is decided to. The music of a mission that asks for it.
+    Daybreak,
 }
 
 impl Theme {
@@ -32,6 +35,7 @@ impl Theme {
         Self::Patience,
         Self::Volans,
         Self::Penitent,
+        Self::Daybreak,
     ];
 
     /// Whoever turns up brings theirs along.
@@ -57,11 +61,11 @@ pub struct Chord {
     pub fifth: i32,
 }
 
-const fn minor(root: i32) -> Chord {
+pub const fn minor(root: i32) -> Chord {
     Chord { root, third: 3, fifth: 7 }
 }
 
-const fn major(root: i32) -> Chord {
+pub const fn major(root: i32) -> Chord {
     Chord { root, third: 4, fifth: 7 }
 }
 
@@ -112,6 +116,8 @@ pub struct Score {
     pub echo: Option<(u32, Voice)>,
     /// What is struck along with the drums.
     pub metal: Drum,
+    /// If it is one, most of the above is only for what is struck and heard once.
+    pub song: Option<&'static Song>,
 }
 
 impl Score {
@@ -126,6 +132,7 @@ impl Score {
             Theme::Patience => &PATIENCE,
             Theme::Volans => &VOLANS,
             Theme::Penitent => &PENITENT,
+            Theme::Daybreak => &DAYBREAK,
         }
     }
 
@@ -149,7 +156,7 @@ const LIGHT: [i32; 7] = [0, 2, 3, 5, 7, 9, 10];
 
 /// D minor, with the chord a half tone over it that never lets it rest. Slow giants on fast feet: the great drums
 /// go at half the pace of everything else.
-const STAND_DOWN: Score = Score {
+pub const STAND_DOWN: Score = Score {
     bpm: 144.0,
     steps: 16,
     tonic: 38,
@@ -237,6 +244,7 @@ const STAND_DOWN: Score = Score {
     drive: (Voice::Chug, Voice::Power),
     echo: None,
     metal: Drum::Anvil,
+    song: None,
 };
 
 /// Charges, and then there is a bar of nothing.

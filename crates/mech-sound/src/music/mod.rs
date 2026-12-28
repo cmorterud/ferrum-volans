@@ -5,6 +5,8 @@ mod conductor;
 mod parts;
 mod player;
 mod score;
+mod singer;
+mod song;
 mod tape;
 
 pub use conductor::Conductor;

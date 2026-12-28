@@ -3,7 +3,7 @@
 
 use crate::radio::Scene;
 use mech_sim::{Outcome, TICKS_PER_SECOND, World};
-use mech_sound::music::MusicLevel;
+use mech_sound::music::{MusicLevel, Theme};
 
 /// Seconds that a blow which nobody saw coming is still one for.
 const JUST: f32 = 0.1;
@@ -15,11 +15,15 @@ pub struct Wish {
     most: f32,
     /// Seconds until something comes down that all of it leads up to.
     strikes: Option<f32>,
+    /// What is played, if it isn't the music of whoever is there.
+    theme: Option<Theme>,
+    /// What will be before long. It takes a while to work out.
+    soon: Option<Theme>,
 }
 
 impl Wish {
     /// As the fight goes.
-    pub const NONE: Self = Self { least: 0.0, most: 3.0, strikes: None };
+    pub const NONE: Self = Self { least: 0.0, most: 3.0, strikes: None, theme: None, soon: None };
 
     pub fn least(self, heat: f32) -> Self {
         Self { least: heat, ..self }
@@ -27,6 +31,21 @@ impl Wish {
 
     pub fn most(self, heat: f32) -> Self {
         Self { most: heat, ..self }
+    }
+
+    /// This, whoever is there.
+    pub fn plays(self, theme: Theme) -> Self {
+        Self { theme: Some(theme), ..self }
+    }
+
+    /// This is what will be played next.
+    pub fn soon(self, theme: Theme) -> Self {
+        Self { soon: Some(theme), ..self }
+    }
+
+    /// What has to be there for it besides the music of whoever is.
+    pub fn needs(&self) -> Option<Theme> {
+        self.theme.or(self.soon)
     }
 
     /// Something as large as a hill comes down in so many seconds, and all of it leads up to that. Less than nothing is
@@ -48,7 +67,8 @@ impl Wish {
 
     /// Does what it wishes for to the music.
     pub fn change(self, level: MusicLevel) -> MusicLevel {
-        MusicLevel { heat: level.heat.clamp(self.least, self.most.max(self.least)), strikes: self.strikes, ..level }
+        let heat = level.heat.clamp(self.least, self.most.max(self.least));
+        MusicLevel { theme: self.theme.unwrap_or(level.theme), heat, strikes: self.strikes, ..level }
     }
 }
 
@@ -126,6 +146,9 @@ mod tests {
             let lie = world.giant.iter().flat_map(|giant| &giant.spars).filter(|spar| spar.fell).count();
             if lie != std::mem::replace(&mut lies, lie) {
                 say("a leg lies there".into());
+            }
+            if level.theme == Theme::Daybreak && level.heat > 2.9 && last.heat <= 2.9 {
+                say("the song opens".into());
             }
             if world.tick.is_multiple_of(5 * TICKS_PER_SECOND as u32) {
                 say(String::new());

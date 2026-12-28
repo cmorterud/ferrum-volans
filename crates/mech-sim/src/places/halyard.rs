@@ -161,6 +161,8 @@ pub(crate) const SECTIONS: &[Section] = &[
     at("hub", HUB, 0, 0, RING, Lies::AsBuilt),
 ];
 
+/// The first of the four walls of the neck that are on the arm's side.
+pub(crate) const WALLS: usize = 17;
 /// The first of the sections that stay with the station.
 pub const STAYS: usize = 21;
 
@@ -184,17 +186,37 @@ const fn seam(from: [i32; 3], to: [i32; 3], out: [i32; 3]) -> Seam {
 /// Where the neck is cut through.
 const CUT: i32 = -300;
 
-/// The line along the arm's back, and then the four round its neck.
-pub const SEAMS: [Seam; 5] = [
-    seam([0, 175, TIP + 300], [0, 175, FIRST + 10], [0, 1, 0]),
-    seam([-260, 250, CUT], [260, 250, CUT], [0, 1, 0]),
-    seam([350, 190, CUT], [350, -190, CUT], [1, 0, 0]),
-    seam([260, -250, CUT], [-260, -250, CUT], [0, -1, 0]),
-    seam([-350, -190, CUT], [-350, 190, CUT], [-1, 0, 0]),
+/// How many of the lines are one after another, from the crown to the neck: a blade that comes to the end of one goes on
+/// along the next.
+pub const LEGS: usize = 11;
+
+/// The long line, which goes down the arm's back, over its right edge and along its side to the neck, under its belly
+/// back up to where it left the back, and along the rest of that. Then the four round the neck.
+pub const SEAMS: [Seam; LEGS + 4] = [
+    seam([0, 175, TIP + 300], [0, 175, 2_780], UP),
+    seam([30, 150, 2_760], [220, 150, 2_650], UP),
+    seam([220, 150, 2_650], [220, 100, 2_570], RIGHT),
+    seam([220, 100, 2_570], [220, 100, 705], RIGHT),
+    seam([220, 100, 705], [220, -150, 640], RIGHT),
+    seam([220, -150, 640], [0, -150, 800], DOWN),
+    seam([0, -150, 800], [0, -150, 2_450], DOWN),
+    seam([0, -150, 2_450], [-220, -150, 2_570], DOWN),
+    seam([-220, -150, 2_570], [-220, 150, 2_650], LEFT),
+    seam([-220, 150, 2_650], [-30, 150, 2_540], UP),
+    seam([0, 175, 2_520], [0, 175, FIRST + 10], UP),
+    seam([-260, 250, CUT], [260, 250, CUT], UP),
+    seam([350, 190, CUT], [350, -190, CUT], RIGHT),
+    seam([260, -250, CUT], [-260, -250, CUT], DOWN),
+    seam([-350, -190, CUT], [-350, 190, CUT], LEFT),
 ];
 
-/// Where the mission begins: beyond the crown, and high enough to see how long the arm is.
-pub(crate) const START: Vec3Fp = Vec3Fp::ints(0, LEVEL + 420, TIP + 1_250);
+const UP: [i32; 3] = [0, 1, 0];
+const DOWN: [i32; 3] = [0, -1, 0];
+const RIGHT: [i32; 3] = [1, 0, 0];
+const LEFT: [i32; 3] = [-1, 0, 0];
+
+/// Where the mission begins: well beyond the crown, on the way to the line at full speed.
+pub(crate) const START: Vec3Fp = Vec3Fp::ints(0, LEVEL + 200, TIP + 1_200);
 /// Where the other side's full mech appears.
 pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(0, LEVEL + 420, -260);
 

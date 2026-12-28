@@ -293,6 +293,7 @@ impl World {
             self.wear_off(index);
             if self.mechs[index].alive() {
                 self.keep_the_vow(index);
+                self.turn_at_half(index);
                 self.work_visor(index);
                 self.lock_on(index, presses.switches[index]);
                 if self.mechs[index].grab.busy() {

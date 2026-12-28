@@ -1,29 +1,83 @@
-//! The start of a duel against an ace: a look at them coming down, from close by, before the fight begins. The
-//! player's own mech stands still meanwhile, and any button cuts it short.
+//! A look at a named rival as they come and as they go, from close by. A duel begins with one, and there is one in a mission
+//! at the moment that they turn up. Nobody but them moves meanwhile, and nobody is hurt.
+//!
+//! How each of them comes and goes is in the simulation (`acts.rs`), and so is how long that takes. Here is where the camera
+//! stands for it, which is somewhere else for each. What they throw up is in `flourish.rs`.
+//!
+//! In a mission it is a [`Shot`] like any other. A mission that shows by itself how its rival arrives calls that shot of its own
+//! [`RIVAL`], and then this one isn't shown.
 
-use crate::Draw;
+use crate::art::floor_under;
 use crate::camera::{ChaseCamera, clear_view};
+use crate::cinema::{Frame, Plays, Shot, smooth};
 use crate::menu;
 use crate::scene::Sky;
-use crate::sim::{Shown, Sim, vec3};
+use crate::sim::{self, Fight, Happened, PLAYER, Shown, Sim, vec3};
+use crate::{Draw, Options};
 use bevy::prelude::*;
+use mech_sim::{Ace, Fp, Outcome, Rival, TICKS_PER_SECOND, Vec3Fp, fp_int};
 
-/// How far from where they land the camera stands, how high, and how much it takes in.
+/// Ticks that somebody who has come is still looked at.
+pub const STAYS: i32 = 58;
+/// What the look at whoever turns up is called, for the first of their mechs in a fight and for those after it. Each is
+/// seen once.
+pub const RIVAL: &str = "rival";
+const COMES: [&str; 3] = [RIVAL, "rival again", "rival once more"];
+const GOES: [&str; 3] = ["rival leaves", "rival leaves again", "rival leaves once more"];
+
+/// How far from where they land the camera stands when there is nothing special about it, how high, and how much it takes in.
 const BACK: f32 = 33.0;
 const HIGH: f32 = 3.2;
 const FOV: f32 = 46.0;
 /// How far round it stands from the way they look, in degrees. The first with nothing in between it is.
 const ROUND: [f32; 7] = [28.0, -28.0, 48.0, -48.0, 8.0, 75.0, -75.0];
+/// How far round it stands from where it should, if that isn't clear. Less than nothing is the other side.
+const ELSEWHERE: [(f32, f32); 9] =
+    [(0.0, 1.0), (0.0, -1.0), (22.0, 1.0), (-22.0, -1.0), (45.0, 1.0), (-45.0, -1.0), (75.0, 1.0), (-75.0, -1.0), (120.0, 1.0)];
 /// The middle of a mech over its feet.
 const CHEST: f32 = 9.5;
+/// So far over the ground a mech is up in the air, and not only on the way down.
+const HIGH_UP: f32 = 24.0;
 /// How much nearer it goes until the cut.
 const CREEPS: f32 = 6.0;
-/// How long the ground shakes under it, in seconds, and how far that turns it.
+/// How long the ground shakes under it, in seconds.
 const SHAKES: f32 = 0.5;
-const SHAKE: f32 = 0.02;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, look.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(watching)));
+    app.add_systems(FixedUpdate, hurry.after(sim::step))
+        .add_systems(Update, look.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(watching)));
+}
+
+/// In a scripted run with `--acts` nobody has to wait for half of a rival's armor to be gone, or for all of it.
+fn hurry(mut sim: ResMut<Sim>, options: Res<Options>, mut since: Local<u32>, mut happened: MessageWriter<Happened>) {
+    const CHANGES: u32 = 20;
+    const ENDS: u32 = 130;
+    if !options.acts || options.autotest.is_none() {
+        return;
+    }
+    let fights = |rival: &&Rival| rival.arrives == 0 && sim.world.mechs[rival.mech].alive();
+    let Some(mech) = sim.ace().filter(fights).map(|rival| rival.mech) else {
+        *since = sim.world.tick;
+        return;
+    };
+    let world = &mut sim.world;
+    let duels = world.mission.is_none();
+    let half = world.tuning_of(mech).armor_max / 2 - Fp::ONE;
+    match world.tick.saturating_sub(*since) {
+        // Near enough for the player to see it.
+        1 if duels => {
+            let (at, _) = world.start_of(mech);
+            let way = (world.start_of(PLAYER).0 - at).flat().normalized();
+            world.mechs[PLAYER].position = at + Vec3Fp::ZERO.with_flat(way.scaled(fp_int(90)));
+        }
+        CHANGES.. if world.mechs[mech].armor > half => world.mechs[mech].armor = half,
+        ENDS => {
+            let before = world.events.len();
+            world.beat_rival(mech);
+            happened.write_batch(world.events[before..].iter().copied().map(Happened));
+        }
+        _ => {}
+    }
 }
 
 /// A run condition.
@@ -31,7 +85,188 @@ pub fn watching(sim: Res<Sim>) -> bool {
     sim.watching().is_some()
 }
 
-/// Where the camera is for somebody who comes down at `start`, so far round.
+/// Whether the camera shows a rival in the middle of a fight.
+pub fn is_on(sim: &Sim) -> bool {
+    sim.stage.has_the_screen() && sim.stage.now().is_some_and(|name| COMES.contains(&name) || GOES.contains(&name))
+}
+
+/// Where it all is that such a look is about.
+#[derive(Clone, Copy)]
+struct Stand {
+    /// Where they come down, or were beaten, the way from there to whoever is to see it, and where those are.
+    at: Vec3,
+    ahead: Vec3,
+    player: Vec3,
+    /// The way the player's mech faces.
+    faces: Vec3,
+    /// The ground under them, which may be a long way down.
+    ground: f32,
+    /// How far round from the usual place the camera stands, and on which side.
+    round: f32,
+    side: f32,
+}
+
+impl Stand {
+    fn new(sim: &Sim, at: Vec3, ahead: Vec3) -> Self {
+        let player = sim.player();
+        let faces = Quat::from_rotation_y(f32::from(player.body_yaw) / 65_536.0 * std::f32::consts::TAU) * Vec3::NEG_Z;
+        // Whoever is high up is looked at from up there as well.
+        let ground = if sim.in_space() { at.y } else { floor_under(sim, at) };
+        let ground = if at.y - ground > HIGH_UP { at.y - 7.0 } else { ground };
+        Self { at, ahead, player: vec3(player.position), faces, ground, round: 0.0, side: 1.0 }
+    }
+
+    /// A place so far ahead of them, to the right of that and over the ground.
+    fn place(&self, ahead: f32, right: f32, up: f32) -> Vec3 {
+        let turn = Quat::from_rotation_y(self.round.to_radians());
+        let (along, across) = (turn * self.ahead, turn * self.ahead.cross(Vec3::Y) * self.side);
+        (self.at + along * ahead + across * right).with_y(self.ground + up)
+    }
+
+    /// The same turned to where the camera sees them all along, by what `view` makes of these moments. Nothing if it is nowhere.
+    fn clear(self, sim: &Sim, moments: &[f32], view: impl Fn(&Self, f32) -> Frame) -> Option<Self> {
+        ELSEWHERE.into_iter().map(|(round, side)| Self { round, side, ..self }).find(|stand| {
+            moments.iter().all(|moment| {
+                let Frame { eye, .. } = view(stand, *moment);
+                clear_view(sim, self.at + Vec3::Y * CHEST, self.at, eye)
+            })
+        })
+    }
+}
+
+/// How much of the picture's height something this tall has to fill, as an angle in degrees from so far off.
+fn filling(tall: f32, far: f32) -> f32 {
+    (2.0 * (tall / 2.0 / far.max(1.0)).atan()).to_degrees().max(1.6)
+}
+
+/// How hard the ground shakes so long after something heavy came down on it.
+fn quake(since: f32, lasts: f32) -> f32 {
+    if since < 0.0 { 0.0 } else { (1.0 - since / lasts).max(0.0) }
+}
+
+/// The look at somebody who comes. `t` is in seconds, and 0 is when they are there. `now` is where they are by then.
+fn comes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
+    let chest = |at: Vec3| at + Vec3::Y * CHEST;
+    let frame = |eye: Vec3, at: Vec3, lens: f32| Frame { eye, at, lens, shakes: 0.0 };
+    match ace {
+        // Right in front of where it will stop, with nothing to say that it will.
+        Ace::Marrow => {
+            let back = 5.0 * smooth((t + 0.25) / 0.8);
+            let shakes = if t < 0.0 { 0.85 * (1.0 + t / 0.9).clamp(0.0, 1.0).powi(2) } else { quake(t, 0.6) * 0.85 };
+            Frame { shakes, ..frame(stand.place(26.0 + back, 8.0, 2.4), chest(now) - Vec3::Y * 1.5, 54.0) }
+        }
+        // From where the player is, and then as near as the lens gets.
+        Ace::Odile => {
+            let side = stand.ahead.cross(Vec3::Y);
+            let eye = stand.player - stand.ahead * 4.0 + side * 9.0 * stand.side + Vec3::Y * 17.0;
+            let near = filling(25.0, eye.distance(stand.at));
+            let lens = 40.0 * (near / 40.0).powf(smooth((t + 1.05) / 0.7));
+            frame(eye, chest(stand.at).lerp(chest(now), smooth((t + 0.9) / 0.4)), lens)
+        }
+        // Over the shoulder of somebody who has been watching for a while.
+        Ace::Hush => {
+            let eye = stand.at - stand.ahead * (17.0 - 2.4 * smooth((t + 1.0) / 1.8)) + Vec3::Y * 15.5;
+            let side = stand.ahead.cross(Vec3::Y) * 7.6 * stand.side;
+            // And then whoever that is.
+            let near = filling(120.0, eye.distance(stand.player)).min(36.0);
+            frame(eye + side, stand.player + Vec3::Y * CHEST, 36.0 * (near / 36.0).powf(smooth((t + 0.1) / 0.6)))
+        }
+        // First the player, and then somebody else in the very same picture.
+        Ace::Anneke => {
+            let (feet, ahead) = if t < -0.5 { (stand.player, stand.faces) } else { (stand.at.with_y(stand.ground), stand.ahead) };
+            let turn = Quat::from_rotation_y((28.0 * stand.side + stand.round).to_radians());
+            let at = chest(feet) + Vec3::Y * 2.5;
+            Frame { shakes: quake(t + 0.28, SHAKES) * 0.7, ..frame(feet + turn * ahead * 31.0 + Vec3::Y * HIGH, at, FOV) }
+        }
+        // There is nobody, until the camera looks up.
+        Ace::Merrin => {
+            let eye = stand.place(21.0, 6.0, 2.4);
+            let level = stand.place(-60.0, 0.0, 15.0);
+            frame(eye, level.lerp(chest(now), smooth((t + 1.45) / 0.6)), 62.0 - 18.0 * smooth((t + 1.2) / 1.4))
+        }
+        // A long way off through a long lens, on foot.
+        Ace::Patience => frame(stand.place(62.0, 9.0, 2.2), chest(now) + Vec3::Y * 0.6, 23.0 - 1.5 * smooth((t + 2.0) / 2.6)),
+        // From below, and round them while they come down.
+        Ace::Volans => {
+            let turned = Stand { round: stand.round + (30.0 - 22.0 * smooth((t + 2.4) / 3.2)) * stand.side, ..*stand };
+            frame(turned.place(35.0, 0.0, 2.2), chest(now) + Vec3::Y, 45.0)
+        }
+        // Nothing but the ground, and then it is there.
+        Ace::Penitent => {
+            let near = smooth((t - 0.3) / 0.9);
+            let at = (stand.at.with_y(stand.ground) + Vec3::Y * 15.0).lerp(chest(now), smooth((t + 0.12) / 0.22));
+            Frame { shakes: quake(t, 1.0), ..frame(stand.place(66.0 - 30.0 * near, 9.0, 2.8), at, 46.0) }
+        }
+    }
+}
+
+/// The look at somebody who goes, so many seconds after they were beaten, and how long it is.
+fn goes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
+    let chest = |at: Vec3| at + Vec3::Y * CHEST;
+    let frame = |eye: Vec3, at: Vec3, lens: f32| Frame { eye, at, lens, shakes: 0.0 };
+    match ace {
+        // It braces, and then it comes right over the player and the camera.
+        Ace::Marrow if t < 1.05 => frame(stand.place(27.0, 10.0, 3.0), chest(now), 50.0),
+        // If they are too far off for that, it is gone before it gets there.
+        Ace::Marrow if stand.at.distance(stand.player) > 260.0 => frame(stand.place(27.0, 10.0, 3.0), chest(now), 50.0),
+        Ace::Marrow => {
+            let side = stand.ahead.cross(Vec3::Y) * stand.side;
+            let eye = stand.player + stand.ahead * 7.0 + side * 13.0 + Vec3::Y * 4.0;
+            let near = (1.0 - eye.distance(now) / 90.0).max(0.0);
+            Frame { shakes: near, ..frame(eye, chest(now), 60.0) }
+        }
+        // It looks at the player all the way, and the lens stays on it for as long as it can.
+        Ace::Odile => {
+            let side = stand.ahead.cross(Vec3::Y);
+            let eye = stand.player - side * 9.0 * stand.side - stand.ahead * -4.0 + Vec3::Y * 17.0;
+            frame(eye, chest(now), filling(30.0, eye.distance(now)).max(filling(30.0, eye.distance(stand.at) + 190.0)).min(FOV))
+        }
+        Ace::Hush => frame(stand.place(36.0 - 7.0 * smooth(t / 2.6), 12.0, 3.4), chest(stand.at) - Vec3::Y, 46.0),
+        Ace::Anneke => {
+            let at = chest(stand.at).lerp(chest(now), 0.35 + 0.65 * smooth((t - 1.6) / 0.5));
+            frame(stand.place(48.0, 6.0, 3.4), at, 48.0)
+        }
+        Ace::Merrin => frame(stand.place(25.0, 7.0, 2.4), chest(now), 58.0),
+        Ace::Patience => frame(stand.place(50.0, 8.0, 2.4), chest(now), 28.0),
+        Ace::Volans => {
+            let turned = Stand { round: stand.round + (24.0 - 30.0 * smooth(t / 3.8)) * stand.side, ..*stand };
+            frame(turned.place(37.0, 0.0, 2.4), chest(now) + Vec3::Y, 46.0)
+        }
+        Ace::Penitent => {
+            let shakes = quake(t - 2.0, 0.8) * 0.8;
+            Frame { shakes, ..frame(stand.place(36.0, 10.0, 2.4), chest(now), 48.0) }
+        }
+    }
+}
+
+/// Seconds that the look at somebody who goes takes.
+fn lasts(ace: Ace) -> f32 {
+    match ace {
+        Ace::Marrow => 2.6,
+        Ace::Odile => 3.1,
+        Ace::Hush => 2.3,
+        Ace::Anneke => 2.9,
+        Ace::Merrin => 2.1,
+        Ace::Patience => 4.3,
+        Ace::Volans => 3.3,
+        Ace::Penitent => 3.6,
+    }
+}
+
+/// Seconds before they are there that the look at them begins with, in the middle of a fight.
+fn ahead_of(ace: Ace) -> f32 {
+    match ace {
+        Ace::Marrow => 1.3,
+        Ace::Odile => 1.5,
+        Ace::Hush => 0.95,
+        Ace::Anneke => 1.7,
+        Ace::Merrin => 1.7,
+        Ace::Patience | Ace::Volans => 2.4,
+        Ace::Penitent => 0.7,
+    }
+}
+
+/// Where the camera is in the usual look at somebody who lands at `start`, so far round.
 fn stands(start: Vec3, ahead: Vec3, round: f32, part: f32) -> Vec3 {
     let way = Quat::from_rotation_y(round.to_radians()) * ahead;
     start + way * (BACK - CREEPS * part) + Vec3::Y * HIGH
@@ -42,55 +277,144 @@ fn clear_round(sim: &Sim, start: Vec3, ahead: Vec3, part: f32) -> Option<f32> {
     ROUND.into_iter().find(clear)
 }
 
+/// How somebody who comes is looked at from where they are to be, or in the usual way if there is no room for theirs.
+fn entrance(sim: &Sim, ace: Ace, start: Vec3, ahead: Vec3) -> impl Fn(Vec3, f32) -> Frame + Send + Sync + use<> {
+    let stand = Stand::new(sim, start, ahead);
+    // Where they will be then: nobody is seen on the way.
+    let hangs = if ace == Ace::Merrin { Vec3::Y * 34.0 } else { Vec3::ZERO };
+    let moments: &[f32] = if ace == Ace::Anneke { &[0.0] } else { &[-1.0, 0.0, 0.6] };
+    let own = stand.clear(sim, moments, |stand, t| comes(ace, stand, start + hangs, t));
+    // Without any ground there is nothing to skid, walk or fall on.
+    let own = own.filter(|_| !sim.in_space());
+    // Both of those look across the whole arena.
+    let own = own.filter(|stand| {
+        let to = stand.player + Vec3::Y * CHEST;
+        !matches!(ace, Ace::Odile | Ace::Hush) || clear_view(sim, to, stand.player, comes(ace, stand, start, 0.0).eye)
+    });
+    let round = clear_round(sim, start, ahead, 0.0).unwrap_or(ROUND[0]);
+    move |now: Vec3, t: f32| match &own {
+        Some(stand) => comes(ace, stand, now, t),
+        None => {
+            let eye = stands(start, ahead, round, smooth((t + 1.5) / 2.2));
+            Frame { eye, at: now + Vec3::Y * CHEST, lens: FOV, shakes: quake(t + 0.28, SHAKES) * 0.7 }
+        }
+    }
+}
+
+/// Where a rival's mech is to stand once they are there, and the way they face then.
+fn start(sim: &Sim, mech: usize) -> (Vec3, Vec3) {
+    let (at, yaw) = sim.world.start_of(mech);
+    (vec3(at), Quat::from_rotation_y(f32::from(yaw) / 65_536.0 * std::f32::consts::TAU) * Vec3::NEG_Z)
+}
+
+/// The look at a rival who is about to be there, or has just been beaten, in the middle of a fight.
+pub fn cue(sim: &Sim) -> Option<Shot> {
+    // In a battle there is too much else to see to.
+    if !matches!(sim.fight(), Fight::Duel | Fight::Mission(_)) || sim.watching().is_some() {
+        return None;
+    }
+    // Whoever was all that was left to beat is still seen off.
+    let outcome = sim.world.mission.as_ref().and_then(|mission| mission.outcome);
+    if outcome == Some(Outcome::Lost) || !sim.player().alive() {
+        return None;
+    }
+    let rival = sim.ace()?;
+    let (ace, mech) = (rival.ace, rival.mech);
+    let ticks = |seconds: f32| (seconds * TICKS_PER_SECOND as f32) as i32;
+    let seconds = |ticks: i32| ticks as f32 / TICKS_PER_SECOND as f32;
+    let nth = |beaten: u32| (beaten.saturating_sub(sim.beaten_before()) as usize).min(COMES.len() - 1);
+    if let Some(left) = sim.world.comes_in(mech) {
+        // The first one of a duel was looked at before it began.
+        let first = sim.fight() == Fight::Duel && nth(rival.beaten) == 0;
+        if first || left > ticks(ahead_of(ace)) || left < 0 {
+            return None;
+        }
+        let (at, ahead) = start(sim, mech);
+        let own = entrance(sim, ace, at, ahead);
+        let before = seconds(left);
+        return Some(Shot {
+            name: COMES[nth(rival.beaten)],
+            lasts: seconds(left + STAYS),
+            blends: [0.0; 2],
+            plays: Plays::HandsOff,
+            view: Box::new(move |scenery, since| own(scenery.shown.0[mech].position, since - before)),
+        });
+    }
+    let since = sim.world.leaves_since(mech)? as i32;
+    // The blast that beat them is seen from where the player is.
+    if !(7..40).contains(&since) {
+        return None;
+    }
+    let at = vec3(sim.world.mechs[mech].position);
+    let ahead = (vec3(sim.player().position) - at).with_y(0.0).normalize_or(Vec3::Z);
+    let stand = Stand::new(sim, at, ahead);
+    let stand = stand.clear(sim, &[0.5, 2.0], |stand, t| goes(ace, stand, at, t)).unwrap_or(stand);
+    let before = seconds(since);
+    Some(Shot {
+        name: GOES[nth(rival.beaten - 1)],
+        lasts: lasts(ace) - before,
+        blends: [0.0; 2],
+        plays: Plays::HandsOff,
+        view: Box::new(move |scenery, since| goes(ace, &stand, scenery.shown.0[mech].position, since + before)),
+    })
+}
+
 fn look(
     sim: Res<Sim>,
     shown: Res<Shown>,
     time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
     mut landed: Local<Option<f32>>,
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
 ) {
     let Some((mech, part)) = sim.watching() else { return };
     let feet = shown.0[mech].position;
-    let (start, _) = sim.world.arena.spawns[mech];
-    let ahead = Quat::from_rotation_y(shown.0[mech].body_yaw) * Vec3::NEG_Z;
-    let at = |round: f32| stands(vec3(start), ahead, round, part);
-    let at = at(clear_round(&sim, vec3(start), ahead, part).unwrap_or(ROUND[0]));
-
-    // The ground shakes as they touch it.
     let now = time.elapsed_secs();
-    let down = sim.world.mechs[mech].grounded;
-    let since = if down { now - *landed.get_or_insert(now) } else { SHAKES };
-    if !down {
-        *landed = None;
-    }
-    let force = if part > 0.0 { SHAKE * (1.0 - since / SHAKES).clamp(0.0, 1.0).powi(2) } else { 0.0 };
+    let Frame { eye, at, lens, shakes } = match (sim.ace(), sim.world.comes_in(mech)) {
+        (Some(rival), Some(left)) => {
+            let (at, ahead) = start(&sim, mech);
+            let t = (fixed.overstep_fraction() - left as f32) / TICKS_PER_SECOND as f32;
+            entrance(&sim, rival.ace, at, ahead)(feet, t)
+        }
+        _ => {
+            let (start, _) = sim.world.arena.spawns[mech];
+            let ahead = Quat::from_rotation_y(shown.0[mech].body_yaw) * Vec3::NEG_Z;
+            let round = clear_round(&sim, vec3(start), ahead, part).unwrap_or(ROUND[0]);
+            // The ground shakes as they touch it.
+            let down = sim.world.mechs[mech].grounded;
+            let since = if down { now - *landed.get_or_insert(now) } else { SHAKES };
+            if !down {
+                *landed = None;
+            }
+            let shakes = if part > 0.0 { 0.7 * quake(since, SHAKES) } else { 0.0 };
+            Frame { eye: stands(vec3(start), ahead, round, part), at: feet + Vec3::Y * CHEST, lens: FOV, shakes }
+        }
+    };
+    let force = 0.04 * shakes * shakes;
     let shake = Quat::from_euler(EulerRot::YXZ, (now * 61.0).sin() * force, (now * 73.0).sin() * force, 0.0);
-
     let (mut transform, mut projection) = camera.into_inner();
-    *transform = Transform::from_translation(at).looking_at(feet + Vec3::Y * CHEST, Vec3::Y);
+    *transform = Transform::from_translation(eye).looking_at(at, Vec3::Y);
     transform.rotation *= shake;
     if let Projection::Perspective(perspective) = &mut *projection {
-        perspective.fov = FOV.to_radians();
+        perspective.fov = lens.to_radians();
     }
-    sky.translation = at;
+    sky.translation = eye;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sim::Fight;
-    use mech_sim::{Ace, Place};
+    use mech_sim::Place;
 
     #[test]
     fn there_is_a_clear_look_at_whoever_arrives_everywhere() {
         for place in Place::ALL {
             let sim = Sim::new(place, Fight::Duel, default(), &[default(); 2]).against(Some(Ace::Marrow), 0);
-            let (start, yaw) = sim.world.arena.spawns[1];
-            let ahead = Quat::from_rotation_y(f32::from(yaw) / 65_536.0 * std::f32::consts::TAU) * Vec3::NEG_Z;
-            let round = clear_round(&sim, vec3(start), ahead, 0.0);
+            let (start, ahead) = start(&sim, 1);
+            let round = clear_round(&sim, start, ahead, 0.0);
             assert!(round.is_some(), "{}", place.name());
-            assert_eq!(round, clear_round(&sim, vec3(start), ahead, 1.0), "it would jump at {}", place.name());
+            assert_eq!(round, clear_round(&sim, start, ahead, 1.0), "it would jump at {}", place.name());
         }
     }
 }

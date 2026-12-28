@@ -565,7 +565,7 @@ mod tests {
         let mut flown = Flown { won: false, said: Vec::new(), calls: 0, read: 0, bad: 0, ticks: 0 };
         let mut over = 0;
         while over < 20 * TICKS_PER_SECOND && sim.world.tick < 420 * TICKS_PER_SECOND as u32 {
-            sim.stage.direct(&sim.world, true);
+            sim.stage.direct(&sim.world, None, true);
             let still = sim.stage.has_hands_off() || sim.watching().is_some();
             sim.world.spared = sim.stage.now().is_some();
             let mut inputs = vec![pilot.think(&sim.world)];

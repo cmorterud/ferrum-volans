@@ -16,19 +16,30 @@ pub struct Billing {
     pub fights: &'static str,
     /// What is on the screen as they arrive.
     pub line: &'static str,
+    /// As half of their armor is gone.
+    pub turns: &'static str,
+    /// And as they get away.
+    pub leaves: &'static str,
 }
 
 pub fn billing(ace: Ace) -> Billing {
-    match ace {
-        Ace::Marrow => Billing { name: "Marrow", fights: "Charges", line: "The shortest way is through you" },
-        Ace::Odile => Billing { name: "Odile Tarn", fights: "Circles far off", line: "That is close enough" },
-        Ace::Hush => Billing { name: "Hush", fights: "Hides and strikes", line: "You heard nothing" },
-        Ace::Anneke => Billing { name: "Anneke Twice", fights: "Does as you do", line: "After you" },
-        Ace::Merrin => Billing { name: "Merrin Gale", fights: "Hardly lands", line: "Look up" },
-        Ace::Patience => Billing { name: "Old Patience", fights: "Never shoots first", line: "Whenever you are ready" },
-        Ace::Volans => Billing { name: "Volans", fights: "Holds court", line: "You may approach" },
-        Ace::Penitent => Billing { name: "Penitent", fights: "Keeps a vow", line: "Do not make me draw it" },
-    }
+    let [name, fights, line, turns, leaves] = match ace {
+        Ace::Marrow => ["Marrow", "Charges", "The shortest way is through you", "Now I am awake", "Next time I will not brake"],
+        Ace::Odile => ["Odile Tarn", "Circles far off", "That is close enough", "Closer, then", "Keep your distance"],
+        Ace::Hush => ["Hush", "Hides and strikes", "You heard nothing", "Now you hear me", "There was nobody here"],
+        Ace::Anneke => ["Anneke Twice", "Does as you do", "After you", "Twice, then", "I will remember that one"],
+        Ace::Merrin => ["Merrin Gale", "Hardly lands", "Look up", "Fine. I am coming down", "Mind the thunder"],
+        Ace::Patience => [
+            "Old Patience",
+            "Never shoots first",
+            "Whenever you are ready",
+            "I have waited long enough",
+            "That will do for today",
+        ],
+        Ace::Volans => ["Volans", "Holds court", "You may approach", "Then I will come to you", "The audience is over"],
+        Ace::Penitent => ["Penitent", "Keeps a vow", "Do not make me draw it", "You made me draw it", "I will bury it again"],
+    };
+    Billing { name, fights, line, turns, leaves }
 }
 
 /// What an ace comes in, one after another. They are files like any other design's.
@@ -137,7 +148,7 @@ mod tests {
     fn every_ace_has_mechs_of_their_own_with_their_name_on_them() {
         for ace in Ace::ALL {
             let billing = billing(ace);
-            assert!(!billing.fights.is_empty() && !billing.line.is_empty());
+            assert!([billing.fights, billing.line, billing.turns, billing.leaves].iter().all(|line| !line.is_empty()));
             for (index, design) in mechs(ace).iter().enumerate() {
                 assert_eq!(design.marks.name.as_deref(), Some(billing.name.to_uppercase().as_str()), "{}", design.name);
                 assert!(design.marks.emblem == mechs(ace)[0].marks.emblem && design.marks.emblem.is_some());

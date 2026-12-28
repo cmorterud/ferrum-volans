@@ -35,6 +35,7 @@ mod effects;
 mod entrance;
 mod finish;
 mod firebrand;
+mod flourish;
 mod foresee;
 mod fortress;
 mod frame_stats;
@@ -176,6 +177,8 @@ pub struct Options {
     /// A scripted run with towers and bridges that can be brought down, and bots that never miss the chance. Whoever plays
     /// has it anyway.
     pub topples: bool,
+    /// Lets every rival come and leave in their own way in a scripted run too.
+    pub acts: bool,
     /// Blades with quick strikes and heavy ones, which is a trial. Whoever plays has a setting for it.
     pub heavy: bool,
     /// Blades of which the right button parries, which is a trial too. Whoever plays has a setting for it.
@@ -212,7 +215,7 @@ fn usage() -> String {
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--heavy | --parry] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--heavy | --parry] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
@@ -277,6 +280,7 @@ impl Options {
                 "--grab" => options.grab = true,
                 "--joust" => options.joust = true,
                 "--topples" => options.topples = true,
+                "--acts" => options.acts = true,
                 "--heavy" => options.heavy = true,
                 "--parry" => options.parry = true,
                 "--roam" => options.fight = sim::Fight::Roam,
@@ -511,7 +515,16 @@ fn main() -> AppExit {
                 practice::plugin,
                 lesson::plugin,
             ),
-            (hud::plugin, arms::plugin, record::plugin, campaign::plugin, arrival::plugin, aces::plugin, entrance::plugin),
+            (
+                hud::plugin,
+                arms::plugin,
+                record::plugin,
+                campaign::plugin,
+                arrival::plugin,
+                aces::plugin,
+                entrance::plugin,
+                flourish::plugin,
+            ),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
             (frame_stats::plugin, report::plugin),
             (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),

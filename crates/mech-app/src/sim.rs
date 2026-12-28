@@ -761,6 +761,7 @@ pub fn step(
     } else {
         inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
     }
+    crate::reel::inputs(sim, &mut controls, &mut inputs);
     sim.world.step(&inputs);
     if hands_off && entrance::is_on(sim) {
         // Nobody falls out of the air because they had to look at somebody.

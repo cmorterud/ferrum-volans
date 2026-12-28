@@ -355,7 +355,11 @@ impl Menu {
             Fight::Roam => Some(record.next()),
         };
         let beaten = ace.map_or(0, |ace| record.beaten(ace));
-        Sim::new(self.place, fight, last.world.tuning, &designs.loadouts()).at(self.level).on(self.target).against(ace, beaten)
+        Sim::new(self.place, fight, last.world.tuning, &designs.loadouts())
+            .facing(last.enemies())
+            .at(self.level)
+            .on(self.target)
+            .against(ace, beaten)
     }
 
     /// Lets the player at it.
@@ -1355,6 +1359,19 @@ mod tests {
         play.wait(1);
         play.taps([DPadUp, South]);
         assert!(play.sim().alone() && play.sim().light().is_empty());
+    }
+
+    #[test]
+    fn a_battle_is_against_the_light_mechs_that_were_asked_for() {
+        use mech_sim::TroopKind::{Garfish, Skate, Stoker};
+        let mut play = Play::new();
+        let asked = Sim::new(default(), Fight::Roam, default(), &[default()]).facing(&[Stoker, Skate]);
+        play.app.insert_resource(asked);
+        play.taps([Start, DPadDown, DPadRight, Start]);
+        assert!(play.is_on() && play.sim().fight() == Fight::BATTLE);
+        let kinds: Vec<_> = play.sim().light().iter().map(|troop| troop.kind).collect();
+        assert!(kinds[..15].iter().all(|kind| ![Stoker, Skate, Garfish].contains(kind)), "{kinds:?}");
+        assert!(kinds[15..].iter().zip([Stoker, Skate].iter().cycle()).all(|(is, asked)| is == asked), "{kinds:?}");
     }
 
     #[test]

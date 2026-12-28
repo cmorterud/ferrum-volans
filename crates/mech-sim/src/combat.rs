@@ -1243,7 +1243,8 @@ impl World {
         if self.mechs[victim].grab.locked_with().is_some() {
             return;
         }
-        if self.flight_is_over() || (victim == 0 && (self.spared || self.has_shut_them() || self.rides_the_lift())) {
+        let spared = victim == 0 && (self.spared || self.has_shut_them() || self.rides_the_lift());
+        if self.flight_is_over() || spared || self.rises(victim).is_some() {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
@@ -1279,7 +1280,7 @@ impl World {
         if thrown.length_squared() < wide_mul(FASTEST_THROW, FASTEST_THROW) {
             mech.velocity = mech.velocity.with_flat(thrown);
         }
-        if mech.armor == 0 {
+        if mech.armor == 0 && !self.gets_up(victim) {
             let away = self.beat(victim);
             let mech = &mut self.mechs[victim];
             mech.down_ticks = away.unwrap_or(ticks(tuning.respawn_time).max(1));
@@ -1299,7 +1300,9 @@ impl World {
             self.lose(victim);
             return;
         }
-        if mech.stagger_ticks == 0 {
+        let stands = self.rises(victim).is_none();
+        let mech = &mut self.mechs[victim];
+        if mech.stagger_ticks == 0 && stands {
             mech.impact += impact;
             if mech.impact >= tuning.stagger_limit {
                 mech.stagger(&tuning);

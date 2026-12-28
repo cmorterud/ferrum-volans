@@ -733,6 +733,15 @@ refinery and Penitent in the star forge. Nobody has to. Each is a duel against t
 once its mission is won, and has the same three marks. Whoever goes down in one comes back, but not unbeaten. `--hunt hush` (or
 `patience`, `merrin`, `penitent`) starts one right away.
 
+**Hush has to be found.** Three lamps stand on the ice, and one of them burns. Walk up to it and it goes out: that is when Hush, who
+waits behind something close by, steps out and spends everything at once. A dark line runs over the ice from each lamp to where
+they are, with a light running along it. Follow that instead, come up to them before the lamp goes out, and they stand there for a
+moment without a shot. Then they fight as they always do, until there is smoke and the next lamp burns somewhere else. No mark and
+no arrow shows where they are while they wait. After the third lamp, or with half of their armor gone, there is nowhere left to hide.
+
+**The other three don't take the first no for an answer.** Beat them, and they get up once more with nearly half of their armor.
+Nothing hurts them while they do.
+
 ## Where you fight
 
 The menu has a picture of each, and N goes on to the next in the middle of a game. `cargo run --release -- --arena shipfall`
@@ -1123,6 +1132,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   them have to be: different from the bot, and possible to beat in every mech. `World::cast` puts one in any fight.
   How they come, change and leave is in `mech-sim/src/acts.rs`, the looks at that in `mech-app/src/entrance.rs`, and the dust and
   lightning in `mech-app/src/flourish.rs`. A mission that shows its rival arrive by itself calls that shot `rival`.
+  Hush's lamps, and who gets up again in a hunt, are in `mech-sim/src/hunt.rs` (`World::hunt`), and `mech-app/src/lines.rs` draws the
+  lamps and their lines. Where they stand and where Hush waits is made for the glacier.
 - A battle is a `World` made with `World::for_battle`. Only full mechs take an `Input`. The simulation moves the light ones by itself, in
   `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before

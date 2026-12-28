@@ -9,7 +9,7 @@ use crate::look::{Look, Style};
 use crate::sim::{Happened, Shown, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::mech::Mech as Body;
-use mech_sim::{EventKind, Slot, TICKS_PER_SECOND, Weapon};
+use mech_sim::{EventKind, Slot, TICKS_PER_SECOND, Weapon, World};
 
 /// Seconds that a line takes to fall down once it holds nothing any more.
 const FALLS: f32 = 0.4;
@@ -91,6 +91,20 @@ fn react(mut happened: MessageReader<Happened>, sim: Res<Sim>, sides: Sides, sho
                 combat.flash(vec3(at), hot * 0.2 + 0.2, 1.6e8, 0.25);
                 continue;
             }
+            EventKind::LampLit { at, .. } => {
+                combat.flash(vec3(at), sides.of(event.mech, Slot::Shoulders.mount()).hot * 0.2 + 0.2, 4.0e8, 0.5);
+                continue;
+            }
+            EventKind::LampOut { at, .. } => {
+                let (at, hot) = (vec3(at), sides.of(event.mech, Slot::Shoulders.mount()).hot);
+                combat.explode(at, 1.2, hot);
+                combat.flash(at, hot * 0.25 + 0.4, 6.0e8, 0.25);
+                for _ in 0..30 {
+                    let away = combat.scatter().normalize_or(Vec3::Y) * (24.0 + 30.0 * combat.dice());
+                    combat.add(Particle { drag: 1.2, fall: 45.0, ..spark(at, away, 0.8, 0.4, hot * 0.6 + 1.5) });
+                }
+                continue;
+            }
             EventKind::LampBurst { at } => {
                 let (at, hot) = (vec3(at), sides.of(event.mech, Slot::Shoulders.mount()).hot);
                 let reach = sim.world.rig(event.mech).weapons[Slot::Shoulders.mount()].lure_blast.to_num::<f32>();
@@ -122,6 +136,11 @@ fn react(mut happened: MessageReader<Happened>, sim: Res<Sim>, sides: Sides, sho
 
 /// The light of every lamp on what is round it.
 fn shine(sim: Res<Sim>, sides: Sides, mut combat: ResMut<Combat>) {
+    if let Some((at, _)) = sim.world.lamp() {
+        let hot = sides.of(sim.fight().lead(1), Slot::Shoulders.mount()).hot;
+        let flicker = 0.94 + 0.06 * combat.dice();
+        combat.flash(vec3(at), hot * 0.2 + 0.15, 2.4e8 * flicker, 0.05);
+    }
     for index in 0..sim.world.mechs.len() {
         let Some(lamp) = sim.world.lamp_of(index) else { continue };
         let hot = sides.of(index, Slot::Shoulders.mount()).hot;
@@ -184,6 +203,46 @@ pub(crate) fn draw_lamp(at: Vec3, (age, left): (f32, f32), hot: Vec3, view: &Tra
         let faint = color * 0.0;
         glow.stripe(at + way * 1.5, at + way * LONG, (1.3, 8.5), (0.5, 0.5), view, (color, faint));
     }
+}
+
+/// The lamp that Hush lit in a hunt, and the line that runs down from it and along the ground to where they wait. Light
+/// runs that way along it. Further off it is lost in the snow.
+pub(crate) fn draw_lure(world: &World, behind: f32, hot: Vec3, view: &Transform, glow: &mut Quads, smoke: &mut Quads) {
+    /// How far off the lamp it touches the ground, and how far it can be seen from there, in metres.
+    const DOWN: f32 = 26.0;
+    const SEEN: f32 = 88.0;
+    /// How fast the light runs, in metres a second, and how far it is from one to the next.
+    const RUNS: f32 = 46.0;
+    const APART: f32 = 30.0;
+    let Some((lamp, since)) = world.lamp() else { return };
+    let Some(hides) = (0..world.mechs.len()).find(|mech| world.lies_low(*mech)) else { return };
+    let (at, age) = (vec3(lamp), (since as f32 / TICKS_PER_SECOND as f32 - behind).max(0.0));
+    draw_lamp(at, (age, 60.0), hot, view, glow);
+    // It hangs from a mast.
+    let (foot, top) = ((at + Vec3::X * 2.2).with_y(0.0), at + Vec3::new(2.2, 3.4, 0.0));
+    let steel = Vec4::new(0.05, 0.055, 0.06, 1.0);
+    smoke.stripe(foot, top, (0.55, 0.3), (0.4, 0.6), view, (steel, steel));
+    smoke.stripe(top, at + Vec3::Y * 2.4, (0.25, 0.2), (0.4, 0.6), view, (steel, steel));
+    let ground = 0.5;
+    let way = (vec3(world.mechs[hides].position) - at).with_y(0.0).normalize_or(Vec3::X);
+    let across = way.cross(Vec3::Y);
+    let point = |far: f32| {
+        let down = (1.0 - far / DOWN).max(0.0);
+        let snakes = (far * 0.13).sin() * 1.6 * (far / DOWN).min(1.0);
+        (at + way * far + across * snakes).with_y(ground + (at.y - ground) * down * down)
+    };
+    let steps = || (0..=48).map(|step| step as f32 / 48.0 * SEEN);
+    let left = |far: f32| (1.0 - far / SEEN).max(0.0).sqrt() * (age / 0.6).min(1.0);
+    let hemp: Vec<_> = steps().map(|far| (point(far), 0.34, Vec4::new(0.2, 0.19, 0.17, left(far)))).collect();
+    smoke.band(&hemp, 0.6, view);
+    let light: Vec<_> = steps()
+        .map(|far| {
+            let since = (age * RUNS - far).rem_euclid(APART) / APART;
+            let strong = 0.45 + 2.6 * (1.0 - since).powi(7);
+            (point(far), 0.62, (hot * strong * left(far)).extend(1.0))
+        })
+        .collect();
+    glow.band(&light, 0.7, view);
 }
 
 /// Seconds that this lamp has burnt, and that it still has.

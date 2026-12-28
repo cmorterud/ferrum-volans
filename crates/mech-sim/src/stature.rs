@@ -135,7 +135,6 @@ impl World {
             Weapon::Crescent => own.crescent_speed,
             Weapon::Harpoon => own.harpoon_speed,
             Weapon::Ward => own.ward_speed,
-            Weapon::Swell => own.swell_speed,
             _ if mount == CHEST || weapon == Weapon::Rotary => own.rotary_speed,
             _ => tell.map_or(AT_ONCE, |tell| tell.speed),
         };

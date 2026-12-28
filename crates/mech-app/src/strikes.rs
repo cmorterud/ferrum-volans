@@ -10,7 +10,6 @@ use crate::beacon;
 use crate::camera::ChaseCamera;
 use crate::combat::{Side, Sides};
 use crate::finish::Finish;
-use crate::long_guns;
 use crate::look::art_shows;
 use crate::mission;
 use crate::plasma;
@@ -54,6 +53,9 @@ struct Flights {
     dice: Dice,
 }
 
+/// The strands of a wide beam from here on are its edges.
+const EDGES: u8 = 100;
+
 /// One tick of a beam.
 struct Burn {
     owner: usize,
@@ -64,6 +66,8 @@ struct Burn {
     at: Vec3,
     way: Vec3,
     lands: bool,
+    /// How many times as wide as a common one it is, and leaves its mark.
+    wide: f32,
     tick: u32,
 }
 
@@ -109,6 +113,7 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
         flights.ways.clear();
         flights.mounts.clear();
     }
+    let swath = |beam: &mech_sim::Beam| world.swath_of(usize::from(beam.owner), usize::from(beam.mount));
     let burns = world.beams.iter().map(|beam| Burn {
         owner: usize::from(beam.owner),
         at: vec3(beam.to),
@@ -116,18 +121,33 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
         strand: (beam.mount, beam.strand),
         way: (vec3(beam.to) - vec3(beam.from)).normalize_or(Vec3::NEG_Z),
         lands: beam.lands,
+        wide: swath(beam).map_or(1.0, |half| (half.to_num::<f32>() / 3.0).clamp(1.0, 3.2)),
         tick: world.tick,
+    });
+    // What the edges of a wide one graze sparks and glows as well, now and then.
+    let grazes = world.beams.iter().filter(|_| world.tick.is_multiple_of(2 * u32::from(mech_sim::BITE)));
+    let grazes = grazes.filter_map(|beam| Some((beam, swath(beam)?))).flat_map(|(beam, half)| {
+        world.grazed(beam, half).into_iter().enumerate().map(|(edge, at)| Burn {
+            owner: usize::from(beam.owner),
+            at: vec3(at),
+            thin: false,
+            strand: (beam.mount, EDGES + edge as u8),
+            way: (vec3(beam.to) - vec3(beam.from)).normalize_or(Vec3::NEG_Z),
+            lands: true,
+            wide: 1.4,
+            tick: world.tick,
+        })
     });
     // While the plain look is on nobody takes them.
     if flights.burns.len() > 600 {
         flights.burns.clear();
     }
-    flights.burns.extend(burns);
+    flights.burns.extend(burns.chain(grazes));
     for event in &world.events {
         match event.kind {
             EventKind::Launched { id, mount, direction, weapon, .. } => {
                 let mount = usize::from(mount);
-                let might = shots::might(world, event.mech, mount, weapon) * long_guns::share(world, id);
+                let might = shots::might(world, event.mech, mount, weapon);
                 flights.mounts.insert(id, (mount, might));
                 flights.ways.insert(id, vec3(direction));
             }
@@ -171,7 +191,12 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
             }
             EventKind::Hit {
                 id,
-                weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin | mech_sim::Weapon::Fan,
+                weapon:
+                    mech_sim::Weapon::Beam
+                    | mech_sim::Weapon::Coil
+                    | mech_sim::Weapon::Twin
+                    | mech_sim::Weapon::Fan
+                    | mech_sim::Weapon::Swell,
                 by,
                 ..
             } => {
@@ -196,12 +221,12 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Cannon | mech_sim::Weapon::Arc | mech_sim::Weapon::Blade | mech_sim::Weapon::Crescent => Weapon::Beam,
         // Nothing ever leaves these.
         mech_sim::Weapon::Bare | mech_sim::Weapon::Guard | mech_sim::Weapon::Brace => Weapon::Beam,
-        mech_sim::Weapon::Rifle | mech_sim::Weapon::Swell => Weapon::Beam,
+        mech_sim::Weapon::Rifle => Weapon::Beam,
         mech_sim::Weapon::Missile => Weapon::Missile,
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
         mech_sim::Weapon::Rotary | mech_sim::Weapon::Downpour => Weapon::Rotary,
         mech_sim::Weapon::Shell => Weapon::Shell,
-        mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin => Weapon::Ray,
+        mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin | mech_sim::Weapon::Swell => Weapon::Ray,
         mech_sim::Weapon::Fan | mech_sim::Weapon::Sting => Weapon::Ray,
         // A flash as long as its barrel, but no crater.
         mech_sim::Weapon::Slug => Weapon::Rotary,
@@ -241,7 +266,7 @@ fn heavy(of: mech_sim::Weapon) -> f32 {
         mech_sim::Weapon::Cluster => 0.8,
         mech_sim::Weapon::Scatter | mech_sim::Weapon::Harpoon => 1.25,
         mech_sim::Weapon::Drone => 0.65,
-        mech_sim::Weapon::Greatsword | mech_sim::Weapon::Swell => MOST,
+        mech_sim::Weapon::Greatsword => MOST,
         _ => 1.0,
     }
 }
@@ -252,7 +277,6 @@ fn blasts(of: mech_sim::Weapon) -> f32 {
         mech_sim::Weapon::Cluster => 0.9,
         mech_sim::Weapon::Harpoon => 0.7,
         mech_sim::Weapon::Drone => 0.5,
-        mech_sim::Weapon::Swell => MOST,
         _ => 1.0,
     }
 }
@@ -581,9 +605,6 @@ fn strike(
                 if fired == mech_sim::Weapon::Plasma {
                     plasma::bursts(&mut fx, at, -way, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
                 }
-                if fired == mech_sim::Weapon::Swell {
-                    plasma::bursts(&mut fx, at, -way, long_guns::burst(&sim.world, by, might_of(id)), tint, dice);
-                }
             }
             // Light mechs have ways of their own to go down (light/falls.rs).
             EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) || severed.just_now(event.mech) => {}
@@ -611,9 +632,6 @@ fn strike(
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
                 if fired == mech_sim::Weapon::Plasma {
                     plasma::bursts(&mut fx, at, out, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
-                }
-                if fired == mech_sim::Weapon::Swell {
-                    plasma::bursts(&mut fx, at, out, long_guns::burst(&sim.world, by, might_of(id)), tint, dice);
                 }
                 if matches!(fired, mech_sim::Weapon::Blade | mech_sim::Weapon::Greatsword) {
                     // One long cut across the whole of it, from the shoulder down.
@@ -649,9 +667,6 @@ fn strike(
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
                 if fired == mech_sim::Weapon::Plasma {
                     plasma::bursts(&mut fx, at, out, plasma::size(&sim.world, event.mech, mount_of(id)), tint, dice);
-                }
-                if fired == mech_sim::Weapon::Swell {
-                    plasma::bursts(&mut fx, at, out, long_guns::burst(&sim.world, event.mech, might_of(id)), tint, dice);
                 }
                 if there
                     && !matches!(surface, Surface::Air | Surface::Water)
@@ -732,7 +747,7 @@ fn strike(
     if !broken.is_empty() {
         loose.set_solids(sim.world.solids().map(corners));
     }
-    for Burn { owner, strand, thin, at, way, lands, tick } in burns.drain(..) {
+    for Burn { owner, strand, thin, at, way, lands, wide, tick } in burns.drain(..) {
         let bites = tick % u32::from(mech_sim::BITE) == 0;
         // Eight thin ones leave marks less often than a thick one, and only some of them throw sparks.
         if thin && !bites {
@@ -748,7 +763,7 @@ fn strike(
         let sparks = !thin || (u32::from(strand.1) + tick / u32::from(mech_sim::BITE)).is_multiple_of(4);
         if bites && sparks {
             let tint = tint(weapon, &sides.of(owner.0, usize::from(owner.1.0)));
-            let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint, power: 1.0 };
+            let impact = Impact { weapon, surface, at, out, way, carried: Vec3::ZERO, part: None, tint, power: wide.min(MOST) };
             impacts.strike(&mut fx, &mut loose, &all, &impact);
         }
         if surface == Surface::Water {
@@ -759,7 +774,7 @@ fn strike(
         let last = trench.get(&owner).copied().filter(|_| !thin);
         for at in along_the_trench(last, at, out) {
             let seed = seed((at.x * 8.0) as i32 as u32 ^ ((at.z * 8.0) as i32 as u32).rotate_left(16));
-            let reach = mark.reach(false) * (1.05 + 0.25 * seed) * if thin { 0.45 } else { 1.0 };
+            let reach = mark.reach(false) * (1.05 + 0.25 * seed) * if thin { 0.45 } else { wide };
             scars.add(Scar { at, out, way, reach, mark, seed, born });
             trench.insert(owner, (at, out));
         }

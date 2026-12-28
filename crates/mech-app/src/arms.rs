@@ -307,6 +307,9 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 Weapon::Rifle if state.windup > 0 => (1.0 - share(seconds(state.windup), own.rifle_windup), Color::WHITE),
                 Weapon::Rifle => (loaded(state.wait, own.rifle_reload), color),
                 // White as it charges, and it says when no more goes in.
+                Weapon::Swell if mech.beam.is_some() => {
+                    (sim.world.charge(PLAYER).map_or(0.0, |left| left.to_num::<f32>()), color)
+                }
                 Weapon::Swell if state.left > 0 => (mech.swelling(&rig).map_or(0.0, |full| full.to_num::<f32>()), Color::WHITE),
                 Weapon::Swell => (loaded(state.wait, own.swell_reload), color),
                 // How far it has settled, and white once its gun is the better for it.

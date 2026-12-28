@@ -88,6 +88,7 @@ mod stings;
 mod storm;
 mod style;
 mod surge;
+mod swath;
 mod swell;
 mod tell;
 mod threat;

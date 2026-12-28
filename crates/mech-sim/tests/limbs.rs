@@ -111,8 +111,11 @@ fn volleys(world: &mut World) -> [usize; 3] {
         world.mechs[0].armor = world.tuning_of(0).armor_max;
         world.step(&[still(0), with(all, 0x8000)]);
         for event in world.events.iter().filter(|event| event.mech == 1) {
-            if let EventKind::Launched { mount, .. } = event.kind {
-                fired[usize::from(mount)] += 1;
+            match event.kind {
+                EventKind::Launched { mount, .. } => fired[usize::from(mount)] += 1,
+                // Those are in the right hand, or in both.
+                EventKind::BeamFired => fired[0] += 1,
+                _ => {}
             }
         }
     }

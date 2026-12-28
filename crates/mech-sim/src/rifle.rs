@@ -66,7 +66,7 @@ impl World {
         }
         let damage = self.sped_up(index, damage);
         self.pass_line(index, from, line.scaled(share), weapon.radius(), damage);
-        self.hurt_drones_along(self.side(index), from, line.scaled(share), damage);
+        self.hurt_drones_along(self.side(index), from, line.scaled(share), Fp::ZERO, damage);
         for victim in 0..self.crowd() {
             let unit = self.unit(victim);
             if unit.side == self.side(index) || !unit.alive {

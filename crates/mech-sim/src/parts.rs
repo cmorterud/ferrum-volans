@@ -1015,11 +1015,19 @@ pub static ITEMS: &[Item] = &[
     own(part(Fits::Legs, ("seawall_legs", "Seawall"), 27, "Broad feet and heavy knees", &[])),
     own(part(Fits::Engines, ("seawall_engines", "Seawall"), 16, "Two plain engines that never surprise it", &[])),
     own(great_weapon(
-        (Weapon::Cannon, Weapon::Guard),
+        (Weapon::Beam, Weapon::Guard),
         ("seawall_gun", "Seawall"),
         6,
-        "A beam cannon with a short charge on one arm, and a wall on the other. Raise it just before something hits, and it takes all of that",
-        changes![cannon_windup * "1.3", cannon_damage * "1.5", cannon_impact * "1.5", cannon_reload * "1.15"],
+        "A beam cannon with a short charge on one arm: hold it and sweep the beam. On the other a wall. Raise it just before something hits, and it takes all of that",
+        changes![
+            beam_charge * "0.45",
+            beam_burn * "0.9",
+            beam_vent * "0.35",
+            beam_size * "1.8",
+            beam_turn * "2.6",
+            beam_brace * "1.4",
+            beam_recoil * "0.5"
+        ],
     )),
     // Groundswell.
     own(part(Fits::Head, ("groundswell_head", "Groundswell"), 4, "A low turret with a slot", &[])),
@@ -1052,7 +1060,7 @@ pub static ITEMS: &[Item] = &[
         (Weapon::Swell, Weapon::Brace),
         ("groundswell_gun", "Groundswell"),
         8,
-        "One cannon, longer than its mech. Hold it to charge and let go of a blast wider than you are. The other trigger digs you in: you stand still and it charges in half the time",
+        "One cannon, longer than its mech. Hold it to charge and let go, and a beam far wider than you are tall burns away all that is in it. The other trigger digs you in: you stand still and it charges in half the time",
         changes![brace_speed * "0", brace_settle * "0.6"],
     )),
     // Carapace.

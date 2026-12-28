@@ -11,7 +11,7 @@ use crate::sim::{CREW, Fight, Happened, Shown, ShownMech, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
-use mech_sim::{EventKind, Weapon};
+use mech_sim::{EventKind, Slot, Weapon};
 use std::f32::consts::{PI, TAU};
 
 /// Hip joint to knee, and knee to ankle.
@@ -453,6 +453,10 @@ fn hold(
             }
             EventKind::Lobbed { .. } => pose.squat.speed += 5.0 * view.squat,
             EventKind::Launched { weapon: Weapon::Missile, .. } => pose.squat.speed += 1.2 * view.squat,
+            EventKind::BeamFired if mech.loadout.weapon(Slot::RightHand) == Weapon::Swell => {
+                pose.lean_forward.speed -= 9.0 * view.lean;
+                pose.squat.speed += 7.0 * view.squat;
+            }
             EventKind::BeamFired => pose.lean_forward.speed -= 5.0 * view.lean,
             EventKind::TwinFired { .. } => pose.lean_forward.speed -= 2.2 * view.lean,
             EventKind::Launched { weapon: Weapon::Ward, .. } => pose.lean_forward.speed -= 6.0 * view.lean,
@@ -463,12 +467,8 @@ fn hold(
             EventKind::Core { .. } => pose.squat.speed += 9.0 * view.squat,
             EventKind::Pierced { .. } => pose.lean_forward.speed -= 8.0 * view.lean,
             EventKind::Needled { sharp, .. } => pose.lean_forward.speed -= if sharp { 4.0 } else { 2.2 } * view.lean,
-            EventKind::Launched { weapon: Weapon::Swell, .. } => {
-                pose.lean_forward.speed -= 9.0 * view.lean;
-                pose.squat.speed += 7.0 * view.squat;
-            }
             EventKind::Braced => pose.squat.speed += 4.0 * view.squat,
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan, .. } => {
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan | Weapon::Swell, .. } => {
                 pose.lean_forward.speed -= 0.3 * view.lean
             }
             EventKind::Hit { damage, .. } => {

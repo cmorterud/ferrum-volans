@@ -85,6 +85,8 @@ impl Weapon {
             Self::Mortar => (8, 8, 4),
             // Large enough for a mech to go through, after half a second or so.
             Self::Beam | Self::Coil => (11, 11, 4),
+            // As wide as its beam.
+            Self::Swell => (16, 14, 2),
             _ => (6, 7, 1),
         }
     }
@@ -155,6 +157,15 @@ impl World {
     /// Something struck a wall with so much damage. One heavy shot blasts a hole there, and lighter ones do once enough of them
     /// have landed in the same place.
     pub(crate) fn break_wall(&mut self, by: usize, weapon: Weapon, damage: Fp, at: Vec3Fp, way: Vec3Fp) {
+        self.wear_wall(by, weapon, damage, at, way, weapon.breaks());
+    }
+
+    /// The same for the edge of a beam that goes by. It takes less out of it than the middle does.
+    pub(crate) fn graze_wall(&mut self, by: usize, weapon: Weapon, damage: Fp, at: Vec3Fp, way: Vec3Fp) {
+        self.wear_wall(by, weapon, damage, at, way, (8, 9, 1));
+    }
+
+    fn wear_wall(&mut self, by: usize, weapon: Weapon, damage: Fp, at: Vec3Fp, way: Vec3Fp, size: (i32, i32, i32)) {
         let way = way.normalized();
         // A step into the wall, to know which one it is.
         let inside = at + way.scaled(Fp::ONE / 2);
@@ -165,7 +176,7 @@ impl World {
         if !self.ruins.breaks || self.ruins.holes.len() >= MOST || !self.is_mech(by) || damage <= 0 {
             return;
         }
-        let (wide, deep, more) = weapon.breaks();
+        let (wide, deep, more) = size;
         let is_in = |solid: &Solid| solid.closest(inside) == inside;
         let Some(struck) =
             (0..self.arena.solids.len()).find(|index| self.arena.gives_way(*index) && is_in(&self.arena.solids[*index]))

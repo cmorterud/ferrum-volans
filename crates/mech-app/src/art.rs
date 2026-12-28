@@ -699,6 +699,7 @@ impl Act {
                         0.12
                     }
                 }
+                Some(_) if swells && burns => 1.0,
                 Some(full) => full,
                 None => {
                     if bolt {
@@ -1057,7 +1058,7 @@ impl Act {
 
 /// Whether this is a weapon whose beam has a way of its own.
 fn holds_beam(weapon: Weapon) -> bool {
-    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Twin)
+    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Twin | Weapon::Swell)
 }
 
 impl Act {
@@ -1361,13 +1362,13 @@ fn pose(
                     {
                         act.drive.kick = 1.1;
                     }
-                    if let EventKind::Launched { weapon: Weapon::Swell, .. } = event.kind {
-                        (act.aiming, act.drive.kick) = (1.6, 2.4);
-                    }
                 }
                 EventKind::BeamFired if mech.has_twins() => {
                     (act.aiming, act.drive.recoil) = (1.2, [1.0; 2]);
                     [false, true].into_iter().for_each(|left| body.recoil(left, 1.1));
+                }
+                EventKind::BeamFired if mech.loadout.weapon(Slot::RightHand) == Weapon::Swell => {
+                    (act.aiming, act.drive.kick) = (1.6, 2.4);
                 }
                 EventKind::BeamFired => (act.aiming, act.drive.kick) = (1.2, 1.5),
                 EventKind::TwinFired { mount } => {
@@ -1379,7 +1380,7 @@ fn pose(
                 EventKind::Hit { damage, at, weapon, by, .. } => {
                     let damage = damage.to_num::<f32>();
                     // A beam pushes, and everything else strikes.
-                    if !matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan) {
+                    if !matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Swell | Weapon::Twin | Weapon::Fan) {
                         let way = vec3(mech.middle()) - vec3(sim.world.unit(by).middle());
                         body.jolt(way.normalize_or(Vec3::NEG_Y), (damage / 260.0).min(1.3));
                     }

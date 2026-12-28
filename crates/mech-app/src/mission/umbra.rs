@@ -6,6 +6,7 @@ use crate::Draw;
 use crate::background::{Scene, When};
 use crate::bindings::Act;
 use crate::camera::ChaseCamera;
+use crate::radio::{call, script::umbra as lines};
 use crate::sim::{Sim, vec3};
 use crate::umbra;
 use bevy::prelude::*;
@@ -40,6 +41,17 @@ pub(super) const SHOW: Show = Show {
     ends: umbra::ends,
     background: scenes,
     par: 200,
+    radio: &[
+        call(|now| now.at(0, 0.0), lines::BEGINS),
+        call(|now| now.at(0, 9.0), lines::FIRST_SHOT),
+        call(|now| now.at(1, 3.0), lines::CROSSFIRE),
+        call(|now| now.rival(1.0), lines::ODILE_COMES),
+        call(|now| now.rival(0.5), lines::ODILE_HURT),
+        call(|now| now.beaten, lines::ODILE_BEATEN),
+        call(|now| now.at(3, 4.0), lines::BARREL).waits(12.0),
+        call(|now| now.at(4, 2.0), lines::THE_SEAT),
+        call(|now| now.won(3.0), lines::WON).waits(15.0),
+    ],
     ..SHOWN
 };
 

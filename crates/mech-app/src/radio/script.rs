@@ -199,7 +199,6 @@ pub mod breakaway {
 }
 
 /// Among the dead ships, toward a cannon.
-#[allow(dead_code, reason = "the mission is still being built")]
 pub mod umbra {
     use super::*;
     const ODILE: Ace = Ace::Odile;

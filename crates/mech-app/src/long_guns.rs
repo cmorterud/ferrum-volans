@@ -5,6 +5,7 @@
 use crate::combat::Quads;
 use crate::sim::vec3;
 use bevy::prelude::*;
+use mech_art::aim::Burn;
 use mech_sim::{Mech, Rig, Slot, Weapon, World};
 use std::f32::consts::TAU;
 
@@ -16,6 +17,8 @@ const LINGERS: f32 = 0.55;
 pub struct Needle {
     pub from: Vec3,
     pub to: Vec3,
+    /// Where it went in the simulation. What is drawn leaves the drawn barrel for the same place.
+    pub shot: Burn,
     pub owner: usize,
     pub born: f32,
     pub sharp: bool,

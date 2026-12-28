@@ -24,11 +24,24 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, vent.in_set(Draw::Effects).before(combat::draw).after(crate::art::flames));
 }
 
-/// The two streams from `guns` toward `to`, `strong` from 0 to 1. Where they meet, from which one beam goes on.
-pub(crate) fn feed(guns: [Vec3; 2], to: Vec3, hot: Vec3, strong: f32, now: f32, view: &Transform, glow: &mut Quads) -> Vec3 {
+/// How far two streams from these guns go side by side, `way` along their barrels, until they are one.
+pub(crate) fn joins(guns: [Vec3; 2], way: Vec3, to: Vec3) -> f32 {
+    ((to - guns[0].midpoint(guns[1])).dot(way) * 0.6).clamp(1.0, MEETS)
+}
+
+/// The two streams from `guns` toward `to`, `strong` from 0 to 1. They leave the guns along `way`. Where they meet, from which
+/// one beam goes on.
+pub(crate) fn feed(
+    guns: [Vec3; 2],
+    (way, to): (Vec3, Vec3),
+    hot: Vec3,
+    strong: f32,
+    now: f32,
+    view: &Transform,
+    glow: &mut Quads,
+) -> Vec3 {
     let middle = guns[0].midpoint(guns[1]);
-    let way = (to - middle).normalize_or(Vec3::NEG_Z);
-    let far = MEETS.min(middle.distance(to) * 0.6);
+    let far = joins(guns, way, to);
     let white = Vec3::splat(6.0);
     for gun in guns {
         let off = gun - middle;

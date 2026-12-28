@@ -8,6 +8,7 @@ use crate::look::{Look, Style};
 use crate::sim::{PLAYER, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{
+    aim::Burn,
     mech::Mech as Body,
     places::gravamen::{GreatCannon, Sled},
 };
@@ -32,6 +33,13 @@ pub fn held(sim: &Sim, part: f32) -> Option<(Vec3, f32)> {
     // It stays back for as long as it burns.
     let kick = if mission.shot.burning > 0 { 1.1 * (burning / 20.0).clamp(0.0, 1.0) } else { 0.0 };
     Some((vec3(mission.shot.way).normalize_or(Vec3::NEG_Z), kick))
+}
+
+/// The beam that comes out of it, for as long as it burns.
+pub fn burns(sim: &Sim) -> Option<Burn> {
+    let shot = &sim.world.mission.as_ref()?.shot;
+    let (_, to, _) = shot.line?;
+    Some(Burn { way: vec3(shot.way).normalize_or(Vec3::NEG_Z), to: Some(vec3(to)) })
 }
 
 /// Where its beam begins.

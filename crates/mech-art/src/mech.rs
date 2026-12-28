@@ -673,6 +673,8 @@ pub struct Mech {
     rotors_turned: [f32; 2],
     /// How firmly the feet are planted, 0 to 1. It takes a moment to change, so that nothing jumps.
     planted: f32,
+    /// How far all of it was lifted for that in the last step, once every joint was where it should be.
+    lifted: f32,
     /// How the engines are swung from where the stance has them, right and left.
     swing: [Gimbal; 2],
     /// The arm with the blade.
@@ -967,6 +969,7 @@ impl Mech {
             drums_turned: 0.0,
             rotors_turned: [0.0; 2],
             planted: 1.0,
+            lifted: 0.0,
             held: Held::default(),
             swing: [Gimbal::default(); 2],
         };
@@ -1681,10 +1684,8 @@ impl Mech {
         let left = self.nodes[upper].left;
         let side = usize::from(left);
         let share = self.drive.aims.raised[side].clamp(0.0, 1.0) * (1.0 - self.away());
-        let (Some(to), Some(barrel)) = (self.drive.aims.hands[side], &self.barrels[side]) else { return };
-        if share <= 0.0 {
-            return self.steady[side].rest();
-        }
+        let burn = self.drive.aims.burns[side].filter(|_| self.away() == 0.0);
+        let Some(barrel) = &self.barrels[side] else { return };
         // How it lies now, and how it would without the kick that is still in it.
         let chest = self.nodes[upper].parent.map_or(Affine3A::IDENTITY, |up| self.nodes[up].world);
         let shoulder = self.nodes[upper].world.translation;
@@ -1695,6 +1696,23 @@ impl Mech {
             })
         };
         let now = down(&|n| self.local(n));
+        if let Some(burn) = burn {
+            // A kick may throw the arm back, but the barrel stays on its beam.
+            let way = now.transform_vector3(barrel.way).normalize_or(Vec3::NEG_Z);
+            let end = now.transform_point3(barrel.end) - Vec3::from(shoulder);
+            let mut turn = Quat::IDENTITY;
+            for _ in 0..5 {
+                turn = Quat::from_rotation_arc(way, burn.out_of(Vec3::from(shoulder) + Vec3::Y * self.lifted + turn * end));
+            }
+            self.steady[side].hold(self.turn.inverse() * turn * way);
+            let world = &mut self.nodes[upper].world;
+            world.matrix3 = bevy::math::Mat3A::from_quat(turn) * world.matrix3;
+            return;
+        }
+        let Some(to) = self.drive.aims.hands[side] else { return };
+        if share <= 0.0 {
+            return self.steady[side].rest();
+        }
         let thrown = smooth(0.0, 1.0, self.steady[side].thrown);
         let calm = if thrown > 0.0 { down(&|n| self.at_rest(n)) } else { now };
         let way = |gun: Affine3A| gun.transform_vector3(barrel.way).normalize_or(Vec3::NEG_Z);
@@ -1781,7 +1799,9 @@ impl Mech {
             for (parts, places) in legs.iter().zip(four.reach(hips)) {
                 parts.iter().zip(places).for_each(|(part, place)| self.nodes[*part].world = place);
             }
-        } else if self.planted > 0.0 {
+        } else if self.planted == 0.0 {
+            self.lifted = 0.0;
+        } else {
             // The lowest corner of either sole sits on the deck.
             let mut low = f32::MAX;
             for n in &self.nodes {
@@ -1800,8 +1820,9 @@ impl Mech {
                 }
             }
             let planted = self.planted * self.planted * (3.0 - 2.0 * self.planted);
+            self.lifted = (self.at.y - low) * planted;
             for n in &mut self.nodes {
-                n.world.translation.y -= (low - self.at.y) * planted;
+                n.world.translation.y += self.lifted;
             }
         }
         for n in &mut self.nodes {
@@ -2038,12 +2059,21 @@ impl Mech {
         });
         // Something this heavy doesn't snap round.
         self.points = if self.time < 0.1 { want } else { self.points.slerp(want, 1.0 - (-18.0 * dt).exp()) };
-        let turn = self.points;
         let up = self.carry.shouldered * self.drive.steady * self.held_up();
-        let middle = at + body * (self.nodes[great].rest + up) + turn * Vec3::Z * self.drive.kick;
+        let middle = |turn: Quat| at + body * (self.nodes[great].rest + up) + turn * Vec3::Z * self.drive.kick;
+        let away = self.away();
+        if let Some(burn) = self.drive.aims.burns[0].filter(|_| away == 0.0) {
+            // But with a beam coming out of it, it lies along that, and a kick only drives it straight back.
+            let end = self.nodes[great].world.inverse().transform_point3(self.gun(false).0);
+            for _ in 0..5 {
+                let way = burn.out_of(middle(self.points) + Vec3::Y * self.lifted + self.points * end);
+                self.points = Transform::default().looking_to(way, body * Vec3::Y).rotation;
+            }
+        }
+        let turn = self.points;
+        let middle = middle(turn);
         let gun = Affine3A::from_rotation_translation(turn, middle);
         // On the way to the hips the hands let go of it. What is built into the mech stays where it is.
-        let away = self.away();
         let built_in = self.coiled || self.chested;
         let gun = if away > 0.0 && !built_in { mix(gun, self.on_the_hips(false), away) } else { gun };
         self.nodes[great].world = gun;
@@ -2136,6 +2166,11 @@ impl Mech {
         // The heaviest thing it ever holds.
         let was = Quat::from_mat3a(&self.finisher.matrix3);
         let turn = if self.armed < 0.1 { want } else { was.slerp(want, 1.0 - (-12.0 * dt).exp()) };
+        // Its beam comes out of the middle of it.
+        let turn = self.drive.aims.burns[0].map_or(turn, |burn| {
+            let way = burn.out_of(self.finisher.translation.into());
+            Transform::default().looking_to(way, body * Vec3::Y).rotation
+        });
         // It swings up from below.
         let rises = smooth(0.0, 1.0, self.armed);
         let low = Vec3::new(0.0, -3.0, 1.5) * (1.0 - rises);
@@ -2552,7 +2587,17 @@ impl Mech {
         (muzzle, (place(body, &|shape| shape.port(side)), way))
     }
 
-    /// The same for one of the guns in its torso.
+    /// The line of the barrel in a hand: its end, and the way it points from there.
+    pub fn barrel(&self, left: bool) -> Option<(Vec3, Vec3)> {
+        let (gun, way) = match (self.great, &self.barrels[usize::from(left)]) {
+            (Some(great), _) => (great, Vec3::NEG_Z),
+            (None, Some(barrel)) => (*barrel.chain.last()?, barrel.way),
+            _ => return None,
+        };
+        Some((self.gun(left).0, self.nodes[gun].world.transform_vector3(way).normalize_or(Vec3::NEG_Z)))
+    }
+
+    /// [`Mech::gun`] for one of the guns in its torso.
     pub fn chest_gun(&self, left: bool) -> (Vec3, (Vec3, Vec3)) {
         let side = if left { -1.0 } else { 1.0 };
         let gun = self.nodes.iter().find(|n| n.left == left && n.base == "chestgun");
@@ -2786,6 +2831,7 @@ fn place(part: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aim::Burn;
 
     #[test]
     fn parts_belong_to_the_place_that_is_hit() {
@@ -2809,22 +2855,45 @@ mod tests {
     }
 
     /// Legs and engines of the real model, near enough.
+    #[test]
+    fn what_was_handed_to_it_lies_along_its_beam_however_fast_that_swings() {
+        let mut pieces = Vec::new();
+        add_to(&mut pieces, "pelvis", None, [0.0, 8.2, 0.0]);
+        add_to(&mut pieces, "torso", Some("pelvis"), [0.0, 1.0, 0.0]);
+        let mut mech = Mech::new(pieces);
+        mech.drive.finisher = Some(Vec3::NEG_Z);
+        (0..90).for_each(|_| mech.step(1.0 / 60.0));
+        for step in 1..40 {
+            let to = Vec3::new(step as f32 * 60.0, 200.0, -3_000.0);
+            let way = to.normalize();
+            mech.drive.finisher = Some(way);
+            mech.drive.aims.burns[0] = Some(Burn { way, to: Some(to) });
+            mech.step(1.0 / 60.0);
+            let held = mech.finisher().unwrap();
+            let gap = (to - Vec3::from(held.translation)).normalize();
+            let off = held.transform_vector3(Vec3::NEG_Z).angle_between(gap);
+            assert!(off < 0.002, "{step}: {off}");
+        }
+    }
+
+    fn add_to(pieces: &mut Vec<Piece>, name: &str, parent: Option<&str>, rest: [f32; 3]) {
+        pieces.push(Piece {
+            name: name.into(),
+            parent: parent.map(Into::into),
+            rest: rest.into(),
+            bulk: Vec3::ONE,
+            entity: Entity::PLACEHOLDER,
+            shape: Arc::default(),
+            scars: 0,
+            swing: None,
+            puffers: Vec::new(),
+            glows: false,
+        });
+    }
+
     fn figure() -> Mech {
         let mut pieces = Vec::new();
-        let mut add = |name: &str, parent: Option<&str>, rest: [f32; 3]| {
-            pieces.push(Piece {
-                name: name.into(),
-                parent: parent.map(Into::into),
-                rest: rest.into(),
-                bulk: Vec3::ONE,
-                entity: Entity::PLACEHOLDER,
-                shape: Arc::default(),
-                scars: 0,
-                swing: None,
-                puffers: Vec::new(),
-                glows: false,
-            });
-        };
+        let mut add = |name: &str, parent: Option<&str>, rest: [f32; 3]| add_to(&mut pieces, name, parent, rest);
         add("pelvis", None, [0.0, 8.2, 0.0]);
         for (side, s) in [("R", 1.0), ("L", -1.0)] {
             let part = |of: &str| format!("{of}_{side}");

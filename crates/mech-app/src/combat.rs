@@ -47,6 +47,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use mech_art::aim::Burn;
 use mech_art::fx::KeepsRoom;
 use mech_art::mech::Mech as Body;
 use mech_sim::{CoreKind, EventKind, JOINED, Met, PropKind, Slot, TICKS_PER_SECOND, TroopKind, Weapon, World};
@@ -164,6 +165,8 @@ struct Ray {
     /// Where it ended a tick ago, and where it ends now.
     before: Vec3,
     to: Vec3,
+    /// The way that the simulation burns, of length 1.
+    way: Vec3,
     lands: bool,
     /// A shield that ends it, or that it goes round.
     met: Option<Met>,
@@ -172,10 +175,19 @@ struct Ray {
     seen: f32,
 }
 
+impl Ray {
+    /// Where it ends in a frame that is this much of a tick behind the last one. Once it has gone out it only fades where it was.
+    fn end(&self, now: f32, behind: f32) -> Vec3 {
+        if now > self.seen { self.to } else { self.to.lerp(self.before, behind) }
+    }
+}
+
 /// Where a rail gun's slug went. It is over at once, but the air takes a while to close behind it.
 struct Slug {
     from: Vec3,
     to: Vec3,
+    /// Where it went in the simulation. What is drawn leaves the drawn barrel for the same place.
+    shot: Burn,
     owner: usize,
     born: f32,
 }
@@ -331,7 +343,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Combat>()
         .add_systems(Startup, build)
         .add_systems(FixedUpdate, (record, leave_the_barrel).chain().after(step))
-        .add_systems(Update, (react, burn_and_smoke, move_along, draw, light).chain().in_set(Draw::Effects));
+        .add_systems(Update, (react, burn_and_smoke, move_along, stay_on_the_barrel, draw, light).chain().in_set(Draw::Effects));
 }
 
 fn build(
@@ -599,8 +611,13 @@ impl Combat {
     }
 }
 
+/// The line of something that was shot all at once.
+fn shot_from(from: Vec3, to: Vec3) -> Burn {
+    Burn { way: (to - from).normalize_or(Vec3::NEG_Z), to: Some(to) }
+}
+
 /// Where every shot is at the end of each tick, so that a trail is the same at any frame rate.
-fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
+pub(crate) fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     let combat = &mut *combat;
     let world = &sim.world;
     if world.tick < combat.last_tick {
@@ -634,10 +651,12 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         }
         match event.kind {
             EventKind::Pierced { from, to, .. } => {
-                combat.slugs.push(Slug { from: vec3(from), to: vec3(to), owner: event.mech, born: now });
+                let (from, to) = (vec3(from), vec3(to));
+                combat.slugs.push(Slug { from, to, shot: shot_from(from, to), owner: event.mech, born: now });
             }
             EventKind::Needled { from, to, sharp, .. } => {
-                combat.needles.push(Needle { from: vec3(from), to: vec3(to), owner: event.mech, born: now, sharp });
+                let (from, to) = (vec3(from), vec3(to));
+                combat.needles.push(Needle { from, to, shot: shot_from(from, to), owner: event.mech, born: now, sharp });
             }
             EventKind::Arced { from, to, lands } => {
                 let seed = world.tick.wrapping_mul(31).wrapping_add(combat.bolts.len() as u32 * 7);
@@ -683,13 +702,14 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     }
     for beam in &world.beams {
         let (owner, to) = (usize::from(beam.owner), vec3(beam.to));
+        let way = (to - vec3(beam.from)).normalize_or(Vec3::NEG_Z);
         let (slot, strand) = (Slot::MOUNTS[usize::from(beam.mount)], beam.strand);
         let same = |ray: &Ray| (ray.owner, ray.slot, ray.strand) == (owner, slot, strand);
         if let Some(ray) = combat.rays.iter_mut().find(|ray| same(ray) && now - ray.seen < CLOSES / 2.0) {
             // From one wall to the next it jumps, and from a shield to what is behind that.
             let same = ray.met.map(|met| met.ends) == beam.met.map(|met| met.ends);
             ray.before = if same && ray.to.distance(to) < 40.0 { ray.to } else { to };
-            (ray.to, ray.lands, ray.met, ray.seen) = (to, beam.lands, beam.met, now);
+            (ray.to, ray.way, ray.lands, ray.met, ray.seen) = (to, way, beam.lands, beam.met, now);
         } else {
             let thin = world.mechs[owner].loadout.weapon(slot) == Weapon::Fan;
             let size = match world.mechs[owner].loadout.weapon(slot) {
@@ -708,6 +728,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
                 river,
                 before: to,
                 to,
+                way,
                 lands: beam.lands,
                 met: beam.met,
                 since: now,
@@ -760,8 +781,70 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     combat.trails.retain(|trail| trail.points.back().is_some_and(|(_, when)| now - when <= shots::trail_life(trail.weapon)));
 }
 
+impl Combat {
+    /// The beam out of each hand of this mech, right and left, for the arms to lay the barrels along: they end where they are drawn
+    /// to end. `guns` are the ends of its barrels.
+    pub(crate) fn burns(&self, world: &World, owner: usize, guns: [Vec3; 2], behind: f32) -> [Option<Burn>; 2] {
+        let now = seconds(world.tick);
+        [Slot::RightHand, Slot::LeftHand].map(|hand| {
+            let own = |ray: &&Ray| ray.owner == owner && ray.slot == hand;
+            // It goes off, and kicks, a tick before there is anything of its beam.
+            let mech = &world.mechs[owner];
+            let fires = mech.beam.filter(|_| mech.burns() && mech.loadout.two_handed()).map(|way| {
+                let to = vec3(world.points_at(owner, Slot::RightHand.mount()));
+                Burn { way: vec3(way).normalize_or(Vec3::NEG_Z), to: Some(to) }
+            });
+            if mech.has_twins() {
+                let joined = self.rays.iter().find(|ray| ray.owner == owner && ray.strand == JOINED);
+                let joined = joined.map(|ray| Burn { way: ray.way, to: Some(ray.end(now, behind)) });
+                if let Some(line) = joined.or(fires) {
+                    // Both leave their guns side by side, and wind round each other from there.
+                    return Some(Burn { way: line.out_of(guns[0].midpoint(guns[1])), to: None });
+                }
+            }
+            // The one in the middle of a fan, or halfway between two.
+            let count = self.rays.iter().filter(own).count();
+            let mut middle = self.rays.iter().filter(own).skip(count.saturating_sub(1) / 2).take(2 - count % 2);
+            if let Some(one) = middle.next() {
+                let other = middle.next().unwrap_or(one);
+                let to = one.end(now, behind).midpoint(other.end(now, behind));
+                return Some(Burn { way: (one.way + other.way).normalize_or(one.way), to: Some(to) });
+            }
+            let needles = self.needles.iter().filter(|needle| now - needle.born < needle.lasts());
+            let slugs = self.slugs.iter().filter(|slug| now - slug.born < SLUG_FLASH);
+            let lines = slugs.map(|slug| (slug.owner, slug.shot)).chain(needles.map(|needle| (needle.owner, needle.shot)));
+            let mut lines = lines.filter(|_| hand == Slot::RightHand);
+            let shot = lines.find_map(|(whose, shot)| (whose == owner).then_some(shot));
+            shot.or(fires.filter(|_| hand == Slot::RightHand))
+        })
+    }
+}
+
+/// What a gun has shot along a line leaves its barrel for as long as that flashes, wherever its mech goes meanwhile.
+pub(crate) fn stay_on_the_barrel(
+    sim: Res<Sim>,
+    shown: Res<Shown>,
+    look: Res<look::Look>,
+    guns: Guns,
+    mut combat: ResMut<Combat>,
+) {
+    let (world, now, combat) = (&sim.world, seconds(sim.world.tick), &mut *combat);
+    let line = |owner: usize, shot: Burn| {
+        let from = muzzle(world, owner, Slot::RightHand, shown.0[owner].position, &look, &guns);
+        let way = barrel(owner, Slot::RightHand, &look, &guns).unwrap_or_else(|| shot.out_of(from));
+        (from, from + way * shot.to.map_or(0.0, |to| (to - from).dot(way)).max(1.0))
+    };
+    let is_there = |owner: usize| world.mechs.get(owner).is_some_and(|mech| mech.alive());
+    for slug in combat.slugs.iter_mut().filter(|slug| now - slug.born < SLUG_FLASH && is_there(slug.owner)) {
+        (slug.from, slug.to) = line(slug.owner, slug.shot);
+    }
+    for needle in combat.needles.iter_mut().filter(|needle| now - needle.born < needle.lasts() && is_there(needle.owner)) {
+        (needle.from, needle.to) = line(needle.owner, needle.shot);
+    }
+}
+
 /// Has what was fired this tick start at the end of the drawn gun.
-fn leave_the_barrel(sim: Res<Sim>, shown: Res<Shown>, look: Res<look::Look>, guns: Guns, mut combat: ResMut<Combat>) {
+pub(crate) fn leave_the_barrel(sim: Res<Sim>, shown: Res<Shown>, look: Res<look::Look>, guns: Guns, mut combat: ResMut<Combat>) {
     /// By then it is on its way, unless it lands sooner.
     const OVER: f32 = 90.0;
     /// Nothing is lowered or raised by more than this. What is farther off left from somewhere else.
@@ -771,7 +854,6 @@ fn leave_the_barrel(sim: Res<Sim>, shown: Res<Shown>, look: Res<look::Look>, gun
     for event in world.events.iter().filter(|event| event.mech < world.mechs.len()) {
         let (from, mount, of) = match event.kind {
             EventKind::Launched { id, weapon, mount, at, .. } if from_a_barrel(weapon) => (at, usize::from(mount), Some(id)),
-            EventKind::Pierced { from, .. } | EventKind::Needled { from, .. } => (from, Slot::RightHand.mount(), None),
             EventKind::Arced { from, .. } => (from, holding(world, event.mech, Weapon::Arc), None),
             _ => continue,
         };
@@ -794,11 +876,8 @@ fn leave_the_barrel(sim: Res<Sim>, shown: Res<Shown>, look: Res<look::Look>, gun
             }
             continue;
         }
-        let ours = |owner: usize, start: Vec3| owner == event.mech && start == from;
-        combat.slugs.iter_mut().filter(|slug| ours(slug.owner, slug.from)).for_each(|slug| slug.from += aside);
-        let needles = combat.needles.iter_mut().filter(|needle| ours(needle.owner, needle.from));
-        needles.for_each(|needle| needle.from += aside);
-        combat.bolts.iter_mut().filter(|bolt| ours(bolt.owner, bolt.from)).for_each(|bolt| bolt.from += aside);
+        let bolts = combat.bolts.iter_mut().filter(|bolt| bolt.owner == event.mech && bolt.from == from);
+        bolts.for_each(|bolt| bolt.from += aside);
     }
 }
 
@@ -821,7 +900,7 @@ fn seconds(tick: u32) -> f32 {
 }
 
 /// The guns as they are drawn, which is not quite where the simulation has them.
-type Guns<'w, 's> = Query<'w, 's, (&'static Drawn, &'static Body)>;
+pub(crate) type Guns<'w, 's> = Query<'w, 's, (&'static Drawn, &'static Body)>;
 
 /// Where a weapon's shots leave it, as this frame shows it.
 fn muzzle(world: &World, index: usize, slot: Slot, shown: Vec3, look: &look::Look, guns: &Guns) -> Vec3 {
@@ -831,6 +910,34 @@ fn muzzle(world: &World, index: usize, slot: Slot, shown: Vec3, look: &look::Loo
         return drawn.map_or_else(|| shown + Vec3::Y * 9.0, |(_, body)| great_cannon::muzzle(body));
     }
     drawn.map_or_else(|| vec3(mech.muzzle(slot)) - vec3(mech.position) + shown, |(_, body)| body.gun(slot == Slot::LeftHand).0)
+}
+
+/// The way that the barrel in this hand is drawn to point, if it is drawn at all.
+fn barrel(index: usize, slot: Slot, look: &look::Look, guns: &Guns) -> Option<Vec3> {
+    let (_, body) = guns.iter().find(|(drawn, _)| drawn.mech == index && look.shown == Style::Art)?;
+    body.barrel(slot == Slot::LeftHand).map(|(_, way)| way)
+}
+
+/// The way that two guns point whose streams join, or else the way from between them to where that ends.
+fn between_barrels(owner: usize, guns: [Vec3; 2], to: Vec3, look: &look::Look, drawn: &Guns) -> Vec3 {
+    let ways = [Slot::RightHand, Slot::LeftHand].map(|hand| barrel(owner, hand, look, drawn));
+    let both = ways[0].zip(ways[1]).and_then(|(right, left)| (right + left).try_normalize());
+    both.unwrap_or_else(|| (to - guns[0].midpoint(guns[1])).normalize_or(Vec3::NEG_Z))
+}
+
+/// Where a beam begins and ends as it is drawn, out of the gun in this hand. `behind` is how much is still missing to the last tick.
+/// It runs along the barrel, which has been laid toward where it burns: see [`Combat::burns`].
+fn line_of(world: &World, ray: &Ray, hand: Slot, shown: &Shown, look: &look::Look, guns: &Guns, behind: f32) -> (Vec3, Vec3) {
+    /// Radians between the two. Only a gun that is on its way out of the hand is further off, and then the beam goes by itself.
+    const OFF: f32 = 0.6;
+    let from = muzzle(world, ray.owner, hand, shown.0[ray.owner].position, look, guns);
+    let to = ray.end(seconds(world.tick), behind);
+    // The strands of a fan lie to both sides of it.
+    match barrel(ray.owner, hand, look, guns).filter(|way| !ray.thin && ray.strand != JOINED && way.angle_between(ray.way) < OFF)
+    {
+        Some(way) => (from, from + way * (to - from).dot(way).max(1.0)),
+        None => (from, to),
+    }
 }
 
 /// A weapon that glows because it is about to fire.
@@ -1874,22 +1981,24 @@ pub(crate) fn draw(
         stemmed::burst(&contact, (now - stop.born).max(0.0), view, &mut glow);
     }
     for ray in combat.rays.iter().filter(|ray| ray.owner < sim.world.mechs.len()) {
-        if let Some((met, contact)) = stemmed_by(ray, &sim.world, &sides, 1.0 - fixed.overstep_fraction(), now) {
+        let behind = 1.0 - fixed.overstep_fraction();
+        let line = |hand: Slot| line_of(&sim.world, ray, hand, &shown, &look, &guns, behind);
+        let (from, to) = line(ray.slot);
+        if let Some((met, contact)) = stemmed_by(ray, (from, to), &sim.world, &sides, now) {
             stemmed::splash(&contact, now, view, &mut glow);
             passing.beam(contact.at - contact.way * 3.0, contact.at, view.translation, contact.hot, met * set.blast_light);
         }
-        let from = muzzle(&sim.world, ray.owner, ray.slot, shown.0[ray.owner].position, &look, &guns);
         let draws = if ray.thin { draw_strand } else { draw_ray };
         let hot = sides.of(ray.owner, ray.slot.mount()).hot;
         let from = if ray.strand == JOINED && sim.world.mechs[ray.owner].has_twins() {
-            let left = muzzle(&sim.world, ray.owner, Slot::LeftHand, shown.0[ray.owner].position, &look, &guns);
+            let left = line(Slot::LeftHand).0;
             let strong = ((now - ray.since) / OPENS + 0.2).clamp(0.0, 1.0) * (1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0));
-            twin::feed([from, left], ray.to, hot, strong, now, view, &mut glow)
+            let way = between_barrels(ray.owner, [from, left], to, &look, &guns);
+            twin::feed([from, left], (way, to), hot, strong, now, view, &mut glow)
         } else {
             from
         };
         if let Some((kind, half)) = ray.river {
-            let to = ray.to.lerp(ray.before, 1.0 - fixed.overstep_fraction());
             let left = 1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0);
             let mine = ray.owner == PLAYER;
             let flow = Flow {
@@ -1913,10 +2022,10 @@ pub(crate) fn draw(
             passing.beam(from, to, view.translation, hot, 3.0e6 * half * left * set.blast_light);
             continue;
         }
-        draws(ray, hot, from, 1.0 - fixed.overstep_fraction(), now, view, &mut glow);
+        draws(ray, hot, (from, to), now, view, &mut glow);
         let left = 1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0);
         let strength = if ray.thin { 1.2e7 } else { 6.0e7 } * ray.size;
-        passing.beam(from, ray.to, view.translation, hot, strength * left * set.blast_light);
+        passing.beam(from, to, view.translation, hot, strength * left * set.blast_light);
     }
     for whip in &combat.whips {
         draw_whip(whip, (now - whip.born).max(0.0), view, &mut glow);
@@ -2205,8 +2314,7 @@ fn draw_whip(whip: &Whip, age: f32, view: &Transform, glow: &mut Quads) {
 }
 
 /// One of the thin beams of a fan.
-fn draw_strand(ray: &Ray, hot: Vec3, from: Vec3, behind: f32, now: f32, view: &Transform, glow: &mut Quads) {
-    let to = ray.to.lerp(ray.before, behind);
+fn draw_strand(ray: &Ray, hot: Vec3, (from, to): (Vec3, Vec3), now: f32, view: &Transform, glow: &mut Quads) {
     let long = from.distance(to);
     let way = (to - from) / long.max(0.01);
     let left = ((now - ray.since) / OPENS + 0.2).clamp(0.0, 1.0) * (1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0));
@@ -2269,17 +2377,17 @@ fn shield_light(world: &World, sides: &Sides, index: usize) -> Vec3 {
     sides.of(index, hand.unwrap_or(Slot::LeftHand).mount()).hot
 }
 
-/// Where a shield is in the way of a beam, and how strong the light there is.
-fn stemmed_by(ray: &Ray, world: &World, sides: &Sides, behind: f32, now: f32) -> Option<(f32, Contact)> {
+/// Where a shield is in the way of a beam that is drawn along this line, and how strong the light there is.
+fn stemmed_by(ray: &Ray, (from, to): (Vec3, Vec3), world: &World, sides: &Sides, now: f32) -> Option<(f32, Contact)> {
     let met = ray.met?;
     let whose = usize::from(met.whose);
-    let at = if met.ends { ray.to.lerp(ray.before, behind) } else { vec3(met.at) };
-    let from = vec3(world.mechs[ray.owner].muzzle(ray.slot));
+    let way = (to - from).normalize_or(Vec3::NEG_Z);
+    let at = if met.ends { to } else { from + way * (vec3(met.at) - from).dot(way) };
     let left = ((now - ray.since) / OPENS + 0.2).clamp(0.0, 1.0) * (1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0));
     let half = ray.river.map_or(if ray.thin { 0.5 } else { 1.5 * ray.size }, |(_, half)| half);
     let contact = Contact {
         at,
-        way: (at - from).normalize_or(Vec3::NEG_Z),
+        way,
         half,
         wide: met.half.to_num(),
         hot: sides.of(ray.owner, ray.slot.mount()).hot,
@@ -2291,9 +2399,7 @@ fn stemmed_by(ray: &Ray, world: &World, sides: &Sides, behind: f32, now: f32) ->
 }
 
 /// A beam: a white middle in a color, with waves running along it and two threads wound round it.
-/// `behind` is the share of a tick that this frame is behind the simulation.
-fn draw_ray(ray: &Ray, hot: Vec3, from: Vec3, behind: f32, now: f32, view: &Transform, glow: &mut Quads) {
-    let to = ray.to.lerp(ray.before, behind);
+fn draw_ray(ray: &Ray, hot: Vec3, (from, to): (Vec3, Vec3), now: f32, view: &Transform, glow: &mut Quads) {
     let long = from.distance(to);
     let way = (to - from) / long.max(0.01);
     let opens = ((now - ray.since) / OPENS + 0.2).clamp(0.0, 1.0);
@@ -2388,6 +2494,37 @@ fn light(combat: Res<Combat>, mut lights: Query<(&FlashLight, &mut PointLight, &
         light.intensity = flash.strength * left * left;
         light.color = Color::linear_rgb(flash.color.x, flash.color.y, flash.color.z);
     }
+}
+
+/// Every beam as it is drawn at this moment: whose it is, which hand's, and where it begins and ends. Two streams that join are
+/// one from each hand, up to where they do.
+#[cfg(test)]
+pub(crate) fn drawn_beams(
+    (sim, combat, shown): (&Sim, &Combat, &Shown),
+    look: &look::Look,
+    guns: &Guns,
+    behind: f32,
+) -> Vec<(usize, Slot, Vec3, Vec3)> {
+    let (world, now) = (&sim.world, seconds(sim.world.tick));
+    let mut all = Vec::new();
+    for ray in &combat.rays {
+        let line = |hand| line_of(world, ray, hand, shown, look, guns, behind);
+        if ray.strand == JOINED && world.mechs[ray.owner].has_twins() {
+            let hands = [Slot::RightHand, Slot::LeftHand];
+            let (ends, to) = (hands.map(|hand| line(hand).0), line(ray.slot).1);
+            let way = between_barrels(ray.owner, ends, to, look, guns);
+            let far = twin::joins(ends, way, to);
+            all.extend(hands.map(|hand| (ray.owner, hand, line(hand).0, line(hand).0 + way * far)));
+        } else {
+            let (from, to) = line(ray.slot);
+            all.push((ray.owner, ray.slot, from, to));
+        }
+    }
+    let flashes = combat.slugs.iter().map(|slug| (slug.owner, slug.from, slug.to, slug.born, SLUG_FLASH));
+    let needles = combat.needles.iter().map(|needle| (needle.owner, needle.from, needle.to, needle.born, needle.lasts()));
+    let flashes = flashes.chain(needles).filter(|(.., born, lasts)| now - born < *lasts);
+    all.extend(flashes.map(|(owner, from, to, ..)| (owner, Slot::RightHand, from, to)));
+    all
 }
 
 #[cfg(test)]

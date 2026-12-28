@@ -6,6 +6,7 @@
 
 pub mod aim;
 pub mod background;
+pub mod bare;
 pub mod blade;
 pub mod cleave;
 pub mod cloak;

@@ -1,13 +1,20 @@
 //! A blade on its way through a tower or a bridge, as it is drawn (`mech_sim::rip`): how its mech stands meanwhile, where
 //! exactly the blade goes into the wall, the line that it leaves glowing there, and the fire that it throws up.
+//!
+//! The same for a mech that bursts right through (`mech_sim::burst`): it swings once, across all of the wall, just before it is
+//! there, and bricks and dust fly in with it and out on the other side.
 
 use crate::Draw;
 use crate::combat::{Combat, Particle, Quads, spark};
+use crate::dust::Dust;
 use crate::look::{Look, Style};
+use crate::ruins;
 use crate::sim::{Happened, PLAYER, Shown, Sim, step, vec3};
 use bevy::prelude::*;
+use mech_art::blade::Swing;
 use mech_art::fx::{Dice, Fx, Kind, Puff};
-use mech_sim::{EventKind, Fp, Rip, World};
+use mech_art::loose::Loose;
+use mech_sim::{Burst, EventKind, Fp, Meets, PropKind, Rip, World};
 
 /// How far behind its mech the blade goes into the wall, in metres.
 const TRAILS: f32 = 10.0;
@@ -29,6 +36,12 @@ pub struct Seams {
     dice: Option<Dice>,
 }
 
+/// Ticks from the start of a swing on the way through a wall to where the blade is in the middle of it, and on to its end. The
+/// first is that long before the mech is there: the blade is longer than its arm.
+const SWINGS: (f32, f32, f32) = (6.0, 2.5, 3.0);
+/// How far to each side of its mech the blade gets.
+const SPREADS: f32 = 24.0;
+
 struct Seam {
     by: usize,
     landmark: usize,
@@ -47,7 +60,7 @@ struct Seam {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Seams>()
         .add_systems(FixedUpdate, forget.after(step))
-        .add_systems(Update, (follow, burst).chain().in_set(Draw::Effects).before(crate::combat::draw));
+        .add_systems(Update, (follow, burst, break_through).chain().in_set(Draw::Effects).before(crate::combat::draw));
 }
 
 /// How far the blade is along its line in this frame, in metres.
@@ -67,6 +80,45 @@ pub fn stands(world: &World, index: usize) -> Option<Quat> {
     Some(Transform::default().looking_to(way, up).rotation)
 }
 
+/// Where a swing on the way through something is: 0 where it begins, 1 at its end, and half of that where the blade is right in
+/// front.
+fn swung(burst: &Burst, part: f32) -> f32 {
+    let (from, middle, to) = SWINGS;
+    let at = f32::from(burst.age) - 1.0 + part - (f32::from(burst.comes) - middle);
+    if at < 0.0 { 0.5 + at / (from - middle) / 2.0 } else { 0.5 + at / to / 2.0 }
+}
+
+/// The line of its swing, and the way along that.
+fn stroke(burst: &Burst) -> (Vec3, Vec3) {
+    let at = vec3(burst.at);
+    let way = match burst.line {
+        Some([from, to]) => (vec3(to) - vec3(from)).normalize_or(Vec3::X),
+        // To the left, and down.
+        None => (vec3(burst.out).cross(Vec3::Y) - Vec3::Y * 0.3).normalize_or(Vec3::X),
+    };
+    let on = burst.line.map_or(at, |[from, _]| {
+        let from = vec3(from);
+        from + way * (at - from).dot(way)
+    });
+    (on, way)
+}
+
+/// How the arm of a mech goes that cuts its way through something. `turn` is that of the mech.
+pub fn swings(world: &World, index: usize, turn: Quat, part: f32) -> Option<Swing> {
+    let burst = world.bursts(index)?;
+    let done = swung(burst, part);
+    if !(-0.9..1.6).contains(&done) {
+        return None;
+    }
+    let (_, way) = stroke(burst);
+    let back = turn.inverse();
+    let ahead = Vec3::NEG_Z;
+    let across = back * -way;
+    let across = (across - ahead * across.dot(ahead)).normalize_or(Vec3::X);
+    let eased = done.clamp(-0.12, 1.0);
+    Some(Swing::Sever { ahead, across, done: eased, body: eased.clamp(0.0, 1.0), firm: 1.0 })
+}
+
 /// Whether that is the way it cuts: down through what it flies over, or beside it.
 pub fn goes_down(rip: &Rip) -> bool {
     rip.into.y < 0
@@ -75,6 +127,15 @@ pub fn goes_down(rip: &Rip) -> bool {
 /// The way that a blade points which starts here, so that it goes into the wall exactly where the line is, and how surely it
 /// is held to that.
 pub fn guides(world: &World, index: usize, root: Vec3, own: Vec3, part: f32) -> Option<(Vec3, f32)> {
+    if let Some(burst) = world.bursts(index) {
+        let done = swung(burst, part);
+        let (on, way) = stroke(burst);
+        let held = (1.0 - ((done - 0.5).abs() - 0.5) / 0.3).clamp(0.0, 1.0);
+        let to = (on + way * (done.clamp(0.0, 1.0) * 2.0 - 1.0) * SPREADS - root).normalize_or(own);
+        // Once the mech is past that place the arm goes on by itself.
+        let held = if to.dot(vec3(burst.out)) > -0.1 { 0.0 } else { held };
+        return Some((own.lerp(to, held).normalize_or(to), held));
+    }
     let rip = world.rips(index)?;
     let left = f32::from(rip.starts()) - (f32::from(rip.age()) - 1.0 + part);
     let held = (1.0 - (left - 1.0) / REACHES).clamp(0.0, 1.0);
@@ -86,6 +147,9 @@ pub fn guides(world: &World, index: usize, root: Vec3, own: Vec3, part: f32) -> 
 
 /// How the view rumbles while the player does it.
 pub fn rumbles(world: &World) -> f32 {
+    if world.is_in_a_wall(PLAYER) {
+        return 0.42;
+    }
     world.rips(PLAYER).filter(|rip| along(rip, 0.0) > 0.0).map_or(0.0, |_| 0.34)
 }
 
@@ -134,10 +198,30 @@ fn follow(
         seam.reached = along(rip, part).clamp(0.0, long);
         seam.speed = shown.0[index].velocity.length();
     }
+    for burst in &world.ruins.bursts {
+        let (Meets::Building { landmark, .. }, Some([from, to])) = (burst.goal, burst.line.map(|line| line.map(vec3))) else {
+            continue;
+        };
+        let (long, done) = (from.distance(to), swung(burst, part));
+        if done <= 0.0 || seams.each.iter().any(|seam| seam.landmark == landmark && seam.over.is_some()) {
+            continue;
+        }
+        let known = seams.each.iter().position(|seam| seam.landmark == landmark);
+        let number = known.unwrap_or_else(|| {
+            let (by, way, out) = (usize::from(burst.by), (to - from) / long, vec3(burst.out));
+            seams.each.push(Seam { by, landmark, from, way, long, out, reached: 0.0, speed: 0.0, over: None });
+            seams.each.len() - 1
+        });
+        let seam = &mut seams.each[number];
+        // Light runs along all of the wall in that time, however wide it is.
+        seam.reached = done.min(1.0) * long;
+        seam.speed = long * 60.0 / (SWINGS.0 + SWINGS.2 - SWINGS.1);
+        seam.over = (done >= 1.0).then_some(0.0);
+    }
     for seam in &mut seams.each {
         match &mut seam.over {
             Some(over) => *over += seconds,
-            None if world.rips(seam.by).is_none() => seam.over = Some(0.0),
+            None if world.rips(seam.by).is_none() && world.bursts(seam.by).is_none() => seam.over = Some(0.0),
             None => {}
         }
     }
@@ -215,6 +299,70 @@ fn burst(mut happened: MessageReader<Happened>, sim: Res<Sim>, mut combat: ResMu
             combat.add(Particle { drag: 1.2, fall: 44.0, ..spark(at, away, life, 0.42, color) });
         }
         combat.flash(to + out * 6.0, Vec3::new(1.0, 0.6, 0.3), 3.0e8, 0.25);
+    }
+}
+
+/// What flies as a mech goes in through a wall, and as it comes out on the other side.
+#[allow(clippy::too_many_arguments)]
+fn break_through(
+    mut happened: MessageReader<Happened>,
+    sim: Res<Sim>,
+    look: Res<Look>,
+    mut dust: Local<Option<Dust>>,
+    mut fx: ResMut<Fx>,
+    mut loose: ResMut<Loose>,
+    mut combat: ResMut<Combat>,
+) {
+    let dust = dust.get_or_insert_with(|| Dust { tint: ruins::DUST, dice: Dice(41) });
+    for Happened(event) in happened.read() {
+        let (at, way, out) = match event.kind {
+            EventKind::BurstIn { at, way } => (vec3(at), vec3(way), false),
+            EventKind::BurstOut { at, way } => (vec3(at), vec3(way), true),
+            _ => continue,
+        };
+        info!("a mech bursts {} a building at {at:.0}, at tick {}", if out { "out of" } else { "into" }, sim.world.tick);
+        let right = way.cross(Vec3::Y).normalize_or(Vec3::X);
+        // In it goes with a ring of sparks and chips, and out with most of the wall.
+        let (count, fast, wide) = if out { (90, 150.0, 0.55) } else { (60, 60.0, 1.0) };
+        for step in 0..count {
+            let angle = step as f32 * 2.4;
+            let round = right * angle.cos() + Vec3::Y * angle.sin();
+            let from = at + round * (4.0 + 6.0 * combat.dice().abs());
+            let away = (way * if out { 1.0 } else { -0.35 } + round * wide * (0.4 + 0.6 * combat.dice().abs())) * fast;
+            let color = if step % 3 == 0 { Vec3::new(8.0, 6.2, 4.0) } else { Vec3::new(6.2, 2.3, 0.6) };
+            let (life, share) = (0.6 + 0.4 * combat.dice(), 0.7 + 0.5 * combat.dice());
+            combat.add(Particle { drag: 1.5, fall: 40.0, ..spark(from, away * share, life, 0.4, color) });
+        }
+        combat.flash(at + way * if out { 6.0 } else { -6.0 }, Vec3::new(1.0, 0.62, 0.32), 2.4e8, 0.16);
+        if look.shown != Style::Art {
+            continue;
+        }
+        let half = Vec3::new(8.0, 9.0, 8.0);
+        combat.crumble(at + way * if out { 4.0 } else { 0.0 }, half, way * if out { 130.0 } else { -28.0 }, PropKind::Barrier);
+        for (share, many) in if out { [(0.0, 16), (14.0, 10)] } else { [(0.0, 8), (4.0, 0)] } {
+            if many > 0 {
+                dust.debris(&fx, &mut loose, at + way * share, many, if out { 95.0 } else { 44.0 }, 2.6);
+            }
+        }
+        for step in 0..if out { 26 } else { 14 } {
+            let round = right * dust.dice.spread(1.0) + Vec3::Y * dust.dice.spread(1.0);
+            let shade = dust.dice.range(0.75, 1.1);
+            let speed = if out { way * dust.dice.range(20.0, 130.0) } else { way * -dust.dice.range(4.0, 34.0) };
+            let born = fx.now;
+            fx.puff(Puff {
+                kind: Kind::Smoke,
+                born,
+                life: dust.dice.range(1.1, 2.4),
+                at: at + round * 8.0,
+                velocity: speed + round * dust.dice.range(6.0, 26.0),
+                drag: 2.2,
+                size: Vec2::new(6.0, dust.dice.range(18.0, 30.0)),
+                color: ruins::DUST * shade,
+                hide: 0.6,
+                seed: step as f32 * 0.37 % 1.0,
+                weight: -0.1,
+            });
+        }
     }
 }
 

@@ -18,7 +18,10 @@ use mech_art::{
         outskirts::{STEPS, SWALLOWED, Walk},
     },
 };
-use mech_sim::{EventKind, FixtureKind, Frame, Gait, Giant, HEAVE_WARNS, MissionKind, Place, PropKind, TICKS_PER_SECOND, World};
+use mech_sim::{
+    EventKind, FixtureKind, Frame, Gait, Giant, HEAVE_WARNS, MawPhase, MissionKind, Objective, Place, PropKind, TICKS_PER_SECOND,
+    World,
+};
 use std::f32::consts::{PI, TAU};
 
 /// How large the wheels are that haul its spars, in metres from the middle.
@@ -37,8 +40,12 @@ const LAMPS: [Vec3; 8] = [
     Vec3::new(-112.0, 5.0, -240.0),
     Vec3::new(112.0, 5.0, -240.0),
 ];
+/// Seconds that the way out is shown for.
+const FUSE_SHOT: f32 = 1.9;
+/// The middle of its main gun, on the hull.
+const GUN: Vec3 = Vec3::new(0.0, -66.0, 362.0);
 /// What the ground throws up here.
-const DUST: Vec3 = Vec3::new(0.36, 0.265, 0.2);
+pub(crate) const DUST: Vec3 = Vec3::new(0.36, 0.265, 0.2);
 /// How strong its fire shows while it is only seen coming.
 const SEEN_COMING: f32 = 0.24;
 
@@ -54,7 +61,7 @@ const BURSTS: (f32, f32) = (0.85, 0.16);
 
 /// Where all of it was in one tick.
 #[derive(Clone)]
-struct Pose {
+pub(crate) struct Pose {
     hull: Transform,
     spars: Vec<[Transform; 2]>,
     /// How far round the plates about its furnace are, in turns.
@@ -74,6 +81,8 @@ pub struct Stride {
     steps: Vec<Vec3>,
     /// How strong its fire is, the low one and the high one. It takes a moment to catch.
     jets: [f32; 2],
+    /// Seconds since the hatch and the gate were blown open, or long ago.
+    opened: [Option<f32>; 2],
 }
 
 #[derive(Resource)]
@@ -200,7 +209,7 @@ fn record(sim: Res<Sim>, mut stride: ResMut<Stride>) {
     }
 }
 
-fn tell(
+pub(crate) fn tell(
     time: Res<Time>,
     sim: Res<Sim>,
     fixed: Res<Time<Fixed>>,
@@ -258,9 +267,15 @@ fn tell(
     walk.hull = stride.shown.as_ref().filter(|_| !gone).map(|pose| pose.hull);
     walk.spars = stride.shown.as_ref().map(|pose| pose.spars.clone()).unwrap_or_default();
     walk.spin = stride.shown.as_ref().map_or(0.0, |pose| pose.spin * TAU);
+    walk.sunk = giant.map_or(0.0, |giant| giant.sunk.to_num());
     walk.wheels = stride.walked * 3.0 / WHEEL;
     walk.hatch = giant.is_none_or(|giant| !giant.hatch);
     walk.gate = giant.is_none_or(|giant| !giant.gate);
+    for ((opened, shut), thrown) in stride.opened.iter_mut().zip([walk.hatch, walk.gate]).zip(&mut walk.thrown) {
+        // What was open from the start of the fight is long gone.
+        *opened = if shut { Some(0.0) } else { opened.map(|seconds| seconds + time.delta_secs()) };
+        *thrown = opened.map_or(1.0e3, |seconds| 18.0 * seconds + 46.0 * seconds * seconds);
+    }
     walk.jets = stride.jets;
     walk.steps.clone_from(&stride.steps);
 }
@@ -275,6 +290,11 @@ pub fn says(world: &World) -> (String, bool) {
     }
     let left = giant.left_to_go().to_num::<f32>();
     (format!("{:.0} m from the city", (left / 10.0).ceil() * 10.0), left < 300.0)
+}
+
+/// Whether the way into it is what there is to do.
+fn is_open(world: &World) -> bool {
+    world.mission.as_ref().and_then(|mission| mission.goal()).is_some_and(|goal| goal.objective == Objective::Enter)
 }
 
 /// What the camera shows of it by itself.
@@ -294,7 +314,102 @@ pub fn shot(world: &World) -> Option<Shot> {
             view: Box::new(view),
         });
     }
+    let hands_off = |name, lasts, view: cinema::View| Some(Shot { name, lasts, blends: [0.0; 2], plays: Plays::HandsOff, view });
+    let just = |tick: u32| world.tick.checked_sub(tick).is_some_and(|ticks| ticks < 20);
+    // Its locks are gone, and the hatch falls in. Then its furnace is, and the gate is the only way out.
+    if is_open(world) && world.tick - mission.since < 20 {
+        return hands_off("the way in", 2.1, Box::new(hatch_falls));
+    }
+    let fuse = (world.tuning.giant_fuse.to_num::<f32>() * TICKS_PER_SECOND as f32) as u16;
+    if giant.fuse.is_some_and(|left| fuse.saturating_sub(left) < 20) {
+        return hands_off("the way out", FUSE_SHOT, Box::new(gate_flies));
+    }
+    // It goes down on its keel.
+    if giant.gait != Gait::Walks {
+        let down = giant.spars.iter().any(|spar| spar.broke.is_some_and(|broke| just(broke + 60)));
+        let bow = vec3(giant.frame.at);
+        return if down { hands_off("the hull comes down", 6.6, Box::new(move |_, since| hull_down(bow, since))) } else { None };
+    }
+    // One of its legs goes over: the first is seen from under it, the next from where its head lands.
+    let gone = giant.spars.iter().filter(|spar| spar.broke.is_some()).count();
+    let since = |ticks: u32| giant.spars.iter().position(|spar| spar.broke.is_some_and(|broke| just(broke + ticks)));
+    let foot = |spar: usize| vec3(giant.spars[spar].foot).with_y(0.0);
+    if let Some(index) = since(0).filter(|_| gone == 1) {
+        let foot = foot(index);
+        return hands_off("the first leg", 4.9, Box::new(move |scenery, since| leg_over(scenery, index, foot, since)));
+    }
+    if let Some(index) = since(150).filter(|_| gone == 2) {
+        let foot = foot(index);
+        return hands_off("the second leg", 5.6, Box::new(move |scenery, since| leg_lands(scenery, index, foot, since)));
+    }
+    // And then it turns on whoever did that.
+    if matches!(giant.maw.phase, MawPhase::Opens(_)) {
+        return hands_off("it turns on you", 2.3, Box::new(turns_on_you));
+    }
     None
+}
+
+/// How high up a leg is, at so many meters along it.
+fn up_the_leg(scenery: &Scenery, index: usize, far: f32) -> Option<Vec3> {
+    Some(scenery.walk.spars.get(index)?[0].transform_point(Vec3::Y * far))
+}
+
+/// Up from the street: the joint gives way, all that stands on it leans over, and comes down over the camera.
+fn leg_over(scenery: &Scenery, index: usize, foot: Vec3, since: f32) -> cinema::Frame {
+    let side = if index < 3 { -1.0 } else { 1.0 };
+    let eye = foot + Vec3::new(side * (205.0 + 6.0 * since), 6.0, 128.0);
+    let up = smooth((since - 0.9) / 1.7);
+    let joint = foot + Vec3::Y * 42.0;
+    let at = joint.lerp(up_the_leg(scenery, index, 60.0 + 330.0 * up).unwrap_or(joint), up);
+    cinema::Frame { eye, at, lens: 66.0, shakes: 0.75 * (-since * 1.3).exp() + 0.12 }
+}
+
+/// Where its head comes down, eight hundred meters out: it falls right at the camera.
+fn leg_lands(scenery: &Scenery, index: usize, foot: Vec3, since: f32) -> cinema::Frame {
+    let side = if index < 3 { -1.0 } else { 1.0 };
+    let eye = foot + Vec3::new(side * 735.0, 6.0, 58.0);
+    let head = up_the_leg(scenery, index, 700.0).unwrap_or(foot);
+    // It is on the ground after so many seconds.
+    let hit = since - 4.7;
+    let shakes = if hit < 0.0 { 0.1 } else { (-hit * 1.6).exp() };
+    cinema::Frame { eye, at: head.lerp(foot + Vec3::Y * 40.0, 0.2), lens: 64.0, shakes }
+}
+
+/// Into its barrel, from where it points: it swings round to the player, and its jaws come apart.
+fn turns_on_you(scenery: &Scenery, since: f32) -> cinema::Frame {
+    let me = scenery.shown.player().position;
+    let gun = scenery.walk.hull.map_or(me + Vec3::Y * 200.0, |hull| hull.transform_point(GUN));
+    let way = (me - gun).normalize_or(Vec3::Z);
+    // Not straight down it, or it would have no length.
+    let aside = way.cross(Vec3::Y).normalize_or(Vec3::X) * 0.24;
+    let eye = gun + (way + aside).normalize() * (235.0 - 75.0 * smooth(since / 2.1));
+    cinema::Frame { eye, at: gun, lens: 40.0, shakes: 0.16 + 0.2 * since }
+}
+
+/// Down on the hatch, which falls into the fire under it.
+fn hatch_falls(scenery: &Scenery, since: f32) -> cinema::Frame {
+    let hull = scenery.walk.hull.unwrap_or_default();
+    let eye = hull.transform_point(Vec3::new(44.0, 196.0 - 9.0 * since, -24.0));
+    let at = hull.transform_point(Vec3::new(0.0, 128.0 - 24.0 * smooth(since / 1.5), -88.0));
+    cinema::Frame { eye, at, lens: 62.0, shakes: 0.6 * (-since * 1.4).exp() + 0.1 }
+}
+
+/// Past the furnace to the gate, which is blown out into the daylight.
+fn gate_flies(scenery: &Scenery, since: f32) -> cinema::Frame {
+    let hull = scenery.walk.hull.unwrap_or_default();
+    let eye = hull.transform_point(Vec3::new(66.0, -84.0, 62.0 + 26.0 * since));
+    let at = hull.transform_point(Vec3::new(0.0, -86.0, 236.0));
+    cinema::Frame { eye, at, lens: 58.0, shakes: 0.8 * (-since * 0.9).exp() + 0.2 }
+}
+
+/// From the street ahead of it: it groans, sinks, and the dust of it comes down the street.
+fn hull_down(bow: Vec3, since: f32) -> cinema::Frame {
+    let eye = Vec3::new(-74.0, 8.0, bow.z + 545.0 + 5.0 * since);
+    let sinks = smooth((since - 1.4) / 2.6);
+    let at = Vec3::new(0.0, bow.y - 40.0 - (bow.y - 90.0) * sinks, bow.z + 200.0);
+    let hit = since - 3.8;
+    let shakes = if hit < 0.0 { 0.12 + 0.05 * since } else { (-hit * 1.1).exp() };
+    cinema::Frame { eye, at, lens: 62.0, shakes }
 }
 
 /// From between the houses: up at the hull first, then down along the spar with its foot, and what that throws up goes over
@@ -328,6 +443,9 @@ pub fn shakes(world: &World, kind: &EventKind, from: Vec3) -> f32 {
             0.4 + 0.5 * near(at, 700.0)
         }
         EventKind::SparFell { from: foot, to } => 0.5 + 0.5 * near(vec3(foot).midpoint(vec3(to)), 900.0).sqrt(),
+        EventKind::MawOpens => 0.4,
+        EventKind::MawFires => 0.9,
+        EventKind::MawCarves { at, .. } => 0.2 + 0.5 * near(vec3(at), 320.0),
         EventKind::Groans => 0.45,
         EventKind::GiantDown { .. } | EventKind::GiantBlew { .. } | EventKind::Engulfed => 1.0,
         EventKind::Heaves | EventKind::ShakenOff => 0.8,
@@ -395,6 +513,33 @@ fn stir(
                     smokes.dust.come_down(&mut fx, vec3(solid.min), vec3(solid.max));
                 }
             }
+            // The hatch falls in, and what burns under it comes up the shaft.
+            EventKind::GoalReached { .. } if is_open(&sim.world) => {
+                let Some(giant) = &sim.world.giant else { continue };
+                let hull = placed(&giant.frame);
+                let now = fx.now;
+                for step in 0..26 {
+                    let dice = &mut smokes.dust.dice;
+                    let at =
+                        hull.transform_point(Vec3::new(dice.spread(17.0), dice.range(30.0, 110.0), -90.0 + dice.spread(17.0)));
+                    fx.puff(Puff {
+                        kind: Kind::Fire,
+                        born: now + 0.35 + step as f32 * 0.05,
+                        life: dice.range(0.6, 1.2),
+                        at,
+                        velocity: Vec3::Y * dice.range(50.0, 120.0) + dice.ball() * 9.0,
+                        drag: 0.8,
+                        size: Vec2::new(8.0, dice.range(20.0, 34.0)),
+                        color: Vec3::splat(1.25),
+                        hide: 0.85,
+                        seed: dice.unit(),
+                        weight: 0.0,
+                    });
+                }
+                for lock in [Vec3::new(-24.0, 137.0, -66.0), Vec3::new(24.0, 137.0, -66.0), Vec3::new(0.0, 137.0, -114.0)] {
+                    fx.explosion(hull.transform_point(lock), 13.0, &mut smokes.dust.dice);
+                }
+            }
             EventKind::GiantBlew { at } => {
                 let now = fx.now;
                 smokes.last_bursts(vec3(at), now);
@@ -404,6 +549,14 @@ fn stir(
                 for side in [-1.0, 1.0] {
                     let from = at + Vec3::new(side * 70.0, 0.0, -210.0);
                     smokes.dust.crash(&mut fx, &mut loose, from, from + Vec3::Z * 420.0, 92.0);
+                }
+                // A wall of dust goes out ahead of it, down every street.
+                for step in 0..46 {
+                    let dice = &mut smokes.dust.dice;
+                    let across = (step as f32 / 45.0 - 0.5) * 2.0;
+                    let from = at + Vec3::new(across * 120.0, 6.0, 225.0 + dice.range(0.0, 60.0));
+                    let fast = Vec3::new(across * 90.0, dice.range(2.0, 12.0), dice.range(110.0, 190.0));
+                    smokes.dust.puff(&mut fx, from, fast, Vec2::new(22.0, 74.0), 4.6, 0.36);
                 }
                 for end in [-1.0, 1.0] {
                     let from = at + Vec3::new(-60.0, 0.0, end * 215.0);

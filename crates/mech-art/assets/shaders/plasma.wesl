@@ -30,7 +30,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let one = textureSample(threads, threads_sampler, vec2(at.x * plasma.grain.x, at.y * plasma.grain.y - run)).b;
     let two = textureSample(threads, threads_sampler, vec2(at.x * plasma.grain.x * 0.6 + 0.3, at.y * plasma.grain.y * 0.45 - run * 0.6)).b;
     // It frays more and more toward its end.
-    let whole = pow(1.0 - at.y, 1.3) * smoothstep(0.0, 0.05, at.y);
+    // The graphics card may put y a hair past 1, and a root of less than nothing is no color at all.
+    let whole = pow(max(1.0 - at.y, 0.0), 1.3) * smoothstep(0.0, 0.05, at.y);
     let body = clamp(whole * 1.35 + (one * 0.6 + two * 0.7 - 0.62) * (0.45 + at.y), 0.0, 1.4) * whole;
     let edge = pow(facing, plasma.grain.w);
     let strong = body * edge * force;

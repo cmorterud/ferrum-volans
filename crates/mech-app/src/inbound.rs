@@ -7,7 +7,7 @@ use crate::menu;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::fx::{Burns, Fx};
-use mech_sim::{Arrival, TICKS_PER_SECOND};
+use mech_sim::{Ace, Arrival, TICKS_PER_SECOND};
 
 /// Ticks of its way that the smoke behind somebody goes back, and from one of its points to the next.
 const TAIL: u32 = 66;
@@ -35,7 +35,7 @@ fn come_in(
 ) {
     let world = &sim.world;
     let now = world.tick as f32 + fixed.overstep_fraction() - 1.0;
-    over.extend(flying.iter().filter(|was| !world.arrives(was.unit)).cloned().map(|was| (was, world.tick)));
+    over.extend(flying.iter().filter(|was| !was.upright && !world.arrives(was.unit)).cloned().map(|was| (was, world.tick)));
     over.retain(|(way, ended)| *ended <= world.tick && way.began < world.tick && seconds(now - *ended as f32) < HANGS);
     let spare = over.len().saturating_sub(MOST);
     over.drain(..spare);
@@ -50,6 +50,15 @@ fn come_in(
         let seconds_in = seconds(now - way.began as f32);
         let left = 1.0 - (seconds_in / seconds(way.takes as f32)).clamp(0.0, 1.0);
         let (large, middle) = if way.unit < mechs { (1.7, 9.0) } else { (1.0, 6.0) };
+        // Some don't brake on their way down, and some hardly fall. Neither comes on a flame.
+        if way.upright {
+            let at = unit.position + Vec3::Y * 9.0;
+            let far = (shown.0[PLAYER].position.distance(at) / 420.0).clamp(0.6, 2.6);
+            let storm = world.rival(way.unit).is_some_and(|rival| rival.ace == Ace::Merrin);
+            let color = if storm { Vec3::new(0.5, 0.8, 1.5) } else { Vec3::new(1.3, 0.75, 0.4) };
+            fx.glow(at, 20.0 * far, color * (0.1 + left) * 0.6);
+            continue;
+        }
         let back = -unit.velocity.normalize_or(Vec3::NEG_Y);
         let at = unit.position + Vec3::Y * middle + back * 3.0 * large;
         let flicker = 0.92 + 0.08 * (time.elapsed_secs() * 43.0 + way.unit as f32 * 2.1).sin();

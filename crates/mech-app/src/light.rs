@@ -88,12 +88,6 @@ impl Piece {
     }
 }
 
-/// Who is parked, for a mission that has light mechs standing about: one entry for each, in the order of
-/// [`mech_sim::Battle::troops`]. Such a one crouches with its weapon down and its eyes dark. Once its entry is false it
-/// gets up and its eyes come on. This is only how they look: the mission's own rules keep them still.
-#[derive(Resource, Default)]
-pub struct Asleep(pub Vec<bool>);
-
 /// What all of a kind have in common.
 struct Build {
     kind: TroopKind,
@@ -422,7 +416,6 @@ impl Gait {
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Gaits>()
-        .init_resource::<Asleep>()
         .add_systems(Startup, build)
         .add_systems(Update, (muster, pose).chain().in_set(Draw::Mech))
         .add_systems(
@@ -517,7 +510,6 @@ fn muster(
     mut commands: Commands,
     (sim, look): (Res<Sim>, Res<Look>),
     (kits, detailed): (Res<Kits>, Option<Res<Detailed>>),
-    asleep: Res<Asleep>,
     mut gaits: ResMut<Gaits>,
     old: Query<Entity, With<Piece>>,
     mut there: Local<Option<(crate::sim::Fight, Muster)>>,
@@ -538,8 +530,7 @@ fn muster(
     let kit = detailed.as_ref().map_or(&kits.blocks, |detailed| &detailed.kit);
     for (of, troop) in sim.light().iter().enumerate() {
         // Not all in step.
-        let parked = asleep.0.get(of).copied().unwrap_or_default();
-        gaits.all.push(Gait { stride: of as f32 * 2.4, asleep: f32::from(u8::from(parked)), ..default() });
+        gaits.all.push(Gait { stride: of as f32 * 2.4, asleep: f32::from(u8::from(troop.sleeps())), ..default() });
         let side = usize::from(troop.side).min(1);
         for Drawn { slot, lit, mesh, shadow } in &kit.drawn[side][index(troop.kind)] {
             let piece = || (Piece { of, slot: *slot, lit: *lit }, Visibility::Hidden);
@@ -588,7 +579,6 @@ struct Ground<'w> {
     sim: Res<'w, Sim>,
     loose: Res<'w, Loose>,
     severed: Res<'w, Severed>,
-    asleep: Res<'w, Asleep>,
 }
 
 fn pose(
@@ -729,7 +719,7 @@ fn pose(
             winding: troop.gun.windup > 0,
             nod: nod(sim, troop),
             in_space: sim.world.is_flier(troop),
-            parked: ground.asleep.0.get(of).copied().unwrap_or_default(),
+            parked: troop.sleeps(),
             longer: build.bones.longer(),
         };
         gait.step(&doing, seconds);

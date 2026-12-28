@@ -5,12 +5,14 @@ use crate::arrival::Names;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::editor::Editor;
+use crate::entrance;
 use crate::finish::Finish;
 use crate::hands::Hands;
 use crate::menu::Menu;
 use crate::mission;
 use crate::outrush;
 use crate::panel;
+use crate::plunge;
 use crate::resolution::Backdrop;
 use crate::sim::Sim;
 use bevy::prelude::*;
@@ -53,20 +55,21 @@ fn put_away(
     sim: Option<Res<Sim>>,
     finish: Option<Res<Finish>>,
     mut others: Query<
-        (Entity, &mut Node, Option<&PutAway>, Has<Names>, Has<mission::Readouts>),
+        (Entity, &mut Node, Option<&PutAway>, Has<Names>, Has<mission::Readouts>, Has<plunge::Words>),
         (Without<ChildOf>, Without<Cover>, Without<Backdrop>),
     >,
 ) {
     let cut = finish.is_some_and(|finish| finish.is_shown());
     let away = editor.is_open() || menu.is_open() || controls.away || bare.0 || cut;
     // Only who it is, while an ace arrives.
-    let watching = sim.as_ref().is_some_and(|sim| sim.watching().is_some());
+    let watching = sim.as_ref().is_some_and(|sim| sim.names_the_ace() || entrance::is_on(sim));
     // And only how it ended, once there is no mech left to look at.
-    let outside =
-        sim.as_ref().is_some_and(|sim| mission::is_outside(sim) || outrush::is_closing(sim) || sim.stage.has_the_screen());
+    let outside = sim
+        .as_ref()
+        .is_some_and(|sim| mission::is_outside(sim) || outrush::is_closing(sim) || sim.stage.has_the_screen() && !watching);
     let told = sim.is_some_and(|sim| mission::told(&sim));
-    for (entity, mut node, put, names, verdict) in &mut others {
-        let away = away || (watching && !names) || (outside && !(verdict && told));
+    for (entity, mut node, put, names, verdict, tells) in &mut others {
+        let away = away || (watching && !names) || (outside && !(verdict && told) && !(watching && names) && !tells);
         match put {
             None if away => {
                 commands.entity(entity).insert(PutAway(node.display));

@@ -3,6 +3,7 @@
 //!
 //! The city is the one in `drum.rs`. The game says what stands and what flies, in [`Outrush`].
 
+use super::evening::{self, Window};
 use super::{Arena, Backdrop, Block, Scenery, drum};
 use crate::models::Workshop;
 use bevy::{
@@ -29,8 +30,6 @@ const CABLE: Vec3 = Vec3::new(40.0, 212.0, -790.0);
 const DRUM_HIGH: f32 = 27.0;
 /// How thick they are next to the model.
 const THICK: f32 = 1.7;
-/// Seconds in which a cable that was cut whips back to the crowbar.
-const WHIPS: f32 = 1.3;
 /// The crowbar comes from so far outside, in so many seconds before it stands.
 const COMES_FROM: f32 = 900.0;
 const COMES_IN: f32 = 0.45;
@@ -49,12 +48,22 @@ pub struct Outrush {
     /// How strong it blows, where 1 is the usual, and how far the air has come since it began.
     pub strength: f32,
     pub blown: f32,
-    /// Seconds since each cable was cut and each ram broken, for those that are.
-    pub cut: Vec<Option<f32>>,
+    pub cables: Vec<Cable>,
+    /// Whether each ram still holds.
     pub rams: Vec<bool>,
-    /// Whether each building still has its top.
-    pub tops: Vec<bool>,
+    /// Whether each building still has its top, and how far that leans over toward the hole, in radians.
+    pub tops: Vec<Option<f32>>,
     pub flying: Vec<Flying>,
+}
+
+/// How one of the cables is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Cable {
+    #[default]
+    Holds,
+    /// It was cut, and its loose end is here.
+    Whips(Vec3),
+    Gone,
 }
 
 /// Something on its way out.
@@ -147,8 +156,8 @@ pub enum Moves {
         from: Vec3,
         to: Vec3,
     },
-    /// The top of a building while it stands.
-    Top(usize),
+    /// The top of a building while it stands, and where its foot is.
+    Top(usize, Vec3),
     /// What is left standing where a top was torn off.
     Stump(usize),
     /// One of those there is room for of a kind.
@@ -163,22 +172,17 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     let city: Vec<Block> = arena.blocks.iter().copied().filter(is_built).collect();
     let backdrop = drum::city(scenery, commands, parent, &city, None, Some(WALL));
     let still = Transform::IDENTITY;
+    evening::raise(scenery, commands, |scenery, commands, name, goes| {
+        put(scenery, commands, parent, name, still, Some(goes), true, None);
+    });
     let mut put = |commands: &mut Commands, name: &str, at: Transform, moves: Option<Moves>, shadow: bool| {
-        let Some(pieces) = find(&mut scenery.workshop, name) else {
-            warn!("no model for {name}. art/blender/bulkhead.py makes them.");
-            return;
+        // Tops of buildings have windows, wherever they are.
+        let window = match moves {
+            Some(Moves::Top(_, foot)) => Some(foot),
+            Some(Moves::Flying(What::Top(index), _)) => arena.tops.get(index).map(|top| (top.min + top.max) / 2.0),
+            _ => None,
         };
-        let shows = if moves.is_some() { Visibility::Hidden } else { Visibility::Inherited };
-        let whole = commands.spawn((at, shows, ChildOf(parent))).id();
-        if let Some(moves) = moves {
-            commands.entity(whole).insert(moves);
-        }
-        for (mesh, paint, glows) in pieces {
-            let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), ChildOf(whole)));
-            if !shadow || glows {
-                piece.insert(NotShadowCaster);
-            }
-        }
+        put(scenery, commands, parent, name, at, moves, shadow, window);
     };
     put(commands, "breach_wall", still, None, false);
     put(commands, "breach_streets", still, None, false);
@@ -211,7 +215,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     for (index, top) in arena.tops.iter().enumerate() {
         let name = drum::building_name(top.size());
         let at = Transform::from_translation(((top.min + top.max) / 2.0).with_y(top.min.y));
-        put(commands, &name, at, Some(Moves::Top(index)), true);
+        put(commands, &name, at, Some(Moves::Top(index, at.translation)), true);
         // The same again for when it flies. Its middle is what it turns about.
         put(commands, &name, still, Some(Moves::Flying(What::Top(index), 0)), true);
         let torn = format!("torn_{}x{}", top.size().x, top.size().z);
@@ -234,8 +238,41 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         NotShadowReceiver,
         ChildOf(parent),
     ));
-    commands.insert_resource(Tops(arena.tops.iter().map(|top| top.size().y / 2.0).collect()));
+    commands.insert_resource(Tops(arena.tops.iter().map(|top| (top.size().y / 2.0, top.size().z / 2.0)).collect()));
     backdrop
+}
+
+/// Puts up one of the models. Nobody sees what `moves` until it is put somewhere. A `window` goes dark along with
+/// the buildings where it is.
+#[expect(clippy::too_many_arguments, reason = "only used in here")]
+fn put(
+    scenery: &mut Scenery,
+    commands: &mut Commands,
+    parent: Entity,
+    name: &str,
+    at: Transform,
+    moves: Option<impl Bundle>,
+    shadow: bool,
+    window: Option<Vec3>,
+) {
+    let Some(pieces) = find(&mut scenery.workshop, name) else {
+        warn!("no model for {name}. art/blender/bulkhead.py makes them.");
+        return;
+    };
+    let shows = if moves.is_some() { Visibility::Hidden } else { Visibility::Inherited };
+    let whole = commands.spawn((at, shows, ChildOf(parent))).id();
+    if let Some(moves) = moves {
+        commands.entity(whole).insert(moves);
+    }
+    for (mesh, paint, glows) in pieces {
+        let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), ChildOf(whole)));
+        if !shadow || glows {
+            piece.insert(NotShadowCaster);
+        }
+        if let Some(window) = window {
+            piece.insert(Window(window));
+        }
+    }
 }
 
 /// Whether it is a building. The wall and the ground are one model each.
@@ -243,9 +280,9 @@ pub fn is_built(block: &Block) -> bool {
     block.min.y >= 0.0 && block.min.z >= WALL
 }
 
-/// Half the height of each top.
+/// Half the height of each top, and half its depth along the wind.
 #[derive(Resource)]
-pub struct Tops(Vec<f32>);
+pub struct Tops(Vec<(f32, f32)>);
 
 type Pieces = Vec<(Handle<Mesh>, Handle<crate::surfaces::ColonyMaterial>, bool)>;
 
@@ -333,26 +370,25 @@ pub fn follow(
                 })
             }
             Moves::Cable { index, from, to } => {
-                let since = now.cut.get(index).copied().flatten();
                 let shot = now.broke.map_or(0.0, |since| smooth(0.0, 0.35, since));
-                match since {
+                match now.cables.get(index).copied().unwrap_or_default() {
                     _ if shot <= 0.0 || now.shut.is_some() => None,
-                    None => Some(between(from, from.lerp(to, shot), 1.0, THICK)),
-                    Some(since) if since < WHIPS => {
-                        // It flies up and back, and gets shorter as it curls up out of sight.
-                        let part = since / WHIPS;
-                        let end = to.lerp(from + Vec3::new(0.0, 60.0, 70.0), smooth(0.0, 1.0, part));
-                        let lash = Vec3::new((part * 9.0).sin() * 70.0, (part * PI).sin() * 130.0, 0.0);
-                        Some(between(from, end + lash * (1.0 - part), 1.0, THICK))
-                    }
-                    Some(_) => None,
+                    Cable::Holds => Some(between(from, from.lerp(to, shot), 1.0, THICK)),
+                    Cable::Whips(end) => Some(between(from, end, 1.0, THICK)),
+                    Cable::Gone => None,
                 }
             }
-            Moves::Top(index) => now.tops.get(index).is_some_and(|stands| *stands).then_some(*place),
-            Moves::Stump(index) => now.tops.get(index).is_some_and(|stands| !*stands).then_some(*place),
+            Moves::Top(index, foot) => now.tops.get(index).copied().flatten().map(|leans| {
+                // Over the edge of its foot, and that lifts off on the other side.
+                let deep = tops.0.get(index).map_or(0.0, |(_, deep)| *deep);
+                let edge = foot - Vec3::Z * deep;
+                let turn = Quat::from_rotation_x(-leans);
+                Transform::from_translation(edge + turn * (Vec3::Z * deep)).with_rotation(turn)
+            }),
+            Moves::Stump(index) => now.tops.get(index).is_some_and(Option::is_none).then_some(*place),
             Moves::Flying(what, index) => now.flying.iter().filter(|one| one.what == what).nth(index).map(|one| {
                 let sinks = match what {
-                    What::Top(top) => tops.0.get(top).copied().unwrap_or_default(),
+                    What::Top(top) => tops.0.get(top).map_or(0.0, |(half, _)| *half),
                     // It stands on its foot, 10 m high.
                     What::Crate => 5.0,
                     _ => 0.0,

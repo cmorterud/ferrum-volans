@@ -5,8 +5,8 @@ mod common;
 
 use common::forms;
 use mech_sim::{
-    Ace, Bot, Buttons, EventKind, Fp, GROANS, HALLS, Input, Level, Loadout, MissionKind, Outcome, Pilot, Slot, Strike, Tuning,
-    Vec3Fp, World, candlemas, fp_int,
+    Ace, Bot, Buttons, ENTERS, EventKind, Fp, GROANS, HALLS, Input, KICKS, Level, Loadout, MissionKind, Outcome, Pilot, Slot,
+    Strike, Tuning, Vec3Fp, World, candlemas, fp_int,
 };
 
 fn flashover() -> World {
@@ -232,6 +232,54 @@ fn the_halls_go_by_themselves() {
     assert_eq!(world.mission.as_ref().unwrap().outcome, Some(Outcome::Lost));
 }
 
+/// They stand behind the gate, come through the hole in it and are not to be touched before that.
+#[test]
+fn the_rival_comes_in_through_the_gate() {
+    let mut world = flashover();
+    let (mut pilot, mut rival) = (Pilot::new(5), Bot::new(55, 0x8000));
+    let (mut kicked, mut last) = (Vec::new(), None);
+    let gate = HALLS[0].to;
+    for tick in 0..ENTERS {
+        let inputs = [pilot.think(&world), rival.think(&world, 1)];
+        world.step(&inputs);
+        let at = world.mechs[1].position;
+        kicked.extend(world.events.iter().filter(|event| event.kind == EventKind::KickedIn).map(|_| tick + 1));
+        assert!(at.z < HALLS[1].from || !kicked.is_empty(), "through a gate that is shut");
+        assert!(
+            (at.x, at.y) == (Fp::ZERO, Fp::ZERO) && last.is_none_or(|last: Fp| (Fp::ZERO..Fp::ONE * 2).contains(&(at.z - last)))
+        );
+        last = Some(at.z);
+        assert_eq!((left(&world, 1), world.blaze().unwrap().left), (1.0, world.blaze().unwrap().total));
+    }
+    assert_eq!(kicked, [KICKS]);
+    assert!(world.mechs[1].position.z > gate && world.blaze().unwrap().enters == 0);
+    world.step(&[Input::default(); 2]);
+    assert_eq!(world.blaze().unwrap().left + 1, world.blaze().unwrap().total);
+}
+
+/// Once, in the last hall, and before the fight there is over.
+#[test]
+fn the_side_of_the_last_hall_goes_in_the_middle_of_the_duel() {
+    let mut torn = 0;
+    for seed in 1..=12 {
+        let mut world = flashover();
+        let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
+        let mut seen = 0;
+        while world.mission.as_ref().unwrap().outcome.is_none() {
+            let inputs = [pilot.think(&world), rival.think(&world, 1)];
+            world.step(&inputs);
+            for _ in world.events.iter().filter(|event| event.kind == EventKind::SideGoes) {
+                seen += 1;
+                assert!(world.blaze().unwrap().is_last());
+            }
+        }
+        let won = world.mission.as_ref().unwrap().outcome == Some(Outcome::Won);
+        assert!(seen <= 1 && (seen == 1 || !won), "{seen} times with {seed}");
+        torn += seen;
+    }
+    assert!(torn >= 9, "in only {torn} of 12");
+}
+
 #[test]
 fn the_wall_of_fire_kills_whoever_stays() {
     let mut world = flashover();
@@ -282,6 +330,9 @@ fn a_girder_strikes_whoever_is_under_it_and_then_lies_there_to_be_cut() {
 #[test]
 fn nobody_stays_in_the_well() {
     let mut world = flashover();
+    while world.blaze().unwrap().enters > 0 {
+        world.step(&[Input::default(); 2]);
+    }
     world.mechs[0].position = Vec3Fp::ints(110, candlemas::WELL + 4, -180);
     let before = world.mechs[0].armor;
     let mut highest = fp_int(candlemas::WELL);

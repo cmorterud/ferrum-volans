@@ -52,11 +52,14 @@ fn allow(mut sim: ResMut<Sim>, options: Res<Options>, controls: Res<Controls>, m
     if options.hews && options.topples {
         autotest::stand_before(&mut sim.world);
     }
-    if (options.breaks || options.hews) && sim.world.tuning.bot_moves > 0 {
+    if options.bursts {
+        autotest::launch(&mut sim.world);
+    }
+    if (options.breaks || options.hews || options.bursts) && sim.world.tuning.bot_moves > 0 {
         // The rival only watches: see autotest::wreck and autotest::hew.
         let tuning = &mut sim.world.tuning;
         (tuning.bot_fights, tuning.bot_moves) = (Fp::ZERO, Fp::ZERO);
-        if options.hews {
+        if options.hews || options.bursts {
             tuning.blade_endless = Fp::ONE;
         }
     }

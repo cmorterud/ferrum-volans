@@ -467,6 +467,59 @@ def furnace():
     return finish(p)
 
 
+def maw():
+    """The main gun, with the middle of its ball at the origin, pointing to the bow. The yoke that holds it hangs from the beak
+    and is a part of its own, because it only turns from side to side."""
+    p = Part("maw", (0, 0, 0), None, 10)
+    p.uv_size = 24.0
+    # The ball, a drum with coils round it, and the ring that the jaws are hinged to.
+    p.lathe((0, 22, 0), (0, -30, 0), [(0, 0.1, "grave_dark"), (0, 7, "grave_dark"), (5, 14, "grave"), (12, 18.5, "grave"), (20, 20, "grave_pale"), (25, 20, "grave_trim"), (28, 17.5, "grave_dark"), (34, 16.5, "grave_dark"), (40, 16.5, "grave"), (45, 19, "grave_trim"), (50, 19, "grave_dark"), (52, 15, "steel"), (52, 9, "burnt"), (36, 7, "grave_hot"), (36, 0.1, "grave_hot")], "grave", 36)
+    for i in range(12):
+        with p.at(rot=(0, i * 30, 0)):
+            p.beam((0, -4, 17), (0, -24, 18), 3.0, 4.6, "grave_dark", 0.5, up=(0, 0, 1))
+            if i % 2 == 0:
+                block_box(p, -1.0, 1.0, -21, -9, 19.4, 21.2, "grave_hot", 0.05)
+    for s in (1, -1):
+        p.lathe((s * 17, 0, 0), (s * 27, 0, 0), [(0, 11, "grave_dark"), (4, 11, "grave_trim"), (6, 8, "steel"), (10, 8, "steel")], "grave", 24)
+    # What feeds it.
+    for a in (-7, 0, 7):
+        p.cyl((a, 16, 9), (a, 27, 30), 2.4, "steel", 10)
+    return finish(p)
+
+
+def yoke():
+    """Two arms under the beak that the main gun hangs between. The middle of the gun is the origin."""
+    p = Part("yoke", (0, 0, 0), None, 10)
+    p.uv_size = 24.0
+    p.lathe((0, 0, 40), (0, 0, 22), [(0, 0.1, "grave_dark"), (0, 24, "grave_dark"), (5, 24, "grave_trim"), (8, 21, "grave"), (15, 21, "grave_dark"), (18, 16, "grave_dark"), (18, 0.1, "grave_dark")], "grave", 32)
+    for s in (1, -1):
+        p.beam((s * 19, 0, 27), (s * 29, 0, 14), 9, 24, "grave", 1.6, up=(0, 1, 0))
+        p.beam((s * 29, 0, 18), (s * 29, 0, -10), 8, 22, "grave_pale", 1.8, up=(0, 1, 0), taper=(0.8, 0.7))
+        p.lathe((s * 24, 0, 0), (s * 35, 0, 0), [(0, 11, "grave_dark"), (6, 11, "grave"), (8, 9, "grave_trim"), (10, 5, "grave_hot"), (10, 0.1, "grave_hot")], "grave", 24)
+        p.piston((s * 20, 12, 24), (s * 25, 9, 2), 1.8)
+    return finish(p)
+
+
+def jaw():
+    """One of six that close over the muzzle. Its hinge is the origin, z leads away from the barrel and the bow is toward -y."""
+    p = Part("jaw", (0, 0, 0), None, 10)
+    p.uv_size = 24.0
+
+    def ring(y, far, thick, share=0.94):
+        """Seen from the middle of the barrel, which is 15 m under the hinge."""
+        turn = math.pi / 6 * share
+        outer = [V(far * math.sin(t), y, far * math.cos(t) - 15) for t in (turn, turn / 3, -turn / 3, -turn)]
+        far -= thick
+        inner = [V(far * math.sin(t), y, far * math.cos(t) - 15) for t in (-turn, 0, turn)]
+        return outer + inner
+
+    p.armor([ring(1, 17.5, 4), ring(-8, 19.5, 5), ring(-26, 17, 5), ring(-40, 10.5, 4), ring(-49, 4.6, 3)], "grave", 11, 0.4, 0.3, **CALM, caps=("grave_dark", "grave_trim"), mats={1: "grave_pale", 4: "burnt", 5: "burnt"})
+    p.beam((0, 3, 1), (0, -12, 5), 6, 5, "grave_dark", 0.8, up=(0, 0, 1))
+    for y0, y1, z in ((-14, -22, 3.4), (-26, -34, 0.4)):
+        block_box(p, -0.8, 0.8, y1, y0, z - 1, z + 1.4, "grave_hot", 0.05)
+    return finish(p)
+
+
 def lock():
     """What holds the hatch shut: a wheel under strain between two posts."""
     p = Part("lock", (0, 0, 0), None, 9)
@@ -482,7 +535,7 @@ def lock():
 
 def build_parts():
     guns = [cape.gun_base(), cape.head("needle", cape.needle), cape.head("scythe", cape.scythe), cape.head("rake", cape.rake)]
-    return [hull(), wheel(), shoe(), spar(), ankle(), hatch(), gate(), plate(), furnace(), lock()] + [finish(gun) for gun in guns]
+    return [hull(), wheel(), shoe(), spar(), ankle(), hatch(), gate(), plate(), furnace(), lock(), maw(), yoke(), jaw()] + [finish(gun) for gun in guns]
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 //! One that floats level has its blocks among the arena's own as well, and there a mech can stand on it.
 
 use crate::arena::Solid;
+use crate::holes::{around, meet};
 use crate::math::{Fp, FpWide, Vec3Fp, cos_sin, wide_mul};
 use crate::units::Size;
 
@@ -82,6 +83,24 @@ impl Hulk {
     pub fn world(&self, way: Vec3Fp) -> Vec3Fp {
         let [x, y, z] = self.axes;
         x.scaled(way.x) + y.scaled(way.y) + z.scaled(way.z)
+    }
+
+    /// Takes out all that a mech needs to get through on its way from one place to another.
+    pub(crate) fn bore(&mut self, from: Vec3Fp, to: Vec3Fp) {
+        /// Half of what is taken out at each step, and how far those are apart. A mech is upright, and this may lie any way.
+        const HALF: Fp = crate::math::fp_int(15);
+        const STEP: i32 = 9;
+        let gap = to - from;
+        let steps = (gap.length() / STEP).to_num::<i32>() + 1;
+        for step in 0..=steps {
+            let at = from + gap.scaled(Fp::ONE * step / steps) + Vec3Fp::up(Size::MECH.height / 2);
+            let at = self.own(at - self.middle);
+            let whole = |at: Vec3Fp| Vec3Fp::new(at.x.round(), at.y.round(), at.z.round());
+            let half = Vec3Fp::new(HALF, HALF, HALF);
+            let hole = Solid { min: whole(at - half), max: whole(at + half) };
+            let left = |block: Solid| if meet(&block, &hole) { around(block, &hole) } else { vec![block] };
+            self.blocks = std::mem::take(&mut self.blocks).into_iter().flat_map(left).collect();
+        }
     }
 
     /// How far along `way` a line from `from` first touches it, as a share of `way`.

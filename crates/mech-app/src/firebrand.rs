@@ -10,7 +10,7 @@ use crate::cuts;
 use crate::finish::Finish;
 use crate::look::{Look, Style};
 use crate::rip;
-use crate::sim::{Happened, Shown, ShownMech, Sim, vec3};
+use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{blade::Swing, mech::Mech as Body};
 use mech_sim::{EventKind, Mech, Stance, Strike, TICKS_PER_SECOND, Tuning, Weapon};
@@ -22,8 +22,13 @@ const SWEEP: f32 = 7.0;
 const LUNGE: f32 = 5.0;
 /// The same for a heavy strike that is all gathered.
 const HEAVY: f32 = 15.0;
-/// How much is left of the light of a blade that was just caught.
+/// How much is left of the light of a blade that was just caught, and of one that was parried.
 const DULL: f32 = 0.45;
+const THROWN: f32 = 0.2;
+/// Seconds that the star at a blade that is about to lunge takes to be all there.
+const WARNS: f32 = 0.12;
+/// How far the light of a parry reaches, in metres.
+const PARRIED: f32 = 54.0;
 /// Seconds that what a stroke leaves in the air stays there, and that it stays white-hot.
 const LINGERS: f32 = 0.46;
 const FRESH: f32 = 0.15;
@@ -91,6 +96,8 @@ struct Edge {
     heat: f32,
     /// Runs from 1 to 0 after it was lit.
     flare: f32,
+    /// How much of a star stands at it because it is about to lunge, from 0 to 1, where that can be parried.
+    warns: f32,
     /// How far a heavy strike is gathered in it, from 0 to 1.
     gathered: f32,
     /// Where it was in the last frames, the newest last.
@@ -214,12 +221,15 @@ fn trace(
         let on = (blade.lit() && !blade.broken() || carving.is_some()) && mech.alive();
         // It leaps out, and sinks back.
         let was = edge.lit;
-        let dull = on && blade.weight.bare > 0 && edge.lit > DULL;
+        // One that was parried sputters.
+        let sputters = (time.elapsed_secs() * 71.0).sin() * (time.elapsed_secs() * 43.0).cos();
+        let least = if blade.thrown() { THROWN * (1.0 + 0.6 * sputters) } else { DULL };
+        let dull = on && blade.weight.bare > 0 && edge.lit > least;
         edge.lit = if dull {
             // Whoever sees that knows that nothing is in the way of the next strike.
-            (edge.lit - seconds / 0.12).max(DULL)
+            (edge.lit - seconds / 0.12).max(least)
         } else if on && blade.weight.bare > 0 {
-            DULL
+            least
         } else {
             (edge.lit + if on { seconds / 0.13 } else { -seconds * finish.fades(index) / 0.2 }).clamp(0.0, 1.0)
         };
@@ -235,6 +245,11 @@ fn trace(
             edge.flare = 1.0;
         }
         edge.flare = (edge.flare - seconds / FLARES).max(0.0);
+        let warns = index != PLAYER && sim.world.warns(index);
+        if warns && edge.warns == 0.0 {
+            edge.flare = 0.8;
+        }
+        edge.warns = (edge.warns + if warns { seconds } else { -seconds } / WARNS).clamp(0.0, 1.0);
         edge.heat = if blade.open() { blade.heat.to_num() } else { 0.0 };
         let own = sim.world.rig(index).body;
         let (had, gathered) = (edge.gathered, blade.gathered(&own).map_or(0.0, |done| done.to_num::<f32>()));
@@ -405,6 +420,34 @@ fn react(
                 edges.grinds.push(Grind { at, units: [event.mech, by], colors: [own, other], left: 0.13, hard: 0.6 });
                 combat.flash(at, (own + other) * 0.08 + 0.4, 3.0e8, 0.25);
             }
+            EventKind::Parried { by, at } => {
+                let at = vec3(at);
+                let (own, other) = (sides.right_hand(event.mech).hot, sides.right_hand(by).hot);
+                combat.surge(at, Vec3::ZERO, PARRIED, white * 2.2, 2.0e8);
+                // All of what was in the strike goes back the way it came.
+                let back = (shown.0[by].position - shown.0[event.mech].position).normalize_or(Vec3::X);
+                for step in 0..170 {
+                    let fan = back * (0.5 + 0.9 * combat.dice()) + combat.scatter() * 0.8 + Vec3::Y * 0.35;
+                    let away = fan.normalize_or(Vec3::Y) * (80.0 + 90.0 * combat.dice());
+                    let color = [white * 3.0, own * 2.0 + 2.0, other * 1.5 + 2.0][step % 3];
+                    let (life, thick) = (0.55 + 0.45 * combat.dice(), 0.6 + 0.3 * combat.dice());
+                    combat.add(Particle { drag: 2.2, fall: 46.0, ..spark(at, away, life, thick, color) });
+                }
+                cross(&mut edges, [event.mech, by], [white * 1.5, white * 1.5], at, 44.0);
+                let left = sim.world.tuning.parry_stop.to_num();
+                edges.grinds.push(Grind { at, units: [event.mech, by], colors: [white, white], left, hard: 1.5 });
+                combat.flash(at, white * 0.2, 2.5e8, 0.3);
+            }
+            // A spark, so that nobody takes it for the other one.
+            EventKind::ShotParried { at, .. } => {
+                let (at, hot) = (vec3(at), sides.right_hand(event.mech).hot);
+                for _ in 0..14 {
+                    let away = combat.scatter().normalize_or(Vec3::Y) * (40.0 + 40.0 * combat.dice());
+                    let velocity = away + shown.0[event.mech].velocity;
+                    combat.add(Particle { drag: 2.6, fall: 40.0, ..spark(at, velocity, 0.3, 0.4, hot + 1.5) });
+                }
+                combat.flash(at, hot * 0.1 + 0.2, 6.0e7, 0.12);
+            }
             EventKind::GuardBroken { .. } => {
                 // The light flies apart, all along the blade.
                 let shown = &shown.0[event.mech];
@@ -424,6 +467,11 @@ fn react(
                 let shown = &shown.0[event.mech];
                 let hot = sides.right_hand(event.mech).hot;
                 combat.surge(shown.position + Vec3::Y * 16.0, shown.velocity, 26.0, hot * 0.9 + 0.8, 5.0e8);
+            }
+            EventKind::HeadOn { with, at } if [event.mech, with].iter().all(|unit| sim.world.mechs[*unit].blade.open()) => {
+                let units = [event.mech, with];
+                let colors = units.map(|unit| sides.right_hand(unit).hot);
+                edges.grinds.push(Grind { at: vec3(at), units, colors, left: 0.1, hard: 0.8 });
             }
             EventKind::Clash { with, at } => {
                 let at = vec3(at);
@@ -447,6 +495,10 @@ fn react(
     let Edges { each, grinds, .. } = &mut *edges;
     for grind in grinds {
         grind.left -= seconds;
+        // A launch at each other holds them for longer.
+        if sim.world.mechs.get(grind.units[0]).is_some_and(|mech| mech.grab.locked_with() == Some(grind.units[1])) {
+            grind.left = grind.left.max(0.05);
+        }
         // Where the blades really cross, now that both arms are up.
         if let [Some(one), Some(other)] = grind.units.map(|unit| each.get(unit).and_then(|edge| edge.strokes.back()))
             && let Some(at) = meets(one, other)
@@ -546,6 +598,18 @@ pub(crate) fn draw(edges: &Edges, hot_of: impl Fn(usize) -> Vec3, now: f32, view
         draw_wake(edge, hot, view, glow);
         if let Some(stroke) = edge.strokes.back() {
             draw_blade(edge, stroke, hot, now, view, glow);
+        }
+    }
+    for (edge, stroke) in
+        edges.each.iter().filter_map(|edge| Some((edge, edge.strokes.back()?))).filter(|(edge, _)| edge.warns > 0.0)
+    {
+        // A star at the tip of one that is about to come, which opens as it is raised.
+        let (at, large) = (stroke.root + stroke.way * stroke.long * 0.92, edge.warns * (1.0 + 0.15 * (now * 83.0).sin()));
+        let white = Vec3::splat(9.0);
+        glow.spot(at, 7.0 * large, view, (white * 0.3).extend(1.0));
+        glow.spot(at, 2.4 * large, view, white.extend(1.0));
+        for (way, reach) in [(view.right(), 26.0), (view.up(), 17.0)] {
+            streak(at, way * reach * large, 0.5, white * 0.8, view, glow);
         }
     }
     for gash in &edges.gashes {
@@ -822,7 +886,7 @@ mod tests {
             age: 0.02,
         };
         let strokes = (0..12).map(|step| stroke(step as f32 * 0.35)).collect();
-        let edge = Edge { lit: 1.0, drawn_out: SWEEP, heat: 1.0, flare: 1.0, gathered: 1.0, strokes };
+        let edge = Edge { lit: 1.0, drawn_out: SWEEP, heat: 1.0, flare: 1.0, gathered: 1.0, strokes, warns: 1.0 };
         let edges = Edges { each: vec![edge], gashes: Vec::new(), grinds: Vec::new() };
         let mut glow = Quads::default();
         let view = Transform::from_xyz(0.0, 30.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y);

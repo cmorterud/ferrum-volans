@@ -193,6 +193,13 @@ impl Shape {
         self
     }
 
+    /// The same with its engines off.
+    pub fn adrift(mut self) -> Self {
+        self.lights.retain(|lamp| !matches!(lamp.kind, Kind::Jet));
+        self.solids.iter_mut().for_each(|corner| corner.glow *= 0.12);
+        self
+    }
+
     /// Something that burns on it.
     pub fn fire(&mut self, at: Vec3, wide: f32, color: Vec3) -> &mut Self {
         self.lights.push(Lamp { at, kind: Kind::Fire, size: Vec2::splat(wide), color, beat: Vec2::ZERO });

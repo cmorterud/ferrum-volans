@@ -1,6 +1,7 @@
 //! The city in the drum. A lamp down the axis lights it, the land closes overhead, and the hole in
 //! the middle of it looks out at space.
 
+use super::evening::{Daylight, Window};
 use super::{Backdrop, Block, Breach, Picture, Scenery};
 use crate::{
     heavens::{self},
@@ -276,6 +277,7 @@ pub(super) fn city(
 
 fn lights(commands: &mut Commands, parent: Entity) {
     commands.spawn((
+        Daylight(10_500.0),
         DirectionalLight { color: Color::srgb(1.0, 0.91, 0.78), illuminance: 10_500.0, shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder { num_cascades: 4, first_cascade_far_bound: 45.0, maximum_distance: 1500.0, ..default() }
             .build(),
@@ -285,6 +287,7 @@ fn lights(commands: &mut Commands, parent: Entity) {
     ));
     // What the land on the other side throws back.
     commands.spawn((
+        Daylight(1_900.0),
         DirectionalLight { color: Color::srgb(0.84, 0.95, 1.0), illuminance: 1_900.0, ..default() },
         Transform::default().looking_to(Vec3::new(-0.6, -0.55, -0.3), Vec3::Y),
         ChildOf(parent),
@@ -304,6 +307,9 @@ fn put(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, name: &st
     for (mesh, slot) in pieces {
         let paint = scenery.workshop.paint(&slot);
         let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
+        if matches!(slot.as_str(), "glass" | "lamp") {
+            piece.insert(Window(at.translation));
+        }
         if shadow != Shadow::Both || matches!(slot.as_str(), "lamp" | "heat" | "warning") {
             piece.insert(NotShadowCaster);
         }

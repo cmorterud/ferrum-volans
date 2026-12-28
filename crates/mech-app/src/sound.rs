@@ -128,8 +128,7 @@ fn play(
     mut menu: ResMut<Menu>,
     (mut finish, plan): (ResMut<Finish>, Res<Plan>),
     (options, flight): (Res<Options>, Res<Flight>),
-    (mut score, mut hewn, mut radio): (ResMut<Score>, ResMut<Hewn>, ResMut<Radio>),
-    light: Res<Gaits>,
+    (mut score, mut hewn, mut radio, light): (ResMut<Score>, ResMut<Hewn>, ResMut<Radio>, Res<Gaits>),
 ) {
     let landed = std::mem::take(&mut hewn.bypass_change_detection().landed);
     let cues = std::mem::take(&mut menu.bypass_change_detection().cues);

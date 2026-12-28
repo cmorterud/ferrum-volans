@@ -14,6 +14,7 @@
 use crate::arena::Solid;
 use crate::blade::Stance;
 use crate::body;
+use crate::joust::Shove;
 use crate::math::{
     Fp, Vec2Fp, Vec3Fp, angle_of, approach, cos_sin, fp_int, mul, per_tick, sqrt_wide, ticks, turn_per_tick, turn_toward,
     wide_mul, yaw_of,
@@ -35,6 +36,8 @@ pub enum Hold {
     Held(u8),
     /// It flies through the air, or skids along the ground, since this one threw it.
     Thrown(u8),
+    /// They met head on, and neither gives way: see [`crate::joust`].
+    Locks(u8),
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -58,6 +61,8 @@ pub struct Grab {
     pub(crate) slipped: bool,
     /// Its back scrapes along something.
     pub scrapes: bool,
+    /// What it does about being locked with somebody.
+    pub shove: Shove,
 }
 
 /// The ring that shuts on a mech which is held.
@@ -127,16 +132,17 @@ impl Grab {
 
     /// Whether it doesn't move by itself in this tick.
     pub(crate) fn hangs(&self) -> bool {
-        self.still > 0 || matches!(self.hold, Hold::Held(_) | Hold::Thrown(_))
+        self.still > 0 || matches!(self.hold, Hold::Held(_) | Hold::Thrown(_) | Hold::Locks(_))
     }
 
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { hold, age, still, wasted, strains, throws, sore, rest, slipped, scrapes } = *self;
+        let Self { hold, age, still, wasted, strains, throws, sore, rest, slipped, scrapes, shove } = *self;
         let (kind, other) = match hold {
             Hold::Free => (0, 0),
             Hold::Holds(other) => (1, other),
             Hold::Held(other) => (2, other),
             Hold::Thrown(other) => (3, other),
+            Hold::Locks(other) => (4, other),
         };
         sum.add(kind << 8 | i64::from(other));
         for value in [age, still, wasted, sore, rest] {
@@ -144,6 +150,10 @@ impl Grab {
         }
         for flag in [strains, throws, slipped, scrapes] {
             sum.add(i64::from(flag));
+        }
+        if shove != Shove::default() {
+            sum.fp(shove.wind);
+            sum.add(shove.at.map_or(-1, i64::from));
         }
     }
 }
@@ -160,7 +170,7 @@ impl Mech {
     }
 
     /// Everything it was doing is over.
-    fn drop_everything(&mut self, tuning: &Tuning) {
+    pub(crate) fn drop_everything(&mut self, tuning: &Tuning) {
         self.stagger(tuning);
         self.stagger_ticks = 0;
         (self.quick_ticks, self.quick_windup, self.quick_pressed, self.jump_pressed) = (0, 0, 0, 0);
@@ -250,6 +260,10 @@ impl World {
         /// Seconds, with those that it takes to press a key.
         const NOW: Fp = Fp::lit("0.5");
         let (by, seconds) = self.grab_comes(me)?;
+        // Whoever charges back has made up their mind.
+        if self.head_on(me, by) {
+            return None;
+        }
         Some(Threat { way: self.mechs[by].middle() - self.mechs[me].middle(), seconds, committed: seconds < NOW })
     }
 
@@ -266,6 +280,36 @@ impl World {
         let left = shuts(number) - age;
         let wasted = i32::from(grab.wasted) == number;
         Some(Grip { left, whole: if number == 1 { first } else { beat }, now: left.abs() <= half && !wasted, wasted })
+    }
+
+    /// A burst is so fast that it can be past the middle of somebody within one tick, and out of their reach in the next. It
+    /// stops at them. `before` is where everybody was.
+    pub(crate) fn stop_at_them(&mut self, before: &[Vec3Fp]) {
+        if !self.grabs() {
+            return;
+        }
+        for by in 0..self.mechs.len() {
+            if !self.reaches_out(by) {
+                continue;
+            }
+            for victim in 0..self.mechs.len() {
+                if self.side(by) == self.side(victim) || !self.can_be_held(victim) || self.mechs[victim].burn_ticks > 0 {
+                    continue;
+                }
+                let from = before[by] - before[victim];
+                let (own, theirs) = (self.mechs[by].position - before[by], self.mechs[victim].position - before[victim]);
+                let way = own - theirs;
+                let past = (from + way).flat().dot(way.flat()) > 0 && from.flat().dot(way.flat()) < 0;
+                if !past || from.x.abs().max(from.y.abs()).max(from.z.abs()) > 100 {
+                    continue;
+                }
+                if let Some(share) = crate::combat::touch(from + Vec3Fp::up(Size::MECH.middle), way, Size::MECH, RADIUS) {
+                    // A meter further, so that they do touch.
+                    let share = (share + Fp::ONE / way.length().max(Fp::ONE)).min(Fp::ONE);
+                    self.mechs[by].position = before[by] + theirs + way.scaled(share);
+                }
+            }
+        }
     }
 
     /// Two mechs met at this speed, and `apart` leads from the first to the second. Says whether that was a grab, or would
@@ -322,7 +366,7 @@ impl World {
     }
 
     /// Damage that does nothing else to whoever is held.
-    fn batter(&mut self, victim: usize, by: usize, damage: Fp) {
+    pub(crate) fn batter(&mut self, victim: usize, by: usize, damage: Fp) {
         if damage > 0 && self.mechs[victim].alive() {
             self.tell(victim, EventKind::Blasted { damage, by });
             self.hurt(victim, by, damage, Fp::ZERO, Vec2Fp::ZERO);
@@ -355,12 +399,15 @@ impl World {
                 self.bend_to(*by, victim, *left);
             }
         }
+        if self.jousts() {
+            self.draw_together();
+        }
         Some((throws, coming.into_iter().map(|comes| Some(comes?.0)).collect()))
     }
 
     /// The last stretch: a launch that would only just miss bends to whom it is about to hit. Not to one that dashes, or it
     /// couldn't be dodged.
-    fn bend_to(&mut self, by: usize, victim: usize, left: Fp) {
+    pub(crate) fn bend_to(&mut self, by: usize, victim: usize, left: Fp) {
         let other = &self.mechs[victim];
         let mech = &self.mechs[by];
         if mech.grab.slipped || other.quick_ticks > 0 || other.quick_windup > 0 {
@@ -401,6 +448,10 @@ impl World {
             match self.mechs[index].grab.hold {
                 Hold::Holds(victim) => self.drag(index, victim.into(), inputs[index], throws[index]),
                 Hold::Held(by) if self.mechs[usize::from(by)].grab.holds() != Some(index) => {
+                    self.mechs[index].grab = Grab::default()
+                }
+                Hold::Locks(with) if index < usize::from(with) => self.strive(index, with.into()),
+                Hold::Locks(with) if self.mechs[usize::from(with)].grab.locked_with() != Some(index) => {
                     self.mechs[index].grab = Grab::default()
                 }
                 _ => {}
@@ -503,7 +554,7 @@ impl World {
     }
 
     /// Moves a mech over by this much, but not into anything.
-    fn shift(&mut self, index: usize, by: Vec3Fp) {
+    pub(crate) fn shift(&mut self, index: usize, by: Vec3Fp) {
         let step = self.rigs[index].body.step_height;
         let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
         let mech = &mut self.mechs[index];

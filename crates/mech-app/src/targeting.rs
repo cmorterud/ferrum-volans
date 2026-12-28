@@ -266,6 +266,8 @@ fn place_lock(
     let mech = sim.player();
     // Once a mission is over its words stand where these would be.
     let fights = mech.alive() && sim.world.mission.as_ref().is_none_or(|mission| mission.outcome.is_none());
+    // And nobody aims at anything from inside a shell.
+    let fights = fights && !sim.world.in_the_shell();
     let target = enemy(&sim).filter(|_| fights);
     let fooled = sim.world.fooled(PLAYER).map(vec3);
     let spot = target.and_then(|target| {
@@ -284,6 +286,8 @@ fn place_lock(
     *closed = if blade { (*closed + step).clamp(0.0, 1.0) } else { 0.0 };
     let cornered = if blade { *closed > 0.0 } else { mech.lock_target.is_some() };
     let (lock, locked) = if blade { (0.6 + 0.4 * *closed, true) } else { (lock, mech.locked) };
+    // They beat in white round somebody whose strike was just parried: now is the time.
+    let open = blade && target.and_then(|target| sim.world.mechs.get(target)).is_some_and(|other| other.blade.thrown());
     // Whoever holds somebody can't miss where they are.
     let apart = !mech.grab.busy();
     let steep = Some(words.steep.words).filter(|words| fights && !words.is_empty());
@@ -296,7 +300,8 @@ fn place_lock(
                     show = true;
                     (node.left, node.top) = (px(at.x - BOX / 2.0), px(at.y - BOX / 2.0));
                     // Closes in as the lock builds, then holds still. It opens again when the lock slips.
-                    transform.scale = Vec2::splat(2.6 - 1.6 * lock);
+                    let beats = if open { 0.5 + 0.5 * (time.elapsed_secs() * 38.0).sin() } else { 0.0 };
+                    transform.scale = Vec2::splat(2.6 - 1.6 * lock + 0.22 * beats);
                     let turned = if locked { 0.0 } else { (1.0 - lock) * PI / 2.0 };
                     transform.rotation = Rot2::radians(turned);
                     let color = match (locked, controls.tracking) {
@@ -304,6 +309,7 @@ fn place_lock(
                         (true, false) => AMBER,
                         (true, true) => RED,
                     };
+                    let color = color.mix(&Color::WHITE, beats);
                     for corner in children.into_iter().flatten() {
                         if let Ok(mut border) = corners.get_mut(*corner) {
                             border.set_if_neq(BorderColor::all(color));

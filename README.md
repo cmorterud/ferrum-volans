@@ -707,7 +707,7 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   jerk it aside: a ring that closes shows where a burst of flak is about to go off, and walls and circles of them always leave a
   way through. Under the clouds the shell can be left: jump, dash or shoot. The later you do, the harder it comes down, and it takes
   what it lands on with it. The base is asleep. Fifty Lancers and Drummers are parked in rows of five with their eyes dark, and once the
-  alarm sounds they get up, a row at a time: first those in the hangars, then the one farthest from you. Two of each row are Drummers: shoot one, and the
+  alarm sounds they get up, a row at a time (two on hard, and much faster): first those in the hangars, then the one farthest from you. Two of each row are Drummers: shoot one, and the
   drum on its back takes those beside it along. Friends come down behind you. Then a carrier starts its engines to get away.
   Break three of the four, or watch it go: it doesn't get far. Marrow comes for a look at you through the fire, gets serious at
   half of their armor, and leaves once two thirds of it are gone.

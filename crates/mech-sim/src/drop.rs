@@ -472,8 +472,12 @@ impl World {
         let way = (at - flak.at).normalized();
         // The shell takes the worst of it for anybody who isn't good at this yet.
         let easier = self.mission.as_ref().is_some_and(|mission| mission.level != Level::Hard);
-        let spared = if easier { self.rigs[0].body.armor_max / 4 } else { Fp::ZERO };
-        let damage = self.tuning.flak_damage.min((self.mechs[0].armor - spared).max(Fp::ZERO));
+        let (spared, full) = if easier {
+            (self.rigs[0].body.armor_max / 4, self.tuning.flak_damage)
+        } else {
+            (Fp::ZERO, self.tuning.flak_damage * 3 / 2)
+        };
+        let damage = full.min((self.mechs[0].armor - spared).max(Fp::ZERO));
         if missed > 0 {
             if missed < self.tuning.near_reach && damage > 0 {
                 self.near_miss(0, damage, missed, at - way.scaled(missed), way);
@@ -501,10 +505,11 @@ impl World {
             drop.alarm = Some(tick);
             self.tell(0, EventKind::OnTheDrop(Moment::Alarm));
         }
-        let pace = match mission.level {
-            Level::Easy => self.tuning.wake_gap * 3 / 2,
-            Level::Normal => self.tuning.wake_gap,
-            Level::Hard => self.tuning.wake_gap * 4 / 5,
+        // On hard two rows get up at once, and the whole base is up in no time.
+        let (pace, at_once) = match mission.level {
+            Level::Easy => (self.tuning.wake_gap * 3 / 2, 1),
+            Level::Normal => (self.tuning.wake_gap, 1),
+            Level::Hard => (self.tuning.wake_gap / 3, 2),
         };
         let begun = mission.since + 90;
         let Some(battle) = &mut self.battle else { return };
@@ -533,12 +538,14 @@ impl World {
             let away = row.iter().filter(|(_, troop)| sleeps(troop)).map(|(_, troop)| (troop.position - me).flat().length());
             Some((*index >= cantonment::ROWS, away.max()?))
         };
-        let rows = parked.chunks_mut(ROW).enumerate().filter(|row| far(row).is_some());
-        let Some((_, row)) = rows.max_by_key(far) else { return };
         let mut woken = Vec::new();
-        for (index, troop) in row.iter_mut().filter(|(_, troop)| sleeps(troop)) {
-            troop.wake(RISES + LATER * woken.len() as u16);
-            woken.push(first + *index);
+        for _ in 0..at_once {
+            let rows = parked.chunks_mut(ROW).enumerate().filter(|row| far(row).is_some());
+            let Some((_, row)) = rows.max_by_key(far) else { break };
+            for (place, (index, troop)) in row.iter_mut().filter(|(_, troop)| sleeps(troop)).enumerate() {
+                troop.wake(RISES + LATER * place as u16);
+                woken.push(first + *index);
+            }
         }
         woken.into_iter().for_each(|mech| self.tell(mech, EventKind::OnTheDrop(Moment::Wakes)));
     }

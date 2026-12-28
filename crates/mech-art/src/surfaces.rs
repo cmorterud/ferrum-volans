@@ -222,6 +222,16 @@ pub const RIVAL: Livery = Livery {
     ..Livery::PLAIN
 };
 
+/// What the enemies that nobody pilots wear: dull ochre and charcoal.
+pub const RABBLE: Livery = Livery {
+    armor: Vec3::new(0.155, 0.087, 0.0155),
+    accent: Vec3::new(0.044, 0.041, 0.037),
+    bone: Vec3::new(0.39, 0.35, 0.26),
+    sensor: Vec3::new(8.0, 1.1, 0.25),
+    wear: 0.5,
+    ..Livery::PLAIN
+};
+
 /// The brightness the exporter gives a clean plate; paint is divided by it to come out right.
 const PLATE: f32 = 0.62;
 

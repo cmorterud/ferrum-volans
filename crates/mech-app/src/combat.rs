@@ -41,7 +41,7 @@ use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use mech_art::mech::Mech as Body;
-use mech_sim::{CoreKind, EventKind, PropKind, Slot, TICKS_PER_SECOND, Weapon, World};
+use mech_sim::{CoreKind, EventKind, PropKind, Slot, TICKS_PER_SECOND, TroopKind, Weapon, World};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
@@ -965,6 +965,9 @@ fn react(
                     combat.explode(at, 2.6, Vec3::new(2.8, 1.4, 0.6));
                 }
             }
+            EventKind::WreckBurst { at, reach } if !detailed => {
+                combat.explode(vec3(at), reach.to_num::<f32>() / 9.0, Vec3::new(3.0, 1.5, 0.6));
+            }
             EventKind::Withdrew { .. } => {
                 let at = shown.0[event.mech].position + Vec3::Y * 12.0;
                 combat.explode(at, 3.0, Vec3::new(3.0, 1.6, 0.8));
@@ -1684,18 +1687,41 @@ pub(crate) fn draw(
         let unit = sim.world.mechs.len() + index;
         let (at, hot) = (shown.0[unit].position, side(sim.team(unit)).hot.extend(1.0));
         if troop.gun.windup > 0 {
-            // Its lance fills for as long as there is to get out of the way.
-            let whole = sim.world.tuning.lance_windup.to_num::<f32>() * TICKS_PER_SECOND as f32;
+            // Its gun fills for as long as there is to get out of the way.
+            let whole = troop.kind.windup(&sim.world.tuning).to_num::<f32>() * TICKS_PER_SECOND as f32;
             let full = 1.0 - (f32::from(troop.gun.windup) / whole.max(1.0)).min(1.0);
-            let end = gaits.lance_end(index).unwrap_or(at + Vec3::Y * 6.4);
-            glow.spot(end, 1.4 + 5.0 * full, view, hot * (0.4 + 0.9 * full));
-            glow.spot(end, 0.7 + 1.8 * full, view, Vec4::splat(4.0));
+            // A heavy one is seen from far off, flashes once its aim stands still, and a machine gun only gets hot.
+            let large = match troop.kind {
+                TroopKind::Stoker | TroopKind::Grouper => {
+                    if troop.flashes() {
+                        3.4
+                    } else {
+                        2.1
+                    }
+                }
+                kind if kind.streams() => 0.45,
+                _ => 1.0,
+            };
+            for end in gaits.gun_ends(index).unwrap_or_else(|| vec![at + Vec3::Y * 6.4]) {
+                glow.spot(end, large * (1.4 + 5.0 * full), view, hot * (0.4 + 0.9 * full));
+                glow.spot(end, large * (0.7 + 1.8 * full), view, Vec4::splat(4.0));
+            }
         }
-        if sim.in_space() {
+        let engines = gaits.engines(index);
+        if !engines.is_empty() {
+            for (seed, (from, way, push)) in engines.iter().enumerate() {
+                let flicker = 1.0 + 0.2 * ((seed as u32 * 17 + unit as u32 * 31 + sim.world.tick * 7) as f32).sin();
+                let to = *from + *way * (1.0 + 8.5 * push) * flicker;
+                glow.stripe(to, *from, (0.15, 0.85), (0.1, 0.8), view, (hot * 0.1, hot));
+                glow.spot(*from, 0.8 + 0.9 * push, view, hot * 0.7);
+            }
+        } else if troop.kind == TroopKind::Skate {
+            // Its fans carry it.
+        } else if sim.world.is_flier(troop) {
             // Its thrusters push it along.
             let flicker = 1.0 + 0.2 * ((unit as u32 * 31 + sim.world.tick * 7) as f32).sin();
             let going = shown.0[unit].velocity;
-            let speed = (going.length() / sim.world.tuning.space_troop_speed.to_num::<f32>().max(1.0)).min(1.5);
+            let speed = (going.length() / troop.top_speed(&sim.world.tuning, true).to_num::<f32>().max(1.0)).min(1.5);
             let from = at + Vec3::Y * 7.0 + Quat::from_rotation_y(shown.0[unit].body_yaw) * Vec3::Z * 2.6;
             let to = from - going.normalize_or(Vec3::Y) * (2.0 + 9.0 * speed) * flicker;
             glow.stripe(to, from, (0.3, 1.5), (0.1, 0.8), view, (hot * 0.1, hot));

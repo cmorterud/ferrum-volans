@@ -150,7 +150,7 @@ impl World {
         let full = (0..self.mechs.len()).filter(after_me).filter(|foe| self.mechs[*foe].winds_up_heavy());
         let first = self.mechs.len();
         let light = self.battle.iter().flat_map(|battle| battle.troops.iter().enumerate());
-        let light = light.filter(|(_, troop)| troop.aims_lance_at(mech)).map(|(index, _)| first + index);
+        let light = light.filter(|(_, troop)| troop.aims_bolt_at(mech)).map(|(index, _)| first + index);
         let winding = full.chain(light).filter(|by| self.side(*by) != self.side(mech));
         let winding = winding.map(|by| Heavy { by, way: self.unit(by).middle() - middle, flies: false });
         let mut all: Vec<Heavy> = flying.chain(winding).collect();

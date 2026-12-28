@@ -7,7 +7,7 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, limb, battle, cover, mission,
+    /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, limb, battle, kinds, cover, mission,
     /// blaze, gale, launch, rend, giant, drop or plunge.
     pub group: &'static str,
     pub unit: &'static str,
@@ -842,6 +842,82 @@ tuning! {
         rocket_damage = "44", "0" ..= "1000" by "2" "armor", "ROCKETS: damage of each";
         rocket_speed = "190", "20" ..= "1000" by "10" "m/s", "ROCKETS: top speed";
         rocket_impact = "8", "0" ..= "500" by "1" "impact", "ROCKETS: how far each goes toward a stagger";
+    }
+    kinds {
+        chatter_damage = "12", "0" ..= "500" by "1" "armor", "MACHINE GUN: damage of each round of a Drummer or a Skate";
+        chatter_speed = "560", "50" ..= "3000" by "10" "m/s", "MACHINE GUN: speed of a round";
+        chatter_gap = "0.0667", "0.0167" ..= "1" by "0.0167" "s", "MACHINE GUN: from one round to the next";
+        chatter_spread = "1", "0" ..= "15" by "0.1" "deg", "MACHINE GUN: how far off its line a round can go";
+        chatter_impact = "2", "0" ..= "500" by "1" "impact", "MACHINE GUN: how far each goes toward a stagger";
+        chatter_push = "1", "0" ..= "200" by "1" "m/s", "MACHINE GUN: how hard each shoves the target";
+        wreck_push = "40", "0" ..= "400" by "5" "m/s", "WRECKS: how hard one that bursts throws those beside it";
+        drum_armor = "170", "10" ..= "5000" by "10" "armor", "DRUMMER: what it takes before it is destroyed";
+        drum_speed = "26", "0" ..= "150" by "2" "m/s", "DRUMMER: how fast it walks";
+        drum_range = "150", "30" ..= "600" by "10" "m", "DRUMMER: how far from its target it stands";
+        drum_windup = "0.7", "0" ..= "3" by "0.05" "s", "DRUMMER: its gun spins this long before the first round, which is the warning";
+        drum_rounds = "40", "1" ..= "200" by "1" "", "DRUMMER: rounds in one stream";
+        drum_reload = "7", "0.2" ..= "30" by "0.1" "s", "DRUMMER: from the start of one stream to the next. What is left after the stream is the time to hit back";
+        drum_turn = "11", "0" ..= "360" by "1" "deg/s", "DRUMMER: how fast the stream follows. Lower is easier to outrun";
+        drum_most = "3", "1" ..= "60" by "1" "", "DRUMMER: at most so many fire at the same target at a time";
+        drum_burst = "340", "0" ..= "2000" by "10" "armor", "DRUMMER: what its drum does to those of its side beside it when it is shot down";
+        drum_reach = "38", "0" ..= "200" by "2" "m", "DRUMMER: how far that reaches";
+        drum_fuse = "0.2", "0.0167" ..= "2" by "0.0167" "s", "DRUMMER: how long after that the drum goes up";
+        stoke_armor = "480", "10" ..= "5000" by "10" "armor", "STOKER: what it takes before it is destroyed, while its guns don't glow";
+        stoke_speed = "20", "0" ..= "150" by "2" "m/s", "STOKER: how fast it walks";
+        stoke_range = "210", "30" ..= "600" by "10" "m", "STOKER: how far from its target it stands";
+        stoke_windup = "1.5", "0.1" ..= "5" by "0.05" "s", "STOKER: its guns glow this long before they fire, and one hit blows it up";
+        stoke_flash = "0.3", "0" ..= "2" by "0.0167" "s", "STOKER: how long before that its aim stands still. This is the time to dodge";
+        stoke_reload = "6.5", "0.2" ..= "30" by "0.1" "s", "STOKER: from one time that it opens fire to the next";
+        stoke_most = "2", "1" ..= "60" by "1" "", "STOKER: at most so many have their guns glow for the same target";
+        stoke_damage = "240", "0" ..= "2000" by "10" "armor", "STOKER: damage of each of its two bolts";
+        stoke_bolt = "560", "50" ..= "3000" by "10" "m/s", "STOKER: speed of a bolt";
+        stoke_size = "3", "0.5" ..= "12" by "0.5" "m", "STOKER: half the width of a bolt";
+        stoke_blast = "12", "0" ..= "80" by "1" "m", "STOKER: how far a bolt reaches where it bursts";
+        stoke_impact = "34", "0" ..= "500" by "2" "impact", "STOKER: how far a bolt goes toward a stagger";
+        stoke_push = "36", "0" ..= "200" by "2" "m/s", "STOKER: how hard a bolt shoves the target";
+        stoke_spark = "25", "0" ..= "1000" by "5" "armor", "STOKER: a hit this hard sets off guns that glow";
+        stoke_burst = "700", "0" ..= "2000" by "10" "armor", "STOKER: what that does to those of its side beside it";
+        stoke_reach = "46", "0" ..= "200" by "2" "m", "STOKER: how far that reaches";
+        skate_armor = "90", "10" ..= "5000" by "10" "armor", "SKATE: what it takes before it is destroyed";
+        skate_speed = "62", "0" ..= "300" by "2" "m/s", "SKATE: how fast it circles";
+        skate_accel = "120", "10" ..= "2000" by "10" "m/s2", "SKATE: how fast it gets to speed and turns";
+        skate_range = "170", "30" ..= "600" by "10" "m", "SKATE: how far from its target it circles";
+        skate_height = "70", "0" ..= "300" by "5" "m", "SKATE: and how high over it";
+        skate_windup = "0.6", "0" ..= "3" by "0.05" "s", "SKATE: from when its gun begins to spin to its dive, which is the warning";
+        skate_dive = "100", "0" ..= "300" by "5" "m/s", "SKATE: how fast it comes down, in a straight line";
+        skate_time = "2", "0.1" ..= "10" by "0.1" "s", "SKATE: how long it dives at most";
+        skate_rounds = "22", "1" ..= "200" by "1" "", "SKATE: rounds in one dive";
+        skate_reload = "6", "0.2" ..= "30" by "0.1" "s", "SKATE: from one dive to the next";
+        skate_turn = "14", "0" ..= "360" by "1" "deg/s", "SKATE: how fast the stream follows as it dives";
+        skate_burst = "300", "0" ..= "2000" by "10" "armor", "SKATE: what its wreck does to those of its side where it comes down";
+        skate_reach = "26", "0" ..= "200" by "2" "m", "SKATE: how far that reaches";
+        gar_armor = "90", "10" ..= "5000" by "10" "armor", "GARFISH: what it takes before it is destroyed";
+        gar_speed = "105", "0" ..= "300" by "5" "m/s", "GARFISH: how fast it darts";
+        gar_accel = "360", "10" ..= "2000" by "10" "m/s2", "GARFISH: how fast it turns and stops";
+        gar_range = "170", "30" ..= "600" by "10" "m", "GARFISH: how far from its target it keeps";
+        gar_dart = "0.7", "0.1" ..= "5" by "0.05" "s", "GARFISH: how long it goes one way";
+        gar_windup = "0.6", "0.1" ..= "3" by "0.05" "s", "GARFISH: it stands still and glows this long before it fires. This is the time to hit it, and to dodge";
+        gar_reload = "3", "0.2" ..= "30" by "0.1" "s", "GARFISH: from one shot to the next";
+        gar_damage = "120", "0" ..= "2000" by "10" "armor", "GARFISH: damage";
+        gar_bolt = "560", "50" ..= "3000" by "10" "m/s", "GARFISH: speed of the bolt";
+        group_armor = "460", "10" ..= "5000" by "10" "armor", "GROUPER: what it takes before it is destroyed, from ahead";
+        group_behind = "300", "100" ..= "1000" by "10" "%", "GROUPER: what a hit from behind counts, where its tanks are";
+        group_speed = "24", "0" ..= "300" by "2" "m/s", "GROUPER: how fast it flies";
+        group_turn = "32", "0" ..= "3000" by "2" "deg/s", "GROUPER: how fast it turns. Lower is easier to get behind";
+        group_range = "320", "30" ..= "900" by "10" "m", "GROUPER: how far from its target it keeps";
+        group_windup = "1.4", "0.1" ..= "5" by "0.05" "s", "GROUPER: it glows this long before it fires, which is the warning";
+        group_flash = "0.35", "0" ..= "2" by "0.0167" "s", "GROUPER: how long before that its aim stands still. This is the time to dodge";
+        group_reload = "6", "0.2" ..= "30" by "0.1" "s", "GROUPER: from one shot to the next";
+        group_most = "2", "1" ..= "60" by "1" "", "GROUPER: at most so many have their guns glow for the same target";
+        group_damage = "440", "0" ..= "2000" by "10" "armor", "GROUPER: damage";
+        group_bolt = "760", "50" ..= "3000" by "10" "m/s", "GROUPER: speed of the bolt";
+        group_size = "4", "0.5" ..= "12" by "0.5" "m", "GROUPER: half the width of the bolt";
+        group_blast = "10", "0" ..= "80" by "1" "m", "GROUPER: how far it reaches where it bursts";
+        group_impact = "60", "0" ..= "500" by "2" "impact", "GROUPER: how far it goes toward a stagger";
+        group_push = "50", "0" ..= "200" by "2" "m/s", "GROUPER: how hard it shoves the target";
+        group_burst = "460", "0" ..= "2000" by "10" "armor", "GROUPER: what its tanks do to those of its side beside it when it is shot down";
+        group_reach = "60", "0" ..= "200" by "2" "m", "GROUPER: how far that reaches";
+        group_fuse = "0.35", "0.0167" ..= "2" by "0.0167" "s", "GROUPER: how long after that they go up";
     }
     cover {
         cover_near = "200", "20" ..= "900" by "10" "m", "DEPTH: whoever is this near counts for how deep in it you are";

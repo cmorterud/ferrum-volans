@@ -3,7 +3,7 @@
 
 use crate::models::Workshop;
 use crate::shadows::{self, Shapes};
-use crate::surfaces::{self, BattleMaterial, LIONFISH, Livery, MECH_PAINTED, RIVAL};
+use crate::surfaces::{self, BattleMaterial, LIONFISH, Livery, MECH_PAINTED, RABBLE};
 use bevy::{camera::primitives::MeshAabb as _, mesh::MeshTag, platform::collections::HashMap, prelude::*};
 
 /// One piece, in its own space: its joint is at the origin.
@@ -18,11 +18,11 @@ pub struct Model {
     pub corners: Vec<Vec3>,
 }
 
-/// All pieces by the names that `light_mechs.py` gives them, and what they are painted with.
+/// All pieces by the names that `light_mechs.py`, `land.py` and `flyers.py` give them, and what they are painted with.
 #[derive(Resource, Clone)]
 pub struct Models {
     pieces: HashMap<String, Model>,
-    /// In the colors of the full mechs they follow: friends, and foes.
+    /// Friends, in the colors of the full mechs they follow, and foes.
     pub paints: [Handle<BattleMaterial>; 2],
     pub shade: Handle<StandardMaterial>,
 }
@@ -68,6 +68,6 @@ impl Workshop<'_> {
         let pieces = pieces.collect();
         let mut paint =
             |livery: &Livery| self.battle.add(surfaces::mech(MECH_PAINTED, livery, &self.models.textures, &self.scars));
-        Models { pieces, paints: [paint(&LIONFISH), paint(&RIVAL)], shade }
+        Models { pieces, paints: [paint(&LIONFISH), paint(&RABBLE)], shade }
     }
 }

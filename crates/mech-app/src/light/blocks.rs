@@ -1,6 +1,7 @@
-//! Light mechs in plain blocks, for the plain look. They have the joints of the models.
+//! Light mechs in plain blocks, for the plain look.
 
-use super::{ANKLE, Build, FAN, HIPS, LANCE, PIECES, SHIELD, slot};
+use super::land::Bones;
+use super::{Build, FAN, PIECES, slot};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
@@ -119,15 +120,15 @@ const SAME: Vec2 = Vec2::ONE;
 
 /// All that one is made of: where each piece belongs, and whether it glows.
 pub fn pieces(kind: TroopKind, paint: &Livery) -> Vec<(usize, bool, Plates)> {
-    let mut pieces =
-        vec![(slot::HULL, false, hull(kind, paint)), (slot::HULL, true, eyes()), (slot::GUN, false, gun(kind, paint))];
-    if kind == TroopKind::Lancer {
-        pieces.push((slot::SHIELD, false, shield(paint)));
-    }
+    let [hull, eyes] = if kind == TroopKind::Rocketeer { [hull(paint), eyes()] } else { upright(kind, paint) };
+    let mut pieces = vec![(slot::HULL, false, hull), (slot::HULL, true, eyes), (slot::GUN, false, gun(kind, paint))];
     for leg in [0, 1] {
         pieces.push((slot::THIGHS + leg, false, thigh(paint)));
         pieces.push((slot::SHINS + leg, false, shin(paint)));
         pieces.push((slot::FEET + leg, false, foot()));
+    }
+    for (_, _, plates) in &mut pieces {
+        plates.at.iter_mut().for_each(|at| *at *= scale(kind));
     }
     pieces
 }
@@ -139,13 +140,54 @@ pub fn build(kind: TroopKind) -> Build {
         boxes[slot] = Some((ends(Vec3::MAX, Vec3::min), ends(Vec3::MIN, Vec3::max)));
         outer[slot] = corners(&plates.at);
     }
-    Build { kind, boxes, corners: outer }
+    // Where the simulation has the ends of its guns, or a Rocketeer its fan.
+    let end = muzzle(kind);
+    let apart = if kind == TroopKind::Stoker { end.x } else { 0.0 };
+    let joint = if kind == TroopKind::Rocketeer { FAN } else { Vec3::new(end.x - apart, end.y, GRIP * scale(kind)) };
+    Build {
+        kind,
+        shape: None,
+        bones: Bones::USUAL.times(scale(kind)),
+        upright: kind != TroopKind::Rocketeer,
+        joint,
+        reach: joint.z - end.z,
+        apart,
+        extra: Vec3::ZERO,
+        boxes,
+        corners: outer,
+    }
+}
+
+/// How far ahead of its middle the joint of a gun is, before it is made larger.
+const GRIP: f32 = -0.4;
+
+/// How much larger one is than its blocks.
+fn scale(kind: TroopKind) -> f32 {
+    match kind {
+        TroopKind::Rocketeer => 1.0,
+        TroopKind::Stoker | TroopKind::Grouper => 1.24,
+        TroopKind::Skate | TroopKind::Garfish => 1.05,
+        _ => 1.14,
+    }
+}
+
+/// The end of its right gun, as `Troop::muzzle` has it.
+fn muzzle(kind: TroopKind) -> Vec3 {
+    match kind {
+        TroopKind::Drummer => Vec3::new(1.5, 7.0, -6.0),
+        TroopKind::Stoker => Vec3::new(3.0, 12.8, -6.0),
+        TroopKind::Skate => Vec3::new(0.5, 6.0, -6.0),
+        TroopKind::Garfish => Vec3::new(1.8, 8.6, -11.0),
+        TroopKind::Grouper => Vec3::new(1.1, 8.4, -10.0),
+        TroopKind::Lancer => Vec3::new(2.4, 6.4, -6.0),
+        TroopKind::Rocketeer => FAN.with_z(1.0),
+    }
 }
 
 // The hull and what hangs from it are built from the hips, and then seen from their own joints.
 
 /// It has no head, which tells it from a full mech from afar.
-fn hull(kind: TroopKind, paint: &Livery) -> Plates {
+fn hull(paint: &Livery) -> Plates {
     let v = Vec3::new;
     let mut plates = Plates::default();
     // The turning ring and the engine block.
@@ -157,10 +199,71 @@ fn hull(kind: TroopKind, paint: &Livery) -> Plates {
     plates.block(v(0.0, 2.72, -1.75), v(3.0, 0.36, 0.9), v2(0.92, 0.7), 0.1, paint.accent);
     plates.block(v(-2.35, 2.0, 0.1), v(1.0, 1.4, 1.6), SAME, 0.0, STEEL);
     plates.block(v(2.35, 2.0, 0.1), v(1.0, 1.4, 1.6), SAME, 0.0, STEEL);
-    if kind == TroopKind::Rocketeer {
-        plates.block(v(0.0, 4.0, 1.0), v(2.0, 1.2, 1.6), SAME, 0.0, STEEL);
-    }
+    plates.block(v(0.0, 4.0, 1.0), v(2.0, 1.2, 1.6), SAME, 0.0, STEEL);
     plates
+}
+
+/// A body with a head and two arms, and the slit that it sees through.
+fn upright(kind: TroopKind, paint: &Livery) -> [Plates; 2] {
+    let v = Vec3::new;
+    let (mut plates, mut eyes) = (Plates::default(), Plates::default());
+    let (armor, dark) = (paint.armor * 1.5, paint.accent * 1.5);
+    let wide = match kind {
+        TroopKind::Stoker => 4.0,
+        TroopKind::Grouper => 3.6,
+        TroopKind::Drummer => 3.0,
+        _ => 2.4,
+    };
+    plates.block(v(0.0, 0.1, 0.0), v(2.7, 1.0, 1.8), v2(0.8, 0.9), 0.0, STEEL);
+    plates.block(v(0.0, 0.95, 0.0), v(1.6, 1.0, 1.3), SAME, 0.0, STEEL);
+    plates.block(v(0.0, 2.6, 0.0), v(wide * 0.85, 2.6, 2.1), v2(1.2, 1.1), 0.0, armor);
+    plates.block(v(0.0, 2.8, -1.15), v(wide * 0.5, 1.4, 0.4), v2(1.3, 1.0), 0.0, dark);
+    plates.block(v(0.0, 4.65, -0.1), v(1.3, 1.1, 1.4), v2(0.8, 0.8), 0.0, armor);
+    plates.block(v(0.0, 4.35, -0.75), v(1.0, 0.5, 0.4), SAME, 0.0, paint.bone);
+    eyes.block(v(0.0, 4.75, -0.78), v(1.05, 0.22, 0.3), SAME, 0.0, Vec3::ONE);
+    for side in [-1.0, 1.0] {
+        let out = wide / 2.0 + 0.55;
+        plates.block(v(out * side, 3.35, 0.0), v(1.3, 1.3, 1.7), v2(0.8, 0.8), 0.0, dark);
+        plates.block(v((out + 0.1) * side, 2.2, 0.15), v(0.7, 1.5, 0.8), SAME, 0.0, STEEL);
+        // A Stoker lets its arms hang, and everybody else holds a gun.
+        let hand = if kind == TroopKind::Stoker { v((out + 0.2) * side, 0.7, -0.3) } else { v(out * 0.8 * side, 1.5, -1.0) };
+        let size = if kind == TroopKind::Stoker { v(1.3, 2.2, 1.4) } else { v(0.9, 0.9, 2.2) };
+        plates.block(hand, size, SAME, 0.0, armor);
+    }
+    match kind {
+        TroopKind::Drummer => {
+            // The drum, on edge across its back.
+            plates.block(v(0.0, 3.9, 2.1), v(1.7, 4.4, 2.6), SAME, 0.0, armor);
+            plates.block(v(0.0, 3.9, 2.1), v(1.6, 2.6, 4.4), SAME, 0.0, armor);
+            plates.block(v(0.0, 3.9, 2.1), v(2.1, 1.5, 1.5), SAME, 0.0, STEEL);
+        }
+        TroopKind::Skate => {
+            for side in [-1.0, 1.0] {
+                plates.block(v(1.9 * side, 4.4, 1.0), v(2.2, 0.4, 0.5), SAME, 0.0, armor);
+                plates.block(v(4.3 * side, 4.7, 1.0), v(3.6, 0.6, 2.2), SAME, 0.0, armor);
+                plates.block(v(4.3 * side, 4.7, 1.0), v(2.2, 0.6, 3.6), SAME, 0.0, armor);
+                plates.block(v(4.3 * side, 4.75, 1.0), v(2.4, 0.7, 2.4), SAME, 0.0, STEEL);
+            }
+        }
+        TroopKind::Garfish => {
+            for side in [-1.0, 1.0] {
+                plates.block(v(0.8 * side, 3.4, 3.2), v(0.25, 0.8, 4.6), v2(1.0, 0.8), 0.0, armor);
+            }
+            plates.block(v(0.0, 3.0, 1.5), v(1.5, 1.6, 1.2), SAME, 0.0, STEEL);
+        }
+        TroopKind::Grouper => {
+            for (x, y, z, size) in [(3.0, 4.0, 0.2, 3.0), (1.6, 2.4, 2.4, 2.6)] {
+                for side in [-1.0, 1.0] {
+                    plates.block(v(x * side, y, z), v(size, size * 0.62, size * 0.62), SAME, 0.0, armor);
+                    plates.block(v(x * side, y, z), v(size * 0.62, size, size * 0.62), SAME, 0.0, armor);
+                    plates.block(v(x * side, y, z), v(size * 0.62, size * 0.62, size), SAME, 0.0, armor);
+                    plates.block(v(x * side, y, z), Vec3::splat(size * 0.82), SAME, 0.0, paint.bone);
+                }
+            }
+        }
+        TroopKind::Stoker | TroopKind::Lancer | TroopKind::Rocketeer => {}
+    }
+    [plates, eyes]
 }
 
 fn eyes() -> Plates {
@@ -170,35 +273,51 @@ fn eyes() -> Plates {
     plates
 }
 
-/// The lance, or the fan of tubes.
+/// Its gun, or the fan of tubes.
 fn gun(kind: TroopKind, paint: &Livery) -> Plates {
     let v = Vec3::new;
     let mut plates = Plates::default();
     match kind {
-        TroopKind::Lancer => {
-            plates.block(v(2.5, 1.0, 0.6), v(1.2, 1.5, 3.0), v2(0.8, 0.9), 0.0, paint.armor * 1.5);
-            plates.bar(v(2.4, 1.0, -0.8), v(2.4, 1.0, -4.0), [0.5, 0.42], STEEL * 1.4);
-            plates.bar(v(2.4, 1.0, -4.0), v(2.4, 1.0, -5.8), [0.34, 0.3], STEEL * 1.9);
-            plates.block(v(2.4, 1.0, -5.1), v(1.1, 0.8, 0.8), SAME, 0.0, paint.bone);
-            plates.from(LANCE - HIPS)
-        }
         TroopKind::Rocketeer => {
             plates.block(v(0.0, 5.0, 1.5), v(5.6, 2.6, 1.3), v2(1.1, 1.0), 0.0, paint.armor * 1.5);
             plates.block(v(0.0, 6.4, 1.5), v(6.0, 0.34, 1.1), SAME, 0.0, paint.accent);
             for tube in [-2.0, -1.0, 0.0, 1.0, 2.0] {
                 plates.bar(v(tube, 5.4, 1.0), v(tube, 5.4, 0.6), [0.42, 0.42], paint.bone);
             }
-            plates.from(FAN - HIPS)
+            plates.from(FAN - Vec3::Y * Bones::USUAL.hips)
+        }
+        // These are built from the joint itself, and are straight or get thinner toward the end.
+        TroopKind::Drummer | TroopKind::Skate => {
+            let end = muzzle(kind).z / scale(kind) - GRIP;
+            plates.block(v(0.0, 0.0, -0.6), v(1.1, 1.1, 2.4), SAME, 0.0, paint.accent * 1.5);
+            for turn in 0..5 {
+                let (up, side) = (turn as f32 / 5.0 * TAU).sin_cos();
+                plates.bar(v(side * 0.32, up * 0.32, -1.6), v(side * 0.32, up * 0.32, end), [0.15, 0.15], STEEL * 1.9);
+            }
+            plates.bar(v(0.0, 0.0, end + 0.9), v(0.0, 0.0, end + 0.6), [0.56, 0.56], STEEL);
+            plates
+        }
+        TroopKind::Stoker => {
+            let end = muzzle(kind) / scale(kind);
+            let long = end.z - GRIP;
+            for x in [-end.x, end.x] {
+                plates.block(v(x, 0.0, 0.6), v(2.0, 1.9, 4.6), v2(0.8, 0.95), 0.0, paint.armor * 1.5);
+                plates.bar(v(x, 0.0, -1.6), v(x, 0.0, long), [0.75, 0.5], STEEL * 1.4);
+                for ring in [0.3, 0.6] {
+                    let z = -1.6 + (long + 1.6) * ring;
+                    plates.block(v(x, 0.0, z), v(1.5, 1.5, 0.3), SAME, 0.0, STEEL * 1.9);
+                }
+            }
+            plates
+        }
+        TroopKind::Lancer | TroopKind::Garfish | TroopKind::Grouper => {
+            let (end, thick) = (muzzle(kind).z / scale(kind) - GRIP, if kind == TroopKind::Grouper { 1.0 } else { 0.5 });
+            plates.block(v(0.0, 0.0, -0.4), v(2.1 * thick, 2.1 * thick, 3.6), v2(0.9, 1.0), 0.0, paint.accent * 1.5);
+            plates.bar(v(0.0, 0.0, -2.0), v(0.0, 0.0, end), [0.85 * thick, 0.5 * thick], STEEL * 1.4);
+            plates.bar(v(0.0, 0.0, -2.9), v(0.0, 0.0, -3.4), [1.0 * thick, 1.0 * thick], STEEL * 1.9);
+            plates
         }
     }
-}
-
-fn shield(paint: &Livery) -> Plates {
-    let v = Vec3::new;
-    let mut plates = Plates::default();
-    plates.block(v(-3.0, 1.0, -0.9), v(0.5, 6.0, 3.2), v2(1.0, 0.8), 0.15, paint.armor * 1.5);
-    plates.block(v(-3.2, 1.6, -0.9), v(0.34, 0.9, 2.4), v2(1.0, 0.9), 0.05, paint.accent);
-    plates.from(SHIELD - HIPS)
 }
 
 fn thigh(paint: &Livery) -> Plates {
@@ -220,7 +339,7 @@ fn shin(paint: &Livery) -> Plates {
 
 fn foot() -> Plates {
     let mut plates = Plates::default();
-    let middle = Vec3::new(0.0, 0.35 - ANKLE, -0.5);
+    let middle = Vec3::new(0.0, 0.35 - Bones::USUAL.ankle, -0.5);
     plates.block(middle, Vec3::new(1.9, 0.7, 3.3), v2(0.7, 0.72), 0.2, STEEL * 1.5);
     plates
 }
@@ -236,7 +355,7 @@ mod tests {
     #[test]
     fn a_light_mech_of_blocks_is_a_small_share_of_a_full_one() {
         let triangles = |plates: Plates| plates.at.len() / 3;
-        for kind in [TroopKind::Lancer, TroopKind::Rocketeer] {
+        for kind in TroopKind::ALL {
             let all: usize = pieces(kind, &RIVAL).into_iter().map(|(_, _, plates)| triangles(plates)).sum();
             assert!((600..2_000).contains(&all), "{all} triangles");
         }

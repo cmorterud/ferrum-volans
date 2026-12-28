@@ -31,6 +31,7 @@ use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, ticks};
 use crate::places::gravamen;
 use crate::plunge::Plunge;
 use crate::rend::Rend;
+use crate::troops::TroopKind;
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
 
@@ -153,6 +154,9 @@ struct Plan {
     start: (Vec3Fp, u16),
     /// Light mechs on each side.
     light: usize,
+    /// What those of the other side are, one after another and over again, five to a squad. Each stays what it is when it
+    /// comes back. With none here they are what they are in a battle, and [`World::enlist`] changes any of them later.
+    foes: &'static [TroopKind],
     /// Where the other side's full mech appears.
     rival: (Vec3Fp, u16),
     /// Who that is.
@@ -182,6 +186,7 @@ const USUAL: Plan = Plan {
     line: 10_000,
     start: (Vec3Fp::ZERO, 0),
     light: 0,
+    foes: &[],
     rival: (Vec3Fp::ZERO, 0),
     ace: Ace::Marrow,
     counts: [50, 75],
@@ -401,6 +406,9 @@ impl World {
         battle.full_strength = u16::MAX;
         for (mech, (at, yaw)) in world.mechs.iter_mut().zip([plan.start, plan.rival]) {
             (mech.position, mech.aim_yaw, mech.body_yaw, mech.burn_yaw) = (at, yaw, yaw, yaw);
+        }
+        for (index, kind) in (plan.light..plan.light * 2).zip(plan.foes.iter().cycle()) {
+            world.enlist(index, *kind);
         }
         let first = &plan.goals[0];
         world.mechs[0].tanks = first.tanks.then(|| ticks(tuning.tank_burn));

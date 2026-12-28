@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
     Ace, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge, TICKS_PER_SECOND,
-    Target, Troop, Tuning, Unit, World as SimWorld,
+    Target, Troop, TroopKind, Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -178,6 +178,8 @@ pub struct Sim {
     level: Level,
     /// What the one on a practice range does.
     target: Target,
+    /// What the light mechs of the other side in a battle are, one after another, if it isn't left to the battle.
+    enemies: Vec<TroopKind>,
     /// What the picked mech of each side was made of, whoever flies it by now.
     built: Vec<Loadout>,
     /// The ace who was to come, and how often they had been beaten before.
@@ -246,6 +248,7 @@ impl Sim {
             fight,
             level: Level::Hard,
             target: Target::default(),
+            enemies: Vec::new(),
             built: loadouts.to_vec(),
             guest: None,
             bots,
@@ -265,6 +268,24 @@ impl Sim {
             self.bots = std::mem::take(&mut self.bots).into_iter().map(|bot| bot.with_blade(100)).collect();
         }
         self
+    }
+
+    /// The same with these for the light mechs of the other side, one after another, if it is a battle.
+    pub fn facing(mut self, enemies: &[TroopKind]) -> Self {
+        if matches!(self.fight, Fight::Battle { .. }) && !enemies.is_empty() {
+            let count = self.light().len();
+            for (index, kind) in (count / 2..count).zip(enemies.iter().cycle()) {
+                self.world.enlist(index, *kind);
+            }
+            self.light_before = light(&self.world).to_vec();
+        }
+        self.enemies = enemies.to_vec();
+        self
+    }
+
+    /// The light mechs that were picked for the other side of a battle, if any were.
+    pub fn enemies(&self) -> &[TroopKind] {
+        &self.enemies
     }
 
     /// The same with bots of this level. Without it they are as good as they get.
@@ -431,6 +452,7 @@ impl Sim {
         let beaten = |before: u32| self.cast().map_or(before + 1, |rival| rival.beaten);
         let (ace, beaten) = self.guest.map(|(ace, before)| (ace, beaten(before))).unzip();
         *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts)
+            .facing(&self.enemies)
             .at(self.level)
             .on(self.target)
             .against(ace, beaten.unwrap_or(0));
@@ -621,6 +643,7 @@ pub fn plugin(app: &mut App) {
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())
             .at(options.level.unwrap_or(Level::Hard))
             .on(options.target)
+            .facing(&options.enemies)
             .against(options.ace, options.beaten)
             .fencing(options.blades),
     )

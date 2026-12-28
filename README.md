@@ -571,6 +571,23 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 
 `--battle-of 4x30` sets how many full and how many light mechs each side has.
 
+### Enemies that nobody pilots
+
+Six kinds of light mechs only fight on the enemy's side: two legs, two arms, a small head and one weapon, 12 to 15 m tall. Any of them can
+come in tens, so each has a warning to heed and a way to be beaten that is quicker than shooting through its armor.
+
+| | What it does | How it is beaten |
+| --- | --- | --- |
+| **Lancer**, on the ground | Glows, then fires one bolt | Dash on the glow |
+| **Drummer**, on the ground | Plants its feet, spins up and hoses you with a machine gun, then has to let it cool | Cross the stream, strike in the pause. Its drum goes up and takes its neighbors along |
+| **Stoker**, on the ground | Two beam guns on the shoulders load for long and fire together | Any good hit while they glow blows it up |
+| **Skate**, in the air only | Comes down in a straight line with its machine gun running | Shoot it as it dives: the wreck keeps going, and bursts on whoever is below |
+| **Garfish**, in space | Darts about, and stands still only to aim one quick bolt | Wait for it to stand still |
+| **Grouper**, in space | Slow, and slow to turn. One strong bolt after a long warning | Get behind it. Its tanks burst |
+
+No battle has them by itself yet, save the Lancer. `--enemies` puts them on the other side, one of each in turn:
+`--battle-of 1x10 --enemies stoker`, or `--battle-of 3x15 --enemies lancer,drummer,skate`. `rocketeer` works too.
+
 ## Missions
 
 `cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
@@ -1073,7 +1090,14 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - A battle is a `World` made with `World::for_battle`. Only full mechs take an `Input`. The simulation moves the light ones by itself, in
   `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before
-  looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each.
+  looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each. Skate, Garfish and
+  Grouper never stand on the ground, so `light/flyers.rs` holds them in the air and brings them down.
+- What a kind of light mech can do, its size, armor and gun, is in `mech-sim/src/troops/kinds.rs`, with the numbers in the `[kinds]`
+  part of the tuning. `World::enlist(index, kind)` makes a light mech one of another kind, before the fight begins or later, and it stays
+  that when it comes back. A mission lists its own in `foes` of its plan. To balance
+  them: `cargo test --release -p mech-sim --test kinds -- --ignored --nocapture kinds_table`, which has one, three and ten of each
+  shoot at somebody who stands, moves or dodges. How each looks is in `mech-app/src/light/land.rs` and `flyers.rs`, with the joints
+  of `art/blender/land.py` and `flyers.py`, and in `light/blocks.rs` for the plain look.
 - Who may aim at the player of a battle is up to `mech-sim/src/cover.rs`. It does nothing until the app calls `World::cover`, so duels,
   missions and battles between bots know none of it. `World::on_course` and `World::heavy_at` in `threat.rs` say what is about to
   hit a mech. `mech-app/src/heed.rs` makes shots bright or dim by the first, and `targeting.rs` draws the arrows by the second.

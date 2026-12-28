@@ -3,6 +3,7 @@
 use crate::Options;
 use crate::report;
 use bevy::app::{PluginGroupBuilder, ScheduleRunnerPlugin, TaskPoolThreadAssignmentPolicy};
+use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::render::render_resource::{PollType, TextureFormat};
@@ -61,6 +62,25 @@ fn threads(cores: usize) -> TaskPoolOptions {
     let frames = cores.saturating_sub(2 * quarter).max(1);
     let compute = TaskPoolThreadAssignmentPolicy { min_threads: frames, max_threads: frames, ..usual.compute };
     TaskPoolOptions { io: all(usual.io), async_compute: all(usual.async_compute), compute, ..usual }
+}
+
+/// Has the steps of a frame run one after the other on the thread they start on. Bevy hands each to whichever thread is free,
+/// and there are some 1,400 of them, most over in a few millionths of a second: waking a thread for one takes longer than
+/// the step itself. The large ones still split their own work among all threads, and the picture is still drawn beside the
+/// next step of the game. On four cores this took a quarter off a battle's frames. What only happens at the start stays as
+/// it was: that is long work.
+pub fn one_after_another(app: &mut App) {
+    let in_line = |world: &mut World| {
+        for (label, schedule) in world.resource_mut::<Schedules>().iter_mut() {
+            if !format!("{label:?}").contains("Startup") {
+                schedule.set_executor(SingleThreadedExecutor::new());
+            }
+        }
+    };
+    in_line(app.world_mut());
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        in_line(render.world_mut());
+    }
 }
 
 pub fn plugin(app: &mut App) {

@@ -561,6 +561,12 @@ impl Material for FxMaterial {
 #[derive(Component)]
 pub struct FxMesh;
 
+/// A mesh that is never drawn or changed, laid out like one that is made anew in every frame. Bevy keeps meshes of one layout
+/// together in a buffer of the graphics card. If the changing one were alone in it, that buffer and the list of what is in
+/// it, 4 MB long, would be thrown away and made again each time.
+#[derive(Component)]
+pub struct KeepsRoom(pub Handle<Mesh>);
+
 /// Stands for how softly it fades into the ground where there is none. The shader knows it too.
 const NO_GROUND: f32 = 200.0;
 
@@ -634,6 +640,7 @@ pub fn spawn(
     images: &mut Assets<Image>,
     sun: Vec3,
 ) {
+    commands.spawn((KeepsRoom(meshes.add(nothing())), ChildOf(parent)));
     commands.spawn((
         FxMesh,
         Mesh3d(meshes.add(nothing())),

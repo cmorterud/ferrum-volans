@@ -42,6 +42,8 @@ pub struct Shape {
     triangles: Vec<Triangle>,
     bundles: Vec<Bounds>,
     whole: Option<Bounds>,
+    /// The middle of its foremost end.
+    front: Option<Vec3>,
 }
 
 /// Where a line met a part.
@@ -79,7 +81,13 @@ impl Shape {
         let around = |all: &[Triangle]| Bounds::around(all.iter().flat_map(|t| t.corners));
         let bundles = triangles.chunks(BUNDLE).map(around).collect();
         let whole = (!triangles.is_empty()).then(|| around(&triangles));
-        Self { triangles, bundles, whole }
+        // Asked for in every frame, of parts with thousands of triangles.
+        let front = whole.as_ref().map(|whole: &Bounds| {
+            let end = whole.min.z + 0.2;
+            let ahead = Bounds::around(triangles.iter().flat_map(|t| t.corners).filter(|p| p.z <= end));
+            (ahead.min + ahead.max) / 2.0
+        });
+        Self { triangles, bundles, whole, front }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -103,9 +111,7 @@ impl Shape {
 
     /// The middle of its foremost end, which is where a gun's shots come out.
     pub fn front(&self) -> Option<Vec3> {
-        let end = self.whole?.min.z + 0.2;
-        let ahead = Bounds::around(self.triangles.iter().flat_map(|t| t.corners).filter(|p| p.z <= end));
-        Some((ahead.min + ahead.max) / 2.0)
+        self.front
     }
 
     /// High on one side of it, `side` being -1 or 1, toward the back, where a gun throws out its empty casings.

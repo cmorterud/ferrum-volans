@@ -78,6 +78,8 @@ pub mod landfall {
     pub const ONE_LEFT: &[Line] = &[rival(ODILE, "You are making my house dark.")];
     pub const THE_LIGHT: &[Line] =
         &[rival(ODILE, "My mother kept this light to bring ships in."), rival(ODILE, "I keep it to stop them.")];
+    /// The light mechs that are left hold their fire from here on.
+    pub const ODILE_COMES: &[Line] = &[rival(ODILE, "Hold your fire, all of you. This one is mine.")];
     pub const ODILE_BEATEN: &[Line] = &[rival(ODILE, "The coast is yours. I know longer distances than this.")];
     /// The lighthouse has come loose, and the player is next to it.
     pub const IT_FALLS: &[Line] = &[registrar("There goes the light. Get out from under it.")];

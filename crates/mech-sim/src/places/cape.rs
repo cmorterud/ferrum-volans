@@ -300,6 +300,9 @@ pub(crate) const STEPS_UP: i32 = -5_990;
 /// Where the other side's full mech waits: up beside the hinge, over all of it.
 pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(80, LEDGE, -6_940);
 
+/// Where the Stokers stand, each beside one of the two braces.
+pub(crate) const POSTS: [Vec3Fp; 2] = [Vec3Fp::ints(-200, TERRACE, -6_375), Vec3Fp::ints(200, TERRACE, -6_375)];
+
 /// The guns, the dynamos, what holds the lighthouse up, and its lamp.
 pub(crate) fn fixtures() -> Vec<(FixtureKind, Vec3Fp)> {
     let at_sea = [Needle, Scythe, Rake, Needle, Scythe, Rake, Needle, Scythe, Rake, Needle];

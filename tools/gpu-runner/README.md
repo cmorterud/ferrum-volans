@@ -22,6 +22,9 @@ pilots. `missions` times every mission next to every arena and two battles, for 
 at once. `battles` has main and the branch take turns in a battle and in Freefall, for a change that is
 meant to make those cheaper.
 
+"Film the trailer" (`film-trailer.yml`) uses the machine for something else: it films the trailer's 36 scenes,
+which takes about 33 minutes of it, and cuts them on GitHub's machine. It starts only by hand and takes turns with the profile.
+
 A T4 on Linux is not a player's desktop. It shows what a change did to the frame times, not
 whether the game is fast enough, and nothing about how it feels.
 
@@ -91,6 +94,7 @@ Until steps 1 to 3 are done, a run says what is missing and rents nothing. Repos
 
 ## Costs
 
-$0.768 an hour in Japan West, only while a machine exists: about 20 cents a profile. Azure emails
+$0.768 an hour in Japan West, only while a machine exists: about 20 cents a profile, and about 50 for
+the trailer by the same price. Azure emails
 at 50, 80 and 100% of the monthly budget, and launch refuses to start a machine once the month's
 spend, all three repositories together, reaches the cap. Azure's figures run some hours late.

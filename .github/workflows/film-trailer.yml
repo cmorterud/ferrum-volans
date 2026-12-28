@@ -1,0 +1,274 @@
+name: Film the trailer
+
+# Makes the trailer (scripts/film/trailer.sh) with a real graphics card. Only by hand: Actions, "Film the trailer", "Run
+# workflow". The video is the run's `trailer` download. This repository is public, so anyone signed in to GitHub can
+# download that, and the scenes in `film`, until they expire.
+#
+# guard, build and cut are GitHub's machines, without secrets. film is a rented Azure machine with an NVIDIA T4, without
+# secrets either, that launch starts and teardown always deletes, as in gpu-profile.yml: its guard, launch and teardown are
+# the same, and its hourly sweep covers this machine too. What that costs, and the rules: tools/gpu-runner/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      game:
+        description: Which game to film. Later changes to the game can move the scenes, so look at every one with "this branch"
+        type: choice
+        options: [as it was when the trailer was cut, this branch]
+        default: as it was when the trailer was cut
+      size:
+        description: What it is drawn at before it is made 1920x1080
+        type: choice
+        options: [2560x1440, 1920x1080]
+        default: 2560x1440
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: May this run rent a machine?
+    if: ${{ vars.GPU_RUNNER != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: gpu
+      deployment: false
+    outputs:
+      allowed: ${{ steps.guard.outputs.allowed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/gpu-runner
+      - name: The rules hold
+        run: node --test tools/gpu-runner/*.test.mjs
+      - name: Decide
+        id: guard
+        env:
+          GPU_RUNNER: ${{ vars.GPU_RUNNER }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          GPU_APP_CLIENT_ID: ${{ vars.GPU_APP_CLIENT_ID }}
+          # Only whether it is set: the key itself stays out of this job.
+          GPU_APP_KEY: ${{ secrets.GPU_APP_KEY != '' && 'set' || '' }}
+        run: node tools/gpu-runner/guard.mjs by-hand-only
+
+  # Built here rather than on the rented machine, which is paid for by the minute.
+  build:
+    name: Build the game and render the music
+    needs: guard
+    if: ${{ needs.guard.outputs.allowed == 'true' }}
+    # The GPU machine's Ubuntu: a program linked on a newer one will not start there.
+    runs-on: ubuntu-24.04
+    # From nothing: this runs too seldom to take room in the cache from the checks of pull requests.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install what Bevy needs
+        run: .github/install-bevy-libraries.sh
+      # The version comes from rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup show
+      - name: Build, and render the music
+        env:
+          GAME: ${{ inputs.game == 'this branch' && 'here' || '' }}
+          STEPS: build music
+        run: |
+          scripts/film/trailer.sh
+          mkdir game
+          if [ "$GAME" = here ]; then built=target/release; else built=target/trailer/game/target/release; fi
+          mv "$built/mech-app" target/trailer/music/trailer-music.wav game/
+      # The rented machine may lack both. This ffmpeg needs no library, and the hash holds it to one build.
+      - name: Add the sound library and ffmpeg
+        run: |
+          cp "$(ldconfig -p | awk '/libasound\.so\.2 .*x86-64/ {print $NF; exit}')" game/libasound.so.2
+          echo "imageio-ffmpeg==0.6.0 --hash=sha256:c7e46fcec401dd990405049d2e2f475e2b397779df2519b544b8aab515195282" > ffmpeg.txt
+          pip download --no-deps --require-hashes --only-binary=:all: --platform manylinux2014_x86_64 -d wheel -r ffmpeg.txt
+          unzip -p wheel/*.whl 'imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-*' > game/ffmpeg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trailer-game
+          path: game
+          retention-days: 3
+          if-no-files-found: error
+
+  launch:
+    name: Rent the machine
+    needs: [guard, build]
+    if: ${{ needs.guard.outputs.allowed == 'true' }}
+    runs-on: ubuntu-latest
+    # Bellum Magnum and Calculus Belli use the same machine quota, one machine at a time: wait
+    # for theirs.
+    timeout-minutes: 75
+    # In turns with "GPU profile". Only the newest run that waits is kept, so one started later can cancel this one.
+    concurrency:
+      group: gpu-runner
+      cancel-in-progress: false
+    environment:
+      name: gpu
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+      runner-id: ${{ steps.launch.outputs.runner_id }}
+      ready: ${{ steps.launch.outputs.ready }}
+    steps:
+      # Set first, so that teardown knows what to delete even if launch fails half way.
+      - name: Name this run's machine
+        id: name
+        run: echo "name=gpu-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/gpu-runner
+      # The two actions that handle credentials are pinned to a commit, as a tag can be moved.
+      - name: GitHub App token for runner registration
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GPU_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GPU_APP_KEY }}
+          permission-administration: write
+      - name: Sign in to Azure (no stored password)
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      # GitHub skips many of the hourly sweeps, so each run sweeps as well. It spares any machine
+      # under 90 minutes old, as another repository may be using it.
+      - name: Delete anything left over
+        # A sweep that fails is no reason not to film.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: bash tools/gpu-runner/reap.sh
+      - name: Start the machine
+        id: launch
+        env:
+          NAME: ${{ steps.name.outputs.name }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          AZURE_LOCATION: ${{ vars.AZURE_LOCATION || 'japanwest' }}
+          GPU_MONTHLY_CAP: ${{ vars.GPU_MONTHLY_CAP || '120' }}
+          QUOTA_WAIT_MINUTES: "50"
+        run: bash tools/gpu-runner/launch.sh
+
+  film:
+    name: Film on the T4
+    needs: launch
+    if: ${{ needs.launch.outputs.ready == 'true' }}
+    runs-on: ${{ needs.launch.outputs.name }}
+    # All 36 scenes took 33 minutes on 2026-12-28. The sweeps delete a machine after 90.
+    timeout-minutes: 60
+    # No secrets, no sign-in to Azure, and a token that can only read this public repository.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: trailer-game
+          path: game
+      - name: Graphics card
+        run: nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
+      - name: Film
+        env:
+          BUILT: game
+          SIZE: ${{ inputs.size }}
+          STEPS: film
+        run: |
+          chmod +x game/mech-app game/ffmpeg
+          export PATH="$PWD/game:$PATH" LD_LIBRARY_PATH="$PWD/game"
+          scripts/film/trailer.sh
+      # With what is there when a scene fails, for its log.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: film
+          path: target/trailer/film
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: ignore
+
+  teardown:
+    name: Delete the machine
+    needs: [launch, film]
+    if: ${{ always() && needs.launch.outputs.name != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: gpu
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/gpu-runner
+      - name: Sign in to Azure (no stored password)
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: GitHub App token for runner removal
+        id: app
+        # Without it only the runner's registration stays; the machine still goes.
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GPU_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GPU_APP_KEY }}
+          permission-administration: write
+      - name: Delete the machine
+        env:
+          NAME: ${{ needs.launch.outputs.name }}
+          RUNNER_ID: ${{ needs.launch.outputs.runner-id }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: bash tools/gpu-runner/teardown.sh
+
+  cut:
+    name: Cut it together
+    needs: film
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            crates/mech-app/assets/fonts
+      - uses: actions/download-artifact@v8
+        with:
+          name: trailer-game
+          path: game
+      - uses: actions/download-artifact@v8
+        with:
+          name: film
+          path: target/trailer/film
+      - name: Cut
+        env:
+          STEPS: cut
+        run: |
+          mkdir -p target/trailer/music
+          mv game/trailer-music.wav target/trailer/music/
+          chmod +x game/ffmpeg
+          PATH="$PWD/game:$PATH" scripts/film/trailer.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trailer
+          path: target/trailer/ferrum-volans-trailer.mp4
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error

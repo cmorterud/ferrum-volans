@@ -6,9 +6,19 @@ use mech_sim::{
     World, fp_int,
 };
 
+/// The game's numbers, but for those to try in the table: `SET="wake_gap=9 flak_damage=300"`.
+fn numbers() -> Tuning {
+    let mut tuning = Tuning::default();
+    for pair in std::env::var("SET").unwrap_or_default().split([',', ' ']).filter(|pair| !pair.is_empty()) {
+        let (name, value) = pair.split_once('=').expect("NAME=NUMBER");
+        Tuning::param(name).expect("a parameter").set(&mut tuning, value.parse().expect("a number"));
+    }
+    tuning
+}
+
 /// With somebody at Marrow's controls who plays at this level.
 fn freefall(mech: Loadout, level: Level) -> World {
-    let mut world = World::for_mission(MissionKind::Freefall, Tuning::default(), mech, Loadout::default());
+    let mut world = World::for_mission(MissionKind::Freefall, numbers(), mech, Loadout::default());
     world.expect(1..2, Ace::Marrow, &[Loadout::default()], 0, 0);
     world.set_level(1, level);
     world.set_mission_level(level);
@@ -204,6 +214,20 @@ fn they_sleep_until_the_alarm_and_those_who_are_wrecked_stay_so() {
         world.battle.as_ref().unwrap().troops.iter().filter(|troop| troop.side == 1 && troop.rises_in() == 0).count()
     };
     assert!(up(&world) > 8, "only {} are up", up(&world));
+}
+
+#[test]
+fn a_row_gets_up_together() {
+    let mut world = freefall(Loadout::default(), Level::Normal);
+    let mut rows = Vec::new();
+    while rows.is_empty() {
+        wait(&mut world, 1, Input::default(), |world| {
+            rows.extend(world.events.iter().filter(|event| event.kind == EventKind::OnTheDrop(Moment::Wakes)).map(|e| e.mech));
+        });
+        assert!(world.tick < 60 * 90);
+    }
+    let first = world.mechs.len() + world.battle.as_ref().unwrap().troops.iter().filter(|troop| troop.side == 0).count();
+    assert!(rows.len() >= 3 && rows.iter().all(|mech| (mech - first) / 5 == (rows[0] - first) / 5), "{rows:?}");
 }
 
 #[test]

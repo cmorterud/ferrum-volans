@@ -5,16 +5,16 @@
 //! each burst can be seen there well before that. So getting through is finding the gap in time. Pieces of other
 //! shells that were hit are in the way by the same rule.
 //!
-//! Down there everybody on the other side is parked. Once the alarm is on they wake up one after another, those
-//! farthest from the player first. Whoever is destroyed stays destroyed.
+//! Down there everybody on the other side is parked. Once the alarm is on they wake up row by row, the one farthest
+//! from the player first. Whoever is destroyed stays destroyed.
 
 use crate::fixtures::FixtureKind;
 use crate::level::Level;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, per_tick, ticks, turn_toward, yaw_of};
 use crate::mech::{self, Buttons, Input, Mount, stick_direction};
 use crate::mission::{Mission, Objective};
-use crate::places::cantonment::{self, SECTIONS, TARGET};
-use crate::troops::roll;
+use crate::places::cantonment::{self, ROW, SECTIONS, TARGET};
+use crate::troops::{Troop, roll};
 use crate::world::{Checksum, EventKind, World};
 
 /// What happens on such a mission, for effects and sound.
@@ -156,8 +156,10 @@ const REACH: Fp = fp_int(34);
 /// How wide a gap is, from its middle to the nearest burst.
 const GAP: i32 = 78;
 
-/// Ticks that a light mech takes to get up, and from the alarm until the first of them does.
+/// Ticks that a light mech takes to get up, each a little later than the one beside it, and from the alarm until the
+/// first row does.
 pub(crate) const RISES: u16 = 110;
+const LATER: u16 = 14;
 const STIRS: u32 = 210;
 /// Friends who land with the player, and ticks from one to the next.
 const FRIENDS: usize = 6;
@@ -523,12 +525,20 @@ impl World {
         if since < STIRS || !(since - STIRS).is_multiple_of(gap) {
             return;
         }
-        // The farthest first: whoever is near is what they come for.
-        let asleep = battle.troops.iter_mut().enumerate().filter(|(_, troop)| troop.side == 1 && troop.alive() && troop.sleeps());
-        if let Some((index, troop)) = asleep.max_by_key(|(_, troop)| (troop.position - me).flat().length()) {
-            troop.wake(RISES);
-            self.tell(first + index, EventKind::OnTheDrop(Moment::Wakes));
+        // The farthest row first: whoever is near is what they come for.
+        let mut parked: Vec<_> = battle.troops.iter_mut().enumerate().filter(|(_, troop)| troop.side == 1).collect();
+        let sleeps = |troop: &Troop| troop.alive() && troop.sleeps();
+        let far = |row: &&mut [(usize, &mut Troop)]| {
+            let away = row.iter().filter(|(_, troop)| sleeps(troop)).map(|(_, troop)| (troop.position - me).flat().length());
+            away.max()
+        };
+        let Some(row) = parked.chunks_mut(ROW).filter(|row| far(row).is_some()).max_by_key(far) else { return };
+        let mut woken = Vec::new();
+        for (index, troop) in row.iter_mut().filter(|(_, troop)| sleeps(troop)) {
+            troop.wake(RISES + LATER * woken.len() as u16);
+            woken.push(first + *index);
         }
+        woken.into_iter().for_each(|mech| self.tell(mech, EventKind::OnTheDrop(Moment::Wakes)));
     }
 
     /// The carrier starts its engines, goes with what is left of them, and comes down. Says which sections are gone.
@@ -613,5 +623,24 @@ impl World {
             })
         });
         ways.min_by_key(|off| cost(*off)).unwrap_or(Vec2Fp::ZERO)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Loadout, MissionKind, Tuning};
+
+    #[test]
+    fn a_drum_that_goes_up_takes_its_neighbors_along_and_two_of_them_a_row() {
+        let (tuning, mech) = (Tuning::default(), Loadout::default());
+        let mut world = World::for_mission(MissionKind::Freefall, tuning, mech, mech);
+        let first = world.mechs.len() + world.battle.as_ref().unwrap().troops.iter().filter(|troop| troop.side == 0).count();
+        let stands = |world: &World| -> Vec<bool> { (0..ROW).map(|place| world.unit(first + place).alive).collect() };
+        for (place, left) in [(1, [false, false, false, true, true]), (3, [false; ROW])] {
+            world.hurt(first + place, 0, fp_int(1_000), Fp::ZERO, Vec2Fp::ZERO);
+            (0..30).for_each(|_| world.step(&[Input::default(); 2]));
+            assert_eq!(stands(&world), left);
+        }
     }
 }

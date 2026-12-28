@@ -283,6 +283,11 @@ impl Sim {
         self
     }
 
+    /// The light mechs that were picked for the other side of a battle, if any were.
+    pub fn enemies(&self) -> &[TroopKind] {
+        &self.enemies
+    }
+
     /// The same with bots of this level. Without it they are as good as they get.
     pub fn at(mut self, level: Level) -> Self {
         self.set_level(level);

@@ -523,7 +523,7 @@ impl World {
         let mission = self.mission.as_mut().expect("there is one");
         (mission.goal, mission.since) = (goal + 1, tick);
         if let (Some(fall), Some((to, time))) = (&mut mission.fall, next.falls) {
-            *fall = Fall::new(fall.height(), to, time(&tuning).to_num());
+            fall.go_on(to, time(&tuning).to_num());
         }
         if goals[goal].mends {
             let whole = self.rigs[0].body.armor_max;

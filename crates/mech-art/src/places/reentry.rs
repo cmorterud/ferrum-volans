@@ -106,6 +106,10 @@ pub struct Retros {
     pub strong: f32,
 }
 
+/// What that fire throws on the mech, from where the air meets it.
+#[derive(Component)]
+struct Lights;
+
 /// The fire round the player's mech, the one that streams past the eye, and its engines when they burn astern.
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Near {
@@ -118,7 +122,7 @@ pub(super) fn materials(app: &mut App) {
     app.add_plugins((MaterialPlugin::<ScorchMaterial>::default(), MaterialPlugin::<WakeMaterial>::default()))
         .init_resource::<Retros>()
         // After the mech and the camera have moved, or it would trail behind them.
-        .add_systems(PostUpdate, stream.before(TransformSystems::Propagate));
+        .add_systems(PostUpdate, (stream, shine_on).before(TransformSystems::Propagate));
 }
 
 /// What a mech tears open: a blunt front, and flames along it and far behind. One meter to each side, toward +z.
@@ -155,14 +159,26 @@ pub(super) fn raise(scenery: &mut super::Scenery, commands: &mut Commands, paren
             ChildOf(parent),
         ));
     };
-    let hot = |rim: f32| Vec3::new(3.4, 1.4, 0.45).extend(rim);
-    let thin = |near: f32| Vec3::new(1.1, 0.16, 0.035).extend(near);
+    let hot = |rim: f32| Vec3::new(5.4, 2.3, 0.75).extend(rim);
+    let thin = |near: f32| Vec3::new(1.9, 0.3, 0.06).extend(near);
     let close = [hot(2.6), thin(12.0), Vec4::new(1.0, 0.35, 2.2, 0.5), Vec4::new(0.35, 1.0, 0.0, 0.0)];
     let wide = [hot(1.4), thin(16.0), Vec4::new(1.0, 0.45, 1.8, 0.66), Vec4::new(0.12, 1.0, 0.0, 0.0)];
-    put(Near::Mech { strong: 0.8 }, cowl(9.0), close);
+    put(Near::Mech { strong: 1.0 }, cowl(9.0), close);
     put(Near::Mech { strong: 0.55 }, cowl(17.0), wide);
-    let past = [hot(0.0), thin(3.0), Vec4::new(2.0, 0.4, 2.6, 0.72), Vec4::new(0.0, 0.0, 0.3, 0.0)];
+    // Fainter than the rest, or nothing else could be seen through it.
+    let past = [
+        hot(0.0) * 0.32,
+        (Vec3::new(1.9, 0.3, 0.06) * 0.32).extend(3.0),
+        Vec4::new(2.0, 0.4, 2.6, 0.72),
+        Vec4::new(0.0, 0.0, 0.3, 0.0),
+    ];
     put(Near::Eye, pipe(9.0, 15.0), past);
+    commands.spawn((
+        Lights,
+        PointLight { color: Color::srgb(1.0, 0.42, 0.13), intensity: 0.0, range: 70.0, ..default() },
+        Transform::default(),
+        ChildOf(parent),
+    ));
     let hoses = [
         (true, [Vec3::new(9.0, 10.0, 12.0), Vec3::new(1.4, 2.6, 6.5)]),
         (false, [Vec3::new(1.8, 2.4, 4.6), Vec3::new(0.35, 0.6, 1.9)]),
@@ -184,6 +200,19 @@ pub(super) fn raise(scenery: &mut super::Scenery, commands: &mut Commands, paren
                 NotShadowReceiver,
                 ChildOf(parent),
             ));
+        }
+    }
+}
+
+/// The side of the mech that meets the air glows with it.
+fn shine_on(time: Res<Time>, descent: Res<Descent>, mut lights: Query<(&mut PointLight, &mut Transform), With<Lights>>) {
+    let burn = descent.burn() * descent.blast.map_or(1.0, |blast| (1.0 - blast.seconds * 1.6).max(0.0));
+    let t = time.elapsed_secs();
+    let flicker = 0.8 + 0.12 * (t * 31.0).sin() + 0.08 * (t * 53.0).sin();
+    for (mut light, mut place) in &mut lights {
+        light.intensity = descent.flyer.map_or(0.0, |_| 6.0e7 * burn * flicker);
+        if let Some((at, wind)) = descent.flyer {
+            place.translation = at - wind * 13.0;
         }
     }
 }

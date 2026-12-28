@@ -106,7 +106,7 @@ pub use cores::{Core, CoreKind};
 pub use crescent::Carving;
 pub use drones::{Drone, Volley};
 pub use drop::{COMES_DOWN, Drop, FLIES, Flak, Moment, Ride};
-pub use fall::{Chunk, Fall};
+pub use fall::{Breath, Chunk, Fall};
 pub use fixtures::{Fixture, FixtureKind, Ray};
 pub use flares::Flare;
 pub use gale::{Gale, LASHES, Lash, SHUTS, Stretch, WALL_BREAKS, Wreck, WreckKind};

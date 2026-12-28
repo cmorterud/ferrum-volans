@@ -170,8 +170,10 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             };
             for (mesh, slot) in pieces {
                 let paint = workshop.paint(&slot);
-                let piece = Piece { of, moves, up: (at - vec3(fixture.position)).y, stays };
-                let place = Transform::from_translation(at);
+                // The heart is as large as the head that it is in, about its own middle.
+                let (scale, sinks) = if fixture.kind == FixtureKind::Heart { (1.5, 55.0) } else { (1.0, 0.0) };
+                let piece = Piece { of, moves, up: (at - vec3(fixture.position)).y - sinks, stays };
+                let place = Transform::from_translation(at - Vec3::Y * sinks).with_scale(Vec3::splat(scale));
                 let mut spawned = commands.spawn((piece, Mesh3d(mesh), MeshMaterial3d(paint), place, ChildOf(root.0)));
                 if slot.starts_with("beacon") || matches!(slot.as_str(), "grave_hot" | "tread_hot") {
                     spawned.insert(NotShadowCaster);

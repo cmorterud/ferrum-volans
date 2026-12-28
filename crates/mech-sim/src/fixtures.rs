@@ -609,6 +609,7 @@ impl World {
     /// Damages a gun, a generator or the lamp.
     pub(crate) fn hurt_fixture(&mut self, victim: usize, by: usize, damage: Fp) {
         let first = self.first_fixture();
+        let damage = self.through_the_shutters(victim - first, damage);
         let Some(mission) = &mut self.mission else { return };
         let fixture = &mut mission.fixtures[victim - first];
         if !fixture.standing() || fixture.shut || fixture.kind == FixtureKind::Heart {

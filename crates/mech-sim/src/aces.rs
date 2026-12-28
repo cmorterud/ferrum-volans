@@ -237,6 +237,16 @@ impl World {
         Some(RETURNS)
     }
 
+    /// Has an ace leave the fight as if they were beaten, but without that. Anybody else is just gone.
+    pub(crate) fn withdraw(&mut self, mech: usize) {
+        if let Some(rival) = self.rivals.iter_mut().find(|rival| rival.mech == mech && rival.due.is_none()) {
+            (rival.leaves, rival.arrives) = (LEAVES, ARRIVAL);
+            self.mechs[mech].down_ticks = RETURNS;
+        } else if self.mechs[mech].alive() {
+            self.hurt(mech, mech, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
+        }
+    }
+
     /// Whoever was beaten goes up and away from the middle of the fight. Nothing is in their way: they are out of it.
     pub(crate) fn get_away(&mut self) {
         const AWAY: Fp = fp_int(190);

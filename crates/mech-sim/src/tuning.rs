@@ -852,12 +852,14 @@ tuning! {
         lamp_damage = "500", "0" ..= "5000" by "10" "armor", "THE LAMP: damage";
         lamp_armor = "2600", "10" ..= "20000" by "100" "armor", "THE LAMP: what it takes";
         generator_armor = "1500", "10" ..= "20000" by "50" "armor", "GENERATORS: what one takes";
-        drive_armor = "2000", "10" ..= "20000" by "50" "armor", "THE DRIVES: what one takes";
+        drive_armor = "1200", "10" ..= "20000" by "50" "armor", "THE DRIVES: what one takes while it is open";
+        drive_burns = "3.5", "0" ..= "20" by "0.1" "s", "THE DRIVES: how long one burns, and is shut";
+        drive_opens = "3.2", "0.1" ..= "20" by "0.1" "s", "THE DRIVES: and how long it stands open after that";
         plume_damage = "420", "0" ..= "5000" by "10" "armor/s", "THE DRIVES: what their fire does to whoever is in it";
         chunk_damage = "260", "0" ..= "5000" by "10" "armor", "BURNING PIECES: what flying into one costs";
         fall_time = "170", "10" ..= "900" by "5" "s", "THE FALL: how long there is for the drives";
-        head_gains = "112", "0" ..= "300" by "2" "m/s", "THE FALL: how fast its head comes nearer to whoever holds the great cannon";
-        last_fall = "60", "10" ..= "900" by "5" "s", "THE FALL: how long there is for the heart";
+        head_gains = "150", "0" ..= "300" by "2" "m/s", "THE FALL: how fast its head comes nearer to whoever holds the great cannon";
+        last_fall = "100", "10" ..= "900" by "5" "s", "THE FALL: how long there is for the heart";
         shot_charge = "5.5", "0.2" ..= "20" by "0.1" "s", "THE GREAT SHOT: how long it gathers";
         shot_burn = "2.2", "0.2" ..= "10" by "0.1" "s", "THE GREAT SHOT: how long it burns";
         heart_holds = "1.2", "0.1" ..= "10" by "0.1" "s", "THE HEART: how long it stands up to the great shot";

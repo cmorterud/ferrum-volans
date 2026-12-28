@@ -3,6 +3,7 @@
 
 use crate::blade::Stance;
 use crate::bot::Bot;
+use crate::fall::Breath;
 use crate::fixtures::FixtureKind;
 use crate::gale::Stretch;
 use crate::giant::{Giant, from_under};
@@ -95,6 +96,7 @@ impl Pilot {
             Objective::Fall | Objective::Land => self.fall_through(world),
             Objective::Wreck(_) => self.wreck(world),
             Objective::Hold | Objective::Catch | Objective::Climb(_) => self.go_up(world),
+            Objective::Destroy(FixtureKind::Drive) => self.break_the_engines(world),
             Objective::Destroy(kind) => {
                 let first = world.first_fixture();
                 let near = mission.fixtures.iter().enumerate().filter(|(_, fixture)| fixture.kind == kind && fixture.standing());
@@ -671,6 +673,34 @@ impl Pilot {
         Input { buttons: input.buttons.with(Buttons::QUICK_BOOST), ..input }
     }
 
+    /// Between the fires of the main engines, and shoots at whichever stands open.
+    fn break_the_engines(&mut self, world: &World) -> Input {
+        let mech = &world.mechs[0];
+        let drives = world.fixtures().iter().enumerate().filter(|(_, fixture)| fixture.kind == FixtureKind::Drive);
+        let opens = |drive: usize| match world.breath(drive) {
+            Some(Breath::Open) => 0,
+            Some(Breath::Kindles(_)) => 1,
+            _ => 2,
+        };
+        let standing = drives.enumerate().filter(|(_, (_, fixture))| fixture.standing());
+        let Some((drive, (index, engine))) = standing.min_by_key(|(drive, _)| opens(*drive)) else { return Input::default() };
+        let mut input = self.bot.fight(world, 0, world.first_fixture() + index);
+        if opens(drive) == 2 {
+            for button in [Buttons::RIGHT_HAND, Buttons::LEFT_HAND, Buttons::SHOULDERS] {
+                input.buttons = input.buttons.without(button);
+            }
+        }
+        // Back and forth, but never into a fire. A dash is for getting out of the way.
+        let (cos, sin) = cos_sin((world.tick * 170) as u16);
+        let post = Vec3Fp::new(cos * 130, engine.muzzle().y + sin * 70, fp_int(gravamen::BETWEEN - 120));
+        let way = post - mech.position;
+        input.buttons = input.buttons.without(Buttons::AFTERBURNER).without(Buttons::JUMP).without(Buttons::HOVER);
+        if mech.position.x.abs() > 170 || (way.length() < 200 && self.looks_in > 0) {
+            input.buttons = input.buttons.without(Buttons::QUICK_BOOST);
+        }
+        crate::space::steer(input, way.scaled(Fp::ONE / 60))
+    }
+
     /// Its blade is in the long line: it looks along that, and to where it goes on in time for the bend.
     fn wind_along(&mut self, world: &World, drag: Drag) -> Input {
         /// How long before a bend it looks there, in metres.
@@ -684,11 +714,14 @@ impl Pilot {
         self.burn_to(world, world.mechs[0].position + way.scaled(fp_int(500)), false)
     }
 
-    /// Through the ship from the stern to the bow.
+    /// Between the engines, or through the ship from the stern to the bow.
     fn fly_through(&mut self, world: &World) -> Input {
         let at = world.mechs[0].position;
+        if world.mission.as_ref().is_some_and(|mission| mission.goal == 0) {
+            return self.burn_to(world, world.next_opening().unwrap_or(gravamen::WAY[0]), true);
+        }
         let next = gravamen::WAY.into_iter().find(|next| next.z < at.z - fp_int(24));
-        self.burn_to(world, next.unwrap_or(gravamen::WAY[5]), at.z > gravamen::WAY[0].z + fp_int(500))
+        self.burn_to(world, next.unwrap_or(gravamen::WAY[5]), false)
     }
 
     /// Past the falling head on the side it is on, and then to what waits in front of it.

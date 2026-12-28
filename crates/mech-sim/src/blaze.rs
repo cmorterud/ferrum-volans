@@ -197,6 +197,7 @@ impl World {
             || self.rend().is_some_and(|rend| rend.parted.is_some())
             || self.duels_on_the_cliff()
             || self.giant.is_some() && guarded()
+            || self.meets_at_the_bow()
     }
 
     /// Whom it is a duel with, and how much of its armor is left, from 0 to 1.

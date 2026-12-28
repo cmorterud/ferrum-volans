@@ -11,10 +11,10 @@ shots=[
 S('open','a',2,300,fi=60),
 S('g-volans','a',100,100),
 S('g-hush','a',10,50),S('g-odile','a',66,50),S('g-merrin','a',110,50),S('g-anneke','a',88,50),
-S('g-patience','a',60,50),S('g-penitent','a',64,50),S('g-marrow','a',112,75),
+S('g-patience','a',60,50),S('g-penitent','a',84,50),S('g-marrow','a',112,75),
 # 775: the lift, the engines
 S('f-rearguard','c',9300,125),
-S('launch','a',21,88),
+S('launch','a',21,88,tail=3),
 S('launch','a',109,12,gain=0),
 # 1000: go
 S('launch','a',121,50),
@@ -28,24 +28,24 @@ S('skipjack3','a',40,75),S('skipjack5','a',480,75),S('skipjack5','a',735,50),
 S('cloudburst3','a',50,75),S('cloudburst3','a',132,125),
 S('crosscurrent3','a',64,75),S('crosscurrent3','a',169,100),
 S('marlin3','a',106,150),
-# 2800: everything is larger than you
-S('m-rear','a',157,75),S('f-blowout','a',712,75),S('f-aftershock','b',3325,75),
-S('f-liftoff','a',1930,50),S('f-liftoff','c',3212,50),S('f-flashover','a',172,50),S('f-flashover','b',890,75),
-S('f-rearguard','b',6372,50),S('f-perigee','b',760,50),S('f-breakaway','b',3600,75),S('f-freefall','a',440,50),
-S('clash2','a',60,75),S('clash2','a',168,88),S('clash2','a',256,12,gain=0),
-# 3600 less 18: they give way
-S('clash2','a',268,50),
-S('f-landfall','a',5735,100),S('f-landfall','a',5965,75),
+# 2750: everything is larger than you
+S('m-rear','a',157,75),S('m-after','a',233,75),S('f-blowout','a',712,75),S('f-aftershock','b',3325,50),
+S('f-liftoff','a',1930,50),S('f-liftoff','c',3212,50),S('f-flashover','a',172,50),S('f-flashover','b',890,50),
+S('f-rearguard','b',6372,50),S('f-perigee','b',760,50),S('f-breakaway','b',3600,50),S('f-freefall','a',440,62),
+S('clash2','a',60,75),S('clash2','a',180,76,tail=3),S('clash2','a',256,12,gain=0),
+# 3600: they give way
+S('clash2','a',268,25),
+S('f-landfall','a',5713,125),S('f-landfall','a',5965,75),
 S('f-aftershock','d',8290,125),
-S('f-umbra','c',9195,75),
+S('f-umbra','c',9211,50),S('f-umbra','c',9492,50),
 S('f-perigee','c',6110,100),
-S('f-freefall','c',7096,75),
-# last light
+S('f-freefall','c',7188,50),
+# 4200: last light. The last pass meets at tick 4380, on the third hit
 S('f-last-light','b',2475,100),
 S('f-last-light','c',2830,50),S('f-last-light','d',3170,50),S('f-last-light','d',3330,50),S('f-last-light','e',3660,50),
-S('f-last-light','f',3950,50),
-S('f-last-light','g',4170,75),S('f-last-light','g',4290,100),S('f-last-light','g',4390,63),S('f-last-light','g',4448,12,gain=0),
-S('f-last-light','g',4470,600,end=1),
+S('f-last-light','f',3950,132),
+S('f-last-light','g',4212,156,tail=3),S('f-last-light','g',4368,12,gain=0),
+S('f-last-light','g',4380,600,fo=60),
 ]
 pos=[];t=0
 for s in shots: pos.append(t); t+=s['frames']
@@ -58,7 +58,7 @@ cards=[low('The war ended nine days ago.',90,235), low('Eight pilots have not st
 for n,p in (('SEAWALL','seawall3'),('GROUNDSWELL','groundswell2'),('CARAPACE','carapace2'),('SKIPJACK','skipjack3'),('CLOUDBURST','cloudburst3'),('CROSSCURRENT','crosscurrent3'),('MARLIN','marlin3')):
     cards.append(dict(lines=[(n,'SairaStencilOne-Regular',60,6,.06,.87,'l')],**{'from':start(p)+3,'to':start(p)+72},fi=5,fo=10))
 E=pos[-1]
-cards.append(dict(lines=[('FERRUM VOLANS','SairaStencilOne-Regular',190,14,.5,.5,'m')],**{'from':E+30,'to':E+430},fi=30,fo=30,shade=140))
+cards.append(dict(lines=[('FERRUM VOLANS','SairaStencilOne-Regular',180,14,.5,.77,'m')],**{'from':E+60,'to':E+590},fi=30,fo=55,shade=150))
 if __name__=='__main__':
     for p,s in zip(pos,shots): print(p,s['clip'],s['at'],s['frames'])
     print(total)

@@ -203,8 +203,7 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Shell => Weapon::Shell,
         mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin => Weapon::Ray,
         mech_sim::Weapon::Fan | mech_sim::Weapon::Sting => Weapon::Ray,
-        // A flash as long as its barrel, but no crater.
-        mech_sim::Weapon::Slug => Weapon::Rotary,
+        mech_sim::Weapon::Slug => Weapon::Slug,
         // A slug that goes on through throws up as much as a shell.
         mech_sim::Weapon::Rail | mech_sim::Weapon::Ward => Weapon::Shell,
         mech_sim::Weapon::Drone | mech_sim::Weapon::Harpoon | mech_sim::Weapon::Quill => Weapon::Rotary,
@@ -259,7 +258,7 @@ fn blasts(of: mech_sim::Weapon) -> f32 {
 
 fn mark(weapon: Weapon) -> Mark {
     match weapon {
-        Weapon::Rotary => Mark::Bullet,
+        Weapon::Rotary | Weapon::Slug => Mark::Bullet,
         Weapon::Shell => Mark::Shell,
         Weapon::Beam | Weapon::Ray => Mark::Beam,
         Weapon::Missile => Mark::Blast,
@@ -500,7 +499,7 @@ fn strike(
                 };
                 let gun = body.and_then(|(_, _, body)| gun(body));
                 let (at, port) = gun.map_or((from, None), |(muzzle, port)| (muzzle, Some(port)));
-                let breech = port.filter(|_| matches!(weapon, Weapon::Rotary | Weapon::Shell));
+                let breech = port.filter(|_| matches!(weapon, Weapon::Rotary | Weapon::Slug | Weapon::Shell));
                 let floor = art::floor_under(&sim, at);
                 let icy = sim.world.arena.ground == Stuff::Ice;
                 let tint = tint(weapon, &colors);
@@ -508,9 +507,14 @@ fn strike(
                 let crowd = if event.mech != PLAYER && sim.world.battle.is_some() { 0.75 } else { 1.0 };
                 let power = blasts(fired) * shots::might(&sim.world, event.mech, usize::from(mount), fired).min(MOST) * crowd;
                 let shot = Shot { weapon, at, way: vec3(direction), carried, breech, floor, icy, tint, power };
-                if let (Some(hand), Weapon::Rotary | Weapon::Shell) = (hand.filter(|_| body.is_some()), weapon) {
+                if let (Some(hand), Weapon::Rotary | Weapon::Slug | Weapon::Shell) = (hand.filter(|_| body.is_some()), weapon) {
                     let heat = barrels.entry((event.mech, hand == Slot::LeftHand)).or_default();
-                    *heat = (*heat + if weapon == Weapon::Shell { 0.8 } else { 0.07 }).min(1.0);
+                    let adds = match weapon {
+                        Weapon::Shell => 0.8,
+                        Weapon::Slug => 0.16,
+                        _ => 0.07,
+                    };
+                    *heat = (*heat + adds).min(1.0);
                 }
                 impacts.fire(&mut fx, &mut loose, &shot);
             }

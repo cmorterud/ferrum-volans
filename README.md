@@ -883,7 +883,8 @@ and with less than a quarter in it nothing comes. The flash tells you to dash: a
 are `rifle_*`, `swell_*` and `brace_*` in the tuning panel.
 
 **Skipjack's rifle** remembers a click that comes while the bolt is still back, and fires it as soon as it can. Holding the button does
-nothing more. The magazine changes by itself when it is empty. Its shield takes a third of what Seawall's does.
+nothing more. The magazine changes by itself when it is empty. Its bullets are the fastest thing that flies: from about 600 m there is
+time to dash once you see the flash, and from closer in only for those who never fly straight. Its shield takes a third of what Seawall's does.
 
 `cargo test --release -p mech-sim --test guard lineup_table -- --ignored --nocapture` has bots fight with all of them.
 

@@ -39,7 +39,7 @@ pub fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Missile => 1.1,
         Weapon::Plasma => plasma::WAKE,
         Weapon::Rotary | Weapon::Scatter => 0.32,
-        Weapon::Slug => 0.5,
+        Weapon::Slug => 0.45,
         Weapon::Shell | Weapon::Cluster => 1.0,
         Weapon::Rocket => 0.8,
         Weapon::Mortar => 1.0,
@@ -102,7 +102,8 @@ pub fn lights(weapon: Weapon, colors: &Side, might: f32) -> (Vec3, f32) {
         Weapon::Swell => (colors.hot, 1.1e8),
         Weapon::Shell | Weapon::Cluster => (POWDER, 2.0e7),
         Weapon::Mortar => (POWDER, 4.0e7),
-        Weapon::Missile | Weapon::Rocket | Weapon::Slug => (POWDER, 5.0e6),
+        Weapon::Missile | Weapon::Rocket => (POWDER, 5.0e6),
+        Weapon::Slug => (POWDER, 9.0e6),
         Weapon::Spear => (colors.hot, 1.2e7),
         _ => (Vec3::ONE, 0.0),
     };
@@ -168,25 +169,21 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
             glow.stripe(tail(13.0 * big), at + way * 1.5 * big, (0.12, thin), (0.2, 0.85), view, core);
             glow.spot(at, 2.5 * big, view, paint(POWDER, 0.9));
         }
-        // Long and thin, and gone before anybody can count them.
+        // A bullet: pointed steel, white-hot from behind, and a line after it as straight as a ruler.
         Weapon::Slug => {
+            let foot = at - way * 1.4;
+            let steel = (Vec3::new(0.34, 0.3, 0.27).extend(1.0), Vec3::new(0.62, 0.56, 0.5).extend(1.0));
+            let (wide, thin) = ((0.75_f32).max(seen * 1.7), (0.34_f32).max(seen * 0.8));
+            glow.stripe(tail(78.0), foot, (0.04, wide), (0.05, 0.7), view, (paint(POWDER, 0.1), paint(POWDER, 1.8)));
             glow.stripe(
-                tail(34.0),
-                at + way * 2.5,
-                (0.3, (1.5 * seen).max(1.1)),
-                (0.1, 0.85),
+                tail(40.0),
+                at + way * 1.6,
+                (0.03, thin),
+                (0.1, 0.92),
                 view,
-                (paint(colors.hot, 0.2), paint(colors.hot, 1.1)),
+                (paint(WHITE_HOT, 0.3), paint(WHITE_HOT, 2.6)),
             );
-            glow.stripe(
-                tail(15.0),
-                at + way * 2.5,
-                (0.2, seen.max(0.5)),
-                (0.2, 0.9),
-                view,
-                (paint(WHITE_HOT, 0.3), paint(WHITE_HOT, 1.4)),
-            );
-            glow.spot(at, 3.4, view, paint(colors.hot, 0.6));
+            smoke.stripe(foot, at + way * 3.4, (0.55, 0.05), (0.8, 0.9), view, steel);
         }
         // Heavy enough to push the air out of its way: that stands round it in a cone.
         Weapon::Shell | Weapon::Cluster => {
@@ -315,7 +312,7 @@ fn cloud(trail: &Trail, colors: &Side, age: f32, rough: f32) -> (f32, Paint) {
         Weapon::Rocket => (0.7 + 2.3 * age.sqrt() * (1.0 + 0.28 * rough), lit(20.0).extend(0.44 * left.powf(1.4))),
         Weapon::Plasma => ((0.8 + 1.8 * left) * might.sqrt(), (colors.plasma * 0.45).extend(1.0) * left * left),
         // The slug is gone in a moment, but the line that it tore stays for one.
-        Weapon::Slug => (0.3 + 0.9 * age, lit(11.0).extend(0.26 * left * left)),
+        Weapon::Slug => (0.14 + 0.62 * age, lit(14.0).extend(0.4 * left * left)),
         Weapon::Rotary | Weapon::Scatter => (0.22 + 0.75 * age, lit(9.0).extend(0.17 * left * left)),
         Weapon::Shell | Weapon::Cluster => {
             ((0.9 + 2.9 * age.sqrt()) * (1.0 + 0.25 * rough * age.sqrt()), lit(14.0).extend(0.5 * left.powf(1.3)))
@@ -386,6 +383,27 @@ pub fn draw_trail(trail: &Trail, colors: &Side, now: f32, view: &Transform, glow
     if matches!(trail.weapon, Weapon::Shell | Weapon::Cluster) {
         rings(trail, now, view, glow);
     }
+    if trail.weapon == Weapon::Slug {
+        scorch(&line, trail, now, view, glow);
+    }
+}
+
+/// How long the way of a slug glows behind it, in seconds.
+const SCORCHED: f32 = 0.13;
+
+/// A slug is there before an eye can follow it, so its whole way glows for a moment, from the muzzle to what it hit.
+fn scorch(line: &[(Vec3, f32, Paint)], trail: &Trail, now: f32, view: &Transform, glow: &mut Quads) {
+    let hot: Vec<(Vec3, f32, Paint)> = line
+        .iter()
+        .zip(trail.points.iter())
+        .map(|(&(at, ..), &(_, when))| {
+            let left = (1.0 - (now - when).max(0.0) / SCORCHED).max(0.0);
+            // As wide on the screen far away as close by, or it would flicker there.
+            let half = (view.translation.distance(at) * 0.0011).max(0.1) * (0.4 + 0.6 * left);
+            (at, half, (POWDER * 1.5 * left * left).extend(1.0))
+        })
+        .collect();
+    glow.ribbon(&hot, view);
 }
 
 /// The air that a great shell burst through opens in rings along its way.

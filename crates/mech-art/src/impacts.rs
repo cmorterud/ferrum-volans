@@ -14,6 +14,8 @@ use std::f32::consts::TAU;
 pub enum Weapon {
     /// A stream of heavy rounds.
     Rotary,
+    /// One hard round, thrown much faster than those.
+    Slug,
     /// One great explosive shell.
     Shell,
     /// The laser cannon.
@@ -411,7 +413,10 @@ impl Impacts {
         let deck = ice || i.surface == Surface::Deck;
         let dust_color = if ice { SNOW } else { DUST };
         match i.weapon {
-            Weapon::Rotary => {
+            Weapon::Rotary | Weapon::Slug => {
+                if i.weapon == Weapon::Slug {
+                    self.punch(fx, i, bounce);
+                }
                 let (sparks, slow, dust, bits) = (
                     near(if ice {
                         4.0
@@ -716,12 +721,28 @@ impl Impacts {
         }
     }
 
+    /// What a slug has over the rounds of a gatling as it goes in: a white blow with a ring round it, and a fan of splinters
+    /// that fly off long and flat.
+    fn punch(&mut self, fx: &mut Fx, i: &Impact, bounce: Vec3) {
+        let (now, p) = (fx.now, i.power);
+        fx.puff(Puff {
+            velocity: i.carried,
+            seed: self.dice.unit(),
+            ..puff(Kind::Star, now, i.at + i.out, 0.06, Vec2::new(10.0, 15.0) * p, Vec3::new(11.0, 8.6, 5.6))
+        });
+        self.ring(fx, i.at + i.out * 0.6, i.out, Vec2::new(1.0, 9.0) * p, 0.16, Vec3::new(1.5, 1.15, 0.8), 0.05);
+        let splinters = self.count(14.0, i.at);
+        self.sparks(fx, i, bounce, 0.22, splinters, Vec2::new(130.0, 290.0), 0.17, SPARK * 1.2);
+        self.flash(now, i.at + i.out * 2.0, Vec3::new(1.0, 0.8, 0.55), 5.0e7 * p, 0.07);
+    }
+
     /// What a shot does to water: it stands up in a column, falls back and leaves a ring.
     fn splash(&mut self, fx: &mut Fx, i: &Impact) {
         let now = fx.now;
         // How high it goes, in meters, how wide its foot is, and how much of it there is.
         let (high, wide, most) = match i.weapon {
             Weapon::Rotary => (13.0, 0.7, 5.0),
+            Weapon::Slug => (22.0, 0.8, 7.0),
             Weapon::Plasma { .. } => (12.0, 1.8, 9.0),
             Weapon::Missile => (26.0, 2.6, 14.0),
             Weapon::Beam => (30.0, 2.2, 16.0),
@@ -760,7 +781,7 @@ impl Impacts {
         }
         self.ring(fx, i.at + Vec3::Y * 0.3, Vec3::Y, Vec2::new(wide, wide * 7.0), 0.9, FOAM * 0.8, 0.3);
         match i.weapon {
-            Weapon::Rotary => {}
+            Weapon::Rotary | Weapon::Slug => {}
             Weapon::Shell | Weapon::Missile => {
                 fx.explosion(i.at + Vec3::Y * 2.0, if i.weapon == Weapon::Shell { 8.0 } else { 5.0 }, &mut self.dice);
                 self.flash(now, i.at + Vec3::Y * 4.0, Vec3::new(1.0, 0.6, 0.3), 9.0e7, 0.3);
@@ -983,6 +1004,60 @@ impl Impacts {
                     let speed = self.dice.range(13.0, 21.0);
                     let velocity = self.cone(way, 0.22) * speed + s.carried;
                     loose.throw(Thing::Casing, at, velocity, 1.0, true, now);
+                }
+            }
+            Weapon::Slug => {
+                // Sharp and over at once: a spike of fire ahead, and two through the brake, out and back.
+                fx.puff(jet(s.way * 19.0 * p, 1.7 * p, 0.05, 3.2, self.dice.unit()));
+                fx.puff(jet(s.way * 8.5 * p, 2.7 * p, 0.07, 2.5, self.dice.unit()));
+                for (way, long) in [(side, 11.0), (-side, 11.0), (up, 5.0)] {
+                    fx.puff(jet((way * long - s.way * 5.0) * p, 1.8 * p, 0.065, 2.5, self.dice.unit()));
+                }
+                fx.puff(Puff {
+                    velocity: s.carried,
+                    seed: self.dice.unit(),
+                    ..puff(Kind::Star, now, s.at + s.way, 0.045, Vec2::new(8.0, 11.0) * p, Vec3::new(8.0, 5.9, 3.3))
+                });
+                fx.puff(Puff {
+                    velocity: s.carried,
+                    ..puff(Kind::Glow, now, s.at + s.way * 2.0, 0.07, Vec2::new(10.0, 6.0) * p, Vec3::new(2.2, 1.3, 0.55))
+                });
+                // Rings that it leaves in the air on its way out, narrower and narrower.
+                for (away, wide, late, bright) in [(2.0, 11.0, 0.02, 1.0), (11.0, 7.0, 0.035, 0.75), (21.0, 4.5, 0.05, 0.5)] {
+                    fx.puff(Puff {
+                        born: now + late,
+                        velocity: s.way + s.carried,
+                        hide: 0.1,
+                        seed: self.dice.unit(),
+                        ..puff(Kind::Ring, now, s.at + s.way * away, 0.17, Vec2::new(0.8, wide) * p, Vec3::splat(bright))
+                    });
+                }
+                for _ in 0..near(9.0) {
+                    fx.puff(Puff {
+                        velocity: self.cone(s.way, 0.16) * self.dice.range(140.0, 330.0) + s.carried,
+                        drag: 2.8,
+                        weight: 14.0,
+                        ..puff(Kind::Streak, now, s.at, self.dice.range(0.1, 0.28), Vec2::new(0.13, 0.04), SPARK)
+                    });
+                }
+                for k in 0..near(5.0) {
+                    let way = [side, -side, s.way][k % 3];
+                    fx.puff(Puff {
+                        velocity: self.cone(way, 0.25) * self.dice.range(16.0, 46.0) + s.carried * 0.6,
+                        drag: 2.8,
+                        hide: 0.3,
+                        seed: self.dice.unit(),
+                        ..puff(Kind::Smoke, now, s.at + way * 2.0, 0.9, Vec2::new(0.9, 4.4), Vec3::splat(0.5))
+                    });
+                }
+                if s.at.y - s.floor < 20.0 {
+                    let color = if s.icy { SNOW } else { DUST };
+                    self.sweep(fx, s.at.with_y(s.floor + 0.6), Vec3::Y, near(6.0), 15.0 * p, color);
+                }
+                self.flash(now, s.at + s.way * 3.0, Vec3::new(1.0, 0.76, 0.46), 6.0e7 * p, 0.06);
+                if let Some((at, way)) = s.breech {
+                    let velocity = self.cone(way, 0.12) * self.dice.range(17.0, 23.0) + s.carried;
+                    loose.throw(Thing::Casing, at, velocity, 1.7, true, now);
                 }
             }
             Weapon::Shell => {

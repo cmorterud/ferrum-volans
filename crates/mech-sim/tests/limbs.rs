@@ -5,7 +5,7 @@ mod common;
 
 use common::forms;
 use mech_sim::{
-    Ace, Arena, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, Lost, MissionKind, Slot, Tuning, Vec3Fp, World, fp_int,
+    Ace, Arena, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, Lost, MissionKind, Place, Slot, Tuning, Vec3Fp, World, fp_int,
 };
 
 fn on() -> Tuning {
@@ -77,6 +77,20 @@ fn nobody_loses_anything_with_the_switch_off_and_the_player_never_does() {
         world.step(&[still(0), with(Buttons::RIGHT_HAND, 0x8000)]);
         assert_eq!(torn(&world), []);
     }
+}
+
+#[test]
+fn in_a_battle_only_the_other_side_loses_any() {
+    let full = [Loadout::default(); 3];
+    let mut world = World::for_battle(Place::Colony.arena(), on(), [&full, &full], 0);
+    let mut bots: Vec<_> = (0..6).map(|seed| Bot::new(seed + 1, 0x8000)).collect();
+    let mut all = Vec::new();
+    for _ in 0..60 * 90 {
+        let inputs: Vec<_> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
+        world.step(&inputs);
+        all.extend(torn(&world).iter().map(|(who, _)| *who));
+    }
+    assert!(all.len() > 1 && all.iter().all(|who| *who >= 3), "{all:?}");
 }
 
 #[test]

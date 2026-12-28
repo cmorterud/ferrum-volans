@@ -712,7 +712,7 @@ tuning! {
         grab_shield = "70", "0" ..= "100" by "5" "%", "GRAB: how much of a blast the one it holds keeps off it";
     }
     limb {
-        limb_on = "0", "0" ..= "1" by "1" "", "COMING APART: 1 has everybody but the player lose an arm once they are badly hit, 0 leaves that out";
+        limb_on = "0", "0" ..= "1" by "1" "", "COMING APART: 1 has enemy mechs lose an arm once they are badly hit, 0 leaves that out";
         limb_at = "40", "0" ..= "100" by "5" "% of the armor", "COMING APART: with this much left";
         limb_reels = "0.5", "0" ..= "5" by "0.05" "s", "COMING APART: how long whoever loses one staggers";
         limb_slow = "50", "0" ..= "300" by "10" "% longer", "COMING APART: how much longer a weapon for both hands takes in one";

@@ -437,7 +437,7 @@ The mech staggers for half a second and fights on with what it has left, a littl
 
 - A weapon that takes both hands stays in the right one, and takes half as long again to load. The left arm goes then,
   and so it does from a mech that has its [firebrand](#the-firebrand) out. Whoever has lost the right one can't draw it any more.
-- Only one arm goes, and only from a full mech. It never happens to you.
+- Only one arm goes, and only from a full mech. It never happens to you, nor to whoever fights beside you.
 - Whoever comes back has both arms again.
 
 Settings, "Enemy arms", leaves everybody whole, from that moment on. The numbers are in the section `limb` in [F2](#tune-it), and

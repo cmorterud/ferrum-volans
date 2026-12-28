@@ -1,8 +1,8 @@
-//! Mechs that come apart: somebody who is down to less than half of its armor loses an arm, and the gun in it.
+//! Mechs that come apart: an enemy who is down to less than half of its armor loses an arm, and the gun in it.
 //!
 //! It is the arm that has been hit the most, so where the shots go matters. What is left of the mech fights on, a little
 //! lighter: with the gun in its other hand and what is on its shoulders, or with a weapon for both hands in the right one, which
-//! takes it longer. It never happens to the mech of the person who plays, and a mech that comes back has both arms again.
+//! takes it longer. It never happens to the side of the person who plays, and a mech that comes back has both arms again.
 //!
 //! The rule is behind `limb_on` in the [`crate::Tuning`]. [`World::take_arm`], for whoever tells a story, isn't.
 
@@ -80,7 +80,8 @@ impl World {
     pub(crate) fn lose_an_arm(&mut self, index: usize, push: Vec2Fp) {
         let mech = &self.mechs[index];
         let least = mul(self.rigs[index].body.armor_max, self.tuning.limb_at / 100);
-        if index == 0 || !self.comes_apart() || mech.lost.any() || mech.armor > least {
+        // Never the player, nor whoever fights beside them.
+        if self.side(index) == self.side(0) || !self.comes_apart() || mech.lost.any() || mech.armor > least {
             return;
         }
         let [left, right] = [Part::LeftArm, Part::RightArm].map(|arm| mech.part_damage[arm as usize]);

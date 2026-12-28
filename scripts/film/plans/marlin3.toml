@@ -1,0 +1,16 @@
+#args --mech marlin --arena frozen-sea --rival juggernaut --nerve
+full = [0]
+seed = 900
+film = [ { name="a", from=60, to=300 } ]
+step = [ { t=0, do="none", aim="u1", who=0 },
+ { t=20, do="left", aim="u1", who=0 },
+ { t=130, do="left right", aim="u1", who=0 },
+ { t=200, do="none", aim="u1", who=0 },
+ { t=0, do="none", aim="u0", who=1 } ]
+put = [ { t=1, until=400, who=0, at=[0, 0, 260], yaw=0 },
+ { t=1, until=184, who=1, at=[24, 0, 130], yaw=180 },
+ { t=150, until=150, who=1, armor=60 } ]
+[[cam]]
+from = 1
+to = 400
+keys = ["60 | b0:9,3,24 | b0:1,15,-30 | 44 | 0.5", "200 | b0:12,4,19 | b0:1,15,-30 | 40 | 0.6", "300 | b0:15,4,20 | b0:1,15,-30 | 40 | 0.6"]

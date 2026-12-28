@@ -1,0 +1,51 @@
+#args --mech cloudburst --arena forge --battle-of 1x10 --enemies drummer,lancer --nerve
+full = [0]
+seed = 900
+film = [ { name="a", from=30, to=330 } ]
+step = [ { t=0, do="none", aim="0,0", who=0 },
+ { t=40, do="right", aim="w:0,10,340", who=0 },
+ { t=132, do="left right", aim="w:-40,10,350", who=0 },
+ { t=140, do="left right", aim="w:-40,10,346", who=0 },
+ { t=150, do="left right", aim="w:-33,10,346", who=0 },
+ { t=160, do="left right", aim="w:-26,10,346", who=0 },
+ { t=170, do="left right", aim="w:-19,10,346", who=0 },
+ { t=180, do="left right", aim="w:-12,10,346", who=0 },
+ { t=190, do="left right", aim="w:-5,10,346", who=0 },
+ { t=200, do="left right", aim="w:2,10,346", who=0 },
+ { t=210, do="left right", aim="w:9,10,346", who=0 },
+ { t=220, do="left right", aim="w:16,10,346", who=0 },
+ { t=230, do="left right", aim="w:23,10,346", who=0 },
+ { t=240, do="left right", aim="w:30,10,346", who=0 },
+ { t=250, do="left right", aim="w:37,10,346", who=0 },
+ { t=260, do="left right", aim="w:44,10,346", who=0 },
+ { t=290, do="none", aim="w:40,10,346", who=0 } ]
+put = [ { t=1, until=400, who=0, at=[0, 0, 440], yaw=0 },
+ { t=1, until=400, who=1, at=[0, 0, -940] },
+ { t=1, until=400, who=2, at=[360, 0, 900] },
+ { t=1, until=400, who=3, at=[-390, 0, 900] },
+ { t=1, until=400, who=4, at=[420, 0, 900] },
+ { t=1, until=400, who=5, at=[-450, 0, 900] },
+ { t=1, until=400, who=6, at=[480, 0, 900] },
+ { t=1, until=400, who=7, at=[-510, 0, 900] },
+ { t=1, until=400, who=8, at=[540, 0, 900] },
+ { t=1, until=400, who=9, at=[-570, 0, 900] },
+ { t=1, until=400, who=10, at=[600, 0, 900] },
+ { t=1, until=400, who=11, at=[-630, 0, 900] },
+ { t=1, until=160, who=12, at=[-44, 0, 352], yaw=180 },
+ { t=1, until=166, who=13, at=[-34, 0, 339], yaw=180 },
+ { t=1, until=172, who=14, at=[-24, 0, 326], yaw=180 },
+ { t=1, until=178, who=15, at=[-14, 0, 352], yaw=180 },
+ { t=1, until=184, who=16, at=[-4, 0, 339], yaw=180 },
+ { t=1, until=190, who=17, at=[6, 0, 326], yaw=180 },
+ { t=1, until=196, who=18, at=[16, 0, 352], yaw=180 },
+ { t=1, until=202, who=19, at=[26, 0, 339], yaw=180 },
+ { t=1, until=208, who=20, at=[36, 0, 326], yaw=180 },
+ { t=1, until=214, who=21, at=[46, 0, 352], yaw=180 } ]
+[[cam]]
+from = 1
+to = 130
+keys = ["30 | b0:-9,4,-30 | b0:0,13,0 | 40 | 0.6", "130 | b0:-3,3,-26 | b0:0,14,0 | 42 | 1.2"]
+[[cam]]
+from = 130
+to = 400
+keys = ["130 | b0:-15,9,24 | b0:3,11,-60 | 54 | 1", "330 | b0:-10,10,30 | b0:2,9,-60 | 50 | 1"]

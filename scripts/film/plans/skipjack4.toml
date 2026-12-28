@@ -1,0 +1,98 @@
+#args --mech skipjack --arena headlong --battle-of 1x10 --enemies skate --nerve
+full = [0]
+seed = 900
+film = [ { name="a", from=30, to=310 } ]
+step = [ { t=0, do="none", aim="0,0", who=0 },
+ { t=34, do="boost", aim="0,0", who=0, forward=1 },
+ { t=60, do="boost right", aim="u12", who=0, forward=1 },
+ { t=64, do="boost", aim="u12", who=0, forward=1 },
+ { t=70, do="boost right", aim="u12", who=0, forward=1 },
+ { t=74, do="boost", aim="u12", who=0, forward=1 },
+ { t=80, do="boost right", aim="u13", who=0, forward=1 },
+ { t=84, do="boost", aim="u13", who=0, forward=1 },
+ { t=90, do="boost right", aim="u14", who=0, forward=1 },
+ { t=94, do="boost", aim="u14", who=0, forward=1 },
+ { t=100, do="boost right", aim="u14", who=0, forward=1 },
+ { t=104, do="boost", aim="u14", who=0, forward=1 },
+ { t=110, do="boost right", aim="u14", who=0, forward=1 },
+ { t=114, do="boost", aim="u14", who=0, forward=1 },
+ { t=120, do="boost right", aim="u15", who=0, forward=1 },
+ { t=124, do="boost", aim="u15", who=0, forward=1 },
+ { t=130, do="boost right", aim="u15", who=0, forward=1 },
+ { t=134, do="boost", aim="u15", who=0, forward=1 },
+ { t=140, do="boost right", aim="u16", who=0, forward=1 },
+ { t=144, do="boost", aim="u16", who=0, forward=1 },
+ { t=150, do="boost right", aim="u16", who=0, forward=1 },
+ { t=154, do="boost", aim="u16", who=0, forward=1 },
+ { t=160, do="boost right", aim="u17", who=0, forward=1 },
+ { t=164, do="boost", aim="u17", who=0, forward=1 },
+ { t=170, do="boost right", aim="u17", who=0, forward=1 },
+ { t=174, do="boost", aim="u17", who=0, forward=1 },
+ { t=180, do="boost right", aim="u18", who=0, forward=1 },
+ { t=184, do="boost", aim="u18", who=0, forward=1 },
+ { t=190, do="boost right", aim="u18", who=0, forward=1 },
+ { t=194, do="boost", aim="u18", who=0, forward=1 },
+ { t=200, do="boost right", aim="u19", who=0, forward=1 },
+ { t=204, do="boost", aim="u19", who=0, forward=1 },
+ { t=210, do="boost right", aim="u19", who=0, forward=1 },
+ { t=214, do="boost", aim="u19", who=0, forward=1 },
+ { t=220, do="boost right", aim="u20", who=0, forward=1 },
+ { t=224, do="boost", aim="u20", who=0, forward=1 },
+ { t=230, do="boost right", aim="u20", who=0, forward=1 },
+ { t=234, do="boost", aim="u20", who=0, forward=1 },
+ { t=240, do="boost right", aim="u20", who=0, forward=1 },
+ { t=244, do="boost", aim="u20", who=0, forward=1 },
+ { t=250, do="boost right", aim="u21", who=0, forward=1 },
+ { t=254, do="boost", aim="u21", who=0, forward=1 },
+ { t=260, do="boost right", aim="u21", who=0, forward=1 },
+ { t=264, do="boost", aim="u21", who=0, forward=1 },
+ { t=270, do="boost right", aim="u21", who=0, forward=1 },
+ { t=274, do="boost", aim="u21", who=0, forward=1 },
+ { t=280, do="boost right", aim="u21", who=0, forward=1 },
+ { t=284, do="boost", aim="u21", who=0, forward=1 },
+ { t=290, do="boost right", aim="u21", who=0, forward=1 },
+ { t=294, do="boost", aim="u21", who=0, forward=1 },
+ { t=300, do="boost right", aim="u21", who=0, forward=1 },
+ { t=304, do="boost", aim="u21", who=0, forward=1 },
+ { t=310, do="boost right", aim="u21", who=0, forward=1 },
+ { t=314, do="boost", aim="u21", who=0, forward=1 } ]
+put = [ { t=1, until=34, who=0, at=[0, 64, 440], yaw=0 },
+ { t=1, until=400, who=1, at=[0, 0, -940] },
+ { t=36, until=79, who=0, speed=[10, 0, -190] },
+ { t=80, until=119, who=0, speed=[-50, 5, -200] },
+ { t=120, until=164, who=0, speed=[60, 0, -200] },
+ { t=165, until=209, who=0, speed=[-60, -3, -210] },
+ { t=210, until=259, who=0, speed=[50, 3, -210] },
+ { t=260, until=329, who=0, speed=[-30, 0, -210] },
+ { t=1, until=400, who=2, at=[360, 0, 900] },
+ { t=1, until=400, who=3, at=[-390, 0, 900] },
+ { t=1, until=400, who=4, at=[420, 0, 900] },
+ { t=1, until=400, who=5, at=[-450, 0, 900] },
+ { t=1, until=400, who=6, at=[480, 0, 900] },
+ { t=1, until=400, who=7, at=[-510, 0, 900] },
+ { t=1, until=400, who=8, at=[540, 0, 900] },
+ { t=1, until=400, who=9, at=[-570, 0, 900] },
+ { t=1, until=400, who=10, at=[600, 0, 900] },
+ { t=1, until=400, who=11, at=[-630, 0, 900] },
+ { t=1, until=100, who=12, at=[-26, 74, 270], yaw=180 },
+ { t=1, until=126, who=13, at=[30, 84, 220], yaw=180 },
+ { t=1, until=152, who=14, at=[-14, 90, 150], yaw=180 },
+ { t=1, until=178, who=15, at=[40, 72, 90], yaw=180 },
+ { t=1, until=204, who=16, at=[-40, 86, 20], yaw=180 },
+ { t=1, until=230, who=17, at=[10, 80, -50], yaw=180 },
+ { t=1, until=256, who=18, at=[-34, 92, -120], yaw=180 },
+ { t=1, until=282, who=19, at=[34, 82, -190], yaw=180 },
+ { t=1, until=308, who=20, at=[-20, 76, -260], yaw=180 },
+ { t=1, until=334, who=21, at=[20, 86, -330], yaw=180 } ]
+[[cam]]
+from = 1
+to = 112
+keys = ["30 | b0:13,6,-24 | b0:0,13,-2 | 40 | 0.5", "112 | p0:12,6,-26 | p0:0,12,0 | 46 | 1"]
+[[cam]]
+from = 112
+to = 212
+keys = ["112 | p0:26,8,-12 | p0:-2,11,-8 | 50 | 1", "212 | p0:20,6,-20 | p0:0,11,-4 | 50 | 1"]
+[[cam]]
+from = 212
+to = 400
+keys = ["212 | p0:-15,8,24 | p0:4,12,-50 | 58 | 1", "310 | p0:-9,7,22 | p0:4,13,-50 | 60 | 1"]

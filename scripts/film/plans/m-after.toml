@@ -1,0 +1,9 @@
+#args --mission aftershock --level normal
+full = []
+seed = 900
+film = [ { name="a", from=1, to=600 } ]
+step = [ { t=0, do="own", aim="", who=0 } ]
+[[cam]]
+from = 1
+to = 220
+keys = ["1 | b0:7,3,24 | b0:0,60,-400 | 50 | 0.6", "220 | b0:5,3,20 | b0:0,80,-400 | 50 | 1"]

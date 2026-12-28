@@ -1,0 +1,37 @@
+#args --mech carapace --arena shipfall --battle-of 1x10 --enemies drummer --nerve
+full = [0]
+seed = 900
+film = [ { name="a", from=60, to=420 } ]
+step = [ { t=0, do="none", aim="0,0", who=0 },
+ { t=84, do="left", aim="0,0", who=0 },
+ { t=300, do="left right", aim="0,0", who=0 } ]
+put = [ { t=1, until=500, who=0, at=[0, 0, 60], yaw=0 },
+ { t=1, until=500, who=1, at=[0, 0, -940] },
+ { t=1, until=500, who=2, at=[360, 0, 960] },
+ { t=1, until=500, who=3, at=[-390, 0, 960] },
+ { t=1, until=500, who=4, at=[420, 0, 960] },
+ { t=1, until=500, who=5, at=[-450, 0, 960] },
+ { t=1, until=500, who=6, at=[480, 0, 960] },
+ { t=1, until=500, who=7, at=[-510, 0, 960] },
+ { t=1, until=500, who=8, at=[540, 0, 960] },
+ { t=1, until=500, who=9, at=[-570, 0, 960] },
+ { t=1, until=500, who=10, at=[600, 0, 960] },
+ { t=1, until=500, who=11, at=[-630, 0, 960] },
+ { t=1, until=500, who=12, at=[-70, 0, -60], yaw=180 },
+ { t=1, until=500, who=13, at=[-55, 0, -72], yaw=180 },
+ { t=1, until=500, who=14, at=[-40, 0, -60], yaw=180 },
+ { t=1, until=500, who=15, at=[-25, 0, -72], yaw=180 },
+ { t=1, until=500, who=16, at=[-10, 0, -60], yaw=180 },
+ { t=1, until=500, who=17, at=[5, 0, -72], yaw=180 },
+ { t=1, until=500, who=18, at=[20, 0, -60], yaw=180 },
+ { t=1, until=500, who=19, at=[35, 0, -72], yaw=180 },
+ { t=1, until=500, who=20, at=[50, 0, -60], yaw=180 },
+ { t=1, until=500, who=21, at=[65, 0, -72], yaw=180 } ]
+[[cam]]
+from = 1
+to = 190
+keys = ["60 | b0:-13,4,-34 | b0:-2,12,0 | 40 | 0.5", "190 | b0:-22,5,-24 | b0:-1,12,-3 | 42 | 0.7"]
+[[cam]]
+from = 190
+to = 500
+keys = ["190 | b0:17,7,22 | b0:-3,12,-22 | 50 | 0.8", "420 | b0:22,8,14 | b0:-3,12,-22 | 50 | 0.8"]

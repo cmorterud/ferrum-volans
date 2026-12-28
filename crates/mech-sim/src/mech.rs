@@ -835,8 +835,10 @@ impl Mech {
 
     /// How far it was wound up past what a tap has, squared: the last bit of a charge is worth the most.
     pub fn full_wind(&self, tuning: &Tuning) -> Fp {
+        /// Whoever sets the least to all of it must not divide by nothing.
+        const ROOM: Fp = Fp::lit("0.01");
         let least = tuning.burn_least_charge / 100;
-        let share = ((self.charge - least) / (Fp::ONE - least).max(Fp::DELTA)).clamp(Fp::ZERO, Fp::ONE);
+        let share = ((self.charge - least) / (Fp::ONE - least).max(ROOM)).clamp(Fp::ZERO, Fp::ONE);
         mul(share, share)
     }
 

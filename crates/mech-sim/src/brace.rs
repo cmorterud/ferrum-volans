@@ -32,9 +32,11 @@ impl Mech {
     pub(crate) fn settle_down(&self, body: &mut Tuning, weapons: &[Tuning]) {
         /// It slides to that speed, where a mech that is too fast would otherwise brake hard.
         const SLIDE: Fp = Fp::lit("220");
+        /// Much of how it moves is a share of these, so it creeps rather than stop altogether.
+        const CREEPS: Fp = Fp::ONE;
         let mut slowed = |share: Fp| {
             for speed in [&mut body.walk_speed, &mut body.boost_speed, &mut body.climb_speed] {
-                *speed = mul(*speed, share / 100);
+                *speed = mul(*speed, share / 100).max(CREEPS);
             }
             body.quick_brake = body.quick_brake.min(SLIDE);
         };

@@ -3,6 +3,7 @@
 
 use crate::blade::Stance;
 use crate::bot::Bot;
+use crate::combat::Weapon;
 use crate::fixtures::FixtureKind;
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, cos_sin, fp_int, mul, ticks, turn_per_tick, turn_toward, yaw_of};
@@ -376,6 +377,16 @@ impl Pilot {
             if giant.turned_on(turned).first_touch(from, look_at - from).is_none() {
                 buttons = buttons.with(hand.button());
             }
+        }
+        if mech.loadout.weapon(Slot::LeftHand) == Weapon::Brace {
+            // That would keep it from going anywhere.
+            buttons = buttons.without(Buttons::LEFT_HAND);
+        }
+        if mech.loadout.weapon(Slot::RightHand) == Weapon::Swell {
+            // This one goes off when it is let go, and it charges until it is time for that.
+            let goes = buttons.has(Buttons::RIGHT_HAND) && mech.swelling(&rig) == Some(Fp::ONE);
+            let held = buttons.without(Buttons::RIGHT_HAND);
+            buttons = if goes { held } else { held.with(Buttons::RIGHT_HAND) };
         }
         // Up, with a rest on whatever there is when it runs low.
         let whole = world.tuning_of(0).energy_max;

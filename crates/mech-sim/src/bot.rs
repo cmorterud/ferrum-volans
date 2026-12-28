@@ -755,8 +755,11 @@ impl Bot {
         const NEAR: Fp = fp_int(130);
         let (mech, own) = (&world.mechs[me], world.rig(me).weapons[slot.mount()]);
         let gun = &mech.weapons[Slot::RightHand.mount()];
-        let charges = mech.loadout.weapon(Slot::RightHand) != Weapon::Swell || gun.left > 0 && gun.windup == 0;
-        let soon = gun.wait <= ticks(own.brace_settle) + 10;
+        // Once that is full it goes where it can use it.
+        let fills = gun.windup == 0 && mech.swelling(&world.rig(me)).is_some_and(|full| full < 1);
+        let charges = mech.loadout.weapon(Slot::RightHand) != Weapon::Swell || fills;
+        // Until the shot is out, or that would be none the better for it.
+        let soon = gun.wait <= ticks(own.brace_settle) + 10 || gun.windup > 0;
         if mech.locked && charges && soon && far > NEAR && !threatened(world, me) {
             input.buttons = input.buttons.with(slot.button());
         }

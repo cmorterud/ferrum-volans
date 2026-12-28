@@ -21,6 +21,7 @@ pub(super) const PLAN: Plan = Plan {
     foes: &OVER_THE_DESERT,
     rival: (spaceport::RIVAL, 0x8000),
     ace: Ace::Merrin,
+    counts: [50, 87, 130],
     fixtures: spaceport::fixtures,
     begins: set_up_the_rocket,
     goes_on: |world, next| {

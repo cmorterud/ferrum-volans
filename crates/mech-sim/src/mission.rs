@@ -177,8 +177,9 @@ struct Plan {
     ace: Ace,
     /// Which of their mechs they come in, if it is always the same one: 0 is the first.
     form: Option<u32>,
-    /// Percent of all that hits the player which still counts, on easy and on normal. On hard it is all of it.
-    counts: [i32; 2],
+    /// Percent of all that hits the player which still counts, on easy, normal and hard. What a duel or a place leaves of a
+    /// hit comes on top of that. These set how hard one mission is next to the others: see `tests/campaign.rs`.
+    counts: [i32; 3],
     /// The same for full mechs on the player's side, and for more on the other. They have the numbers before and after the
     /// rival's.
     friends: &'static [(Vec3Fp, u16)],
@@ -210,7 +211,7 @@ const USUAL: Plan = Plan {
     rival: (Vec3Fp::ZERO, 0),
     ace: Ace::Marrow,
     form: None,
-    counts: [50, 75],
+    counts: [50, 75, 100],
     friends: &[],
     more: &[],
     fixtures: Vec::new,
@@ -509,13 +510,11 @@ impl World {
 
     /// What is left of something that hits the player, on this mission's level.
     pub(crate) fn counted(&self, damage: Fp) -> Fp {
-        let Some(mission) = &self.mission else { return damage };
-        let [easy, normal] = mission.kind.plan().counts;
-        match mission.level {
-            Level::Easy => mul(damage, fp_int(easy) / 100),
-            Level::Normal => mul(damage, fp_int(normal) / 100),
-            Level::Hard => damage,
-        }
+        /// What does as much as this is meant to end it.
+        const ENDS: Fp = fp_int(15_000);
+        let Some(mission) = self.mission.as_ref().filter(|_| damage < ENDS) else { return damage };
+        let share = mission.kind.plan().counts[mission.level as usize];
+        if share == 100 { damage } else { mul(damage, fp_int(share) / 100) }
     }
 
     /// Keeps everybody out of it whose time has not come.
@@ -687,6 +686,52 @@ impl World {
             Objective::Enter => self.giant.as_ref().map(|giant| giant.way_in(self.mechs[0].position)),
             Objective::GetClear => self.giant.as_ref().map(|giant| giant.way_out(self.mechs[0].position)),
             Objective::Take(near) => Some(((gravamen::CANNON - self.mechs[0].position).length() - fp_int(near)).max(Fp::ZERO)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mech::Input;
+
+    /// A moment into it.
+    fn begun(kind: MissionKind, level: Level) -> World {
+        let mut world = World::for_mission(kind, Tuning::default(), Loadout::default(), Loadout::default());
+        world.set_mission_level(level);
+        // The last duel begins with a look at each other.
+        for _ in 0..if kind == MissionKind::LastLight { 600 } else { 1 } {
+            world.step(&vec![Input::default(); kind.crew().0]);
+        }
+        world
+    }
+
+    #[test]
+    fn the_level_counts_in_every_mission_whatever_the_place_makes_of_a_hit() {
+        for kind in MissionKind::ALL {
+            let counts = kind.plan().counts;
+            assert!(counts.is_sorted(), "{}: {counts:?}", kind.name());
+            let lost = Level::ALL.map(|level| {
+                let mut world = begun(kind, level);
+                let before = world.mechs[0].armor;
+                world.hurt(0, 1, fp_int(200), Fp::ZERO, Vec2Fp::ZERO);
+                before - world.mechs[0].armor
+            });
+            assert!(lost[2] > 0, "{}", kind.name());
+            // Next to hard, but for what is lost in rounding.
+            for (lost_here, share) in lost.into_iter().zip(counts) {
+                let off = mul(lost_here, fp_int(counts[2]) / 100) - mul(lost[2], fp_int(share) / 100);
+                assert!(off.abs() < 1, "{}: {lost:?} for {counts:?}", kind.name());
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_meant_to_end_it_does_on_every_level() {
+        for (kind, level) in MissionKind::ALL.into_iter().flat_map(|kind| Level::ALL.map(|level| (kind, level))) {
+            let mut world = begun(kind, level);
+            world.hurt(0, 0, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
+            assert!(!world.mechs[0].alive(), "{} on {}", kind.name(), level.name());
         }
     }
 }

@@ -18,8 +18,8 @@ pub(super) const PLAN: Plan = Plan {
     start: (candlemas::ABOARD, 0),
     rival: (candlemas::BEHIND, 0x8000),
     ace: Ace::Marrow,
-    // Here the level is how well they play, and nothing else.
-    counts: [100, 100],
+    // Normal is as it was before there were levels, which plays well.
+    counts: [70, 100, 110],
     begins: set_alight,
     goes_on: |world, next| {
         let tuning = world.tuning;

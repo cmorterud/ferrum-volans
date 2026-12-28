@@ -631,13 +631,16 @@ impl World {
     }
 
     /// How many times over this does its damage to what is mostly armor: a joint, a lock or the furnace of the fortress that
-    /// walks, and what the rocket meets on its way up. One magazine of slugs is meant to be enough for a joint or for a
-    /// cell of the blockade, or whoever has a rifle for each click would click there twenty times.
+    /// walks, and whatever else a mission asks for that isn't just a gun. One or two magazines of slugs are meant to be enough
+    /// for any of them, or whoever has a rifle for each click would click there twenty times.
     pub(crate) fn cracks(&self, victim: usize, weapon: Weapon) -> Fp {
         let struck = victim.checked_sub(self.first_fixture()).and_then(|index| self.fixtures().get(index));
         match struck.map(|one| one.kind) {
             Some(FixtureKind::Ankle | FixtureKind::Lock | FixtureKind::Furnace) if weapon == Weapon::Slug => fp_int(4),
             Some(FixtureKind::Gunship | FixtureKind::Generator) if weapon == Weapon::Slug => Fp::lit("2.4"),
+            Some(FixtureKind::Breaker | FixtureKind::Drive | FixtureKind::Lifter) if weapon == Weapon::Slug => fp_int(3),
+            Some(FixtureKind::Dynamo | FixtureKind::Brace | FixtureKind::Hinge) if weapon == Weapon::Slug => fp_int(3),
+            Some(FixtureKind::Mast | FixtureKind::Stay) if weapon == Weapon::Slug => fp_int(3),
             _ => Fp::ONE,
         }
     }

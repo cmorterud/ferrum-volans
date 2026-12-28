@@ -625,7 +625,7 @@ impl World {
             return Some((damage, Fp::ZERO));
         }
         if victim == 0 {
-            return Some((self.counted(mul(damage, self.tuning.breach_player / 100)), Fp::ZERO));
+            return Some((mul(damage, self.tuning.breach_player / 100), Fp::ZERO));
         }
         let spared = if gale.tower.course == Course::Stands { self.tuning_of(victim).armor_max * 2 / 5 } else { Fp::ZERO };
         Some((mul(damage, self.tuning.breach_rival / 100), spared.min(self.mechs[victim].armor)))

@@ -22,6 +22,7 @@ pub(super) const PLAN: Plan = Plan {
     foes: &[Garfish, Garfish, Garfish, Garfish, Garfish, Grouper, Grouper, Grouper],
     rival: (gravamen::RIVAL, 0x8000),
     ace: Ace::Volans,
+    counts: [56, 88, 118],
     fixtures: gravamen::fixtures,
     height: Some(420),
     // It is down.

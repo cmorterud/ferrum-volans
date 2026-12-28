@@ -220,7 +220,7 @@ fn level(level: Level, fight: Fight) -> (&'static str, &'static str, &'static st
     match level {
         Level::Easy if mission => ("Easy", "Mission: easy", "Hits cost you much less, so there is time to look round"),
         Level::Normal if mission => ("Normal", "Mission: normal", "You can take a few hits, but not all of them"),
-        Level::Hard if mission => ("Hard", "Mission: hard", "Every hit counts in full"),
+        Level::Hard if mission => ("Hard", "Mission: hard", "Hits cost you a lot, so don't count on taking many"),
         Level::Easy if battle => ("Easy", "Bots: easy", "Few of them aim at you, and they often miss"),
         Level::Normal if battle => ("Normal", "Bots: normal", "Some of them aim at you, and more the deeper in you go"),
         Level::Hard if battle => ("Hard", "Bots: hard", "They aim well, and only at the edge are you spared the most of it"),

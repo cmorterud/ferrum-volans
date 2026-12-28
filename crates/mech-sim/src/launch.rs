@@ -305,9 +305,11 @@ impl World {
     }
 
     /// Takes something off the rocket's hull, unless the player is still after it and can't do anything about that.
-    /// On an easier level it counts less, as what hits the player does.
+    /// On an easier level it counts less. The player's own share isn't used here: that one goes up to make a fight harder,
+    /// and a rocket that breaks sooner would only make it shorter.
     pub(crate) fn hurt_rocket(&mut self, damage: Fp) {
-        let damage = self.counted(damage);
+        let share = self.mission.as_ref().map_or(100, |mission| [50, 75, 100][mission.level as usize]);
+        let damage = mul(damage, fp_int(share) / 100);
         if let Some(mission) = &mut self.mission
             && mission.outcome.is_none()
             && let Some(launch) = &mut mission.launch

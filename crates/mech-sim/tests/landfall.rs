@@ -165,7 +165,8 @@ fn a_dynamo_strikes_before_it_opens_and_only_who_is_close_by() {
         }
         assert!(waited > 60, "there has to be time to get away");
         assert!(matches!(world.keep().unwrap().dynamos[0], Dynamo::Open(_)));
-        assert_eq!(armor.unwrap() - world.mechs[0].armor >= tuning().dynamo_damage, struck, "{off} m off");
+        // The level keeps some of it back.
+        assert_eq!(armor.unwrap() - world.mechs[0].armor > tuning().dynamo_damage / 2, struck, "{off} m off");
     }
 }
 

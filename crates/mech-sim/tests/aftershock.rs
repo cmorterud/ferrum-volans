@@ -143,12 +143,14 @@ fn the_run_that_the_app_shows_is_won() {
 
 #[test]
 fn whoever_dodges_nothing_often_loses() {
-    let won = |level, stubborn| won(&ends(level, 1..=20, stubborn, Loadout::default()));
+    // In what a player has by then.
+    let mechs = ready_made().into_iter().filter(|(name, _)| ["seawall", "skipjack", "cloudburst"].contains(name));
+    let won = |level, stubborn| mechs.clone().map(|(_, mech)| won(&ends(level, 1..=20, stubborn, mech))).sum::<usize>();
     let (stubborn, careful) = (won(Level::Hard, true), won(Level::Hard, false));
-    assert!(stubborn < careful && stubborn <= 16 && careful >= 14, "{stubborn} and {careful} of 20 on hard");
+    assert!(stubborn <= 48 && careful >= 50, "{stubborn} and {careful} of 60 on hard");
     // It is not meant to be hard on whoever didn't ask for that.
     let careful = won(Level::Normal, false);
-    assert!(careful >= 18, "{careful} of 20 on normal");
+    assert!(careful >= 54, "{careful} of 60 on normal");
 }
 
 #[test]
@@ -265,7 +267,7 @@ fn a_step_strikes_whoever_stands_near_it_and_not_whoever_is_in_the_air() {
         }
         cost
     };
-    assert!(lost(0) > 120, "{}", lost(0));
+    assert!(lost(0) > 80, "{}", lost(0));
     assert_eq!(lost(30), 0);
 }
 

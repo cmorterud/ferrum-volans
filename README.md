@@ -11,6 +11,7 @@
 [![Rival aces](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcmorterud%2Fferrum-volans%2Fmain%2Fcrates%2Fmech-sim%2Fsrc%2Faces.rs&search=ALL%3A+%5C%5BSelf%3B+%28%5Cd%2B%29%5C%5D&replace=%241&label=rival+aces&color=e8590c)](docs/fighting.md#rival-aces)
 [![Black holes](https://img.shields.io/badge/black_holes-1-e8590c)](docs/arenas.md)
 
+[![Lines of code](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcmorterud%2Fferrum-volans%2Fbadges%2Flines.json)](scripts/lines_of_code.sh)
 [![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcmorterud%2Fferrum-volans%2Fmain%2Frust-toolchain.toml&query=%24.toolchain.channel&label=Rust&color=495057&logo=rust)](rust-toolchain.toml)
 [![Bevy](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcmorterud%2Fferrum-volans%2Fmain%2Fcrates%2Fmech-app%2FCargo.toml&query=%24.dependencies.bevy.version&label=Bevy&color=495057&logo=bevy)](https://bevy.org)
 [![Simulation steps](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcmorterud%2Fferrum-volans%2Fmain%2Fcrates%2Fmech-sim%2Fsrc%2Flib.rs&search=TICKS_PER_SECOND%3A+i32+%3D+%28%5Cd%2B%29%3B&replace=%241+steps+a+second&label=simulation&color=1c7ed6)](docs/development.md#how-it-is-put-together)

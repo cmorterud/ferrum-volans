@@ -332,6 +332,9 @@ The jobs run side by side. The simulation's longest fights, listed in `.github/l
 other tests: before a merge on Linux only, on `main` after it on all three. `.github/test-simulation.sh short` or `long`
 runs the same here, with [cargo-nextest](https://nexte.st) installed. `cargo test` runs everything without it.
 
+The badges in the README read most of their numbers out of the code on `main`. The lines of code are counted by `scripts/lines_of_code.sh`:
+`.github/workflows/badges.yml` runs it after every merge and keeps the number in a branch of its own, `badges`.
+
 ## Builds for somebody else
 
 `.github/workflows/builds.yml` makes one archive each for Windows, Mac (Apple chips only) and Linux, with the program, a text on

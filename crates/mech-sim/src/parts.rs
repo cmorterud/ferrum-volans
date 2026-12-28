@@ -1037,7 +1037,9 @@ pub static ITEMS: &[Item] = &[
             quick_speed * "0.89",
             dash_speed * "0.89",
             burn_speed * "0.89",
-            climb_speed * "0.89"
+            climb_speed * "0.89",
+            // As high on a tank as any other, only later.
+            climb_drain * "0.84"
         ],
     )),
     own(great_weapon(

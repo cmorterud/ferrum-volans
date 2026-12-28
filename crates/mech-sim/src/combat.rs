@@ -320,6 +320,7 @@ impl World {
             self.wear_off(index);
             if self.mechs[index].alive() {
                 self.keep_the_vow(index);
+                self.turn_at_half(index);
                 self.work_visor(index);
                 self.lock_on(index, presses.switches[index]);
                 if self.mechs[index].grab.busy() {
@@ -431,6 +432,7 @@ impl World {
     fn wear_off(&mut self, index: usize) {
         // An ace doesn't come back in what they were beaten in.
         let returns = if self.mechs[index].down_ticks == 1 && !self.is_decided() { self.replacement(index) } else { None };
+        let fumbles = self.fumbles(index);
         let mech = &mut self.mechs[index];
         let tuning = &self.rigs[index].body;
         if mech.down_ticks > 0 {
@@ -458,9 +460,10 @@ impl World {
         }
         mech.stagger_ticks = mech.stagger_ticks.saturating_sub(1);
         for mount in &mut mech.weapons {
-            mount.wait = mount.wait.saturating_sub(1);
+            mount.wait = mount.wait.saturating_sub(u16::from(!fumbles));
             mount.next = mount.next.saturating_sub(1);
         }
+        mech.forget_lost_guns();
         mech.impact = (mech.impact - per_tick(tuning.stagger_fade)).max(Fp::ZERO);
         // Also when the most was just made smaller.
         mech.armor = mech.armor.min(tuning.armor_max);
@@ -570,6 +573,9 @@ impl World {
             return;
         }
         for slot in Slot::MOUNTS {
+            if self.mechs[index].has_lost(slot) {
+                continue;
+            }
             let pulled = input.buttons.has(slot.button()) && !self.behind_a_guard(index, slot);
             match self.mechs[index].loadout.weapon(slot) {
                 // The two ways one weapon fires share its barrel.
@@ -1139,6 +1145,9 @@ impl World {
         let built = victim >= self.first_fixture();
         let damage = if built { mul(damage, projectile.weapon.on_what_is_built(self.maker(projectile))) } else { damage };
         let at = if projectile.weapon == Weapon::Crescent { self.carved_at(projectile, at, victim) } else { at };
+        if self.shot_parried(victim, projectile, at) {
+            return;
+        }
         let Some((damage, impact)) = self.past_the_shields(victim, projectile.id, at, (damage, impact)) else { return };
         let by = usize::from(projectile.owner);
         let mut part = Part::Torso;
@@ -1196,7 +1205,8 @@ impl World {
         spared: Option<u8>,
     ) {
         let unit = self.unit(victim);
-        if Some(unit.side) == spared || !unit.alive {
+        let locked = self.mechs.get(victim).is_some_and(|mech| mech.grab.locked_with().is_some());
+        if Some(unit.side) == spared || !unit.alive || locked {
             return;
         }
         // From the burst to the outside of the body.
@@ -1238,12 +1248,22 @@ impl World {
             self.feed_core(by, damage);
             return;
         }
+        // Nobody can do anything about a shot while they are locked with somebody.
+        if self.mechs[victim].grab.locked_with().is_some() {
+            return;
+        }
         if self.flight_is_over() || (victim == 0 && (self.spared || self.has_shut_them())) {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
-        let duel =
-            if self.blades_only() { Some(self.in_a_duel(victim, by, damage)) } else { self.on_the_station(victim, damage) };
+        let duel = if self.plunge().is_some() {
+            self.in_the_plunge(victim, by, damage)
+        } else if self.blades_only() {
+            Some(self.in_a_duel(victim, by, damage))
+        } else {
+            self.on_the_station(victim, damage)
+        };
+        let duel = duel.or_else(|| self.in_the_breach(victim, damage));
         let only_blades = self.blades_only();
         let through = self.past_the_sword(victim, push);
         let damage = if victim == 0 { self.counted(damage) } else { damage };
@@ -1293,6 +1313,9 @@ impl World {
                 mech.stagger(&tuning);
                 self.tell(victim, EventKind::Staggered);
             }
+        }
+        if impact > 0 {
+            self.lose_an_arm(victim, push);
         }
         self.feed_core(victim, taken);
         if by != victim {

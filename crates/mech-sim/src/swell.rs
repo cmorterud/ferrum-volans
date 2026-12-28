@@ -51,6 +51,7 @@ impl World {
         let own = self.rigs[index].weapons[slot.mount()];
         let braced = self.mechs[index].steadied(&self.rigs[index]) == Fp::ONE;
         let held = self.mechs[index].swelling(&self.rigs[index]);
+        let fumbles = self.fumbles(index);
         let mech = &mut self.mechs[index];
         let mount = &mut mech.weapons[slot.mount()];
         if mount.windup == 0 {
@@ -62,7 +63,7 @@ impl World {
                 return;
             }
             if pulled {
-                if mount.wait > 0 {
+                if mount.wait > 0 || fumbles {
                     return;
                 }
                 if held.is_none() {

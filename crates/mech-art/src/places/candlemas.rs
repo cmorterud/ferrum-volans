@@ -2,7 +2,11 @@
 //! everything here follows from that: which halls burn, where the wall of fire is, how thick the smoke hangs, and
 //! where each of the things is that come down.
 //!
-//! The way through it is toward -z. All of its fire is one material and one shader, blaze.wesl.
+//! The way through it is toward -z. All of its fire is one material and one shader, blaze.wesl. Each hall has paint and
+//! light of its own, which is up to [`TONES`] and [`Mood`]. Who is still on board and what goes on outside is in
+//! `aboard.rs`.
+
+pub mod aboard;
 
 use super::{Backdrop, Column, Picture, Scenery};
 use crate::{
@@ -14,7 +18,7 @@ use crate::{
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
-    light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
+    light::{CascadeShadowConfigBuilder, EnvironmentMapLight, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
     mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
@@ -26,14 +30,17 @@ use std::f32::consts::{PI, TAU};
 /// What fire and smoke are made of.
 pub(super) const PICTURES: [Picture; 1] = [("blaze.jpg", Kind::Numbers)];
 
+/// How bright the light from everywhere is outside.
+const AROUND: f32 = 2_900.0;
+
 /// High to the left, and a little astern: it comes in through what is missing of the roof.
 pub fn sun() -> Vec3 {
     Vec3::new(-0.56, 0.74, 0.3).normalize()
 }
 
-/// Toward the planet, which fills the great window.
+/// Toward the planet. The great window shows its edge, and the rest of it is behind the wall that comes off.
 fn planet() -> Vec3 {
-    Vec3::new(0.16, 0.1, -1.0).normalize()
+    Vec3::new(0.84, -0.24, -0.5).normalize()
 }
 
 /// The ship, as the simulation has it. It is as wide and as high in all of its halls.
@@ -70,6 +77,16 @@ pub struct Burning {
     pub smoke: f32,
     /// Where each of the loose things is now. Nothing is one that is no more.
     pub loose: Vec<Option<Transform>>,
+    /// Seconds that all that goes on by itself has done so: the crew that runs, the lifts, the boats that leave.
+    pub clock: f32,
+    /// Seconds since the rival began to cut their way in through the first gate, for as long as that is to be seen.
+    pub cuts_in: Option<f32>,
+    /// How strongly it burns in the hole that this left, from 0 to 1.
+    pub breach: f32,
+    /// Seconds since they came into the last hall.
+    pub last: f32,
+    /// Seconds since the side of the last hall was torn off, once it has been.
+    pub torn: Option<f32>,
     /// The ship from outside, once somebody looks at it from there.
     pub outside: Option<Outside>,
 }
@@ -83,17 +100,162 @@ pub struct Outside {
     pub parts: [Transform; 3],
 }
 
+/// How a hall is painted: its plates, its iron, its deck and its bands, each with how rough it is, and its lamps.
+struct Tones {
+    plates: Vec3,
+    iron: Vec3,
+    deck: (Vec3, f32),
+    bands: (Vec3, f32),
+    lamps: Vec3,
+    /// What the rooms behind the walls look like with the light on.
+    rooms: Vec3,
+}
+
+/// White and cold where people go aboard, rust and amber in the hold, gunmetal, copper and the light of the drive in the
+/// engine hall, and ivory and brass in the last.
+const TONES: [Tones; 4] = [
+    Tones {
+        plates: Vec3::new(0.76, 0.83, 0.88),
+        iron: Vec3::new(0.075, 0.09, 0.108),
+        deck: (Vec3::new(0.2, 0.218, 0.235), 0.42),
+        bands: (Vec3::new(0.05, 0.19, 0.33), 0.45),
+        lamps: Vec3::new(3.0, 3.9, 4.7),
+        rooms: Vec3::new(0.62, 0.8, 0.94),
+    },
+    Tones {
+        plates: Vec3::new(0.15, 0.125, 0.1),
+        iron: Vec3::new(0.05, 0.046, 0.045),
+        deck: (Vec3::new(0.08, 0.072, 0.064), 0.6),
+        bands: (Vec3::new(0.5, 0.29, 0.045), 0.62),
+        lamps: Vec3::new(5.0, 2.3, 0.55),
+        rooms: Vec3::new(0.95, 0.5, 0.16),
+    },
+    Tones {
+        plates: Vec3::new(0.14, 0.2, 0.21),
+        iron: Vec3::new(0.04, 0.05, 0.055),
+        deck: (Vec3::new(0.09, 0.105, 0.108), 0.46),
+        bands: (Vec3::new(0.6, 0.235, 0.115), 0.4),
+        lamps: Vec3::new(1.5, 4.0, 3.7),
+        rooms: Vec3::new(0.3, 0.8, 0.74),
+    },
+    Tones {
+        plates: Vec3::new(0.86, 0.78, 0.64),
+        iron: Vec3::new(0.085, 0.082, 0.086),
+        deck: (Vec3::new(0.045, 0.052, 0.056), 0.44),
+        bands: (Vec3::new(0.66, 0.4, 0.13), 0.42),
+        lamps: Vec3::new(4.2, 3.1, 1.8),
+        rooms: Vec3::new(0.95, 0.72, 0.42),
+    },
+];
+
+/// One of the names in the models. After an @ comes which of the first three halls it is for. The hull is painted like the
+/// last one.
 pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
+    let (name, hall) = name.split_once('@').unwrap_or((name, ""));
+    let tones = &TONES[hall.parse().unwrap_or(3)];
     Some(match name {
-        "candle" => works(t, Vec3::new(0.42, 0.385, 0.33), 0.7, 0.2),
-        "candle_dark" => works(t, Vec3::new(0.085, 0.082, 0.086), 0.66, 0.5),
-        "candle_deck" => works(t, Vec3::new(0.135, 0.125, 0.116), 0.52, 0.5),
-        "candle_trim" => works(t, Vec3::new(0.6, 0.35, 0.115), 0.5, 0.85),
-        "candle_lit" => lit(Vec3::new(4.2, 2.9, 1.55)),
+        "candle" => works(t, tones.plates, 0.7, 0.2),
+        "candle_dark" => works(t, tones.iron, 0.66, 0.5),
+        "candle_deck" => works(t, tones.deck.0, tones.deck.1, 0.5),
+        "candle_trim" => works(t, tones.bands.0, tones.bands.1, 0.85),
+        "candle_lit" => lit(tones.lamps),
+        "candle_room" => lit(tones.rooms),
         "candle_hot" => lit(Vec3::new(4.6, 0.72, 0.06)),
+        "candle_cut" => lit(Vec3::new(9.5, 6.2, 2.8)),
+        "candle_core" => lit(Vec3::new(0.32, 3.3, 2.9)),
+        "candle_suit" => works(t, Vec3::new(0.62, 0.5, 0.12), 0.8, 0.0),
+        "candle_box_a" => works(t, Vec3::new(0.25, 0.07, 0.035), 0.74, 0.25),
+        "candle_box_b" => works(t, Vec3::new(0.055, 0.125, 0.19), 0.74, 0.25),
+        "candle_box_c" => works(t, Vec3::new(0.085, 0.145, 0.085), 0.74, 0.25),
+        "candle_box_d" => works(t, Vec3::new(0.38, 0.34, 0.27), 0.74, 0.2),
         "warning" => lit(Vec3::new(7.0, 0.7, 0.1)),
         _ => return None,
     })
+}
+
+/// The light in a hall and its air, but for what the fire does to them.
+#[derive(Clone, Copy, Debug)]
+struct Mood {
+    /// Which way its lamps shine, what color, and how bright.
+    shines: Vec3,
+    color: Vec3,
+    lux: f32,
+    haze: Vec3,
+    /// How much there is of that, in a hall with no smoke.
+    thick: f32,
+    /// How bright the light from everywhere is.
+    around: f32,
+}
+
+const MOODS: [Mood; 4] = [
+    Mood {
+        shines: Vec3::new(0.25, -0.9, -0.35),
+        color: Vec3::new(0.8, 0.93, 1.0),
+        lux: 5_200.0,
+        haze: Vec3::new(0.04, 0.047, 0.054),
+        thick: 0.0005,
+        around: 3_600.0,
+    },
+    Mood {
+        shines: Vec3::new(-0.2, -0.95, -0.2),
+        color: Vec3::new(1.0, 0.6, 0.25),
+        lux: 1_500.0,
+        haze: Vec3::new(0.03, 0.0175, 0.009),
+        thick: 0.0011,
+        around: 1_700.0,
+    },
+    Mood {
+        // Out of the well.
+        shines: Vec3::new(0.1, 0.92, -0.35),
+        color: Vec3::new(0.1, 1.0, 0.86),
+        lux: 6_500.0,
+        haze: Vec3::new(0.005, 0.034, 0.034),
+        thick: 0.0011,
+        around: 1_900.0,
+    },
+    Mood {
+        shines: Vec3::new(0.45, -0.75, -0.5),
+        color: Vec3::new(1.0, 0.84, 0.6),
+        lux: 2_300.0,
+        haze: Vec3::new(0.02, 0.018, 0.019),
+        thick: 0.0004,
+        around: 2_500.0,
+    },
+];
+
+/// The last hall once it has no side any more: the light of the planet comes in, and there is no air for anything to
+/// hang in.
+const OPEN: Mood = Mood {
+    shines: Vec3::new(-0.93, -0.2, 0.3),
+    color: Vec3::new(0.66, 0.8, 1.0),
+    lux: 7_500.0,
+    haze: Vec3::new(0.012, 0.015, 0.02),
+    thick: 0.00006,
+    around: 2_900.0,
+};
+
+impl Mood {
+    fn mix(self, other: Self, share: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * share;
+        Self {
+            shines: self.shines.lerp(other.shines, share),
+            color: self.color.lerp(other.color, share),
+            lux: mix(self.lux, other.lux),
+            haze: self.haze.lerp(other.haze, share),
+            thick: mix(self.thick, other.thick),
+            around: mix(self.around, other.around),
+        }
+    }
+
+    /// What it is at a place along z. In a doorway it is some of both.
+    fn at(z: f32, halls: &[(f32, f32)], open: f32) -> Self {
+        let mut mood = MOODS[0];
+        for (pair, next) in halls.windows(2).zip(&MOODS[1..]) {
+            let door = (pair[0].1 + pair[1].0) / 2.0;
+            mood = mood.mix(*next, ((door + 22.0 - z) / 44.0).clamp(0.0, 1.0));
+        }
+        mood.mix(OPEN, open * f32::from(u8::from(halls.last().is_some_and(|hall| z < hall.0 + 20.0))))
+    }
 }
 
 /// Flames, smoke and embers. How strong a mesh of them is comes from its [`MeshTag`], from 0 to 1023, and what they
@@ -102,6 +264,13 @@ pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
 pub struct BlazeMaterial {
     #[uniform(0)]
     state: Vec4,
+    /// Which way the air of the last hall goes, by how much it takes the flames with it, and how much of its side has been
+    /// torn off, from 0 to 1.
+    #[uniform(0)]
+    air: Vec4,
+    /// How far it has taken the embers.
+    #[uniform(0)]
+    drift: Vec4,
     #[texture(1)]
     #[sampler(2)]
     maps: Handle<Image>,
@@ -267,7 +436,7 @@ pub(super) fn jets(along: [f32; 2], high: [f32; 2], thick: f32) -> Mesh {
 
 /// What those are made of.
 pub(super) fn blaze(maps: Handle<Image>) -> BlazeMaterial {
-    BlazeMaterial { state: Vec4::new(0.0, 900.0, 0.0, 1.0), maps }
+    BlazeMaterial { state: Vec4::new(0.0, 900.0, 0.0, 1.0), air: Vec4::ZERO, drift: Vec4::ZERO, maps }
 }
 
 /// What a mesh of fire goes by.
@@ -279,6 +448,8 @@ pub(crate) enum Fire {
     /// The wall of fire, which moves, and what burns behind it.
     Front,
     Behind(usize),
+    /// The hole in the first gate.
+    Breach,
     /// The ring in the last hall, and what burns outside of it.
     Ring,
     Outside,
@@ -306,12 +477,16 @@ pub(crate) struct Hull(usize, Vec3);
 pub(crate) struct Glare;
 
 #[derive(Resource)]
-struct Alight(Handle<BlazeMaterial>);
+struct Alight {
+    paint: Handle<BlazeMaterial>,
+    halls: Vec<(f32, f32)>,
+}
 
 pub(crate) fn materials(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<BlazeMaterial>::default())
-        .init_resource::<Burning>()
-        .add_systems(Update, (burn, come_down, step_outside, shine).run_if(resource_exists::<Alight>));
+    app.add_plugins(MaterialPlugin::<BlazeMaterial>::default()).init_resource::<Burning>().add_systems(
+        Update,
+        (burn, come_down, step_outside, shine, aboard::go_on, aboard::cut_in, aboard::tear).run_if(resource_exists::<Alight>),
+    );
 }
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, arena: &super::Arena) -> Backdrop {
@@ -319,7 +494,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         sky: Heavens {
             // There is no air outside to be lit.
             sun: sun().extend(2.0),
-            giant: planet().extend(0.56),
+            giant: planet().extend(0.64),
             axis: Vec3::new(0.42, 0.86, 0.2).normalize().extend(0.35),
         },
         stars: scenery.sky.stars(),
@@ -333,7 +508,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         return backdrop(scenery);
     };
 
-    let names = ["hall_boats", "hall_engines", "hall_well", "hall_window"];
+    let names = ["hall_boats", "hall_hold", "hall_well", "hall_window"];
     for (hall, (name, (from, to))) in names.into_iter().zip(&ship.halls).enumerate() {
         let at = Vec3::Z * (from + to) / 2.0;
         put(scenery, commands, parent, name, Transform::from_translation(at), |piece| {
@@ -345,11 +520,14 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             };
         });
     }
-    for pair in ship.halls.windows(2) {
-        let at = Transform::from_xyz(0.0, 0.0, (pair[0].1 + pair[1].0) / 2.0);
-        put(scenery, commands, parent, "bulkhead", at, |piece| {
-            piece.insert(Inside);
-        });
+    for (hall, pair) in ship.halls.windows(2).enumerate() {
+        // Each of its sides is painted like the hall that it is seen from.
+        for (hall, turn) in [(hall, PI), (hall + 1, 0.0)] {
+            let at = Transform::from_xyz(0.0, 0.0, (pair[0].1 + pair[1].0) / 2.0).with_rotation(Quat::from_rotation_y(turn));
+            put(scenery, commands, parent, &format!("bulkhead_{hall}"), at, |piece| {
+                piece.insert(Inside);
+            });
+        }
     }
     for (part, name) in ["hull_stern", "hull_mid", "hull_bow"].into_iter().enumerate() {
         put(scenery, commands, parent, name, Transform::default(), |piece| {
@@ -361,6 +539,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
             piece.insert((Loose(index), Visibility::Hidden));
         });
     }
+    aboard::board(scenery, commands, parent, ship);
     fires(scenery, commands, parent, ship, &arena.vents);
     backdrop(scenery)
 }
@@ -371,28 +550,28 @@ fn backdrop(scenery: &mut Scenery) -> Backdrop {
         // Fire along the foot of everything and most of it astern, smoke that it lights overhead, and the cold sky
         // through the holes in the roof.
         let low = 1.0 - (way.y.abs() * 1.6).min(1.0);
-        let fire = Vec3::new(0.92, 0.3, 0.075) * (0.15 * low + 0.75 * toward(Vec3::new(0.0, 0.1, 1.0), 0.1).powi(2));
-        let deck = Vec3::new(0.12, 0.066, 0.042) * (-way.y).max(0.0);
+        let fire = Vec3::new(0.92, 0.3, 0.075) * (0.07 * low + 0.4 * toward(Vec3::new(0.0, 0.1, 1.0), 0.1).powi(2));
+        let deck = Vec3::new(0.085, 0.072, 0.066) * (-way.y).max(0.0);
         let above = Vec3::new(0.075, 0.088, 0.125) * way.y.max(0.0);
-        let window = Vec3::new(0.3, 0.42, 0.62) * toward(Vec3::new(0.1, 0.25, -1.0), 0.6);
+        let window = Vec3::new(0.3, 0.42, 0.62) * toward(planet(), 0.6);
         let sun = Vec3::new(1.0, 0.92, 0.82) * toward(sun(), 0.9);
-        Vec3::new(0.034, 0.038, 0.05) + fire + deck + above + window + sun
+        Vec3::new(0.052, 0.057, 0.066) + fire + deck + above + window + sun
     });
     Backdrop {
         stars: None,
-        light: GeneratedEnvironmentMapLight { environment_map: scenery.images.add(probe), intensity: 2_900.0, ..default() },
-        haze: Some(haze(0.4, 0.0)),
+        light: GeneratedEnvironmentMapLight { environment_map: scenery.images.add(probe), intensity: AROUND, ..default() },
+        haze: Some(haze(MOODS[0], 0.4, 0.0)),
     }
 }
 
-/// The smoke in the air, by how thick it is, and how much of it the wall of fire lights.
-fn haze(smoke: f32, glare: f32) -> DistanceFog {
-    let color = Vec3::new(0.026, 0.0185, 0.0165).lerp(Vec3::new(0.3, 0.085, 0.018), glare * 0.75);
+/// The air of a hall with so much smoke in it, and how much of that the wall of fire lights.
+fn haze(mood: Mood, smoke: f32, glare: f32) -> DistanceFog {
+    let color = mood.haze.lerp(Vec3::new(0.3, 0.085, 0.018), glare * 0.75);
     DistanceFog {
         color: Color::linear_rgb(color.x, color.y, color.z),
         directional_light_color: Color::linear_rgb(0.2, 0.075, 0.022),
         directional_light_exponent: 9.0,
-        falloff: FogFalloff::Exponential { density: 0.0004 + 0.0021 * smoke },
+        falloff: FogFalloff::Exponential { density: mood.thick + 0.0019 * smoke },
     }
 }
 
@@ -429,7 +608,10 @@ fn put(
     for (mesh, slot) in pieces {
         let paint = scenery.workshop.paint(&slot);
         let mut piece = commands.spawn((Mesh3d(mesh), MeshMaterial3d(paint), at, ChildOf(parent)));
-        if matches!(slot.as_str(), "decal" | "recess" | "warning" | "candle_lit" | "candle_hot") {
+        if matches!(
+            slot.split('@').next(),
+            Some("decal" | "recess" | "warning" | "candle_lit" | "candle_hot" | "candle_cut" | "candle_core" | "candle_room")
+        ) {
             piece.insert(NotShadowCaster);
         }
         with(&mut piece);
@@ -440,7 +622,7 @@ fn put(
 
 fn fires(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, ship: &Ship, vents: &[super::Vent]) {
     let maps = scenery.workshop.models.textures.own("blaze.jpg");
-    let paint = scenery.blaze.add(BlazeMaterial { state: Vec4::new(0.0, 900.0, ship.middle, 1.0), maps });
+    let paint = scenery.blaze.add(BlazeMaterial { state: Vec4::new(0.0, 900.0, ship.middle, 1.0), ..blaze(maps) });
     let mut fire = |what: Fire, flames: Flames| {
         commands.spawn((
             what,
@@ -472,6 +654,13 @@ fn fires(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, ship: &
             fire(Fire::Behind(hall), behind);
         }
     }
+    let mut breach = Flames::default();
+    let gate = (ship.halls[0].1 + ship.halls[1].0) / 2.0;
+    for (index, x) in [-9.0, -4.0, 0.5, 5.0, 9.5].into_iter().enumerate() {
+        let foot = Vec3::new(x, 0.0, gate - 2.0 * (index % 2) as f32);
+        breach.card(foot, Vec2::new(6.5, 25.0 + 4.0 * dice.unit()), dice.unit(), What::Spreads(-1.0));
+    }
+    fire(Fire::Breach, breach);
     let mut front = Flames::default();
     // Three curtains, one behind the other, that don't hang straight.
     for (layer, (back, high)) in [(0.0, 62.0), (15.0, 105.0), (38.0, 150.0)].into_iter().enumerate() {
@@ -539,7 +728,7 @@ fn fires(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, ship: &
             ChildOf(parent),
         ));
     }
-    commands.insert_resource(Alight(paint));
+    commands.insert_resource(Alight { paint, halls: ship.halls.clone() });
 }
 
 /// Flames of every size at places that `at` picks.
@@ -616,18 +805,33 @@ fn aflame(from: f32, to: f32, dice: &mut Dice) -> Flames {
 
 // As it burns --------------------------------------------------------------------------------------
 
+/// How fast the air of the last hall leaves it at first, in m/s, and for how many seconds it does.
+const RUSH: f32 = 75.0;
+const RUSHES: f32 = 11.0;
+
+/// How much of its air is on its way out, so many seconds after its side came off.
+fn rushes(torn: Option<f32>) -> f32 {
+    torn.map_or(0.0, |since| (since / 0.6).min(1.0) * (1.0 - since / RUSHES).max(0.0).sqrt())
+}
+
 fn burn(
+    time: Res<Time>,
     burning: Res<Burning>,
     alight: Res<Alight>,
     mut paints: ResMut<Assets<BlazeMaterial>>,
     mut fires: Query<(&Fire, &mut Transform, &mut MeshTag, &mut Visibility)>,
 ) {
-    if let Some(mut paint) = paints.get_mut(&alight.0) {
+    if let Some(mut paint) = paints.get_mut(&alight.paint) {
         paint.state.x = burning.front;
         // From outside all of it has to be in the last hall.
         paint.state.y = burning.ring.min(if burning.outside.is_some() { 165.0 } else { f32::MAX });
+        let rush = rushes(burning.torn);
+        let open = burning.torn.map_or(0.0, |since| (since / 2.0).min(1.0));
+        // Something always goes out through it. Nothing burns that way for long, but the ship has more air than this hall.
+        paint.air = (Vec3::new(1.0, 0.12, 0.1) * (0.75 * rush + 0.16 * open)).extend(open);
+        paint.drift += (Vec3::new(1.0, 0.05, 0.08) * RUSH * (rush + 0.12 * open) * time.delta_secs()).extend(0.0);
     }
-    let state = paints.get(&alight.0).map_or(Vec4::ZERO, |paint| paint.state);
+    let state = paints.get(&alight.paint).map_or(Vec4::ZERO, |paint| paint.state);
     for (fire, mut place, mut tag, mut visibility) in &mut fires {
         let strong = match *fire {
             Fire::Hull(part) => {
@@ -640,12 +844,14 @@ fn burn(
             }
             _ if burning.outside.is_some() && !matches!(*fire, Fire::Hall(3) | Fire::Ring | Fire::Outside) => 0.0,
             Fire::Hall(hall) => burning.gone[hall],
-            Fire::Smoke(hall) => 0.3 + 0.65 * burning.gone[hall],
+            // Where people went aboard there is still air to breathe.
+            Fire::Smoke(hall) => [0.12, 0.3, 0.22][hall] + [0.6, 0.65, 0.6][hall] * burning.gone[hall],
             Fire::Front => {
                 place.translation.z = burning.front;
                 burning.wall
             }
             Fire::Behind(hall) => burning.wall * f32::from(u8::from(burning.gone[hall] >= 1.0)),
+            Fire::Breach => burning.breach,
             Fire::Ring => {
                 place.translation.z = state.z;
                 place.scale = Vec3::new(state.y / 100.0, 1.0, state.y / 100.0);
@@ -692,27 +898,43 @@ fn step_outside(burning: Res<Burning>, mut pieces: Query<Parts, Or<(With<Inside>
     }
 }
 
-/// The light of the wall of fire, and the smoke.
+type Air<'a> = (&'a GlobalTransform, &'a mut DistanceFog, Option<&'a mut EnvironmentMapLight>);
+
+/// The light of the hall and of the wall of fire, and the smoke.
 fn shine(
     time: Res<Time>,
     burning: Res<Burning>,
-    mut glare: Query<&mut DirectionalLight, With<Glare>>,
-    mut views: Query<&mut DistanceFog, crate::voyage::Main>,
+    alight: Res<Alight>,
+    mut glare: Query<(&mut DirectionalLight, &mut Transform), With<Glare>>,
+    mut views: Query<Air, crate::voyage::Main>,
 ) {
     if glare.is_empty() {
         return;
     }
+    let open = burning.torn.map_or(0.0, |since| ((since - 0.5) / 3.0).clamp(0.0, 1.0));
+    let z = views.iter().next().map_or(0.0, |(eye, ..)| eye.translation().z);
+    let mood = Mood::at(z, &alight.halls, open);
     let t = time.elapsed_secs();
     let flicker = 1.0 + 0.09 * (t * 11.0).sin() * (t * 4.3).sin() + 0.05 * (t * 23.0 + 1.0).sin();
-    for mut light in &mut glare {
+    for (mut light, mut place) in &mut glare {
         let inside = f32::from(u8::from(burning.outside.is_none()));
-        light.illuminance = (1_700.0 + 11_500.0 * burning.glare * burning.glare) * flicker * inside;
+        // One light is all that there is for both, so the nearer the fire is, the more of it is the fire's.
+        let fire = (600.0 * (1.0 - open) + 11_500.0 * burning.glare * burning.glare) * flicker;
+        let share = (fire / (fire + mood.lux)).clamp(0.0, 1.0);
+        let color = mood.color.lerp(Vec3::new(1.0, 0.36, 0.09), share);
+        light.color = Color::linear_rgb(color.x, color.y, color.z);
+        light.illuminance = (fire * share + mood.lux * (1.0 - share)) * inside;
+        *place = Transform::default().looking_to(mood.shines.lerp(Vec3::new(-0.22, 0.12, -1.0), share), Vec3::Y);
     }
-    for mut fog in &mut views {
-        *fog = haze(burning.smoke, burning.glare);
-        if burning.outside.is_some() {
-            // There is no air out there.
-            fog.falloff = FogFalloff::Exponential { density: 0.0 };
+    for (_, mut fog, around) in &mut views {
+        // There is no smoke outside. The end of the ship is seen from more than a mile off.
+        *fog = if burning.outside.is_some() {
+            DistanceFog { falloff: FogFalloff::Exponential { density: 0.0 }, ..haze(mood, 0.0, 0.0) }
+        } else {
+            haze(mood, burning.smoke * (1.0 - open), burning.glare * (1.0 - open))
+        };
+        if let Some(mut around) = around {
+            around.intensity = if burning.outside.is_some() { AROUND } else { mood.around };
         }
     }
 }

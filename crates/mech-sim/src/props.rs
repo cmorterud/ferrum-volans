@@ -108,13 +108,15 @@ pub(crate) struct Ground<'a> {
     pub floor: Fp,
     /// What moves by itself and can be stood on, if there is anything like it near.
     pub deck: Option<Deck<'a>>,
+    /// Blocks that it goes through for now.
+    pub through: &'a [Solid],
     /// What was run through, and how fast. Already gone, but nothing has come of it yet.
     pub smashed: Vec<(usize, Vec3Fp)>,
 }
 
 impl<'a> Ground<'a> {
     pub fn new(arena: &'a Arena, props: &'a mut [PropState], tuning: &'a Tuning, size: Size) -> Self {
-        Self { arena, props, tuning, size, floor: arena.floor, deck: None, smashed: Vec::new() }
+        Self { arena, props, tuning, size, floor: arena.floor, deck: None, through: &[], smashed: Vec::new() }
     }
 
     /// Goes through a prop if `speed` straight into it is enough, and says whether it did.

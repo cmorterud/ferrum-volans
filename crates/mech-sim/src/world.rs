@@ -171,6 +171,17 @@ pub enum EventKind {
         by: usize,
         at: Vec3Fp,
     },
+    /// This mech threw another's strike aside, and whoever struck reels.
+    Parried {
+        by: usize,
+        at: Vec3Fp,
+    },
+    /// This mech's blade was in the way of a shot, which is gone.
+    ShotParried {
+        id: u32,
+        weapon: Weapon,
+        at: Vec3Fp,
+    },
     /// Its blade got too hot from that, and for a moment nothing is in the way of the next strike.
     GuardBroken {
         by: usize,
@@ -349,7 +360,30 @@ pub enum EventKind {
     },
     /// It was thrown, and is in control again.
     Righted,
+    /// This mech and another flew at each other, and here they are locked.
+    HeadOn {
+        with: usize,
+        at: Vec3Fp,
+    },
+    /// This mech has used the one press that it has for that.
+    Shoved,
+    /// It had the better moment, and smashed through the other one.
+    SmashedThrough {
+        other: usize,
+        at: Vec3Fp,
+        way: Vec3Fp,
+    },
+    /// Neither had, and both are blown apart.
+    BlownApart {
+        from: usize,
+        at: Vec3Fp,
+    },
     Staggered,
+    /// An arm of this mech was torn off, and the gun in it, by something that went this way.
+    LostArm {
+        left: bool,
+        way: Vec3Fp,
+    },
     Destroyed {
         by: usize,
     },
@@ -357,11 +391,20 @@ pub enum EventKind {
     Withdrew {
         by: usize,
     },
+    /// Half of the armor of this mech is gone. It is a rival's, who fights in another way from now on.
+    Turned,
+    /// And this one of a rival who was beaten sets off, a while after that.
+    TakesOff,
     Respawned,
     /// This mech did what a mission asked for: the goal of this number.
     GoalReached {
         goal: usize,
     },
+    /// The great leaf of a gate came down behind this mech.
+    GateFell,
+    /// This dynamo begins to gather, and strikes at whoever is near it.
+    DynamoGathers,
+    DynamoStrikes,
     /// The tanks that fed its afterburner fell off this mech.
     TanksDropped,
     /// This section of the place broke away, by its place in [`World::sections`].
@@ -373,6 +416,10 @@ pub enum EventKind {
     HallGoes {
         hall: usize,
     },
+    /// The rival has kicked in what they cut out of a gate, and comes through it.
+    KickedIn,
+    /// The side of the last hall tears off.
+    SideGoes,
     /// A girder of its roof or a plate of its deck begins to give way, and then it is down. They are counted as in
     /// [`crate::Blaze::loose`].
     GivesWay {
@@ -387,6 +434,13 @@ pub enum EventKind {
     },
     /// Something broke through the wall of the place from outside.
     WallBroke,
+    /// A tower comes down across the avenue, and later it strikes what holds the doors.
+    TowerFalls,
+    TowerStrikes {
+        at: Vec3Fp,
+    },
+    /// The rival jumps, all the way onto it.
+    Leaps,
     /// The doors over the hole have come closer, or have shut: where they stand, by its place in [`crate::GAPS`].
     DoorsClose {
         place: usize,
@@ -443,6 +497,15 @@ pub enum EventKind {
     /// It is about to heave, and does.
     HeaveComes,
     Heaves,
+    /// Its furnace has taken as much as it does at a time, and shuts behind fire.
+    FurnaceShuts,
+    /// The main gun of the fortress turns on the player, burns, and digs up the ground here, or eats into a tower.
+    MawOpens,
+    MawFires,
+    MawCarves {
+        at: Vec3Fp,
+        held: bool,
+    },
     /// That threw this mech off it.
     ShakenOff,
     /// This mech's blade went into the metal of the station, along this line.
@@ -463,6 +526,8 @@ pub enum EventKind {
     GiantBlew {
         at: Vec3Fp,
     },
+    /// Something of a drop from orbit.
+    OnTheDrop(crate::drop::Moment),
     /// This mech began to gather for the great shot, or fired it.
     GreatShotGathers,
     /// Its engines swing round and burn astern, to stay ahead of what falls.
@@ -515,6 +580,15 @@ pub enum EventKind {
     /// It has landed, and lies where [`World::wear`] says.
     LandmarkFell {
         landmark: usize,
+    },
+    /// This mech went into a building here with its blade first, and came out of it again.
+    BurstIn {
+        at: Vec3Fp,
+        way: Vec3Fp,
+    },
+    BurstOut {
+        at: Vec3Fp,
+        way: Vec3Fp,
     },
     /// It has landed, and crushed what was under it.
     WallFell {
@@ -630,6 +704,10 @@ impl World {
         self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
         self.mind_landmarks();
         self.slow_the_rival();
+        let shut_in = self.shut_in(inputs);
+        let (steers, inputs) = (inputs.first().copied(), shut_in.as_deref().unwrap_or(inputs));
+        let led = self.take_the_sticks(inputs);
+        let inputs = led.as_deref().unwrap_or(inputs);
         let ordered = self.hold_to_it(inputs);
         let (raw, inputs) = (inputs, ordered.as_ref().map_or(inputs, |(own, _)| own));
         let before: Vec<Vec3Fp> = self.units().map(|(_, unit)| unit.position).collect();
@@ -643,13 +721,17 @@ impl World {
         };
         let blades: Vec<bool> = self.mechs.iter().zip(inputs).map(pressed(Buttons::BLADE)).collect();
         let grabs = self.before_grabs(inputs);
+        self.begin_bursts();
         self.walk_on();
         let kept: Vec<_> = self.mechs.iter().map(rend::kept).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
+        let through: Vec<Vec<Solid>> = (0..self.mechs.len()).map(|index| self.lets_through(index)).collect();
         let nearer = self.comes_nearer().zip(self.heart());
         let sunk = self.sunk_ground();
         for (index, (mech, &input)) in self.mechs.iter_mut().zip(inputs).enumerate() {
-            if mech.alive() && mech.grab.hangs() {
+            if shut_in.is_some() && index == 0 {
+                // It falls in its shell: see [`World::ride_down`].
+            } else if mech.alive() && mech.grab.hangs() {
                 // In somebody's hands, or thrown: see [`World::carry`].
                 mech.hang_on(input, &self.rigs[index].body);
             } else if mech.alive() && self.arrivals.iter().any(|arrival| arrival.unit == index) {
@@ -665,10 +747,19 @@ impl World {
                     .vents
                     .iter()
                     .for_each(|vent| vent.lift(self.tick, mech.position, &mut mech.velocity, &mut mech.grounded));
-                let input = if mech.stagger_ticks > 0 { staggered(input) } else { input };
+                let input = match mech.stagger_ticks {
+                    0 => input,
+                    // Not even a dash gets out of this.
+                    _ if mech.blade.thrown() => Input { buttons: Buttons::default(), ..input },
+                    _ => staggered(input),
+                };
                 let flow = self.giant.as_ref().map(|giant| giant.carry(index, &mut mech.position, &mut mech.velocity));
+                let tower = self.mission.as_ref().and_then(|mission| mission.gale.as_ref()).map(|gale| &gale.tower);
+                let rides = tower.and_then(|tower| tower.carry(index, &mut mech.position, &mut mech.velocity));
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
+                ground.deck = ground.deck.or_else(|| tower.and_then(|tower| tower.deck(mech.position)));
+                ground.through = &through[index];
                 ground.floor = sunk.unwrap_or(ground.floor);
                 let rig = &self.rigs[index];
                 let mut input = input;
@@ -708,17 +799,25 @@ impl World {
                     giant.push_out(Size::MECH, &mut mech.position, &mut mech.velocity);
                     mech.velocity = mech.velocity + flow;
                 }
+                mech.velocity = mech.velocity + rides.unwrap_or_default();
                 // The speed it leaves a lane with bleeds off as slowly as an afterburner's.
                 mech.coasting |= ride.end(&mut mech.position, &mut mech.velocity);
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
             }
         }
+        if let Some(steers) = steers.filter(|_| shut_in.is_some()) {
+            self.ride_down(steers);
+        }
+        self.finish_bursts();
         self.forget_presses(raw);
         (0..self.mechs.len()).for_each(|index| self.note_rider(index));
+        (0..self.mechs.len()).for_each(|index| self.note_who_rides(index));
         self.drag_blades(&kept);
         for (prop, way, by) in smashed {
             self.run_through(prop, way, by);
         }
+        self.meet_head_on(&before);
+        self.stop_at_them(&before);
         if let Some(grabs) = grabs {
             self.carry(inputs, grabs);
         }
@@ -739,8 +838,11 @@ impl World {
         self.burn_down();
         self.blow_out();
         self.go_up();
+        self.go_down();
         self.go_to_pieces();
+        self.plunge_on(inputs, &before);
         self.fire_guns();
+        self.run_the_keep();
         let presses = Presses { switches, gates, cores, blades, reprisals };
         self.finish_rips(inputs);
         self.fight(inputs, &presses, &before);
@@ -772,6 +874,7 @@ impl World {
         let counts = |group: &str| match group {
             "blade" => blades,
             "heavy" => blades && self.tuning.weighs_strikes(),
+            "parry" => blades && self.tuning.parries(),
             "aim" => self.tuning.aim_limits > 0,
             "dash" => self.tuning.dash_holds > 0,
             "levels" => eased || paid,
@@ -782,8 +885,12 @@ impl World {
             "mission" => self.mission.is_some(),
             "blaze" => self.blaze().is_some(),
             "gale" => self.gale().is_some(),
+            "keep" => self.keep().is_some(),
             "launch" => self.rocket().is_some(),
             "rend" => self.rend().is_some(),
+            "giant" => self.giant.is_some(),
+            "drop" => self.drop().is_some(),
+            "plunge" => self.plunge().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),
@@ -814,8 +921,11 @@ impl World {
             "nerve" => self.rewards_nerve(),
             "walls" => self.ruins.breaks,
             "topple" => self.topples(),
+            "acts" => self.acts() && !self.rivals.is_empty(),
             "commit" => self.commits(),
             "grab" => self.tuning.grab_on > 0,
+            "joust" => self.tuning.joust_on > 0,
+            "limb" => self.tuning.limb_on > 0,
             "practice" => self.practice.is_some(),
             _ => true,
         };
@@ -977,6 +1087,7 @@ impl World {
                 grab,
                 wards,
                 moving,
+                lost,
                 beam,
                 loadout,
                 quick_pressed,
@@ -1062,8 +1173,16 @@ impl World {
                 sum.vec3(*way);
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
-                if self.tuning.weighs_strikes() {
-                    let Weight { heavy, loose, held, bare, early } = weight;
+                if self.tuning.opens_strikers() {
+                    let Weight { heavy, loose, held, parries, again, met, early_parry, hurries, reels, bare, early } = weight;
+                    sum.add(
+                        i64::from(*again) << 36
+                            | i64::from(*parries) << 20
+                            | i64::from(*hurries) << 3
+                            | i64::from(*met) << 2
+                            | i64::from(*early_parry) << 1
+                            | i64::from(*reels),
+                    );
                     sum.add(i64::from(*heavy) << 1 | i64::from(*loose));
                     sum.add(i64::from(*held) << 16 | i64::from(*bare));
                     sum.add(early.map_or(-1, |(strike, left)| i64::from(left) << 1 | strike as i64));
@@ -1080,6 +1199,9 @@ impl World {
                 sum.fp(*shut);
                 sum.fp(*shed);
                 sum.add(i64::from(*shuts) << 32 | i64::from(*aimed) << 16 | i64::from(*spring));
+            }
+            if lost.any() {
+                sum.add(i64::from(lost.right) << 1 | i64::from(lost.left));
             }
             wards.iter().filter(|store| **store > 0).for_each(|store| sum.fp(*store));
             sights.iter().filter(|way| **way != Vec3Fp::ZERO).for_each(|way| sum.vec3(*way));

@@ -488,7 +488,7 @@ fn hold(
     let mut forward = -push.z / 420.0 - going.z / boost_speed * 0.2;
     let mut right = push.x / 420.0 + going.x / boost_speed * 0.16;
     if burning {
-        let level = velocity.xz().length() / velocity.length().max(1.0);
+        let level = if mech.grab.locked_with().is_some() { 0.8 } else { velocity.xz().length() / velocity.length().max(1.0) };
         forward = 0.95 * level;
         right *= 0.5;
     } else if mech.braced() {
@@ -552,7 +552,7 @@ fn hold(
     }
 
     // Arms ahead for whom it is about to hit, or holds, and up in the air for whoever is held.
-    let grabs = if mech.grab.holds().is_some() { 1.0 } else { grab::reaches(&sim.world, index) };
+    let grabs = if mech.grab.holds().or(mech.grab.locked_with()).is_some() { 1.0 } else { grab::reaches(&sim.world, index) };
     let held = mech.grab.held_by().is_some() || mech.grab.thrown();
     let swing = if grabs > 0.0 || held {
         1.5
@@ -673,7 +673,8 @@ fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, ch
     let rest = (back - Vec3::Y * 0.7).normalize();
     let quick = crate::sim::vec3(mech.dash_way());
     let (way, level) = if mech.burn_ticks > 0 {
-        (-velocity, 1.5)
+        // Two who hold each other off burn as hard, and get nowhere.
+        (if mech.grab.locked_with().is_some() { back - Vec3::Y * 0.12 } else { -velocity }, 1.5)
     } else if mech.commit.runs() {
         (-quick, 1.5)
     } else if mech.quick_ticks > 0 {

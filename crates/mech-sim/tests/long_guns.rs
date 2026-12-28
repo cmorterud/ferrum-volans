@@ -2,7 +2,10 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::parts::BARE;
-use mech_sim::{Arena, Buttons, EventKind, Fp, Input, Loadout, Mech, Slot, Tuning, Vec3Fp, Weapon, World};
+use mech_sim::{
+    Arena, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Pilot, Slot, Tuning, Vec3Fp, Weapon,
+    World,
+};
 
 const FIRE: Buttons = Buttons::RIGHT_HAND;
 const BRACE: Buttons = Buttons::LEFT_HAND;
@@ -191,4 +194,19 @@ fn a_dash_in_the_flash_gets_past_the_blast_and_a_step_does_not() {
     };
     assert_eq!(hurt(&one_blast(400, false, 150, after(false)).0), 0.0);
     assert!(hurt(&one_blast(400, false, 150, still).0) > 1_000.0);
+}
+
+#[test]
+fn the_slow_one_gets_up_a_cliff_and_after_a_rocket() {
+    for kind in [MissionKind::Landfall, MissionKind::Liftoff] {
+        let mut world = World::for_mission(kind, Tuning::default(), ready_made("groundswell"), Loadout::default());
+        world.set_mission_level(Level::Normal);
+        let (mut pilot, mut rival) = (Pilot::new(2), Bot::new(52, 0x8000));
+        while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 60 * 6 {
+            let inputs = [pilot.think(&world), rival.think(&world, 1)];
+            world.step(&inputs);
+        }
+        let mission = world.mission.as_ref().unwrap();
+        assert_eq!(mission.outcome, Some(Outcome::Won), "{} at goal {}", kind.name(), mission.goal);
+    }
 }

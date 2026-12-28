@@ -25,9 +25,12 @@ const SLAB: i32 = 22;
 pub const GAPS: [i32; 8] = [300, 206, 182, 158, 134, 112, 90, 0];
 
 pub(crate) const START: Vec3Fp = Vec3Fp::ints(0, 0, -380);
-pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(0, 0, 330);
+/// In front of the machine, with the wind in the face.
+pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(0, 0, -640);
 /// Whoever gets this far up the avenue is away from the worst of it.
 pub(crate) const UPWIND: i32 = 540;
+/// And whoever gets back this far is out of the doors' way.
+pub(crate) const INSIDE: i32 = WALL + 170;
 
 /// Something that stands only for a while. The first of the arena's props are the blocks of these, in this order.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -54,7 +57,15 @@ pub(crate) const PIECES: &[(Piece, Solid)] = &[
     (Piece::Top(4), block(-240, -240, 44, 70, 30, 130)),
     (Piece::Top(5), block(105, 105, 70, 40, 26, 96)),
     (Piece::Top(6), block(-105, -240, 70, 40, 26, 96)),
+    (Piece::Top(7), TOWER),
 ];
+
+/// The one of them that falls across the avenue and sails off. `tower.rs` has what it does.
+pub(crate) const TOWER: Solid = block(-105, 240, 56, 56, 34, 210);
+/// Where that stands.
+pub const TOWER_FOOT: Vec3Fp = Vec3Fp::ints(-105, 34, 240);
+/// Its place among the tops.
+pub const TOWER_TOP: usize = 7;
 
 const WALLS: &[Solid] = &[
     block(-620, WALL - THICK / 2, 780, THICK, 0, 460),
@@ -198,7 +209,8 @@ const CITY: &[Solid] = &[
     block(915, 105, 24, 24, 150, 186),
     block(-915, 105, 90, 90, 0, 30),
     block(-915, 105, 52, 52, 30, 190),
-    // Lots along z = 240.
+    // Lots along z = 240. The first is what the tower stands on.
+    block(-105, 240, 90, 90, 0, 34),
     block(240, 240, 90, 90, 0, 26),
     block(240, 240, 70, 40, 26, 96),
     block(-240, 240, 90, 90, 0, 26),

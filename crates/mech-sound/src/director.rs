@@ -65,8 +65,7 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Missile => (Sound::Missile, Sound::Blast),
         Weapon::Plasma => (Sound::Plasma, Sound::PlasmaBlast),
         Weapon::Rotary | Weapon::Downpour => (Sound::Gun, Sound::Round),
-        // As short as the shell of a cannon is long.
-        Weapon::Slug => (Sound::Scatter, Sound::Round),
+        Weapon::Slug => (Sound::Report, Sound::Round),
         Weapon::Shell => (Sound::Shell, Sound::BigBlast),
         Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Swell => (Sound::Ray, Sound::Sear),
         Weapon::Rail => (Sound::Rail, Sound::BigBlast),

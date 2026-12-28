@@ -86,6 +86,8 @@ pub enum Sound {
     GatesClose,
     /// Fourteen slugs from one barrel.
     Scatter,
+    /// One bullet, faster than its own noise.
+    Report,
     /// A great shell coming down, lower and louder until it is there.
     Whistle,
     /// A shell opening in the air, and what was in it burning.
@@ -229,6 +231,7 @@ impl Sound {
         Self::GatesOpen,
         Self::GatesClose,
         Self::Scatter,
+        Self::Report,
         Self::Whistle,
         Self::Shower,
         Self::Rail,
@@ -290,6 +293,7 @@ impl Sound {
             Self::GatesOpen => manner(0.85, 0.1, 2, 2.6),
             Self::GatesClose => manner(0.8, 0.1, 2, 2.0),
             Self::Scatter => Manner { dips: Some((0.6, 0.2)), ..manner(1.15, 0.1, 3, 4.0) },
+            Self::Report => Manner { dips: Some((0.65, 0.14)), ..manner(1.1, 0.05, 4, 4.0) },
             Self::Whistle => manner(0.5, 0.05, 5, 1.6),
             Self::Shower => manner(0.75, 0.1, 3, 2.2),
             Self::Rail => great(1.4, 2, (0.35, 0.5)),
@@ -406,6 +410,7 @@ impl Sound {
             Self::GatesOpen => 1.5,
             Self::GatesClose => 1.4,
             Self::Scatter => 2.0,
+            Self::Report => 1.3,
             Self::Whistle => 1.7,
             Self::Shower => 1.8,
             Self::Rail => 2.8,
@@ -647,6 +652,24 @@ impl Sound {
                     pump.drop(0.5, (150.0, 70.0, 0.04), (0.002, 0.07));
                     pump.ring(0.3, pitch, 6, 0.09);
                     sheet.lay(&pump, after, 0.6);
+                }
+            }
+            Self::Report => {
+                // The snap of the bullet, the thump of the charge right behind it, and the street that throws both back.
+                sheet.crack(3.2, 0.0035);
+                sheet.tone(0.8, |age| slide(age, 1_900.0 * tone, 95.0, 0.012), (0.0008, 0.045), 2.0);
+                sheet.drop(1.5, (210.0 * tone, 42.0, 0.03), (0.001, 0.12));
+                sheet.rush(3.0, (13_000.0 * tone, 1_500.0, 0.06), (0.0006, 0.06));
+                sheet.rush(1.2, (760.0 * tone, 260.0, 0.12), (0.002, 0.13));
+                sheet.rumble(0.6, 0.35);
+                sheet.drive(2.9);
+                sheet.echo(0.19, 0.24);
+                // The bolt: back, and home.
+                for (after, pitch) in [(0.13, 520.0), (0.22, 390.0)] {
+                    let mut bolt = Sheet::new(0.3, 2_700 + pitch as u32);
+                    bolt.crack(0.6, 0.002);
+                    bolt.ring(0.35, pitch, 7, 0.05);
+                    sheet.lay(&bolt, after, 0.42);
                 }
             }
             Self::Whistle => {

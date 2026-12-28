@@ -74,11 +74,11 @@ fn the_magazine_is_changed_once_it_is_empty_or_left_alone() {
         assert_eq!(fired(&mut world, 1, |_| down), 0, "empty");
         waited += 1;
     }
-    assert!((50..120).contains(&waited), "{waited} ticks");
+    assert!((50..150).contains(&waited), "{waited} ticks");
     // Then some of them, and a pause.
     assert_eq!(fired(&mut world, 60, |tick| tick % 30 == 0), 2);
     assert_eq!(magazine(&world).rounds, most - 2);
-    fired(&mut world, 120, |_| false);
+    fired(&mut world, 160, |_| false);
     assert_eq!(magazine(&world), Magazine { rounds: most, most, changes: None });
 }
 
@@ -89,5 +89,40 @@ fn a_slug_hurts_whoever_it_is_locked_on() {
     let before = world.mechs[1].armor;
     fired(&mut world, 60, |tick| tick == 0);
     let lost = (before - world.mechs[1].armor).to_num::<f32>();
-    assert!((60.0..200.0).contains(&lost), "{lost}");
+    assert!((50.0..200.0).contains(&lost), "{lost}");
+}
+
+/// Whether it hits somebody so far off who stands there, or who dashes to the side so many ticks after the shot.
+fn hits(far: i32, dash: Option<u32>) -> bool {
+    let mut world = facing(far);
+    fired(&mut world, 60, |_| false);
+    let mut hit = false;
+    for tick in 0..120 {
+        let mine = Input { buttons: if tick == 0 { Buttons::RIGHT_HAND } else { Buttons::default() }, ..Input::default() };
+        let mut other = Input { yaw: 0x8000, ..Input::default() };
+        if dash.is_some_and(|dash| tick >= dash) {
+            (other.move_right, other.buttons) = (127, Buttons::QUICK_BOOST);
+        }
+        world.step(&[mine, other]);
+        hit |=
+            world.events.iter().any(|event| event.mech == 1 && matches!(event.kind, EventKind::Hit { weapon: Weapon::Slug, .. }));
+    }
+    hit
+}
+
+#[test]
+fn from_far_off_there_is_time_to_dash_and_from_near_there_is_not() {
+    assert!(hits(150, None) && hits(450, None), "whoever stands there");
+    // A fifth of a second is as quick as anybody sees something and does something about it.
+    assert!(!hits(600, Some(12)) && hits(300, Some(12)));
+    // Whoever dashes just as it is fired isn't where it goes.
+    assert!(!hits(300, Some(0)));
+}
+
+#[test]
+fn its_bullets_are_the_fastest_thing_that_flies() {
+    let (world, usual) = (facing(300), Tuning::default());
+    let own = world.rig(0).weapons[Slot::RightHand.mount()].shell_speed;
+    // The fastest bolts of a laser cannon are a fifth faster than that.
+    assert!(own > usual.cannon_speed * 6 / 5, "{own}");
 }

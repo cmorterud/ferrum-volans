@@ -284,6 +284,7 @@ impl Sim {
     pub fn against(mut self, ace: Option<Ace>, beaten: u32) -> Self {
         let own = match self.fight {
             Fight::Mission(kind) if kind.is_a_duel() => Some(kind.ace()),
+            Fight::Hunt(ace) => Some(ace),
             _ => None,
         };
         let Some(ace) = own.or(ace) else { return self };
@@ -298,6 +299,7 @@ impl Sim {
             // In the last of theirs, however often they were beaten.
             Fight::Hunt(_) => {
                 self.world.cast(1, ace, &mechs, mechs.len() as u32 - 1);
+                self.world.hunt(1);
                 self.before.clone_from(&self.world.mechs);
                 self.opens = true;
             }

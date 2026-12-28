@@ -6,6 +6,7 @@
 
 use crate::aces::Ace;
 use crate::acts::Turn;
+use crate::arena::Solid;
 use crate::bot::{Bot, threatened};
 use crate::combat::Weapon;
 use crate::greatsword::{Stage, Vow};
@@ -289,12 +290,22 @@ impl Bot {
         /// Ticks that an attack goes on at most, and that they stay away after it at least.
         const STRIKES: u16 = 170;
         const AWAY: u16 = 240;
+        /// The first of these in a hunt, where whoever came to a lamp may be past it already and has to be found.
+        const SEEKS: u16 = 340;
         /// The same once they have no more time to lose.
         const AWAY_LESS: u16 = 130;
         /// Ticks from one look round for a better place to the next.
         const LOOKS: u32 = 12;
         let mech = &world.mechs[me];
         let whole = world.tuning_of(me).energy_max;
+        if world.lies_low(me) {
+            // In a hunt they wait for somebody to walk up to the light.
+            (self.mind.strikes, self.mind.rest) = (0, self.mind.rest.max(2));
+            // Somewhere near this one, and not the last.
+            if self.mind.cover.is_none() || world.lamp().is_some_and(|(_, since)| since < 2) {
+                self.mind.cover = Some(mech.position.flat());
+            }
+        }
         // A lamp goes out with them if it is ready, but they don't wait for it.
         let mut guns = Slot::MOUNTS
             .into_iter()
@@ -308,6 +319,8 @@ impl Bot {
                 (self.mind.strikes, self.mind.rest) = (0, if turned { AWAY_LESS + self.roll(60) } else { AWAY + self.roll(120) });
                 self.mind.cover = None;
                 self.burst(&world.tuning, (0, -127), 30, input);
+            } else if world.hides_from_everybody(me) {
+                self.step_out(world, me, target, input);
             }
             return;
         }
@@ -315,6 +328,10 @@ impl Bot {
         let arrived = world.rival(me).is_none_or(|rival| rival.arrives == 0);
         if arrived && self.mind.rest == 0 && loaded && mech.energy > whole / 2 {
             self.mind.strikes = STRIKES;
+            if world.hides_from_everybody(me) {
+                self.mind.strikes = SEEKS;
+                self.step_out(world, me, target, input);
+            }
             return;
         }
         self.mind.spent = 2;
@@ -337,16 +354,50 @@ impl Bot {
         }
     }
 
+    /// Out from behind whatever they waited behind, on foot and by the shortest way, and not over the top of it. There they
+    /// stand and shoot.
+    fn step_out(&mut self, world: &World, me: usize, target: &Unit, input: &mut Input) {
+        const ASIDE: Fp = fp_int(7);
+        let at = world.mechs[me].position.flat();
+        let seen = |to: Vec2Fp| {
+            let way = (target.position.flat() - to).normalized();
+            let side = Vec2Fp::new(-way.z, way.x).scaled(ASIDE);
+            [to, to + side, to - side].into_iter().all(|to| world.in_sight(target.middle(), Vec3Fp::up(fp_int(10)).with_flat(to)))
+        };
+        if self.mind.cover.is_none_or(|to| !seen(to)) {
+            let turns = |far: i32| (0..16_u16).map(move |turn| at + forward(turn * 0x1000).scaled(fp_int(far)));
+            let free = |to: &Vec2Fp| {
+                let stands = |solid: &Solid| solid.max.y > 4 && solid.min.y < 18 && solid.under(*to, fp_int(6));
+                world.arena.ground_at(*to) == 0 && !world.solids().any(stands) && seen(*to)
+            };
+            self.mind.cover = [0, 20, 30, 42, 56, 72, 90].into_iter().flat_map(turns).find(free);
+        }
+        let Some(to) = self.mind.cover else { return };
+        let way = to - at;
+        go(input, if way.length() < 6 { Vec2Fp::ZERO } else { way.normalized() });
+        self.stand_firm();
+        for button in [Buttons::JUMP, Buttons::AFTERBURNER, Buttons::QUICK_BOOST] {
+            input.buttons = input.buttons.without(button);
+        }
+    }
+
     /// The best of a few places about the target: behind something, or at least behind its back, and not far to go.
     fn find_cover(&mut self, world: &World, mech: &Mech, target: &Unit) -> Option<Vec2Fp> {
         let looks = world.mechs.iter().find(|other| other.position == target.position).map(|other| forward(other.aim_yaw));
         let edge = world.arena.half - fp_int(60);
+        // Or about the lamp that they hung up.
+        let lamp = world.lamp().map(|(at, _)| at.flat());
+        let about = lamp.unwrap_or(target.position.flat());
         let mut best = None;
         for look in 0..24 {
             // About as many close to where it is as anywhere.
             let near = look % 2 == 0;
-            let away = if near { 15 + self.roll(110) } else { 110 + self.roll(230) };
-            let from = if near { mech.position.flat() } else { target.position.flat() };
+            let away = match lamp {
+                Some(_) => 80 + self.roll(90),
+                None if near => 15 + self.roll(110),
+                None => 110 + self.roll(230),
+            };
+            let from = if near && lamp.is_none() { mech.position.flat() } else { about };
             let at = from + forward(self.roll(u16::MAX)).scaled(fp_int(i32::from(away)));
             let out = at - target.position.flat();
             if out.length() < 90 {

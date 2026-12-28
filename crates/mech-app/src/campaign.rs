@@ -43,7 +43,7 @@ pub const HUNTS: [Hunt; 4] = [
         place: Place::Glacier,
         after: "landfall",
         name: "Hush",
-        about: "One name on the list has never been seen. Somebody hangs out a lamp on the glacier at night, and whoever walks up to it doesn't come back. The lamp is never where Hush is.",
+        about: "One name on the list has never been seen. Somebody hangs out a lamp on the glacier at night, and whoever walks up to it doesn't come back. The lamp is never where Hush is, but a line runs from one to the other.",
         par: 120,
     },
     Hunt {

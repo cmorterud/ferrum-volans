@@ -20,6 +20,7 @@ use crate::greatsword::Stroke;
 use crate::harpoon::Line;
 use crate::heavy::Weight;
 use crate::holes::Ruins;
+use crate::hunt::Hunt;
 use crate::lanes::Ride;
 use crate::level::Level;
 use crate::loadout::{Loadout, Rig, Slot};
@@ -384,6 +385,18 @@ pub enum EventKind {
     Turned,
     /// And this one of a rival who was beaten sets off, a while after that.
     TakesOff,
+    /// In a hunt, a rival gets up again whom losing all of their armor didn't stop.
+    Rises,
+    /// In a hunt, whoever flies this mech lit a lamp, and is gone from where they were.
+    LampLit {
+        at: Vec3Fp,
+        from: Vec3Fp,
+    },
+    /// It went out, either because somebody came up to it or because they found who hung it up.
+    LampOut {
+        at: Vec3Fp,
+        found: bool,
+    },
     Respawned,
     /// This mech did what a mission asked for: the goal of this number.
     GoalReached {
@@ -603,6 +616,8 @@ pub struct World {
     pub(crate) covers: Vec<Cover>,
     /// The aces among them, if there are any. See [`World::cast`].
     pub(crate) rivals: Vec<Rival>,
+    /// What is special about the duel with one of those. See [`World::hunt`].
+    pub(crate) hunt: Option<Hunt>,
     /// The light mechs and how it stands, if this is a battle and not a duel.
     pub battle: Option<Battle>,
     /// How the mission is going, if this is one. It is a battle too.
@@ -655,6 +670,7 @@ impl World {
             rewards: Vec::new(),
             covers: Vec::new(),
             rivals: Vec::new(),
+            hunt: None,
             battle: None,
             mission: None,
             practice: None,
@@ -811,6 +827,7 @@ impl World {
             self.carry(inputs, grabs);
         }
         self.get_away();
+        self.tend_the_lamps();
         self.blow_back();
         self.weigh_on_ice(&landed);
         self.burn_fuses();
@@ -925,6 +942,7 @@ impl World {
             self.rewards.iter().for_each(|level| sum.add(level.map_or(-1, |level| level as i64)));
         }
         self.rivals.iter().for_each(|rival| rival.add_to(&mut sum));
+        self.hunt.iter().for_each(|hunt| hunt.add_to(&mut sum));
         self.arrivals.iter().for_each(|arrival| arrival.add_to(&mut sum));
         self.covers.iter().for_each(|cover| cover.add_to(&mut sum));
         sum.add(i64::from(self.next_id));

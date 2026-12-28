@@ -22,6 +22,19 @@ pub struct Billing {
     pub leaves: &'static str,
 }
 
+/// What somebody who is hunted says as it begins, and when something doesn't go as anybody thought it would: they are found
+/// before they have struck, or get up again.
+pub fn hunted(ace: Ace) -> [&'static str; 2] {
+    match ace {
+        Ace::Hush => ["Come to the light", "Who showed you"],
+        Ace::Patience => ["I had time to think about it", "No hurry. Once more"],
+        Ace::Merrin => ["You climbed all this way", "I do not fall. I never have"],
+        Ace::Penitent => ["Nobody has to watch this time", "Not yet. I am not done"],
+        // Nobody looks for those.
+        _ => [billing(ace).line, billing(ace).turns],
+    }
+}
+
 pub fn billing(ace: Ace) -> Billing {
     let [name, fights, line, turns, leaves] = match ace {
         Ace::Marrow => ["Marrow", "Charges", "The shortest way is through you", "Now I am awake", "Next time I will not brake"],

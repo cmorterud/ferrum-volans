@@ -114,6 +114,15 @@ pub fn shot(world: &World) -> Option<Shot> {
     (rend.gone == 1 && due(since, 0.2)).then(rolls)
 }
 
+/// Whether the arm is turning over, far enough for whoever is on it to see.
+pub fn is_rolling(world: &World) -> bool {
+    world.rend().is_some_and(|rend| {
+        let whole = u32::from(rend.lasts(&world.tuning));
+        let since = whole.saturating_sub(rend.left + whole / PAIRS as u32);
+        rend.gone == 1 && (90..500).contains(&since)
+    })
+}
+
 /// From the deck of the crown, as the blade comes in at full speed and goes into the metal right there.
 fn lands() -> Shot {
     let eye = Vec3::new(31.0, LEVEL as f32 + 184.0, 3_655.0);

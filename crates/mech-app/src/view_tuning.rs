@@ -92,6 +92,8 @@ view_tuning! {
     volume = 0.8, 0.0 ..= 1.0 by 0.05 "x", "SOUND: how loud the game is. Also the - and = keys, and M mutes";
     music_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: music, next to the rest. 0 is none";
     engine_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: engines, next to the rest";
+    radio_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: voices on the radio, next to the rest";
+    radio_size = 1.0, 0.8 ..= 1.8 by 0.1 "x", "How large the words of the radio are";
     warning_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: lock and missile warnings, next to the rest";
     squat = 1.0, 0.0 ..= 3.0 by 0.1 "x", "WEIGHT: how far a landing bends the knees";
 }

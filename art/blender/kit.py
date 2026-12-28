@@ -120,6 +120,7 @@ SLOTS = [
     "yard_glow",  # its lines of light
     "yard_hot",   # wherever it is torn or cut
     "yard_ember", # and where that has cooled a little
+    "glow",       # light inside a gun, as bright as the gun is hot
     "camp",       # the garrison: concrete and steel, painted for a plain
     "camp_dark",  # the same in the shade
     "camp_trim",  # its painted edges

@@ -154,6 +154,7 @@ pub enum Mark {
 /// The groups of whole designs besides how heavy they are.
 const SIGNATURE: &str = "Signature";
 const YOURS: &str = "Yours";
+const READY: &str = "Ready-made";
 
 /// What a choice does to a design.
 type Changed = Box<dyn Fn(&mut Design)>;
@@ -458,8 +459,20 @@ impl Editor {
     /// The groups that the list can be narrowed down to. None if it is short, or if they all are of one.
     fn groups(all: &[Choice]) -> Vec<&'static str> {
         const SHORT: usize = 6;
-        const ORDER: [&str; 11] =
-            ["Light", "Balanced", "Heavy", "Guns", "Energy", "Both hands", "Missiles", "Barrage", "Helpers", SIGNATURE, YOURS];
+        const ORDER: [&str; 12] = [
+            READY,
+            "Light",
+            "Balanced",
+            "Heavy",
+            "Guns",
+            "Energy",
+            "Both hands",
+            "Missiles",
+            "Barrage",
+            "Helpers",
+            SIGNATURE,
+            YOURS,
+        ];
         let there = |group: &&str| all.iter().any(|choice| choice.groups.contains(group));
         let groups: Vec<_> = ORDER.into_iter().filter(there).collect();
         if all.len() <= SHORT || groups.len() < 2 { Vec::new() } else { groups }
@@ -528,7 +541,11 @@ impl Editor {
         match self.row() {
             Row::Design => {
                 let kept = self.garage.iter().flatten().flatten().cloned();
-                let whose = |design: &Design| if design.is_signature() { SIGNATURE } else { "" };
+                let whose = |design: &Design| match design {
+                    _ if design.loadout.is_ready_made() => READY,
+                    _ if design.is_signature() => SIGNATURE,
+                    _ => "",
+                };
                 let all = design::built_in().map(|design| (whose(&design), design)).chain(kept.map(|own| (YOURS, own)));
                 let mut all: Vec<_> = all
                     .map(|(whose, design)| {
@@ -545,6 +562,12 @@ impl Editor {
                     all.insert(0, Choice { kind, groups: vec![kind, YOURS], ..Choice::new(now.name.clone(), "", gives, true) });
                 }
                 all
+            }
+            // Nothing on it comes off, and nothing else goes on.
+            Row::Part(slot) if now.loadout.is_ready_made() => {
+                let item = now.loadout.get(slot);
+                let (kind, gives) = (sums::kind(slot, item), Gives::Design(Box::new(now.clone())));
+                vec![Choice { kind, ..Choice::new(item.name, "", gives, true) }]
             }
             Row::Part(slot) => slot
                 .choices()
@@ -1142,6 +1165,25 @@ mod tests {
         play.tap(Start);
         assert!(!play.editor().open && play.editor().fight);
         assert!(armor(&play) > before);
+    }
+
+    #[test]
+    fn a_ready_made_mech_is_what_it_is() {
+        let mut play = Play::new("ready");
+        play.app.world_mut().resource_mut::<Designs>().chosen[0] = Design::find("seawall").unwrap();
+        play.open();
+        let names = |play: &Play| {
+            let choices = play.editor().choices(play.designs());
+            choices.into_iter().map(|choice| choice.name).collect::<Vec<_>>()
+        };
+        for (slot, name) in [(Slot::Torso, "Seawall"), (Slot::LeftHand, "Seawall"), (Slot::Shoulders, "Bare")] {
+            play.go(Row::Part(slot));
+            assert_eq!(names(&play), [name], "{slot:?}");
+        }
+        // Another mech is a way out of it, and none of its parts are there then.
+        play.app.world_mut().resource_mut::<Designs>().chosen[0] = Design::default();
+        play.go(Row::Part(Slot::Torso));
+        assert!(names(&play).len() > 5 && !names(&play).contains(&"Seawall".into()));
     }
 
     #[test]

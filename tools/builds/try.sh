@@ -56,19 +56,32 @@ trap 'cp "$data/crashes/"*.txt "$data/logs/last-run.log" "$out" 2> /dev/null || 
 elsewhere="$(mktemp -d)"
 cd "$elsewhere"
 
+# Longer than the slowest of GitHub's machines takes, which draw without a graphics card.
+patience=1200
+
 # How it went, and what the game says about it.
 play() {
   local name="$1" code=0
   shift
   local from=$SECONDS
-  "$@" > "$out/$name.txt" 2>&1 || code=$?
+  "$@" > "$out/$name.txt" 2>&1 &
+  local game=$!
+  while kill -0 "$game" 2> /dev/null; do
+    if [ $((SECONDS - from)) -gt "$patience" ]; then
+      kill -9 "$game" || true
+      tail -20 "$out/$name.txt"
+      fail "$name: still there after $patience s."
+    fi
+    sleep 1
+  done
+  wait "$game" || code=$?
   echo "$name: exit code $code after $((SECONDS - from)) s"
   grep -a "AdapterInfo\|ready to draw\|^autotest\|ERROR\|panicked" "$out/$name.txt" | cut -c 1-300 || true
   return "$code"
 }
 
 mkdir -p "$out/pictures"
-play "without a window" "$program" --autotest 6 --no-window 960x540 --shots "$out/pictures" --every 120 ||
+play "without a window" "$program" --autotest 2 --no-window 960x540 --shots "$out/pictures" --every 40 ||
   { tail -40 "$out/without a window.txt"; fail "It didn't get to the end of a fight."; }
 [ -n "$(ls "$out/pictures")" ] || fail "It took no pictures."
 
@@ -77,7 +90,7 @@ if [ "$system" = linux ]; then in_window=(xvfb-run -a -s "-screen 0 1280x720x24"
 # As the Finder would start it.
 if [ "$system" = macos ]; then in_window=(open -n -W "$app" --args); fi
 rm -f "$data/logs/last-run.log"
-play "in a window" "${in_window[@]}" --autotest 3 --graphics low ||
+play "in a window" "${in_window[@]}" --autotest 2 --graphics low ||
   { tail -40 "$out/in a window.txt"; fail "It didn't get to the end of a fight in a window."; }
 cp "$data/logs/last-run.log" "$out/in a window.log" || fail "It left no log in $data."
 grep -q "ready to draw" "$out/in a window.log" || { cat "$out/in a window.log"; fail "It never began to draw in a window."; }

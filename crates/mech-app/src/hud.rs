@@ -1,5 +1,8 @@
-//! Armor, energy, charge and speed under the middle, and on F1 the keys and frame times at the edge. The weapons are in
-//! `arms`, and what is said in words is decided in `words`.
+//! Armor, energy, charge and speed at the foot of the screen, and on F1 the keys and frame times at the edge. The weapons
+//! stand round it and are in `arms`, and what is said in words is decided in `words`.
+//!
+//! All that a fight shows has the letters and the bone white of the menu, and three places for words: at the top who fights
+//! and what the orders are, over the middle what has become of the mech, and under it what to do this moment.
 
 use crate::Draw;
 use crate::Options;
@@ -8,6 +11,7 @@ use crate::arms::label;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::frame_stats::FrameStats;
+use crate::letters::{BONE, FAINT, PLATE, stencil, typed};
 use crate::loading::Loading;
 use crate::look::{Look, Style};
 use crate::sim::{Fight, PLAYER, Shown, Sim};
@@ -17,10 +21,30 @@ use mech_sim::{Loadout, Slot, TICKS_PER_SECOND, Weapon};
 
 /// Seconds into a fight for which it says how to see the keys.
 const HINTS: u32 = 10;
+/// How wide the bars are, in pixels, and how far their lower edge is from that of the screen.
+pub const WIDE: f32 = 372.0;
+pub const FOOT: f32 = 30.0;
+/// How tall what stands on that is.
+pub const TALL: f32 = 52.0;
+/// How far up from the edge of the screen it is darker behind them.
+const SHADE: f32 = 190.0;
+/// From the edge of the screen to what is at the top.
+pub const TOP: f32 = 24.0;
+/// Seconds that armor which was just lost still shows, and the share of all of it that then goes in a second.
+const STANDS: f32 = 0.5;
+const DRAINS: f32 = 0.6;
+/// Below this share of its armor a mech is in danger.
+const LOW: f32 = 0.3;
+
+const BEHIND: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
+const DANGER: Color = Color::srgb(1.0, 0.25, 0.15);
+const LOST: Color = Color::srgb(1.0, 0.5, 0.16);
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Piece {
     Armor,
+    /// What was lost of it just now.
+    Lost,
     ArmorNumber,
     Score,
     Energy,
@@ -31,6 +55,9 @@ enum Piece {
     State,
     Frames,
     Help,
+    /// The keys in it, and what each does.
+    Keys,
+    Does,
     /// That there is such a list.
     Hint,
     Loading,
@@ -40,16 +67,23 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build).add_systems(Update, (bars, words, shown_or_not).after(words::decide).in_set(Draw::Hud));
 }
 
-/// Letters of this size, with a shadow that keeps them readable over snow and fire.
-pub fn small(size: f32) -> (TextFont, TextShadow) {
-    let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::linear_rgba(0.0, 0.0, 0.0, 0.8) };
-    (TextFont { font_size: FontSize::Px(size), ..default() }, shadow)
+/// Keeps letters readable over snow and fire.
+pub fn shadow() -> TextShadow {
+    TextShadow { offset: Vec2::splat(1.5), color: Color::linear_rgba(0.0, 0.0, 0.0, 0.8) }
 }
 
-fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>, bindings: Res<Bindings>) {
-    let loadout = &sim.player().loadout;
-    let grey = TextColor(Color::srgba(0.85, 0.9, 0.95, 0.85));
-    // Everything around the middle of the screen hangs from one centred column.
+/// Letters of this size. The narrow face looks smaller than others of the same size do.
+pub fn small(size: f32) -> (TextFont, TextShadow) {
+    (TextFont { font_size: FontSize::Px((size * 1.15).round()), ..default() }, shadow())
+}
+
+/// The same for what is called out, in the stencil.
+pub fn loud(size: f32) -> (TextFont, TextShadow) {
+    (stencil(size), shadow())
+}
+
+fn build(mut commands: Commands, options: Res<Options>) {
+    let pale = TextColor(FAINT);
     let middle = Node {
         position_type: PositionType::Absolute,
         width: percent(100),
@@ -62,71 +96,87 @@ fn build(mut commands: Commands, options: Res<Options>, sim: Res<Sim>, bindings:
         middle,
         children![(Node { width: px(5), height: px(5), ..default() }, BackgroundColor(Color::srgba(0.6, 1.0, 0.9, 0.9)))],
     ));
-    let bar = |piece: Piece, height: f32, color: Color| {
-        let frame = Node { width: px(360), height: px(height), ..default() };
-        let fill = Node { width: percent(100), height: percent(100), ..default() };
-        (frame, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)), children![(piece, fill, BackgroundColor(color))])
-    };
-    // Speed, the bars, armor, in one row along the bottom.
-    let reading = |piece: Piece, justify: Justify| {
-        (piece, Text::default(), small(24.0), grey, TextLayout::justify(justify), Node { width: px(130), ..default() })
-    };
-    let row = Node {
+    // Dark enough behind the letters to read them over snow and white light, and too soft to be seen as a thing of its own.
+    let ground =
+        Node { position_type: PositionType::Absolute, bottom: px(0), width: percent(100), height: px(SHADE), ..default() };
+    let from = ColorStop::percent(Color::srgba(0.0, 0.0, 0.0, 0.5), 0.0);
+    let shade = LinearGradient::to_top(vec![from, ColorStop::percent(Color::NONE, 100.0)]);
+    commands.spawn((ground, BackgroundGradient::from(shade), GlobalZIndex(-2)));
+    let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+    let fill = |piece: Piece, color: Color| (piece, whole.clone(), BackgroundColor(color));
+    let track = |height: f32| (Node { width: percent(100), height: px(height), ..default() }, BackgroundColor(BEHIND));
+    let foot = Node {
         position_type: PositionType::Absolute,
-        bottom: px(26),
-        width: percent(100),
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        column_gap: px(16),
-        ..default()
-    };
-    let top = Node {
-        position_type: PositionType::Absolute,
-        top: px(34),
+        bottom: px(FOOT),
         width: percent(100),
         justify_content: JustifyContent::Center,
         ..default()
     };
-    commands.spawn((top, children![(Piece::Score, Text::default(), small(20.0), grey)]));
-    commands.spawn(row).with_children(|row| {
-        row.spawn(reading(Piece::Speed, Justify::Right));
-        row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: px(5), ..default() }).with_children(|bars| {
-            bars.spawn((Piece::ChargeFrame, bar(Piece::Charge, 8.0, Color::srgb(1.0, 0.55, 0.15))));
-            bars.spawn(bar(Piece::Energy, 12.0, Color::WHITE));
-            bars.spawn(bar(Piece::Armor, 12.0, Color::WHITE));
+    let block = Node {
+        width: px(WIDE),
+        height: px(TALL),
+        flex_direction: FlexDirection::Column,
+        justify_content: JustifyContent::FlexEnd,
+        row_gap: px(4),
+        ..default()
+    };
+    commands.spawn(foot).with_children(|foot| {
+        foot.spawn(block).with_children(|block| {
+            // How much is left on the left, and how fast it goes on the right.
+            let numbers = Node {
+                width: percent(100),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::End,
+                ..default()
+            };
+            block.spawn(numbers).with_children(|row| {
+                row.spawn((Piece::ArmorNumber, Text::default(), small(25.0), TextColor(BONE)));
+                row.spawn((Piece::Speed, Text::default(), small(17.0), pale));
+            });
+            block.spawn((track(11.0), children![fill(Piece::Lost, LOST), fill(Piece::Armor, BONE)]));
+            block.spawn((track(6.0), children![fill(Piece::Energy, Color::WHITE)]));
+            // Under all of it, so that nothing moves when it comes.
+            let under = Node { position_type: PositionType::Absolute, bottom: px(-11), ..track(6.0).0 };
+            let charge = fill(Piece::Charge, Color::WHITE);
+            block.spawn((Piece::ChargeFrame, under, BackgroundColor(BEHIND), Visibility::Hidden, children![charge]));
         });
-        row.spawn(reading(Piece::ArmorNumber, Justify::Left));
     });
+    let top = Node { bottom: auto(), top: px(TOP), ..row_across() };
+    commands.spawn((top, children![(Piece::Score, Text::default(), small(20.0), TextColor(BONE))]));
     // What has become of it, above the middle, where the mech never covers it.
     commands
-        .spawn((above_middle(), children![(Piece::State, Text::default(), small(22.0), TextColor(Color::srgb(1.0, 0.7, 0.35)))]));
+        .spawn((above_middle(), children![(Piece::State, Text::default(), small(24.0), TextColor(Color::srgb(1.0, 0.7, 0.35)))]));
     let corner = |top: Val, bottom: Val| Node { position_type: PositionType::Absolute, left: px(14), top, bottom, ..default() };
-    commands.spawn((Piece::Frames, Text::default(), small(15.0), grey, corner(px(12), auto()), Visibility::Hidden));
+    commands.spawn((Piece::Frames, Text::default(), typed(15.0), shadow(), pale, corner(px(12), auto()), Visibility::Hidden));
     // Nobody is at the keys in a scripted run.
     if !options.as_new() {
-        commands.spawn((Piece::Hint, Text::default(), small(15.0), grey, corner(auto(), px(14))));
+        commands.spawn((Piece::Hint, Text::default(), small(16.0), pale, corner(auto(), px(14))));
     }
-    commands.spawn((
-        Visibility::Hidden,
-        Piece::Help,
-        Text::new(help(loadout, sim.in_space(), sim.world.commits(), &bindings)),
-        small(14.0),
-        grey,
-        corner(auto(), px(14)),
-    ));
-    let bottom = Node { bottom: px(80), top: auto(), ..above_middle() };
-    commands.spawn((bottom, children![(Piece::Loading, Text::default(), small(22.0), grey)]));
+    let list = Node { padding: UiRect::axes(px(16), px(11)), column_gap: px(18), ..corner(auto(), px(FOOT + TALL + 14.0)) };
+    commands.spawn((Piece::Help, list, BackgroundColor(PLATE), Visibility::Hidden)).with_children(|list| {
+        list.spawn((Piece::Keys, Text::default(), small(14.0), TextColor(BONE), TextLayout::no_wrap()));
+        list.spawn((Piece::Does, Text::default(), small(14.0), pale, TextLayout::no_wrap()));
+    });
+    let bottom = Node { bottom: px(FOOT + TALL + 45.0), top: auto(), ..above_middle() };
+    commands.spawn((bottom, children![(Piece::Loading, Text::default(), small(20.0), pale)]));
 }
 
-/// The list of keys at the edge, for this mech and with the keys that the player picked.
-fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -> String {
+fn row_across() -> Node {
+    Node { position_type: PositionType::Absolute, width: percent(100), justify_content: JustifyContent::Center, ..default() }
+}
+
+/// The list of keys at the edge, for this mech and with the keys that the player picked: those, and beside each what it does.
+fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -> [String; 2] {
     let (ahead, up, down) = if in_space {
         ("fly, and forward is where you look", "straight up", "straight down")
     } else {
         ("move", "burst up, hold to climb", "hover on and off, in the air")
     };
-    let mut lines: Vec<String> = Vec::new();
-    let mut line = |keys: &str, does: &str| lines.push(format!("{keys:<24} {does}"));
+    let (mut keys, mut all) = (Vec::new(), Vec::new());
+    let mut line = |key: &str, does: &str| {
+        keys.push(key.to_string());
+        all.push(does.to_string());
+    };
     let of = |act, more: &str| format!("{} / {more}", bindings.labels(act));
     line(&format!("{} / left stick", bindings.moves()), ahead);
     line("Mouse / right stick", "look and aim");
@@ -163,27 +213,49 @@ fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -
     line(&bindings.labels(Act::Hide), "hide everything but the picture");
     line(&of(Act::FreeCamera, "D-pad up"), "free camera, in free roam");
     let [restart, next, mute] = [Act::Restart, Act::NextPlace, Act::Mute].map(|act| bindings.labels(act));
-    lines.push(format!("{restart} restart   {next} next arena   Esc menu, and keys in the settings"));
-    lines.push(format!("{mute} sound on and off   - and = volume"));
-    lines.push("F11 full screen   F7 vsync   F3 near misses and speed on and off".into());
-    lines.push("F1 hide this and the frame times   F2 tuning   F4 plain look   F6 sharpness".into());
-    lines.join("\n")
+    line(&format!("{restart}    {next}    Esc"), "restart    next arena    menu, and keys in the settings");
+    line(&format!("{mute}    -    ="), "sound on and off    quieter    louder");
+    line("F1    F2    F3", "this and frame times    tuning    near misses and speed");
+    line("F4    F6    F7    F11", "plain look    sharpness    vsync    full screen");
+    [keys, all].map(|lines| lines.join("\n"))
 }
 
 fn above_middle() -> Node {
-    Node {
-        position_type: PositionType::Absolute,
-        top: percent(24),
-        width: percent(100),
-        justify_content: JustifyContent::Center,
-        ..default()
+    Node { position_type: PositionType::Absolute, top: percent(24), ..row_across() }
+}
+
+/// Armor that was lost stays in another color for a moment, so that a blow is seen by its size.
+#[derive(Default)]
+struct Trail {
+    shows: f32,
+    stands: f32,
+}
+
+impl Trail {
+    fn follow(&mut self, left: f32, before: f32, seconds: f32) {
+        if left < before {
+            self.stands = STANDS;
+        }
+        self.stands -= seconds;
+        if self.stands <= 0.0 {
+            self.shows -= DRAINS * seconds;
+        }
+        self.shows = self.shows.max(left);
     }
 }
 
-fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)>) {
+fn bars(
+    time: Res<Time>,
+    sim: Res<Sim>,
+    mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)>,
+    (mut trail, mut before): (Local<Trail>, Local<f32>),
+) {
     let mech = sim.player();
     let tuning = &sim.world.tuning_of(PLAYER);
     let full: f32 = tuning.energy_max.to_num();
+    let armor = mech.armor.to_num::<f32>() / tuning.armor_max.to_num::<f32>();
+    trail.follow(armor, *before, time.delta_secs());
+    *before = armor;
     for (piece, mut node, mut color) in &mut bars {
         match *piece {
             Piece::Energy => {
@@ -203,10 +275,12 @@ fn bars(sim: Res<Sim>, mut bars: Query<(&Piece, &mut Node, &mut BackgroundColor)
                 };
             }
             Piece::Armor => {
-                let left = mech.armor.to_num::<f32>() / tuning.armor_max.to_num::<f32>();
-                node.width = percent(left * 100.0);
-                color.0 = if left < 0.3 { Color::srgb(1.0, 0.25, 0.15) } else { Color::srgb(0.85, 0.9, 0.8) };
+                node.width = percent(armor * 100.0);
+                color.0 = if armor < LOW { DANGER } else { BONE };
             }
+            // A lesson has a card in place of the list.
+            Piece::Help => color.0 = if sim.lesson().is_some() { Color::NONE } else { PLATE },
+            Piece::Lost => node.width = percent(trail.shows * 100.0),
             _ => {}
         }
     }
@@ -228,33 +302,35 @@ fn words(
     }
     *wait = 0.08;
     let mech = sim.player();
+    let list = help(&mech.loadout, sim.in_space(), sim.world.commits(), &bindings);
     for (piece, mut text) in &mut texts {
         let words = match piece {
-            Piece::Speed => format!("{:.0} m/s", shown.player().velocity.length()),
+            Piece::Speed => format!("{:.0} M/S", shown.player().velocity.length()),
             Piece::State if said.state.words == BOOST_OFF => {
                 let key = if controls.on_pad { "L3" } else { bindings.label(Act::Boost).unwrap_or("NO KEY") };
                 format!("{BOOST_OFF}: PRESS {key}")
             }
             Piece::State => said.state.words.to_string(),
             // That hands out the keys one at a time, and its card is where the list would be.
-            Piece::Hint | Piece::Help if sim.lesson().is_some() => String::new(),
-            Piece::Hint if sim.world.tick < HINTS * TICKS_PER_SECOND as u32 => "F1  all the keys".into(),
+            Piece::Hint | Piece::Keys | Piece::Does if sim.lesson().is_some() => String::new(),
+            Piece::Hint if sim.world.tick < HINTS * TICKS_PER_SECOND as u32 => "F1  ALL THE KEYS".into(),
             Piece::Hint => String::new(),
             Piece::Loading if look.wanted != look.shown && loading.played => "Loading the detailed look".to_string(),
             Piece::Loading => String::new(),
             Piece::Frames if stats.recent.frames > 0 && look.shown == Style::Plain => format!("{}   plain look", stats.recent),
-            Piece::ArmorNumber => format!("{:.0} AP", mech.armor),
-            Piece::Score if sim.alone() => "free roam".to_string(),
-            Piece::Score if sim.fight() == Fight::Practice => format!("practice range: destroyed {}", mech.kills),
+            Piece::ArmorNumber => format!("{:.0}", mech.armor),
+            Piece::Score if sim.alone() => "FREE ROAM".to_string(),
+            Piece::Score if sim.fight() == Fight::Practice => format!("PRACTICE RANGE    DESTROYED {}", mech.kills),
             // It has readouts of its own (mission.rs).
             Piece::Score if sim.world.mission.is_some() || sim.lesson().is_some() => String::new(),
-            Piece::Score if sim.world.battle.is_some() => format!("you destroyed {}", mech.kills),
+            Piece::Score if sim.world.battle.is_some() => format!("DESTROYED BY YOU    {}", mech.kills),
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
-                let who = sim.ace().map_or("bot", |rival| billing(rival.ace).name);
-                format!("you {} : {lost} {who}", mech.kills)
+                let who = sim.ace().map_or("BOT", |rival| billing(rival.ace).name).to_uppercase();
+                format!("YOU  {} : {lost}  {who}", mech.kills)
             }
-            Piece::Help => help(&mech.loadout, sim.in_space(), sim.world.commits(), &bindings),
+            Piece::Keys => list[0].clone(),
+            Piece::Does => list[1].clone(),
             Piece::Frames if stats.recent.frames > 0 => stats.recent.to_string(),
             _ => continue,
         };
@@ -307,20 +383,36 @@ mod tests {
         assert_eq!(after(false), [false, false, false]);
     }
 
+    /// Whether this stands beside this key.
+    fn says([keys, all]: &[String; 2], key: &str, does: &str) -> bool {
+        keys.lines().zip(all.lines()).any(|line| line == (key, does))
+    }
+
+    #[test]
+    fn armor_that_is_lost_shows_for_a_moment() {
+        let mut trail = Trail { shows: 1.0, stands: 0.0 };
+        trail.follow(0.6, 1.0, 0.1);
+        assert_eq!(trail.shows, 1.0);
+        (0..100).for_each(|_| trail.follow(0.6, 0.6, 0.1));
+        assert_eq!(trail.shows, 0.6);
+        trail.follow(0.9, 0.6, 0.1);
+        assert_eq!(trail.shows, 0.9, "what is mended has nothing to show");
+    }
+
     #[test]
     fn the_keys_on_the_screen_say_what_they_do_with_and_without_gravity() {
         let mut keys = Bindings::default();
         let [ground, space] = [false, true].map(|in_space| help(&Loadout::default(), in_space, false, &keys));
-        assert!(ground.contains("C / B                    hover on and off") && ground.contains("laser cannon"));
-        assert!(space.contains("C / B                    straight down") && !space.contains("hover"));
-        assert!(ground.contains("R-CLICK / Y              plasma, charged"), "{ground}");
+        assert!(says(&ground, "C / B", "hover on and off, in the air") && says(&ground, "L-CLICK / RT", "laser cannon"));
+        assert!(says(&space, "C / B", "straight down") && !space[1].contains("hover"));
+        assert!(says(&ground, "R-CLICK / Y", "plasma, charged"), "{ground:?}");
         let mut own = Loadout::default();
         own.set(Slot::RightHand, "estoc").unwrap();
         own.set(Slot::Shoulders, "wolfpack").unwrap();
         let other = help(&own, false, false, &keys);
-        assert!(other.contains("L-CLICK / RT             flying cuts, hold"), "{other}");
-        assert!(other.contains("Q / SIDE 1 / X           pack of drones") && !other.contains("missile"));
+        assert!(says(&other, "L-CLICK / RT", "flying cuts, hold"), "{other:?}");
+        assert!(says(&other, "Q / SIDE 1 / X", "pack of drones") && !other[1].contains("missile"));
         keys.put(Act::LeftHand, 0, Key::Board(KeyCode::KeyJ));
-        assert!(help(&Loadout::default(), false, false, &keys).contains("J / Y                    plasma, charged"));
+        assert!(says(&help(&Loadout::default(), false, false, &keys), "J / Y", "plasma, charged"));
     }
 }

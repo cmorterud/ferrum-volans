@@ -2,7 +2,7 @@
 //! F5 saves the ones that were changed to `tuning.toml`, which is read at the start.
 
 use crate::controls::Controls;
-use crate::hud::small;
+use crate::letters::typed;
 use crate::sim::Sim;
 use crate::view_tuning::{ViewParam, ViewTuning};
 use bevy::prelude::*;
@@ -104,7 +104,7 @@ fn build(mut commands: Commands) {
     commands.spawn((
         PanelText,
         Text::default(),
-        small(14.0),
+        typed(14.0),
         Node {
             position_type: PositionType::Absolute,
             right: px(12),

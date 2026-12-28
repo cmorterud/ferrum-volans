@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Bot, Buttons, EventKind, FixtureKind, Fp, Input, Loadout, MissionKind, Outcome, Pilot, Slot, Step, TroopKind, Tuning, Vec3Fp,
-    World, fp_int,
+    Bot, Buttons, EventKind, FixtureKind, Fp, Input, Level, Loadout, MissionKind, Outcome, Pilot, Slot, Step, TroopKind, Tuning,
+    Vec3Fp, World, fp_int,
 };
 
 fn liftoff() -> World {
@@ -19,7 +19,13 @@ struct Run {
 }
 
 fn play(seed: u32, mech: Loadout) -> Run {
+    play_at(Level::Hard, seed, mech)
+}
+
+fn play_at(level: Level, seed: u32, mech: Loadout) -> Run {
     let mut world = World::for_mission(MissionKind::Liftoff, Tuning::default(), mech, Loadout::default());
+    world.set_mission_level(level);
+    world.set_level(1, level);
     world.mechs[0].position.x += fp_int(seed as i32 % 9 * 11 - 44);
     let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
     let (mut goals, mut falls) = (Vec::new(), 0);
@@ -63,6 +69,24 @@ fn mechs() -> [(&'static str, Loadout); 5] {
         ("guns", made_of(&[(Slot::RightHand, "bellringer"), (Slot::LeftHand, "millstone")])),
         ("both hands", made_of(&[(Slot::RightHand, "daybreaker")])),
     ]
+}
+
+/// The seven that nobody builds. Most have one gun.
+fn ready_made() -> [(&'static str, Loadout); 7] {
+    ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"].map(|name| {
+        let mut loadout = Loadout::default();
+        let parts = [
+            (Slot::Head, "head"),
+            (Slot::Torso, "torso"),
+            (Slot::Arms, "arms"),
+            (Slot::Legs, "legs"),
+            (Slot::Engines, "engines"),
+            (Slot::RightHand, "gun"),
+        ];
+        parts.iter().for_each(|(slot, part)| loadout.set(*slot, &format!("{name}_{part}")).unwrap());
+        loadout.set(Slot::Shoulders, "bare").unwrap();
+        (name, loadout)
+    })
 }
 
 #[test]
@@ -176,6 +200,19 @@ fn every_kind_of_mech_can_win() {
                 let run = won.unwrap_or_else(|| panic!("{name} never wins"));
                 assert_eq!(run.goals.len(), MissionKind::Liftoff.goals().len(), "{name}");
                 assert!(run.world.rocket().unwrap().hull > 0, "{name}");
+            });
+        }
+    });
+}
+
+#[test]
+fn every_ready_made_mech_can_win_on_normal() {
+    std::thread::scope(|scope| {
+        for (name, mech) in ready_made() {
+            scope.spawn(move || {
+                let runs = (1..=8).map(|seed| play_at(Level::Normal, seed, mech));
+                let won = runs.filter(|run| outcome(&run.world) == Some(Outcome::Won)).count();
+                assert!(won >= 3, "{name} wins {won} of 8");
             });
         }
     });

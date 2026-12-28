@@ -33,6 +33,10 @@
 # GPU_PROFILE_WHAT=battles times main and the branch in turns in what costs the most: a battle, and Freefall with its base full
 # of enemies. For a change that is meant to make them cheaper.
 #
+# GPU_PROFILE_WHAT=window times main and the branch in turns in a real window (scripts/gpu_screen.sh), in the duel and in a
+# battle, with the window told to wait for the screen and not to. For a change to how pictures are handed to the card or shown:
+# without a window the game waits for the card in its own way. The window is as large as the game makes it, not $size.
+#
 # GPU_PROFILE_WHAT=background times arenas and missions with and without what goes on far from the fight, in turns: the
 # ones in GPU_PROFILE_ARENAS, or else the speeding starship.
 #
@@ -82,12 +86,13 @@ else
 fi
 
 # Runs one build in a folder of its own, where it leaves logs/ and its output, log.txt.
+screen=(--no-window "$size")
 play() { # <build> <folder> <option>...
   local program folder="$2" status=0 adapter
   program=$(realpath "${!1}")
   shift 2
   mkdir -p "$folder"
-  (cd "$folder" && RUST_LOG=info timeout 300 "$program" --no-window "$size" "$@" > log.txt 2>&1) || status=$?
+  (cd "$folder" && RUST_LOG=info timeout 300 "$program" "${screen[@]}" "$@" > log.txt 2>&1) || status=$?
   # Drawing in software would time the processor, and pass for a very slow card.
   adapter=$(grep -m1 "AdapterInfo" "$folder/log.txt" || true)
   if ! [[ "$adapter" =~ device_type:\ [A-Za-z]*Gpu ]]; then
@@ -185,6 +190,26 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
     done
   done
   python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
+  exit
+fi
+if [[ "${GPU_PROFILE_WHAT:-arenas}" == window ]]; then
+  python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
+  "$here/gpu_screen.sh" "$out/screen" :7
+  export DISPLAY=:7
+  unset WAYLAND_DISPLAY
+  screen=()
+  declare -A how=([duel]="--no-vsync --autotest $seconds" [battle]="--no-vsync --battle --autotest 60"
+    [duel-vsync]="--autotest $seconds" [battle-vsync]="--battle --autotest 60")
+  for round in 1 2; do
+    for name in duel battle duel-vsync battle-vsync; do
+      for build in "${builds[@]}"; do
+        echo "Round $round: $name in a window, $build"
+        # shellcheck disable=SC2086 # These are several options.
+        play "$build" "$out/arena-$name-$build-$round" ${how[$name]} || echo "::warning::The run ended with a failure."
+        python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
+      done
+    done
+  done
   exit
 fi
 if [[ "${GPU_PROFILE_WHAT:-arenas}" == missions ]]; then

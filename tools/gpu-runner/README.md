@@ -20,7 +20,9 @@ By hand it can also time mechs instead of arenas (`what`: `mechs`): duels of the
 signature mechs, the aces, battles that an ace turns up in, and ten at once of each enemy that nobody
 pilots. `missions` times every mission next to every arena and two battles, for when several changed
 at once. `battles` has main and the branch take turns in a battle and in Freefall, for a change that is
-meant to make those cheaper.
+meant to make those cheaper. `window` has them take turns in a real window, on a screen that
+`scripts/gpu_screen.sh` makes and nobody sees: for a change to how pictures reach the card or the
+screen.
 
 A T4 on Linux is not a player's desktop. It shows what a change did to the frame times, not
 whether the game is fast enough, and nothing about how it feels.

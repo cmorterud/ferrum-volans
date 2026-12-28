@@ -1,5 +1,5 @@
 /target
-/logs
+logs/
 /garage
 /crashes
 /art/viewer/assets/ideas.glb

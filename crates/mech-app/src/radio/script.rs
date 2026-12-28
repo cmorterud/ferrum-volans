@@ -167,9 +167,8 @@ pub mod flashover {
     pub const YOU_TOO: &[Line] = &[rival(MARROW, "What will you do, after? You don't know either.")];
     pub const LAST_HALL: &[Line] = &[registrar("Everyone is off that ship but the two of you.")];
     /// The last hall opens to space.
-    #[allow(dead_code, reason = "the mission is being rebuilt, and its last hall doesn't open yet")]
     pub const OPENS: &[Line] = &[rival(MARROW, "There. That's a better view.")];
-    #[allow(dead_code, reason = "the mission is being rebuilt, and nobody loses an arm yet")]
+    /// To the last cut.
     pub const LOSES_AN_ARM: &[Line] = &[rival(MARROW, "Keep it. I've got another.")];
     pub const WON: &[Line] =
         &[registrar("Marrow held that fight until the last pod was away."), registrar("I have no column for that.")];

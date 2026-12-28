@@ -2319,7 +2319,9 @@ impl Mech {
             "great",
         ];
         let any = |names: &[&str]| names.iter().any(|name| n.base.starts_with(name));
-        if self.yoked { any(&FANNED) } else { any(&GUNS) }
+        // All that comes with the gun of a ready-made mech goes with it: a second gun, a shield.
+        let comes_with_a_gun = n.name.split_once('/').is_some_and(|(item, _)| item.ends_with("_gun"));
+        comes_with_a_gun || if self.yoked { any(&FANNED) } else { any(&GUNS) }
     }
 
     fn is_away(&self, n: &Node) -> bool {

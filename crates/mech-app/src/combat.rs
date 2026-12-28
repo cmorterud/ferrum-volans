@@ -74,6 +74,10 @@ pub struct Sides<'w> {
 impl Sides<'_> {
     /// Those of one of a unit's weapons, by [`Slot::mount`], or of what is built into its torso.
     pub fn of(&self, unit: usize, mount: usize) -> Side {
+        // Where the ship burns, the rival's blade is as red as no fire is, and no blade that the player could have brought.
+        if unit == 1 && self.sim.world.blaze().is_some() {
+            return Side::of_color(Vec3::new(1.0, 0.03, 0.035));
+        }
         let paint = self.sim.world.is_mech(unit).then(|| self.designs.paint(self.sim.fight().role(unit))).flatten();
         let picked = paint.and_then(|paint| paint.shots(Slot::MOUNTS.get(mount).copied().unwrap_or(Slot::Torso)));
         picked.map_or_else(|| side(self.sim.team(unit)), Side::of_color)

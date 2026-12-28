@@ -1069,7 +1069,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each. Skate, Garfish and
   Grouper never stand on the ground, so `light/flyers.rs` holds them in the air and brings them down.
 - What a kind of light mech can do, its size, armor and gun, is in `mech-sim/src/troops/kinds.rs`, with the numbers in the `[kinds]`
-  part of the tuning. `World::enlist(index, kind)` makes a light mech one of another kind, before the fight begins or later. To balance
+  part of the tuning. `World::enlist(index, kind)` makes a light mech one of another kind, before the fight begins or later, and it stays
+  that when it comes back. A mission lists its own in `foes` of its plan. To balance
   them: `cargo test --release -p mech-sim --test kinds -- --ignored --nocapture kinds_table`, which has one, three and ten of each
   shoot at somebody who stands, moves or dodges. How each looks is in `mech-app/src/light/land.rs` and `flyers.rs`, with the joints
   of `art/blender/land.py` and `flyers.py`, and in `light/blocks.rs` for the plain look.

@@ -11,9 +11,9 @@ right_hand = "cloudburst_gun"
 shoulders = "bare"
 
 [paint]
-armor = "#7c7360"
-accent = "#3a332c"
-bone = "#b8ad98"
+armor = "#aa9d82"
+accent = "#483f37"
+bone = "#ccc2ae"
 sensor = "#ffb45a"
 flame = "#ffa030"
 shots = "#ffc46e"

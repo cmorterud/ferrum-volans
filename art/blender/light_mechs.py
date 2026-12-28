@@ -1,12 +1,11 @@
-"""The light mechs of a battle: a lancer behind a shield, and a rocketeer under a fan of launch tubes.
+"""The rocketeer of a battle, under a fan of launch tubes.
 
-They are seen in crowds, from far off and often from above, so each is a few bold shapes and hardly any detail. The lancer
-is one long level line with a flared guard on it, and a slab of a shield. The rocketeer is a barrel with a half round fan
-standing up behind it. What is painted brightest, and what lies on top, tells whose side it is on. Neither has a head,
-which tells both from a full mech.
+It is seen in crowds, from far off and often from above, so it is a few bold shapes and hardly any detail: a barrel with a
+half round fan standing up behind it. What is painted brightest, and what lies on top, tells whose side it is on. It has no
+head, which tells it from everybody else.
 
-They share their legs, and all of a kind share their meshes. How they move is in crates/mech-app/src/light.rs, which has the
-joints below too. The simulation has the end of the lance 2.4 to the right, 6.4 up and 6 ahead, and rockets leave 11.5 up.
+All of them share their meshes. How it moves is in crates/mech-app/src/light.rs, which has the joints below too. The
+simulation has its rockets leave 11.5 up. The other light mechs are in land.py and flyers.py.
 """
 
 import math
@@ -18,8 +17,6 @@ from mech import ngon
 HIP, KNEE, ANKLE = V(1.5, 0, 5.4), V(1.5, 0, 2.7), V(1.5, 0, 0.75)
 # The legs are straight here. How far the knees bend is up to the game.
 WAIST = V(0, 0, 5.4)
-LANCE = V(2.4, 0.2, 6.4)
-SHIELD = V(-2.2, 0.3, 7.2)
 FAN = V(0, -1.5, 7.9)
 TUBES = (-58, -29, 0, 29, 58)
 
@@ -68,68 +65,6 @@ def thruster(p, at, r=0.95):
     at = V(*at)
     way = V(0, -1, -0.42).normalized()
     p.lathe(at, at + way, [(0, r * 0.7, "frame"), (0.4, r * 0.8, "steel"), (0.5, r * 0.72, "burnt"), (1.35, r, "burnt"), (1.4, r * 0.9, "burnt"), (0.7, r * 0.6, "recess"), (0.55, r * 0.2, "recess")], "burnt", 18)
-
-
-# The lancer ------------------------------------------------------------------------------------
-def lancer_hull(p):
-    waist(p)
-    # A low wedge that comes to an edge in front, like the bow of a boat turned over.
-    hull(p, (0, -2.0, 7.1), (0, 3.1, 6.75), [(0, 2.7, 0.95, 0.8, 0.45), (0.25, 3.7, 1.15, 0.95, 0.6), (0.62, 3.5, 1.05, 0.9, 0.55), (1, 1.5, 0.35, 0.4, 0.2)], "armor", up=(0, 0, 1), size=2.8, h=0.1, extra=0.0,
-         mats={(j, i): "dark" for j in range(3) for i in (3, 4, 5)})
-    # A long pale crest along its back, which shows from above, and a stripe on each side of it.
-    hull(p, (0, -2.3, 8.35), (0, 2.6, 7.45), [(0, 0.9, 0.5, 0.5, 0.2), (0.3, 1.35, 0.6, 0.6, 0.3), (0.75, 1.0, 0.4, 0.5, 0.2), (1, 0.5, 0.15, 0.3, 0.08)], "bone", up=(0, 0, 1), size=2.6, h=0.08, extra=0.0)
-    def side(_):
-        hull(p, (1.25, -1.7, 8.0), (0.8, 2.0, 7.55), [(0, 0.8, 0.22, 0.4, 0.1), (0.4, 1.0, 0.26, 0.4, 0.12), (1, 0.5, 0.16, 0.3, 0.06)], "accent", up=(0.25, 0, 1), size=2.6, h=0.08, extra=0.0)
-        # The brow over its one long eye.
-        p.beam((0.1, 3.2, 7.05), (1.75, 1.7, 7.35), 0.6, 0.28, "accent", 0.08, up=(0, 0, 1))
-    both(p, side)
-    # Shoulders: sockets for the lance and the shield.
-    p.beam((-2.5, 0.2, 7.15), (2.5, 0.2, 7.15), 1.1, 1.1, "frame", 0.2)
-    p.lathe((1.75, 0.2, 7.15), (3.05, 0.2, 7.15), [(0, 0.8), (0.15, 0.95), (1.15, 0.95), (1.3, 0.75)], "dark", 16)
-    p.box((0, -2.2, 6.9), (1.9, 1.0, 1.5), "dark", 0.2)
-    thruster(p, (0, -2.4, 6.9))
-
-
-def lancer_eyes(p):
-    def side(_):
-        p.beam((0.0, 3.12, 6.8), (1.72, 1.62, 7.02), 0.34, 0.2, "sensor", 0.05, up=(0, 0, 1))
-    both(p, side)
-    p.lathe((0, -2.85, 6.7), (0, -3.0, 6.63), [(0, 0.5), (0.1, 0.5)], "sensor", 14)
-
-
-def lance(p):
-    """It runs from well behind the shoulder to its point far ahead: longer than the mech is tall."""
-    x, z = LANCE.x, LANCE.z
-    p.box((x, 0.2, z + 0.35), (1.0, 1.5, 1.3), "frame", 0.15)
-    # The coil housing behind, which balances it.
-    hull(p, (x + 0.05, -4.0, z), (x + 0.05, 0.7, z), [(0, 0.8, 0.5, 0.5, 0.25), (0.2, 1.35, 0.75, 0.7, 0.4), (0.8, 1.35, 0.8, 0.7, 0.4), (1, 0.9, 0.55, 0.55, 0.25)], "armor", up=(0, 0, 1), size=2.6, h=0.1, extra=0.0,
-         mats={(1, 0): "accent", (1, 1): "accent", (1, 7): "accent"})
-    for y in (-3.55, -2.9):
-        p.lathe((x + 0.05, y, z), (x + 0.05, y + 0.3, z), [(0, 0.72), (0.06, 0.9), (0.24, 0.9), (0.3, 0.72)], "steel", 16)
-    # The guard: a bell as on a rider's lance, which also hides the hand that isn't there.
-    p.lathe((x, 0.6, z), (x, 2.5, z), [(0, 1.42, "dark"), (0.08, 1.55, "bone"), (0.35, 1.45, "bone"), (0.9, 0.95, "bone"), (1.5, 0.66, "bone"), (1.9, 0.55, "steel"), (1.9, 0.3)], "bone", 20)
-    # Two long rails with the light between them.
-    for s in (1, -1):
-        p.beam((x + 0.36 * s, 2.2, z), (x + 0.2 * s, 6.0, z), 0.85, 0.3, "steel", 0.07, up=(1, 0, 0), taper=(0.55, 0.8))
-    p.beam((x, 2.0, z), (x, 4.9, z), 0.22, 0.3, "recess", 0.04, up=(0, 0, 1))
-    for y in (3.4, 4.6):
-        p.box((x, y, z), (1.15, 0.45, 1.0), "accent" if y < 4 else "bone", 0.08)
-
-
-def shield(p):
-    """A slab with its upper corner cut off, taller than the hull it covers, and turned so that it is seen from ahead too."""
-    p.beam((-2.2, 0.3, 7.2), (-3.0, 1.0, 7.2), 0.9, 0.9, "frame", 0.12)
-    outline = [(-2.0, 9.4), (0.9, 10.1), (2.2, 8.9), (2.3, 5.6), (1.3, 3.4), (-0.2, 2.6), (-1.6, 3.9), (-2.3, 6.4)]
-    with p.at((-3.15, 1.25, 0), (0, 0, -38)):
-        def layer(out, grow, depth, mat, cy=0.0, cz=6.6):
-            ring = lambda o, g: [V(0.03 * ((y - cy) * g) ** 2 - o, cy + (y - cy) * g, cz + (z - cz) * g) for y, z in outline]
-            p.loft([ring(out, grow), ring(out + depth * 0.7, grow), ring(out + depth, grow * 0.95)], mat, tint=0.5)
-        layer(-0.1, 0.92, 0.25, "recess")
-        layer(0.0, 1.0, 0.36, "armor")
-        # Its upper part is painted, and a pale keel runs from there to its foot.
-        crown = [(-1.98, 7.9), (-1.8, 9.25), (0.85, 9.88), (2.0, 8.8), (2.05, 7.3)]
-        p.loft([[V(0.03 * y * y - out, y * grow, 8.6 + (z - 8.6) * grow) for y, z in crown] for out, grow in ((0.2, 1.0), (0.48, 1.0), (0.54, 0.93))], "accent", tint=0.5)
-        p.loft([[V(-w, y0, z), V(-w - 0.42, y, z), V(-w, y1, z), V(0.1, y1, z), V(0.1, y0, z)] for w, y0, y, y1, z in ((0.2, -0.05, 0.45, 0.95, 7.7), (0.34, -0.45, 0.1, 0.65, 5.6), (-0.1, -0.5, -0.25, 0.0, 2.75))], "bone", tint=0.5)
 
 
 # The rocketeer ---------------------------------------------------------------------------------
@@ -197,10 +132,6 @@ def build_parts():
         build(part)
         part.finish()
         parts.append(part)
-    one("lancer_hull", WAIST, lancer_hull)
-    one("lancer_eyes", WAIST, lancer_eyes)
-    one("lancer_lance", LANCE, lance)
-    one("lancer_shield", SHIELD, shield)
     one("rocketeer_hull", WAIST, rocketeer_hull)
     one("rocketeer_eyes", WAIST, rocketeer_eyes)
     one("rocketeer_fan", FAN, fan)
@@ -215,6 +146,5 @@ def build_parts():
 
 
 def seen_together(parts):
-    """For the shade where they meet: legs under each of the hulls."""
-    legs = [p for p in parts if "_hull" not in p.name and not p.name.startswith(("lancer", "rocketeer"))]
-    return [[p for p in parts if p.name.startswith(kind)] + legs for kind in ("lancer", "rocketeer")]
+    """For the shade where they meet."""
+    return [parts]

@@ -504,8 +504,7 @@ come in tens, so each has a warning to heed and a way to be beaten that is quick
 | **Grouper**, in space | Slow, and slow to turn. One strong bolt after a long warning | Get behind it. Its tanks burst |
 
 No battle has them by itself yet, save the Lancer. `--enemies` puts them on the other side, one of each in turn:
-`--battle-of 1x10 --enemies stoker`, or `--battle-of 3x15 --enemies lancer,drummer,skate`. `rocketeer` works too. All but the
-Lancer and the Rocketeer are still drawn from plain blocks.
+`--battle-of 1x10 --enemies stoker`, or `--battle-of 3x15 --enemies lancer,drummer,skate`. `rocketeer` works too.
 
 ## Missions
 
@@ -941,8 +940,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - What a kind of light mech can do, its size, armor and gun, is in `mech-sim/src/troops/kinds.rs`, with the numbers in the `[kinds]`
   part of the tuning. `World::enlist(index, kind)` makes a light mech one of another kind, before the fight begins or later. To balance
   them: `cargo test --release -p mech-sim --test kinds -- --ignored --nocapture kinds_table`, which has one, three and ten of each
-  shoot at somebody who stands, moves or dodges. Until a kind has models, `has_models` in `light.rs` says no and
-  `light/blocks.rs` draws it.
+  shoot at somebody who stands, moves or dodges. How each looks is in `mech-app/src/light/land.rs` and `flyers.rs`, with the joints
+  of `art/blender/land.py` and `flyers.py`, and in `light/blocks.rs` for the plain look.
 - Who may aim at the player of a battle is up to `mech-sim/src/cover.rs`. It does nothing until the app calls `World::cover`, so duels,
   missions and battles between bots know none of it. `World::on_course` and `World::heavy_at` in `threat.rs` say what is about to
   hit a mech. `mech-app/src/heed.rs` makes shots bright or dim by the first, and `targeting.rs` draws the arrows by the second.

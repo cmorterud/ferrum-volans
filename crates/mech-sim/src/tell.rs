@@ -33,7 +33,7 @@ pub(crate) fn tell_of(weapon: Weapon, own: &Tuning) -> Option<Tell> {
         Weapon::Twin => (own.twin_windup, own.twin_flash, own.twin_reload, AT_ONCE),
         Weapon::Rifle => (own.rifle_windup, own.rifle_flash, own.rifle_reload, AT_ONCE),
         // From when it is let go.
-        Weapon::Swell => (own.swell_fuse, own.swell_flash, own.swell_reload, own.swell_speed),
+        Weapon::Swell => (own.swell_fuse, own.swell_flash, own.swell_reload, AT_ONCE),
         _ => return None,
     };
     Some(Tell { windup, flash, reload, speed })
@@ -111,7 +111,8 @@ impl World {
         let foes = self.mechs.iter().enumerate().filter(|(index, mech)| mech.alive() && self.side(*index) != here.side);
         foes.flat_map(|(index, mech)| Slot::MOUNTS.map(|slot| (index, mech, slot))).find_map(|(index, mech, slot)| {
             let (at, weapon) = (slot.mount(), mech.loadout.weapon(slot));
-            let tell = tell_of(weapon, &self.rigs.get(index)?.weapons[at])?;
+            let own = &self.rigs.get(index)?.weapons[at];
+            let tell = tell_of(weapon, own)?;
             let to = mech.sights[at];
             if to == Vec3Fp::ZERO || mech.weapons[at].windup == 0 {
                 return None;
@@ -123,7 +124,8 @@ impl World {
             let there = here.middle() + here.velocity.scaled(when.min(fp_int(3))) - from;
             let way = (to - from).normalized();
             let miss = there - way.scaled(there.dot(way));
-            (there.dot(way) > 0 && miss.length() < CLOSE && far / 2 < weapon.range()).then_some(weapon)
+            let close = if weapon == Weapon::Swell { own.swell_size + fp_int(5) } else { CLOSE };
+            (there.dot(way) > 0 && miss.length() < close && far / 2 < weapon.range()).then_some(weapon)
         })
     }
 

@@ -854,8 +854,8 @@ as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
 
 | | Left click | Right click | Speed |
 | --- | --- | --- | --- |
-| `seawall` | A beam cannon with a short charge | A shield | average |
-| `groundswell` | A great cannon: hold to charge, let go for a blast wider than a mech | Digs in: it stands still and charges in half the time | 85% |
+| `seawall` | A beam 11 metres wide after a short charge, for as long as you hold it, up to 1.8 seconds | A shield | average |
+| `groundswell` | A great cannon: hold to charge, let go for a beam 28 metres wide that burns for 1.8 seconds | Digs in: it stands still and charges in half the time | 85% |
 | `carapace` | A burst of fourteen bolts of light, for short to medium range | Six plates fly off its back and hold up a wall that stops everything until it breaks. It shoots from behind it | 85% |
 | `skipjack` | A rifle that fires once a click, six rounds to a magazine | A small shield | 125% |
 | `cloudburst` | A gatling gun on each arm, both at once | A barrage of missiles | average |
@@ -873,9 +873,17 @@ With the firebrand out the shield is away, and the same button is the blade's; i
 
 **Two guns take both hands.** Marlin's rifle winds up for a third of a second and flashes, and then the beam is there at once. Held
 steady it slows the mech to less than half, the view narrows, and whoever it points at sees the line it is about to shoot along.
-Groundswell's cannon charges for a little over two seconds, or half of that dug in. Let go sooner and the blast is thinner and weaker,
-and with less than a quarter in it nothing comes. The flash tells you to dash: a step to the side is not enough. The numbers
-are `rifle_*`, `swell_*` and `brace_*` in the tuning panel.
+Groundswell's cannon charges for a little over two seconds, or half of that dug in. Let go, and after a flash its beam burns for 1.8
+seconds. It turns after its target, but slowly. Let go sooner and the beam is thinner, shorter and weaker, and with less than a
+quarter in it nothing comes. An afterburner puts it out, and so does a stagger. The flash tells you to dash: a step to the side is not
+enough. The numbers are `rifle_*`, `swell_*` and `brace_*` in the tuning panel.
+
+**Two beams are as wide as a house**, Seawall's and Groundswell's, and they burn whatever is in that width and not only what is in the
+middle. They bite twelve times a second, so it pays to get out of one, and whoever is behind something solid is safe. Crates, tanks
+and other props go, thin ice breaks, walls that the edge touches melt, and where buildings can break it cuts holes into them. Great
+towers fall sooner. A raised shield holds a beam back until it breaks, and one raised in the last moment stops all of it for as long as
+it burns. The deck melts into a trench that glows for a while: that is only light and marks (`plough.rs`), as the ground never
+gives way under anybody. What burns is in `swath.rs`, the light in `river.rs`, and the width in `beam_size` and `swell_size`.
 
 **Skipjack's rifle** remembers a click that comes while the bolt is still back, and fires it as soon as it can. Holding the button does
 nothing more. The magazine changes by itself when it is empty. Its shield takes a third of what Seawall's does.

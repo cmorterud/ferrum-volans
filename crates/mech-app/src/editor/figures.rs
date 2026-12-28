@@ -409,13 +409,13 @@ impl Volley {
             ),
             // Charged all the way, by a mech that doesn't brace.
             Weapon::Swell => (
-                1.0,
+                (own.swell_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),
                 own.swell_damage,
                 own.swell_impact,
-                own.swell_charge + own.swell_fuse + own.swell_reload,
-                own.swell_speed,
+                own.swell_charge + own.swell_fuse + own.swell_burn + own.swell_reload,
+                Fp::ZERO,
                 own.swell_charge,
-                own.swell_recoil,
+                Fp::ZERO,
             ),
             Weapon::Bare | Weapon::Guard | Weapon::Brace => (0.0, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO),
             Weapon::Ward => (
@@ -737,7 +737,7 @@ mod tests {
                                 kind,
                                 EventKind::Launched { .. }
                                     | EventKind::Lobbed { .. }
-                                    | EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin, .. }
+                                    | EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Swell, .. }
                                     | EventKind::Pierced { .. }
                                     | EventKind::Needled { .. }
                                     | EventKind::Arced { .. }

@@ -68,7 +68,7 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         // As short as the shell of a cannon is long.
         Weapon::Slug => (Sound::Scatter, Sound::Round),
         Weapon::Shell => (Sound::Shell, Sound::BigBlast),
-        Weapon::Beam | Weapon::Coil | Weapon::Twin => (Sound::Ray, Sound::Sear),
+        Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Swell => (Sound::Ray, Sound::Sear),
         Weapon::Rail => (Sound::Rail, Sound::BigBlast),
         // It is heard as it goes off, whether it strikes anything or not.
         Weapon::Hammer => (Sound::Shell, Sound::Crumple),
@@ -96,7 +96,6 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         // Nothing ever leaves these.
         Weapon::Bare | Weapon::Guard | Weapon::Brace => (Sound::Ward, Sound::Swallow),
         Weapon::Rifle => (Sound::Rail, Sound::Sear),
-        Weapon::Swell => (Sound::Ray, Sound::BigBlast),
     }
 }
 
@@ -399,6 +398,13 @@ impl Director {
             EventKind::BeamFired => match along(world, event.mech, ears) {
                 // It is heard where it goes by, which is what tells how near that was.
                 Some((near, heavy)) => vec![Play::at(Sound::Ray, near).level(0.8 + 0.5 * heavy).pitch(1.25 - 0.55 * heavy)],
+                // As wide as a house it is as deep, and the air is torn open for it.
+                None if world.mechs[event.mech].loadout.weapon(Slot::RightHand) == Weapon::Swell => {
+                    vec![place(Sound::Ray).level(1.4).pitch(0.55), place(Sound::BigBlast).pitch(0.55)]
+                }
+                None if world.swath_of(event.mech, Slot::RightHand.mount()).is_some() => {
+                    vec![place(Sound::Ray).level(1.2).pitch(0.8)]
+                }
                 None => vec![place(Sound::Ray)],
             },
             // Short and hard. The two guns are a little apart, so that one can hear which it was.
@@ -516,7 +522,7 @@ impl Director {
             // A chain of them is one stroke.
             EventKind::Arced { lands, .. } => vec![place(Sound::Bolt).level(if lands { 1.0 } else { 0.6 })],
             // Twelve of these a second. It hisses through armor rather than ringing it.
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan, at, .. } => {
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan | Weapon::Swell, at, .. } => {
                 vec![if mine { place(Sound::Sear).level(1.4) } else { there(Sound::Sear, at).level(1.2) }]
             }
             EventKind::Lobbed { at, .. } => {
@@ -582,14 +588,6 @@ impl Director {
                 let left = world.mechs[event.mech].weapons[usize::from(mount)].left;
                 let play = if mine { Play::here(Sound::Sting) } else { there(Sound::Sting, at) };
                 vec![play.level(0.45).pitch(1.5 - 0.05 * f32::from(left.min(14)))]
-            }
-            EventKind::Launched { weapon: Weapon::Swell, id, .. } => {
-                let shot = world.projectiles.iter().find(|shot| shot.id == id);
-                let share = shot.map_or(1.0, |shot| float(shot.swelled()));
-                vec![place(Sound::Ray).level(1.3 * share).pitch(0.6), place(Sound::BigBlast).level(share).pitch(0.6)]
-            }
-            EventKind::Burst { weapon: Weapon::Swell, at, .. } => {
-                vec![there(Sound::BigBlast, at).level(1.4).pitch(0.6), there(Sound::Discharge, at).pitch(0.7)]
             }
             EventKind::Launched { weapon, mount, at, .. } => {
                 let (fired, heavy) =

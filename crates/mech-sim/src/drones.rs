@@ -235,16 +235,17 @@ impl World {
         drone.armor = (drone.armor - damage).max(Fp::ZERO);
     }
 
-    /// What burns or pierces everything on a line does that to drones, too.
-    pub(crate) fn hurt_drones_along(&mut self, side: u8, from: Vec3Fp, line: Vec3Fp, damage: Fp) {
-        if let Some((_, wreck)) = self.wreck_on(from, line, SIZE) {
+    /// What burns or pierces everything on a line does that to drones, too, and all the more if it is `half` so wide.
+    pub(crate) fn hurt_drones_along(&mut self, side: u8, from: Vec3Fp, line: Vec3Fp, half: Fp, damage: Fp) {
+        let half = half.max(SIZE);
+        if let Some((_, wreck)) = self.wreck_on(from, line, half) {
             self.hurt_wreck(wreck, damage, usize::from(side));
         }
         for place in 0..self.drones.len() {
             let gap = self.drones[place].position - from;
             let (long, way) = (line.length(), line.normalized());
             let along = gap.dot(way).clamp(Fp::ZERO, long);
-            let near = (gap - way.scaled(along)).length_squared() < wide_mul(SIZE, SIZE);
+            let near = (gap - way.scaled(along)).length_squared() < wide_mul(half, half);
             if near && self.side(usize::from(self.drones[place].owner)) != side {
                 self.hurt_drone(place, damage);
             }

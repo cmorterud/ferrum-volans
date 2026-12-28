@@ -693,7 +693,7 @@ impl Bot {
                 }
                 continue;
             }
-            if weapon == Weapon::Swell && mech.weapons[index].left > 0 {
+            if weapon == Weapon::Swell && mech.swells() {
                 // The same, but it has to be a clear shot: there is only the one.
                 let full = mech.swelling(&world.rig(me));
                 let caught = other.is_some_and(|(other, _)| other.stagger_ticks > 20) && full > Some(HALF);
@@ -846,7 +846,8 @@ impl Bot {
         }
         // It lets a shot of its own go first, unless its other hand can fire from behind it.
         let own = world.rig(me).weapons[slot.mount()];
-        let fires = own.guard_fires == 0 && slot.other_hand().is_some_and(|hand| mech.weapons[hand.mount()].windup > 0);
+        let busy = slot.other_hand().is_some_and(|hand| mech.weapons[hand.mount()].windup > 0) || mech.beam.is_some();
+        let fires = own.guard_fires == 0 && busy;
         if threatened(world, me) && !fires {
             *patience = STAYS;
         } else {
@@ -1208,8 +1209,7 @@ pub(crate) fn threatened(world: &World, me: usize) -> bool {
             let when = -from.wide_dot(going) / speed;
             when > FpWide::ZERO && when < SOON && {
                 let miss = from + going.scaled(Fp::from_num(when));
-                let wide = if projectile.weapon == Weapon::Swell { fp_int(19) } else { fp_int(11) };
-                miss.length_squared() < wide_mul(wide, wide)
+                miss.length_squared() < wide_mul(fp_int(11), fp_int(11))
             }
         })
 }

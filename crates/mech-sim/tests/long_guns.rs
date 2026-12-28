@@ -3,8 +3,7 @@
 
 use mech_sim::parts::BARE;
 use mech_sim::{
-    Arena, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Pilot, Slot, Tuning, Vec3Fp, Weapon,
-    World,
+    Arena, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, Mech, MissionKind, Outcome, Pilot, Slot, Tuning, Vec3Fp, World,
 };
 
 const FIRE: Buttons = Buttons::RIGHT_HAND;
@@ -132,12 +131,12 @@ fn a_dash_throws_it_off() {
     assert_eq!((firm[59], firm[66]), (Fp::ONE, Fp::ZERO));
 }
 
-/// Braced or not, holds the trigger from tick 60 for so many ticks.
+/// Braced or not, holds the trigger from tick 60 for so many ticks, and waits until the beam is over.
 fn one_blast(far: i32, braced: bool, held: u32, foe: impl Fn(u32) -> Input) -> (World, Vec<(u32, usize, EventKind)>) {
     let mut world = range("groundswell", far);
     let stance = if braced { BRACE } else { NONE };
     let own = |tick| press(if (60..60 + held).contains(&tick) { stance.with(FIRE) } else { stance });
-    let seen = play(&mut world, 60 + held + 120, own, foe);
+    let seen = play(&mut world, 60 + held + 130, own, foe);
     (world, seen)
 }
 
@@ -156,44 +155,78 @@ fn a_braced_cannon_charges_in_half_the_time_and_stands_still() {
     assert!(way < 4.0, "went {way} m");
 }
 
-#[test]
-fn its_blast_is_wider_than_a_mech_and_a_short_charge_is_worth_less() {
-    let shot = |held| {
-        let mut world = range("groundswell", 900);
-        for tick in 0..60 + held + 30 {
-            world.step(&[
-                press(if (60..60 + held).contains(&tick) { FIRE } else { NONE }),
-                Input { yaw: 0x8000, ..Input::default() },
-            ]);
-            if let Some(shot) = world.projectiles.iter().find(|shot| shot.weapon == Weapon::Swell) {
-                return Some(world.half_width(shot).to_num::<f64>());
-            }
+/// The beams of a cannon that was held for so long: how many ticks they burnt, and half as wide as what.
+fn burns(held: u32) -> (usize, f64) {
+    let mut world = range("groundswell", 900);
+    let (mut ticks, mut half) = (0, 0.0);
+    for tick in 0..60 + held + 180 {
+        let fire = if (60..60 + held).contains(&tick) { FIRE } else { NONE };
+        world.step(&[press(fire), Input { yaw: 0x8000, ..Input::default() }]);
+        if !world.beams.is_empty() {
+            ticks += 1;
+            half = world.swath_of(0, 0).map_or(half, |half| half.to_num());
         }
-        None
-    };
-    let (whole, half) = (shot(150).unwrap(), shot(66).unwrap());
-    // A mech is 17 m tall.
-    assert!(2.0 * whole > 17.0 && half < 0.75 * whole, "{whole} and {half}");
-    // Hardly anything in it, and nothing comes.
-    assert_eq!(shot(15), None);
-
-    let (all, some) = (one_blast(300, false, 150, still).0, one_blast(300, false, 66, still).0);
-    assert!(hurt(&all) > 1_200.0 && hurt(&some) > 0.0 && hurt(&some) < 0.8 * hurt(&all), "{} and {}", hurt(&all), hurt(&some));
+    }
+    (ticks, half)
 }
 
 #[test]
-fn a_dash_in_the_flash_gets_past_the_blast_and_a_step_does_not() {
+fn its_beam_is_wider_than_a_mech_is_tall_and_a_short_charge_is_worth_less() {
+    let (whole, half) = (burns(150), burns(66));
+    // A mech is 17 m tall.
+    assert!(2.0 * whole.1 > 1.5 * 17.0 && half.1 < 0.75 * whole.1, "{whole:?} and {half:?}");
+    assert!((100..=110).contains(&whole.0) && half.0 < whole.0 * 3 / 4, "{whole:?} and {half:?}");
+    // Hardly anything in it, and nothing comes.
+    assert_eq!(burns(15).0, 0);
+
+    // Whoever stands there and takes all of it is gone.
+    let (all, some) = (one_blast(300, false, 150, still).1, one_blast(300, false, 66, still).1);
+    let took =
+        |seen: &[(u32, usize, EventKind)]| seen.iter().filter(|(.., kind)| matches!(kind, EventKind::Hit { by: 0, .. })).count();
+    assert!(took(&all) * 3 > took(&some) * 4 && took(&some) > 5, "{} and {}", took(&all), took(&some));
+}
+
+#[test]
+fn a_dash_in_the_flash_gets_away_from_the_beam_and_a_step_does_not() {
     let (_, seen) = one_blast(400, false, 150, still);
-    let leaves = when(&seen, |kind| matches!(kind, EventKind::Launched { weapon: Weapon::Swell, .. })).unwrap();
+    let comes = when(&seen, |kind| matches!(kind, EventKind::BeamFired)).unwrap();
+    // It goes on for as long as the beam burns, which swings after it.
     let after = |walks: bool| {
         move |tick: u32| {
-            let on = (leaves - 8..leaves + 22).contains(&tick);
+            let on = (comes - 10..comes + 110).contains(&tick);
             let buttons = if on && !walks { Buttons::QUICK_BOOST } else { NONE };
             Input { move_right: if on { 127 } else { 0 }, buttons, ..Input::default() }
         }
     };
-    assert_eq!(hurt(&one_blast(400, false, 150, after(false)).0), 0.0);
-    assert!(hurt(&one_blast(400, false, 150, still).0) > 1_000.0);
+    let (away, walked) = (hurt(&one_blast(400, false, 150, after(false)).0), hurt(&one_blast(400, false, 150, after(true)).0));
+    assert!(away < 250.0 && walked > 2.0 * away.max(200.0), "{away} and {walked}");
+}
+
+#[test]
+fn nothing_calls_it_back_but_the_afterburner_and_a_stagger() {
+    let burnt = |own: fn(u32) -> Input| {
+        let mut world = range("groundswell", 400);
+        let mut ticks = 0;
+        for tick in 0..400 {
+            world.step(&[own(tick), Input { yaw: 0x8000, ..Input::default() }]);
+            ticks += usize::from(!world.beams.is_empty());
+        }
+        (ticks, world.mechs[0].beam)
+    };
+    let (whole, _) = burnt(|tick| press(if tick < 200 { FIRE } else { NONE }));
+    // Pulling again does nothing.
+    let (again, _) = burnt(|tick| press(if tick < 200 || (230..240).contains(&tick) { FIRE } else { NONE }));
+    assert_eq!(whole, again);
+    let (short, left) = burnt(|tick| {
+        press(if tick < 200 {
+            FIRE
+        } else if tick > 240 {
+            Buttons::AFTERBURNER
+        } else {
+            NONE
+        })
+    });
+    assert!(short < whole / 2 && short > 0 && left.is_none(), "{short} of {whole}");
 }
 
 #[test]

@@ -4,9 +4,9 @@
 # renders the music, joins them. What is already there is kept, so it can be stopped and started again;
 # delete film/<scene> in the work dir to film that one again. SIZE=1920x1080 films faster and less finely.
 #
-# The scenes are moments of scripted runs, picked by tick, and most changes to the simulation move them. So this builds the
+# The scenes are moments of scripted runs, picked by tick, and a change to the simulation can move them. So this builds the
 # game as it was when the trailer was cut. GAME=here films with the game of this checkout: look at every scene then, and
-# move the ticks in trailer.py and the plans to where things happen now.
+# move the ticks in trailer.py and the plans where something happens at another time now.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
 work=${1:-$repo/target/trailer}; mkdir -p "$work/film"; work=$(cd "$work" && pwd)

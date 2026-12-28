@@ -18,6 +18,7 @@ use crate::camera::ChaseCamera;
 use crate::campaign::STOPS;
 use crate::menu::settings::PICTURE;
 use crate::menu::{self, Menu};
+use crate::mission;
 use crate::offscreen::Offscreen;
 use crate::resolution::Picture;
 use crate::sim::{Fight, Happened, Sim};
@@ -54,6 +55,8 @@ enum Step {
     Wreck,
     /// Ends the mission or the hunt that is being fought, as if it had been won.
     Win,
+    /// Waits until a mission that is over has said so. How long that takes is up to the mission.
+    Told,
     /// Leaves the fight for the title.
     Leave,
 }
@@ -61,7 +64,7 @@ enum Step {
 use KeyCode::{
     ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyF, KeyH, KeyP, KeyS, KeyT, KeyW, Space, Tab,
 };
-use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Win, Wreck};
+use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Told, Win, Wreck};
 
 /// At the side of the screen, and next to the rivals there.
 const RIGHT: Vec2 = Vec2::new(0.985, 0.5);
@@ -136,7 +139,20 @@ fn steps() -> Vec<Step> {
 /// Every stop of the campaign.
 fn campaign() -> Vec<Step> {
     let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(1.0), Shot("title"), Press(Enter), Rest(0.6), Ready, Rest(2.0)];
-    steps.push(Page);
+    // And the mechs, which are picked from there.
+    steps.extend([
+        Page,
+        Press(ArrowDown),
+        Rest(0.3),
+        Press(ArrowLeft),
+        Rest(0.3),
+        Press(Enter),
+        Rest(2.0),
+        Shot("mechs"),
+        Press(ArrowDown),
+        Rest(2.0),
+    ]);
+    steps.extend([Shot("mechs-next"), Press(Escape), Rest(0.6), Press(ArrowUp), Rest(0.6), Ready]);
     steps.extend((1..STOPS).flat_map(|_| [Press(ArrowRight), Rest(0.6), Ready, Rest(2.0), Page]));
     steps
 }
@@ -263,7 +279,7 @@ pub fn plugin(app: &mut App) {
             }
             None if options.won.is_some() => {
                 let (place, fight) = options.won.expect("just looked at");
-                let mut steps = vec![Ready, Go(place, fight), Begun, Rest(3.0), Win, Rest(8.0), Shot("ended")];
+                let mut steps = vec![Ready, Go(place, fight), Begun, Rest(3.0), Win, Told, Rest(5.0), Shot("ended")];
                 steps.extend([Press(Enter), Rest(0.7), Shot("won-early"), Rest(2.0), Shot("won"), Press(Enter)]);
                 steps.extend([Rest(0.8), Ready, Rest(2.0), Shot("after-it")]);
                 steps
@@ -403,6 +419,7 @@ fn walk(
             }
             true
         }
+        Some(Told) => sim.world.mission.is_none() || mission::told(&sim),
         Some(Leave) => {
             menu.leave();
             true

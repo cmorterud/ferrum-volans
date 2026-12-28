@@ -58,6 +58,10 @@ pub enum FixtureKind {
     Hinge,
     /// One of the engines that lift a carrier off its pad. It shoots at nobody.
     Lifter,
+    /// The mast on the back of a crawler, which leads a surge away from it.
+    Mast,
+    /// What holds up a tower or a bridge that is to come down on something.
+    Stay,
 }
 
 /// How many beams a rake has, and from one to the next where its target is.
@@ -156,6 +160,8 @@ impl FixtureKind {
             Self::Brace => (17, 36, 16),
             Self::Hinge => (13, 26, 13),
             Self::Lifter => (22, 44, 22),
+            Self::Mast => (6, 48, 26),
+            Self::Stay => (11, 24, 12),
         };
         Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
     }
@@ -170,6 +176,8 @@ impl FixtureKind {
             Self::Lock => tuning.lock_armor,
             Self::Furnace => tuning.furnace_armor,
             Self::Lifter => tuning.lifter_armor,
+            Self::Mast => tuning.stand_mast,
+            Self::Stay => tuning.stand_stay,
             // The great shot's own numbers say how long it lasts.
             Self::Heart | Self::Rocket => fp_int(1_000),
             Self::Breaker => tuning.breaker_armor,
@@ -210,13 +218,14 @@ impl FixtureKind {
             Self::Raider => Some(shot(210, Self::RAIDER_BURNS, 1_200, 6, tuning.gunship_damage, 2_000)),
             Self::Spotter => Some(shot(100, 16, 110, 3, tuning.needle_damage, 2_500)),
             Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
-            Self::Ankle | Self::Lock | Self::Furnace | Self::Dynamo | Self::Brace | Self::Hinge | Self::Lifter => None,
+            Self::Ankle | Self::Lock | Self::Furnace | Self::Mast | Self::Stay => None,
+            Self::Dynamo | Self::Brace | Self::Hinge | Self::Lifter => None,
         }
     }
 
     pub fn is_gun(self) -> bool {
         !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket)
-            && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace | Self::Lifter)
+            && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace | Self::Lifter | Self::Mast | Self::Stay)
             && !self.is_held()
     }
 
@@ -273,6 +282,19 @@ impl Fixture {
             size: self.kind.size(),
             alive,
         }
+    }
+
+    /// Whether the breech of a siege gun is open: while it burns, and for a while after that.
+    pub fn is_open(&self) -> bool {
+        /// Ticks.
+        const COOLS: u16 = 130;
+        let reload = 420;
+        self.kind == FixtureKind::Breaker && self.warning == 0 && (self.burning > 0 || self.wait > reload - COOLS)
+    }
+
+    /// Breaks whatever keeps a siege gun from being hurt.
+    pub(crate) fn break_open(&mut self) {
+        (self.shut, self.warning, self.burning) = (false, 0, 1);
     }
 
     /// Where its beam comes from.

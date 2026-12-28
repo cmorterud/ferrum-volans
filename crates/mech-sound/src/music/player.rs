@@ -51,6 +51,8 @@ const RESTS: [f32; 2] = [5.0, 10.0];
 const JUST: f32 = 0.12;
 /// Nothing starts over this short a time before that.
 const SOON: f32 = 3.0;
+/// Seconds within which a second blow is still part of the first.
+pub const ONE_BLOW: f32 = 2.0;
 /// About as long as what leads up to a blow takes, in seconds.
 const RISES: f32 = 8.5;
 
@@ -258,13 +260,14 @@ impl Player {
         let turned = was.turns < level.turns;
         let far = |left: f32| left > SOON;
         let jump = |sting: Option<Sting>, to: u32| Some(Jump { sting, to, due: false });
-        if level.has_struck(&was) {
+        let news = level.ended != self.ended;
+        if level.has_struck(&was) && (news || !self.has_just_struck(Sting::Strike, ONE_BLOW)) {
             // Right now, whatever the beat is.
-            let ends = ends.filter(|_| level.ended != self.ended);
+            let ends = ends.filter(|_| news);
             self.ended = level.ended;
             self.calm = 0.0;
             self.jump = Some(Jump { sting: ends.or(Some(Sting::Strike)), to: 0, due: true });
-        } else if level.ended != self.ended && comes.is_none() {
+        } else if news && comes.is_none() {
             self.ended = level.ended;
             if ends.is_some() {
                 self.jump = jump(ends, 0);
@@ -274,11 +277,16 @@ impl Player {
         } else if level.theme != suite.theme
             && self.jump.is_none()
             && self.has(level.theme)
-            && !self.has_just_struck()
+            && !self.has_just_struck(Sting::Strike, SOON)
             && comes.is_none_or(far)
         {
             self.jump = jump((level.heat > 0.8).then_some(Sting::Contact), 0);
-        } else if turned && self.jump.is_none() && level.ended.is_none() && !self.has_just_struck() && comes.is_none_or(far) {
+        } else if turned
+            && self.jump.is_none()
+            && level.ended.is_none()
+            && !self.has_just_struck(Sting::Strike, SOON)
+            && comes.is_none_or(far)
+        {
             // Both halves of the theme begin at home.
             let half = ROUND as u32 / 2;
             let first = self.at < f64::from(half * suite.bar);
@@ -376,8 +384,8 @@ impl Player {
     }
 
     /// Whatever is struck gets a moment to itself.
-    fn has_just_struck(&self) -> bool {
-        self.struck[0].as_ref().is_some_and(|one| one.at < f64::from(SOON * BANK_RATE))
+    fn has_just_struck(&self, sting: Sting, seconds: f32) -> bool {
+        self.struck[0].as_ref().is_some_and(|one| one.sting == sting && one.at < f64::from(seconds * BANK_RATE))
     }
 
     fn has(&self, theme: Theme) -> bool {
@@ -571,6 +579,13 @@ mod tests {
         // But what nobody saw coming is.
         run(&mut player, &MusicLevel { strikes: Some(0.0), ..at(1.0) }, 0.0, 0.1);
         assert_eq!(player.struck(), Some(Sting::Strike));
+        // One more right after it is the same one, and later it isn't.
+        let mut again = |after: f32| {
+            run(&mut player, &at(1.0), 0.0, after);
+            run(&mut player, &MusicLevel { strikes: Some(0.0), ..at(1.0) }, 0.0, 0.05);
+            player.struck[0].as_ref().unwrap().at / f64::from(BANK_RATE)
+        };
+        assert!(again(1.0) > 1.0 && again(1.5) < 0.1);
     }
 
     #[test]

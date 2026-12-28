@@ -13,7 +13,8 @@ struct Tether {
     sun: vec4<f32>,
     // Toward where its light comes from. w is 1 for a sky without a squall.
     light: vec4<f32>,
-    // How far the surge has run, how much of it is left, and how far it has gathered, from 0 to 1.
+    // How far the surge has run, how much of it is left, and how far it has gathered, from 0 to 1. The last is how far out
+    // of the air this is seen from.
     surge: vec4<f32>,
     // Where mechs stand, and how hard their engines burn. Below -1 there is none.
     mechs: array<vec4<f32>, MECHS>,
@@ -45,7 +46,8 @@ fn haze(d: vec3<f32>) -> vec3<f32> {
 }
 
 fn faded(color: vec3<f32>, d: vec3<f32>, far: f32) -> vec3<f32> {
-    return mix(haze(d), color, exp(-far * 0.00019));
+    // From above the air only its last glow is left of that.
+    return mix(haze(d) * (1.0 - 0.85 * tether.surge.w), color, exp(-far * 0.00019));
 }
 
 @if(SKY)
@@ -75,7 +77,34 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let cloud = textureSampleLevel(waves, waves_sampler, vec2(bearing, d.y) * 1.1, 2.0).b;
         color += vec3(0.75, 0.62, 1.5) * flicker * exp(-dot(spot, spot) * 60.0) * (0.35 + 0.9 * cloud);
     }
-    return vec4(color, 1.0);
+    return vec4(mix(color, outside(d), tether.surge.w), 1.0);
+}
+
+// What is left of all that above the air: stars, and a thin line of light along the rim of the world, which is brightest
+// where the sun has just gone behind it.
+@if(SKY)
+fn outside(d: vec3<f32>) -> vec3<f32> {
+    // The rim is a little lower than the horizon was.
+    let up = d.y + 0.06;
+    let toward = max(dot(normalize(d.xz), normalize(tether.sun.xz)), 0.0);
+    let rim = exp(-abs(up) * select(150.0, 34.0, up > 0.0));
+    let glow = mix(vec3(0.05, 0.12, 0.34), vec3(2.6, 0.95, 0.3), pow(toward, 14.0));
+    var color = glow * rim + vec3(0.5, 0.17, 0.05) * pow(toward, 40.0) * exp(-abs(up) * 9.0);
+    let s = normalize(vec3(tether.sun.x, 0.012, tether.sun.z));
+    let off = length(vec2(d.x * s.z - d.z * s.x, d.y - s.y));
+    if toward > 0.0 {
+        color += vec3(16.0, 7.6, 2.8) * smoothstep(0.03, 0.027, off) + vec3(1.0, 0.42, 0.13) * exp(-off * 30.0) * 0.9;
+    }
+    // One in some hundreds of the picture's own grains.
+    let grid = vec2(atan2(d.x, -d.z) * 90.0, d.y * 110.0);
+    let cell = vec2<i32>(floor(grid));
+    let dice = textureLoad(waves, vec2<i32>((cell.x * 37 + cell.y * 11) & 511, (cell.y * 101 + cell.x * 7) & 511), 0).rgb;
+    let star = length(fract(grid) - 0.25 - 0.5 * fract(dice.rg * 57.0));
+    let bright = step(0.8, fract(dice.r * 91.0 + dice.g * 37.0)) * smoothstep(0.1, 0.0, star);
+    color += vec3(0.85, 0.92, 1.1) * bright * (0.3 + 1.6 * fract(dice.b * 77.0)) * smoothstep(0.0, 0.12, up);
+    // Over the sun, one that is none of them. It doesn't twinkle, and it doesn't move.
+    let one = length(d - normalize(vec3(-0.43, 0.2, -0.9)));
+    return color + vec3(0.8, 0.9, 1.15) * (6.0 * smoothstep(0.0034, 0.0016, one) + 0.32 * exp(-one * 95.0));
 }
 
 // Bright threads that crawl: where two moving pictures of waves are at the same height. `soft` leaves
@@ -265,5 +294,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let pulse = fract(p.y / 5200.0 + globals.time * 0.35);
     color += SPARK * (0.25 + 2.2 * tether.surge.z) * exp(-pulse * 46.0);
     let clear = exp(-max(far - 600.0, 0.0) * 0.00016);
-    return vec4(mix(sky(d), color, clear), 1.0 - smoothstep(9000.0, 26000.0, p.y));
+    let clearer = mix(clear, 1.0, tether.surge.w);
+    return vec4(mix(sky(d), color, clearer), 1.0 - smoothstep(9000.0, 26000.0, p.y));
 }

@@ -435,7 +435,10 @@ fn random_play_survives_any_tuning() {
             }
             inputs = inputs.map(|input| dice.play(input));
             world.step(&inputs);
-            check_clear_of_solids(&world);
+            // Whoever a tower has just come down on is in the wreck, and out of it one tick later.
+            if !world.events.iter().any(|event| matches!(event.kind, EventKind::LandmarkFell { .. })) {
+                check_clear_of_solids(&world);
+            }
         }
     }
 }

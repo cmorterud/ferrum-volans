@@ -549,7 +549,7 @@ pub mod tests {
     const TICK: f32 = 1.0 / SECOND;
 
     /// Everybody whom each mission is about. The ones that aren't built yet are looked over by their words alone.
-    pub const CAST: [(MissionKind, Ace); 9] = [
+    pub const CAST: [(MissionKind, Ace); 10] = [
         (MissionKind::Freefall, Ace::Marrow),
         (MissionKind::Landfall, Ace::Odile),
         (MissionKind::Perigee, Ace::Volans),
@@ -558,6 +558,7 @@ pub mod tests {
         (MissionKind::Liftoff, Ace::Merrin),
         (MissionKind::Aftershock, Ace::Patience),
         (MissionKind::Breakaway, Ace::Anneke),
+        (MissionKind::Rearguard, Ace::Marrow),
         (MissionKind::LastLight, Ace::Volans),
     ];
 

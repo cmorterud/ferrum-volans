@@ -10,6 +10,7 @@ mod landfall;
 mod last_light;
 mod liftoff;
 mod perigee;
+mod rearguard;
 
 use crate::Draw;
 use crate::aces::billing;
@@ -112,6 +113,7 @@ fn show(kind: MissionKind) -> &'static Show {
         MissionKind::Liftoff => &liftoff::SHOW,
         MissionKind::Aftershock => &aftershock::SHOW,
         MissionKind::Breakaway => &breakaway::SHOW,
+        MissionKind::Rearguard => &rearguard::SHOW,
         MissionKind::Freefall => &freefall::SHOW,
         MissionKind::LastLight => &last_light::SHOW,
     }

@@ -1223,7 +1223,7 @@ impl World {
         if self.mechs[victim].grab.locked_with().is_some() {
             return;
         }
-        if self.flight_is_over() || (victim == 0 && (self.spared || self.has_shut_them())) {
+        if self.flight_is_over() || (victim == 0 && (self.spared || self.has_shut_them() || self.rides_the_lift())) {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
@@ -1235,6 +1235,7 @@ impl World {
             self.on_the_station(victim, damage)
         };
         let duel = duel.or_else(|| self.in_the_breach(victim, damage));
+        let duel = duel.or_else(|| self.holds_on(victim, damage));
         let only_blades = self.blades_only();
         let through = self.past_the_sword(victim, push);
         let damage = if victim == 0 { self.counted(damage) } else { damage };

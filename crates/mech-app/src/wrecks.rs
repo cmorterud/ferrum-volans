@@ -17,7 +17,7 @@ pub struct Wreck {
     blocks: Vec<(Vec3, Vec3)>,
 }
 
-/// The parts of a fortress that walks that reach to within `room` of a place.
+/// The parts of a fortress that walks, or of whatever else as large goes about, that reach to within `room` of a place.
 pub fn walking(world: &World, at: Vec3, room: f32) -> Vec<Wreck> {
     let part = |(frame, solids): (mech_sim::Frame, &[mech_sim::Solid])| {
         let mut wreck = Wreck {
@@ -30,7 +30,9 @@ pub fn walking(world: &World, at: Vec3, room: f32) -> Vec<Wreck> {
         wreck.blocks = blocks.filter(|(min, max)| own.clamp(*min, *max).distance(own) < room).collect();
         (!wreck.blocks.is_empty()).then_some(wreck)
     };
-    world.giant.iter().flat_map(mech_sim::Giant::bodies).filter_map(part).collect()
+    let waders = world.last_stand().into_iter().flat_map(|stand| &stand.crawlers);
+    let waders = waders.map(|crawler| (crawler.frame(), crawler.solids()));
+    world.giant.iter().flat_map(mech_sim::Giant::bodies).chain(waders).filter_map(part).collect()
 }
 
 /// All of both.

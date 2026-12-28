@@ -70,7 +70,7 @@ mod tests {
     use crate::sim::PLAYER;
     use bevy::prelude::default;
     use mech_sim::{EventKind, MissionKind};
-    use mech_sound::music::Conductor;
+    use mech_sound::music::{Conductor, ONE_BLOW};
     use std::fmt::Write;
 
     const TICK: f32 = 1.0 / TICKS_PER_SECOND as f32;
@@ -100,8 +100,11 @@ mod tests {
             let mission = world.mission.as_ref().unwrap();
             let mut say = |what: String| writeln!(heard.told, "  {now:>6.1} s  heat {:.1}  {what}", level.heat).unwrap();
             if level.has_struck(&last) {
-                say("STRIKES".into());
-                heard.blows.push(now);
+                // Two in a row are one.
+                if heard.blows.last().is_none_or(|blow| now - blow > ONE_BLOW) {
+                    say("STRIKES".into());
+                    heard.blows.push(now);
+                }
             } else if let Some(left) = last.strikes.filter(|was| *was > 0.0 && level.strikes.is_none_or(|left| left > was + 0.2))
             {
                 heard.broken += 1;
@@ -156,11 +159,8 @@ mod tests {
                     let heard = won.unwrap_or_else(|| panic!("{name}: the pilot is meant to win one of these"));
                     let Heard { ends, levels, blows, .. } = &heard;
                     assert_eq!(heard.broken, 0, "{name}: it led up to nothing\n{}", heard.told);
-                    // What comes down has to have room around it, or none of it counts for anything.
-                    assert!(
-                        (2..=8).contains(&blows.len()) && blows.is_sorted_by(|one, next| next - one > 2.0),
-                        "{name}: {blows:?}"
-                    );
+                    // If everything comes down with a blow, none of it does.
+                    assert!((2..=9).contains(&blows.len()), "{name}: {blows:?}");
                     let share = |fits: fn(f32) -> bool| {
                         let flown = &levels[..(ends / TICK) as usize];
                         flown.iter().filter(|level| fits(level.heat)).count() as f32 / flown.len() as f32

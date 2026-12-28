@@ -93,7 +93,7 @@ impl Sting {
             Self::Turn => -23.0,
             Self::Strike => -18.5,
             Self::Rise => -18.5,
-            Self::Won => -18.0,
+            Self::Won => -15.5,
         }
     }
 }

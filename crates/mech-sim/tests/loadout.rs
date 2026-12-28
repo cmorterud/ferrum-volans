@@ -167,6 +167,28 @@ fn penitent() -> Loadout {
     ])
 }
 
+/// Every part of it is its own, and nothing is on its shoulders.
+fn ready_made(name: &str) -> Loadout {
+    let mut made = Loadout::default();
+    for slot in [Slot::Head, Slot::Torso, Slot::Arms, Slot::Legs, Slot::Engines] {
+        let piece = format!("{name}_{slot:?}").to_lowercase();
+        made.set(slot, &piece).unwrap();
+    }
+    made.set(Slot::RightHand, &format!("{name}_gun")).unwrap();
+    made.set(Slot::Shoulders, "bare").unwrap();
+    made
+}
+
+/// As in designs/cloudburst.toml.
+fn cloudburst() -> Loadout {
+    ready_made("cloudburst")
+}
+
+/// As in designs/skipjack.toml.
+fn skipjack() -> Loadout {
+    ready_made("skipjack")
+}
+
 fn light() -> Loadout {
     made_of(&[(Slot::Torso, "crucible"), (Slot::Legs, "heron"), (Slot::Engines, "dragonfly")])
 }
@@ -217,8 +239,8 @@ fn every_item_is_sound() {
                     Weapon::Cannon => "cannon_",
                     Weapon::Missile => "missile_",
                     Weapon::Plasma => "plasma_",
-                    Weapon::Rotary => "rotary_",
-                    Weapon::Shell => "shell_",
+                    Weapon::Rotary | Weapon::Downpour => "rotary_",
+                    Weapon::Shell | Weapon::Slug => "shell_",
                     Weapon::Beam => "beam_",
                     Weapon::Coil => "coil_",
                     Weapon::Hammer => "hammer_",
@@ -530,6 +552,8 @@ fn balance_table() {
             ("(wrecklight)", wrecklight()),
             ("(volans)", volans()),
             ("(penitent)", penitent()),
+            ("(cloudburst)", cloudburst()),
+            ("(skipjack)", skipjack()),
         ];
         let only = std::env::var("ONLY").unwrap_or_default();
         let running: Vec<_> = (each_change().map(|(item, made)| (item.id, made)).chain(whole))

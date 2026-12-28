@@ -105,7 +105,7 @@ pub struct Knobs<'w, 's> {
     graphics: ResMut<'w, Graphics>,
     pub bindings: ResMut<'w, Bindings>,
     pub sim: ResMut<'w, Sim>,
-    pub campaign: Res<'w, Campaign>,
+    pub campaign: ResMut<'w, Campaign>,
     window: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
     offscreen: Option<Res<'w, Offscreen>>,
 }

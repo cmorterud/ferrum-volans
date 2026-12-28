@@ -696,6 +696,32 @@ impl Bot {
                 }
                 continue;
             }
+            if let Some(pouring) = mech.pouring(&world.rig(me)).filter(|_| weapon == Weapon::Downpour) {
+                // It fires until the barrels are nearly too hot, or its target is out of the way, and lets them cool for a while.
+                let going = pouring.spin == Fp::ONE;
+                let most = if going { Fp::lit("0.92") } else { Fp::lit("0.35") };
+                let ready = !pouring.vents && pouring.heat < most && mech.locked && reaches && !shut;
+                if self.patience[index] > 0 && !going {
+                    self.patience[index] -= 1;
+                } else if ready && self.lull == 0 {
+                    input.buttons = input.buttons.with(slot.button());
+                } else if going {
+                    self.patience[index] = 20 + self.roll(habits.wait.saturating_add(1));
+                }
+                continue;
+            }
+            if weapon == Weapon::Slug {
+                // One pull after another. It takes its time between them, more or less.
+                let ready = mech.locked && reaches && !shut && self.lull == 0 && mech.weapons[index].wait == 0;
+                if self.patience[index] > 0 {
+                    self.patience[index] -= 1;
+                } else if ready && !mech.held.has(slot.button()) {
+                    input.buttons = input.buttons.with(slot.button());
+                    self.patience[index] =
+                        ticks(world.rig(me).weapons[index].shell_gap) + self.roll(habits.wait.saturating_add(1)) / 4;
+                }
+                continue;
+            }
             if weapon == Weapon::Hammer && mech.weapons[index].windup > 0 {
                 // It waits until the leap gets there, and comes nearer meanwhile.
                 let ready = mech.drawn(&world.rig(me)) == Some(Fp::ONE);

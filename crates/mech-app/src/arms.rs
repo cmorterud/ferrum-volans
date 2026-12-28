@@ -65,6 +65,8 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Missile => ("MISSILES", "missile barrage", Color::srgb(1.0, 0.75, 0.35)),
         Weapon::Plasma => ("PLASMA", "plasma, charged", Color::srgb(0.35, 1.0, 0.75)),
         Weapon::Rotary => ("ROTARY", "rotary cannon, hold", Color::srgb(1.0, 0.6, 0.3)),
+        Weapon::Downpour => ("GATLINGS", "both gatling guns, hold", Color::srgb(1.0, 0.66, 0.22)),
+        Weapon::Slug => ("RIFLE", "rifle, one shot a click", Color::srgb(0.85, 0.95, 0.4)),
         Weapon::Shell => ("SHELL", "shell cannon", Color::srgb(1.0, 0.5, 0.4)),
         Weapon::Scatter => ("SCATTER", "scatter cannon", Color::srgb(1.0, 0.65, 0.4)),
         Weapon::Rocket => ("ROCKETS", "rocket volley", Color::srgb(1.0, 0.7, 0.3)),
@@ -204,6 +206,18 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 // While it fires, what is left in the drum.
                 Weapon::Rotary if state.left > 0 => (share(f32::from(state.left), own.rotary_rounds), color),
                 Weapon::Rotary => (loaded(state.wait, own.rotary_reload), color),
+                // How much longer they can fire before they are too hot, and then how long until they have cooled.
+                Weapon::Downpour => match mech.pouring(&rig) {
+                    Some(pouring) if pouring.vents => (1.0 - pouring.heat.to_num::<f32>(), Color::srgb(1.0, 0.3, 0.1)),
+                    Some(pouring) => (1.0 - pouring.heat.to_num::<f32>(), color),
+                    None => (0.0, color),
+                },
+                // What is in the magazine, or how far the next one is in.
+                Weapon::Slug => match mech.magazine(&rig) {
+                    Some(mech_sim::Magazine { changes: Some(changes), .. }) => (changes.to_num::<f32>(), color),
+                    Some(magazine) => (share(f32::from(magazine.rounds), own.shell_count), color),
+                    None => (0.0, color),
+                },
                 // It fills with white light, and then runs out as it burns.
                 Weapon::Beam | Weapon::Rail if mech.beam.is_some() && state.windup > 0 => {
                     (sim.world.charge(PLAYER).map_or(0.0, |full| full.to_num::<f32>()), Color::WHITE)
@@ -282,6 +296,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             // The two ways that a great gun fires share its barrel.
             let ready = state.wait == 0 && state.left == 0 && mech.beam.is_none();
             // It says when to let go.
+            let ready = ready || matches!(weapon, Weapon::Downpour | Weapon::Slug) && state.wait == 0;
             let ready = ready || weapon == Weapon::Coil && mech.is_wound_up();
             let fills = weapon == Weapon::Hammer && state.windup > 0
                 || matches!(weapon, Weapon::Swell | Weapon::Brace) && state.left > 0 && state.windup == 0;

@@ -190,7 +190,8 @@ pub fn kind(slot: Slot, item: &Item) -> &'static str {
             Weapon::Rifle => "Beam rifle",
             Weapon::Swell => "Great cannon",
             Weapon::Brace => "Stance",
-            Weapon::Rotary => "Rapid fire",
+            Weapon::Rotary | Weapon::Downpour => "Rapid fire",
+            Weapon::Slug => "Rifle",
             Weapon::Shell => "Heavy cannon",
             Weapon::Scatter => "Close range",
             Weapon::Mortar | Weapon::Cluster | Weapon::Bomblet => "From above",
@@ -218,7 +219,13 @@ pub fn group(slot: Slot, item: &Item) -> &'static str {
         return "Both hands";
     }
     match weapon {
-        Weapon::Rotary | Weapon::Shell | Weapon::Scatter | Weapon::Cluster | Weapon::Bomblet => "Guns",
+        Weapon::Rotary
+        | Weapon::Downpour
+        | Weapon::Slug
+        | Weapon::Shell
+        | Weapon::Scatter
+        | Weapon::Cluster
+        | Weapon::Bomblet => "Guns",
         Weapon::Missile => "Missiles",
         Weapon::Rocket | Weapon::Mortar => "Barrage",
         Weapon::Drone | Weapon::Lure => "Helpers",

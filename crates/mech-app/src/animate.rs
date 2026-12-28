@@ -440,6 +440,7 @@ fn hold(
             // The cannon kicks its shoulder back.
             EventKind::Launched { weapon: Weapon::Cannon, .. } => pose.lean_forward.speed -= 3.2 * view.lean,
             EventKind::Launched { weapon: Weapon::Rotary, .. } => pose.lean_forward.speed -= 0.4 * view.lean,
+            EventKind::Launched { weapon: Weapon::Slug, .. } => pose.lean_forward.speed -= 1.9 * view.lean,
             EventKind::Launched { weapon: Weapon::Shell, .. } => pose.lean_forward.speed -= 5.5 * view.lean,
             // Of each of its slugs.
             EventKind::Launched { weapon: Weapon::Scatter, .. } => pose.lean_forward.speed -= 0.45 * view.lean,

@@ -83,7 +83,7 @@ impl Tuning {
     /// that is let go again.
     fn pull(&self, weapon: Weapon) -> (u16, bool) {
         let (seconds, lets_go) = match weapon {
-            Weapon::Rotary => (self.rotary_windup, false),
+            Weapon::Rotary | Weapon::Downpour => (self.rotary_windup, false),
             Weapon::Beam => (self.beam_charge, false),
             Weapon::Rail => (self.rail_charge, false),
             Weapon::Arc => (self.arc_windup, false),

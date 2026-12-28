@@ -9,8 +9,10 @@ use crate::holds::{self, CELL, Hold, RAIL, SPADE};
 use crate::kit::{GREAT, HOOP, YOKE};
 use crate::moving::{self, FLAP, HUB, SCALES, SHIELD, SPINE, VISOR, Worn};
 use crate::puffers::Puffer;
+use crate::raised::{self, BULWARK};
 use crate::scars::{Scar, Scars};
 use crate::shape::{Shape, Touch};
+use crate::sleeves::{self, Belt, SALVO};
 use crate::swing::{Moves, Swing};
 use bevy::{math::Affine3A, prelude::*};
 use std::{f32::consts::TAU, sync::Arc};
@@ -138,6 +140,12 @@ pub struct Drive {
     pub vow: f32,
     pub bout: Bout,
     pub glow: f32,
+    /// How many of the missiles in its racks are gone, and how hot the barrels of guns that it wears over its arms have become,
+    /// both 0 to 1.
+    pub spent: f32,
+    pub seared: f32,
+    /// How far the shield on its left arm is up in front of it, 0 to 1.
+    pub guard: f32,
     /// Where the lamp is that hangs over its shoulder, and the spear of its harpoon gun.
     pub lamp: Jet,
     pub spear: Jet,
@@ -648,6 +656,8 @@ pub struct Mech {
     bow: Bow,
     steady: [Steady; 2],
     barrels: [Option<Barrel>; 2],
+    /// Its guns are too big for bent wrists.
+    pub(crate) grips: bool,
     /// Which part is a weapon that both hands hold.
     great: Option<usize>,
     /// How both hands hold that.
@@ -670,6 +680,10 @@ pub struct Mech {
     hammers: bool,
     /// Its right arm is a sword, blade or no blade.
     sworded: bool,
+    /// Its guns are worn over the forearms, and how many pieces there are in the belt of each. None for any other mech.
+    links: usize,
+    /// It has a shield on its left arm.
+    shielded: bool,
     /// It hangs in the air and never stands, and how much it does so because there is ground right under it, 0 to 1.
     /// Its weapon is a storm in the cables round it.
     cabled: bool,
@@ -727,12 +741,8 @@ pub struct Piece {
     pub glows: bool,
 }
 
-/// A shield on the left forearm. The models have its upper end lean ahead by this much with the arm down, in degrees, which
-/// is up once the forearm lies across the chest.
-const BULWARK: &str = "bulwark";
-const LEANS: f32 = 75.0;
-/// How long one is that must not hang like that, in meters.
-const TOWERS: f32 = 8.0;
+/// How much of the bend is taken out of a wrist that holds a big gun.
+const STRAIGHT: f32 = 0.9;
 
 fn look_up(pose: &[Joint], name: &str, base: &str, left: bool) -> Option<Vec3> {
     if let Some((_, a)) = pose.iter().find(|(n, _)| *n == name) {
@@ -884,6 +894,8 @@ impl Mech {
             clear: if swears && high_engines { 1.6 } else { 0.0 },
             hammers: nodes.iter().any(|n| n.base == MAUL),
             sworded: nodes.iter().any(|n| n.base == CUP),
+            shielded: nodes.iter().any(|n| n.base == BULWARK),
+            links: nodes.iter().filter(|n| !n.left && sleeves::which_link(&n.base).is_some()).count(),
             cabled: nodes.iter().any(|n| n.base == HOOP),
             yoked: nodes.iter().any(|n| n.base == YOKE),
             floats: nodes.iter().any(|n| n.base == KEEL),
@@ -893,6 +905,7 @@ impl Mech {
             bow: Bow::default(),
             steady: default(),
             barrels: [false, true].map(|left| barrel_of(&nodes, left)),
+            grips: false,
             great: nodes.iter().position(|n| n.name == GREAT),
             carry: Hold::of(nodes.iter().map(|n| n.base.as_str()), nodes.iter().any(|n| n.name == COIL))
                 .unwrap_or_else(over_posts),
@@ -1148,9 +1161,18 @@ impl Mech {
             "upper_arm" => a.z += if n.left { -9.0 } else { 9.0 } * d.gates,
             _ => {}
         }
-        // A shield nearly as tall as the mech hangs upright beside it.
-        if n.base == BULWARK && n.shape.bounds().is_some_and(|(low, high)| (high - low).max_element() > TOWERS) {
-            a.x += LEANS;
+        if d.guard > 0.0 && self.shielded {
+            a = raised::behind_it(&n.name, a, d.guard);
+        }
+        // In a gun that is worn over the arm the hand can only go along with that.
+        if self.links > 0 && n.base == "hand" {
+            a = sleeves::GRIPS.lerp(a, self.away());
+        }
+        // A shield nearly as tall as the mech hangs upright beside it until it is raised, however the arm is bent.
+        if n.base == BULWARK && n.shape.bounds().is_some_and(|(low, high)| (high - low).max_element() > raised::TOWERS) {
+            let arm = self.nodes.iter().filter(|n| n.left && ["shoulder", "upper_arm", "forearm"].contains(&n.base.as_str()));
+            let bent: f32 = arm.map(|n| n.angle.x).sum();
+            a.x += (raised::LEANS - bent * 0.85) * (1.0 - d.guard);
         }
         // It is never quite still: slow breathing, and a shudder when the engines strain.
         let t = self.time;
@@ -1656,7 +1678,11 @@ impl Mech {
     /// The way a joint is turned once its springs have come to rest.
     fn at_rest(&self, n: &Node) -> Quat {
         match n.base.as_str() {
-            "upper_arm" | "forearm" | "hand" => quat(self.want(n)),
+            "upper_arm" | "forearm" => quat(self.want(n)),
+            "hand" => self.wrist(self.want(n)),
+            _ if self.is_gun(n) => {
+                self.level(n.parent.map_or(Vec3::ZERO, |hand| self.want(&self.nodes[hand]))) * quat(self.want(n))
+            }
             _ => self.local(n),
         }
     }
@@ -1713,6 +1739,9 @@ impl Mech {
         }
         if self.armed > 0.0 {
             self.take_up(dt);
+        }
+        if self.links > 0 {
+            self.feed();
         }
         if let Some((four, legs)) = &self.four {
             let hips = self.nodes[self.nodes[legs[0][0]].parent.expect("a leg hangs from the hips")].world;
@@ -1803,6 +1832,21 @@ impl Mech {
         let i = self.nodes.iter().position(|n| n.base == "upper_arm" && n.left == left)?;
         let elbow = self.nodes.iter().find(|n| n.parent == Some(i) && n.base == "forearm");
         Some((self.nodes[i].drawn(), elbow.map_or(4.0, |n| n.rest.length())))
+    }
+
+    /// Lays the belts from the drums on its back to the guns, wherever those are.
+    fn feed(&mut self) {
+        let down = if self.weightless { Vec3::ZERO } else { Vec3::NEG_Y };
+        for left in [false, true] {
+            let find = |base: &str| self.nodes.iter().find(|n| n.left == left && n.base == base);
+            let (Some(gun), Some(first)) = (find("gun"), find("belt0")) else { continue };
+            let belt = Belt::between(first.world, gun.world, left, self.links, down);
+            for n in self.nodes.iter_mut().filter(|n| n.left == left) {
+                if let Some(link) = sleeves::which_link(&n.base) {
+                    n.world = belt.link(link, self.links);
+                }
+            }
+        }
     }
 
     /// How far its own guns are on their way to the hips, from 0 to 1.
@@ -2120,8 +2164,28 @@ impl Mech {
             "chestgun" => Quat::from_rotation_z(if n.left { -self.chest_turned } else { self.chest_turned }),
             "gate_upper" => Quat::from_rotation_x(UPPER_GATE * swung(self.drive.gates)),
             "gate_lower" => Quat::from_rotation_x(-LOWER_GATE * swung(self.drive.gates)),
+            "hand" => self.wrist(n.angle),
+            // It stays as level as it would be in a bent hand.
+            _ if self.is_gun(n) => self.level(n.parent.map_or(Vec3::ZERO, |hand| self.nodes[hand].angle)) * quat(n.angle),
             _ => quat(n.angle),
         }
+    }
+
+    /// A hand at these angles. The stances bend it down until the gun in it is level. A big gun shows that, so there the wrist
+    /// stays nearly straight, and the grip turns in the fist instead.
+    fn wrist(&self, angle: Vec3) -> Quat {
+        let straight = if self.grips { STRAIGHT * (1.0 - self.away()) } else { 0.0 };
+        quat(angle * Vec3::new(1.0 - straight, 1.0, 1.0))
+    }
+
+    /// How a gun is turned in a hand at these angles.
+    fn level(&self, angle: Vec3) -> Quat {
+        self.wrist(angle).inverse() * quat(angle)
+    }
+
+    /// How far up the arm the hands are in guns like that.
+    fn drawn_in(&self) -> Vec3 {
+        Vec3::Y * sleeves::IN * (1.0 - self.away())
     }
 
     /// How far a piece has moved from its place on whatever carries it.
@@ -2140,6 +2204,14 @@ impl Mech {
             "bore2" => Vec3::Z * BORE_KICK * self.drive.bores[2],
             "bolt" => Vec3::Z * BOLT * self.drive.bolt,
             "tubes" => TUBES * -TUBES_KICK * self.drive.tubes,
+            SALVO => sleeves::sunk(n.left, self.drive.spent),
+            // A fist has no room among the barrels of a gun that is worn over the arm. It waits in the housing, and the gun
+            // stays where it is.
+            "hand" if self.links > 0 => self.drawn_in(),
+            "gun" if self.links > 0 => {
+                let hand = n.parent.map_or(Vec3::ZERO, |hand| self.nodes[hand].angle);
+                self.wrist(hand).inverse() * -self.drawn_in()
+            }
             MAUL => {
                 let d = &self.drive;
                 Vec3::Y * (DRAWN * d.drawn * (1.0 - d.struck) - THROWN * d.struck)
@@ -2407,6 +2479,12 @@ impl Mech {
         Some(spear.drawn().transform_point3(Vec3::Z * 1.8))
     }
 
+    /// The shield on its left arm, if it has one.
+    pub fn bulwark(&self) -> Option<raised::Face> {
+        let shield = self.nodes.iter().find(|n| n.base == BULWARK)?;
+        raised::Face::of(&shield.shape, shield.drawn())
+    }
+
     /// The gun in a hand: the end of its barrel, and where an empty casing leaves it and which way.
     pub fn gun(&self, left: bool) -> (Vec3, (Vec3, Vec3)) {
         let side = if left { -1.0 } else { 1.0 };
@@ -2507,6 +2585,9 @@ impl Mech {
             d.heat.max((d.primed * 1.7 - 0.1 * spine as f32).clamp(0.0, 1.0) * 0.8)
         } else if hot {
             d.heat
+        } else if self.links > 0 && part.starts_with("barrels") {
+            // Never so hot that it is white all over: then nothing would be left of its shape.
+            d.seared * 0.5
         } else if let Some(gun) = self.nodes.iter().find(|n| n.glows && n.name == part && n.base == "gun") {
             // The metal round it glows red from more than half of that.
             d.loads[usize::from(gun.left)] * 0.55

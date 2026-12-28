@@ -1540,6 +1540,8 @@ pub(crate) fn draw(
         let middle = vec3(sim.player().middle()) - vec3(sim.player().position) + shown.0[PLAYER].position;
         shots::closing_in(middle, first.seconds.to_num::<f32>() + behind, set.dodge_ring, view, &mut glow);
     }
+    let lure = sides.of(sim.fight().lead(1), Slot::Shoulders.mount()).hot;
+    lines::draw_lure(&sim.world, behind, lure, view, &mut glow, &mut smoke);
     for drone in &sim.world.drones {
         let velocity = vec3(drone.velocity);
         let (at, way) = (vec3(drone.position) - velocity * behind, velocity.normalize_or(Vec3::Y));

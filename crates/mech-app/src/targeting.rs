@@ -31,6 +31,10 @@ const STRAY_FROM: f32 = 12.0;
 /// The side of the square that marks where shots meet it.
 const MEETING: f32 = 17.0;
 
+/// How far down the word is that says what to do now, in percent, and the room around its middle that is kept clear for it.
+const WARNS_AT: f32 = 63.0;
+const WARNS_ROOM: Vec2 = Vec2::new(170.0, 30.0);
+
 /// How wide the words are that say that the guns don't reach that far up or down.
 const STEEP_WIDE: f32 = 420.0;
 
@@ -174,7 +178,7 @@ fn build(mut commands: Commands) {
     }
     let words = Node {
         position_type: PositionType::Absolute,
-        top: percent(63),
+        top: percent(WARNS_AT),
         width: percent(100),
         justify_content: JustifyContent::Center,
         ..default()
@@ -294,6 +298,12 @@ fn place_lock(
     let apart = !mech.grab.busy();
     let steep = Some(words.steep.words).filter(|words| fights && !words.is_empty());
     let middle = camera.logical_viewport_size().map(|size| size / 2.0);
+    // What to do now is read first, and nothing is drawn across it.
+    let warned = Some(words.warning.words).filter(|words| !words.is_empty()).and(middle);
+    let covers = |at: Vec2| {
+        let gap = warned.map(|middle| at - Vec2::new(middle.x, middle.y * WARNS_AT / 50.0 + 20.0));
+        gap.is_some_and(|gap| gap.abs().cmplt(WARNS_ROOM).all())
+    };
     for (mark, mut node, mut visibility, text, transform, color, children) in &mut marks {
         let mut show = false;
         match mark {
@@ -325,6 +335,7 @@ fn place_lock(
                     let left = left_of(&sim, target);
                     let below = if *mark == Mark::Range { BOX / 2.0 + 12.0 } else { BOX / 2.0 + 5.0 };
                     let wide = if *mark == Mark::Range { 120.0 } else { 90.0 };
+                    show &= !covers(at + Vec2::Y * below);
                     (node.left, node.top) = (px(at.x - wide / 2.0), px(at.y + below));
                     if let Some(mut text) = text {
                         let far = fooled.unwrap_or(shown.0[target].position).distance(shown.player().position);

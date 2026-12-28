@@ -671,8 +671,8 @@ tuning! {
         easy_stops = "10", "0" ..= "100" by "5" "%", "EASY: the same";
     }
     parry {
-        parry_on = "0", "0" ..= "1" by "1" "", "PARRIES: 1 makes a sweep turn a strike aside that arrives in its first moments, and then a blade guards nothing by itself. 0: a blade that is out catches strikes by itself";
-        parry_time = "0.3", "0.05" ..= "3" by "0.0167" "s", "PARRY: for how long from the press a sweep turns a strike aside, against a hard bot";
+        parry_on = "0", "0" ..= "1" by "1" "", "PARRIES: 1 puts a parry in place of the sweep, which turns aside a strike that arrives while it lasts, and then a blade guards nothing by itself. 0: a blade that is out catches strikes by itself";
+        parry_time = "0.3", "0.05" ..= "3" by "0.0167" "s", "PARRY: for how long from the press it turns a strike aside, against a hard bot";
         normal_parry_time = "0.4", "0.05" ..= "3" by "0.0167" "s", "NORMAL: the same";
         easy_parry_time = "0.7", "0.05" ..= "3" by "0.0167" "s", "EASY: the same";
         parry_misses = "0.55", "0" ..= "5" by "0.05" "s", "PARRY: how long whoever parries nothing has no blade to use, if there is another one near. A dash still works";
@@ -688,7 +688,6 @@ tuning! {
         normal_warns = "0.5", "0" ..= "3" by "0.0167" "s", "NORMAL: the same for a bot";
         easy_warns = "0.65", "0" ..= "3" by "0.0167" "s", "EASY: the same for a bot";
         parry_duel = "50", "10" ..= "200" by "5" "% of the damage", "BOTH STRIKES: what is left of it against somebody whose own blade is out";
-        parry_sweeps = "25", "0" ..= "200" by "5" "% of the damage", "SWEEP: what is left of it on top of that, since it is there to parry";
         parry_early = "0.2", "0" ..= "2" by "0.0167" "s", "BOTH STRIKES: how long a click that comes too early still counts";
         parry_bot = "55", "0" ..= "100" by "5" "%", "How often a hard bot parries a lunge that it sees coming";
         normal_parry = "20", "0" ..= "100" by "5" "%", "NORMAL: the same";

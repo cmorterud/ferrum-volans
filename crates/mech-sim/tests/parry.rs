@@ -274,6 +274,32 @@ fn a_parry_throws_a_lunge_aside_and_the_next_one_tells() {
 }
 
 #[test]
+fn a_parry_is_no_strike() {
+    // Right next to somebody who only stands there: nothing is cut, and it doesn't step toward them.
+    for far in [16, 30] {
+        let mut world = fence(far);
+        let (at, armor) = (world.mechs[0].position, world.mechs[1].armor);
+        let mut up = 0;
+        for tick in 0..60 {
+            for event in run(&mut world, 1, |_| [if tick == 0 { PARRY } else { NOTHING }, NOTHING]) {
+                let strikes = matches!(event.kind, EventKind::BladeRaised { .. } | EventKind::BladeSwung { .. });
+                assert!(!strikes, "{:?}", event.kind);
+                assert!(event.kind != EventKind::ParryRaised || tick == 0);
+            }
+            up += u32::from(world.mechs[0].blade.parries());
+            assert!(world.mechs[0].blade.strike.is_none());
+        }
+        assert_eq!((world.mechs[0].position, world.mechs[1].armor), (at, armor));
+        assert_eq!(up, u32::from(mech_sim::math::ticks(world.tuning.parry_time)), "it is up for as long as it counts");
+    }
+    // Without the trial it is the sweep that it always was.
+    let mut world = fence(16);
+    world.set_strikes(Strikes::Quick);
+    let all = run(&mut world, 60, |tick| [if tick == 0 { PARRY } else { NOTHING }, NOTHING]);
+    assert!(all.iter().any(|event| matches!(event.kind, EventKind::BladeSwung { .. })));
+}
+
+#[test]
 fn a_blade_that_is_only_out_stops_nothing() {
     let (_, events) = answered(Level::Normal, None);
     assert!(parries(&events, 0) == 0 && cut(&events, 0) > 0.0);

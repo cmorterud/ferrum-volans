@@ -98,10 +98,11 @@ Easy bots hardly ever make you pay for clicking, hard ones nearly always. The nu
 **Lunge and parry** is the other trial in the same setting (`--parry` in a scripted run). Left click lunges, right click parries, and a
 blade that is only out stops nothing any more:
 
-- **Somebody who lunges at you gathers first**, for about half a second on Normal: the tip of their blade flares and it can be heard.
-- **Right click just before it lands turns it aside**, if you look roughly that way. There is nothing to aim, and on Normal the last 0.4
-  seconds count. The blades meet in a flash, both hang there for a moment, and then the other one reels for a second with a sputtering
-  blade while your lock's brackets beat in white. A lunge into that does three times what one does to somebody whose blade is up. It
+- **Somebody who lunges at you gathers first**, for about half a second on Normal: the tip of their blade flares, it can be heard, and
+  the screen says `PARRY`. Whoever clicks as soon as they see that is in time.
+- **Right click holds your blade up across the front**, white and still, for exactly as long as it counts: 0.4 seconds on Normal. A lunge
+  that lands meanwhile is turned aside, if you look roughly that way. There is nothing to aim. The blades meet in a flash, both hang there for a moment, and then the other one reels for a second with a sputtering
+  blade while your lock's brackets beat in white and the screen says so. A lunge into that does three times what one does to somebody whose blade is up. It
   gives your blade more time, and so does the parry.
 - **Too early is only a graze** against easy and normal enemies, too late is a full hit. Whoever parries nothing with a blade near them
   has none for half a second, and the next few parries are short ones. So neither button gets anybody far by being hammered or held.
@@ -109,13 +110,12 @@ blade that is only out stops nothing any more:
 - **They draw their own blade** if you only keep lunging at their guns. The aces don't, and keep to what they are known for.
 - **Whatever flies can be parried**: bolts, shells, slugs, rockets and missiles from the front, all that come while it lasts. They are
   gone, and don't fly back. What is simply there from one end to the other can't be: beams, the great cannon's too, rails, lightning.
-- Right click still cuts whatever is close, scenery and light mechs like before. Against a mech it hardly hurts. Beside a tower it
-  parries first if something is about to strike you, and takes hold of the tower otherwise.
+- **A parry is only that.** It cuts nobody, breaks nothing and takes no step, and takes hold of no tower either. A lunge does all of that.
 - **A button you held for a gun** as the blade came out does nothing until you let go of it, so no parry is wasted on it. A parry
   that has begun is seen through before the blade goes away.
 
 The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100, and
-somebody who only clicks left about 20: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
+somebody who only clicks left about 40: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
 
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.
@@ -127,8 +127,8 @@ start. It never burns out and is never put away, and nothing else does anything,
 works in every arena and against every ace, and whoever comes back comes back with it. The view follows your rival until you turn that
 off. What the two buttons do is what `Blade strikes` in the settings says, and this is a good place to try `Lunge and parry`.
 
-With that on, somebody with slow reactions who waits and parries wins about 95 of 100 against the normal bot, and somebody who only
-clicks left about 10: `SABERS=1 cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
+With that on, somebody with slow reactions who waits and parries wins about 90 of 100 against the normal bot, and somebody who only
+clicks left about 40: `SABERS=1 cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
 
 ## Easy, normal and hard
 

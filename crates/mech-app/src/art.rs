@@ -590,6 +590,8 @@ struct Act {
 enum Met {
     /// It caught the other one.
     Caught,
+    /// It turned the other one aside.
+    Parried,
     /// It was caught, and is thrown back.
     Thrown,
     /// Both struck, and lock before both are thrown back.
@@ -761,7 +763,11 @@ impl Act {
             if *ago > 0.36 && blade.weight.bare == 0 || blade.strike.is_some() || !blade.lit() {
                 self.met = None;
             } else {
-                d.swing = if *met == Met::Thrown { Swing::Thrown((*ago / 0.16).min(1.0)) } else { Swing::Guard };
+                d.swing = match met {
+                    Met::Thrown => Swing::Thrown((*ago / 0.16).min(1.0)),
+                    Met::Parried => Swing::Parry((*ago / 0.1).min(1.0)),
+                    Met::Caught | Met::Locked => Swing::Guard,
+                };
             }
         } else if catches {
             d.swing = Swing::Guard;
@@ -1292,9 +1298,8 @@ fn pose(
         let shown = &everybody[*index];
         for event in &happened {
             match event.kind {
-                EventKind::Blocked { .. } | EventKind::Parried { .. } if event.mech == *index => {
-                    act.met = Some((Met::Caught, 0.0))
-                }
+                EventKind::Blocked { .. } if event.mech == *index => act.met = Some((Met::Caught, 0.0)),
+                EventKind::Parried { .. } if event.mech == *index => act.met = Some((Met::Parried, 0.0)),
                 EventKind::Blocked { by, .. } | EventKind::Parried { by, .. } if by == *index => {
                     act.met = Some((Met::Thrown, 0.0))
                 }

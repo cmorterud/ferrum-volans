@@ -30,6 +30,7 @@ use crate::maw::{self, Barrel};
 use crate::passing::Passing;
 use crate::quills;
 use crate::rip::{self, Seams};
+use crate::river::{self, Flow, River};
 use crate::sever::Severed;
 use crate::shots::{self, Flying};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
@@ -156,6 +157,8 @@ struct Ray {
     thin: bool,
     /// How wide it is next to a common one.
     size: f32,
+    /// Which of the two that are as wide as a house, and half of how wide that is.
+    river: Option<(River, f32)>,
     /// Where it ended a tick ago, and where it ends now.
     before: Vec3,
     to: Vec3,
@@ -596,7 +599,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     for event in &world.events {
         if let EventKind::Launched { id, weapon, mount, at, .. } = event.kind {
             let points = VecDeque::from([(vec3(at), now - 1.0 / TICKS_PER_SECOND as f32)]);
-            let might = shots::might(world, event.mech, usize::from(mount), weapon) * long_guns::share(world, id);
+            let might = shots::might(world, event.mech, usize::from(mount), weapon);
             combat.trails.push(Trail {
                 id,
                 weapon: world.looks_like(event.mech, weapon),
@@ -657,7 +660,20 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
                 Weapon::Twin => twin::THIN,
                 _ => 1.0,
             };
-            combat.rays.push(Ray { owner, slot, strand, thin, size, before: to, to, lands: beam.lands, since: now, seen: now });
+            let river = River::of(world, owner, slot);
+            combat.rays.push(Ray {
+                owner,
+                slot,
+                strand,
+                thin,
+                size,
+                river,
+                before: to,
+                to,
+                lands: beam.lands,
+                since: now,
+                seen: now,
+            });
         }
     }
     combat.rays.retain(|ray| now - ray.seen < CLOSES);
@@ -750,14 +766,7 @@ fn leave_the_barrel(sim: Res<Sim>, shown: Res<Shown>, look: Res<look::Look>, gun
 fn from_a_barrel(weapon: Weapon) -> bool {
     matches!(
         weapon,
-        Weapon::Cannon
-            | Weapon::Plasma
-            | Weapon::Rotary
-            | Weapon::Shell
-            | Weapon::Slug
-            | Weapon::Scatter
-            | Weapon::Harpoon
-            | Weapon::Swell
+        Weapon::Cannon | Weapon::Plasma | Weapon::Rotary | Weapon::Shell | Weapon::Slug | Weapon::Scatter | Weapon::Harpoon
     )
 }
 
@@ -897,12 +906,13 @@ fn react(
                     // Those come out of the sky, or out of another shell.
                     Weapon::Mortar | Weapon::Bomblet => {}
                     Weapon::Drone => combat.muzzle(at, way, 0.6, colors.hot),
-                    Weapon::Ward | Weapon::Swell => combat.muzzle(at, way, 4.0, colors.hot),
+                    Weapon::Ward => combat.muzzle(at, way, 4.0, colors.hot),
                     // Their glow is on the mech itself.
                     Weapon::Spear => {}
                     Weapon::Quill => combat.muzzle(at, way, 0.7, colors.hot),
                     Weapon::Beam
                     | Weapon::Coil
+                    | Weapon::Swell
                     | Weapon::Twin
                     | Weapon::Rail
                     | Weapon::Arc
@@ -1064,7 +1074,6 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Cannon => combat.explode(at, 1.7 * size, colors.hot),
         Weapon::Bare | Weapon::Guard | Weapon::Brace => {}
         Weapon::Rifle => combat.explode(at, 1.1 * size, colors.hot),
-        Weapon::Swell => combat.explode(at, 5.0 * size, colors.hot),
         Weapon::Missile => combat.explode(at, 1.15 * size, Vec3::new(2.0, 1.0, 0.4)),
         Weapon::Plasma => combat.explode(at, 1.0 * size, colors.plasma),
         Weapon::Rotary | Weapon::Downpour => combat.explode(at, 0.4 * size, POWDER),
@@ -1094,7 +1103,7 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Beam | Weapon::Twin => combat.explode(at, 0.7 * size, colors.hot),
         Weapon::Hammer => combat.explode(at, 2.4 * size, POWDER),
         Weapon::Greatsword => combat.explode(at, 1.2 * size, colors.hot),
-        Weapon::Coil => combat.explode(at, 1.1 * size, colors.hot),
+        Weapon::Coil | Weapon::Swell => combat.explode(at, 1.1 * size, colors.hot),
     }
 }
 
@@ -1467,6 +1476,24 @@ impl Quads {
         self.band(line, 0.0, view);
     }
 
+    /// A line like a [`band`](Self::band), but with harder sides: only the middle `share` of the soft picture is on it.
+    pub fn bar(&mut self, line: &[(Vec3, f32, Paint)], share: f32, view: &Transform) {
+        let edge = |index: usize| {
+            let (at, half, color) = line[index];
+            let along = line[(index + 1).min(line.len() - 1)].0 - line[index.saturating_sub(1)].0;
+            let across = along.cross(view.translation - at).normalize_or_zero() * half;
+            (at - across, at + across, color)
+        };
+        let bright = 1.0 + self.brighter;
+        let (low, high) = (0.5 - share / 2.0, 0.5 + share / 2.0);
+        for index in 1..line.len() {
+            let (last, next) = (edge(index - 1), edge(index));
+            self.positions.extend([last.0, last.1, next.1, next.0].map(|corner| corner.to_array()));
+            self.uvs.extend([[0.5, low], [0.5, high], [0.5, high], [0.5, low]]);
+            self.colors.extend([last.2, last.2, next.2, next.2].map(|color| (color * bright).to_array()));
+        }
+    }
+
     /// The same, but at least this strong right in front of the camera.
     pub fn band(&mut self, line: &[(Vec3, f32, Paint)], least: f32, view: &Transform) {
         let edge = |index: usize| {
@@ -1491,6 +1518,12 @@ impl Quads {
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.positions.len() / 4
+    }
+
+    /// Whether every corner is a place and has a color.
+    #[cfg(test)]
+    pub fn sound(&self) -> bool {
+        self.positions.iter().flatten().chain(self.colors.iter().flatten()).all(|it| it.is_finite())
     }
 
     fn into_mesh(mut self) -> Mesh {
@@ -1784,6 +1817,25 @@ pub(crate) fn draw(
         } else {
             from
         };
+        if let Some((kind, half)) = ray.river {
+            let to = ray.to.lerp(ray.before, 1.0 - fixed.overstep_fraction());
+            let left = 1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0);
+            let mine = ray.owner == PLAYER;
+            let flow = Flow {
+                kind,
+                half,
+                from,
+                to,
+                lands: ray.lands,
+                age: now - ray.since,
+                left,
+                floor: ground_under(&sim, from),
+                mine,
+            };
+            river::draw(&flow, hot, now, view, &mut glow, &mut smoke);
+            passing.beam(from, to, view.translation, hot, 3.0e6 * half * left * set.blast_light);
+            continue;
+        }
         draws(ray, hot, from, 1.0 - fixed.overstep_fraction(), now, view, &mut glow);
         let left = 1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0);
         let strength = if ray.thin { 1.2e7 } else { 6.0e7 } * ray.size;

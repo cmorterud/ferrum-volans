@@ -54,6 +54,9 @@ const SETTLES: f32 = 0.5;
 const ASIDE: f32 = 6.5;
 /// The same with a coil on the mech's back, which hides more: to the right, and up.
 const PAST_COIL: Vec2 = Vec2::new(15.0, 5.0);
+/// The same for beams as wide as a house: Seawall's, and Groundswell's.
+const PAST_WIDE: Vec2 = Vec2::new(15.0, 7.0);
+const PAST_SWELL: Vec2 = Vec2::new(25.0, 13.0);
 /// `CLOSE_UP` with a coil, so that the camera goes over it and not into it.
 const OVER_COIL: f32 = 27.0;
 /// The same under a dome, which is as high, and how much further up the camera is behind one.
@@ -291,7 +294,13 @@ pub fn follow(
             EventKind::Lobbed { .. } => chase.trauma += 0.2,
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
             EventKind::Launched { weapon: Weapon::Slug, .. } => chase.trauma += 0.22,
-            EventKind::BeamFired => chase.trauma += 0.9,
+            EventKind::BeamFired => {
+                chase.trauma += 0.9;
+                if sim.world.mechs[PLAYER].loadout.weapon(Slot::RightHand) == Weapon::Swell {
+                    chase.kick_speed += 104.0;
+                    chase.punch = chase.punch.max(7.5);
+                }
+            }
             EventKind::TwinFired { .. } => chase.trauma += 0.35,
             EventKind::Launched { weapon: Weapon::Ward, .. } => chase.trauma += 0.8,
             EventKind::Swallowed { .. } => chase.trauma += 0.08,
@@ -308,7 +317,6 @@ pub fn follow(
                 chase.kick_speed += if sharp { 46.0 } else { 24.0 };
                 chase.punch = chase.punch.max(if sharp { 3.0 } else { 1.5 });
             }
-            EventKind::Launched { weapon: Weapon::Swell, .. } => chase.trauma += 1.0,
             EventKind::Braced => chase.trauma += 0.16,
             EventKind::Brimming => chase.trauma += 0.2,
             EventKind::Arced { .. } => chase.trauma += 0.3,
@@ -316,7 +324,7 @@ pub fn follow(
             EventKind::Stung { foe, .. } => chase.trauma += if foe { 0.09 } else { 0.05 },
             EventKind::Hit { weapon: Weapon::Fan, .. } => chase.trauma += 0.06,
             // Twelve a second.
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin, .. } => chase.trauma += 0.09,
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Swell, .. } => chase.trauma += 0.09,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             // A shot that goes by is felt, the nearer the more.
             EventKind::NearMiss { close, .. } => chase.trauma += 0.08 + 0.2 * close.to_num::<f32>(),
@@ -476,6 +484,9 @@ pub fn follow(
         (true, true) if !mech.burns() && !mech.burns_soon() => 0.5,
         _ => 1.0,
     };
+    // From further aside, or all that its pilot sees of a beam as wide as a house is a ball of light.
+    let great = mech.loadout.weapon(Slot::RightHand) == Weapon::Swell;
+    let wide = great || sim.world.swath_of(PLAYER, Slot::RightHand.mount()).is_some();
     chase.aside += (aside - chase.aside) * ease(if aside > chase.aside { 5.0 } else { 2.0 });
 
     // Closer in it also comes down to the mech's shoulders, or the mech would drop out of the picture.
@@ -491,6 +502,8 @@ pub fn follow(
     let over = !blocked(&sim, &wrecks, chest, head);
     chase.over += (f32::from(u8::from(over)) - chase.over) * ease(8.0);
     let (close_up, past) = match (coil, dome) {
+        _ if great => (OVER_COIL + 4.0 * chase.aside, PAST_SWELL),
+        _ if wide => (OVER_COIL, PAST_WIDE),
         (true, _) => (OVER_COIL, PAST_COIL),
         (_, true) => (OVER_DOME, Vec2::X * ASIDE),
         _ => (CLOSE_UP + (OVER_HEAD - CLOSE_UP) * chase.over, Vec2::X * ASIDE),
@@ -502,6 +515,14 @@ pub fn follow(
     let camera_up = view.camera_up + if dome { DOME } else { 0.0 };
     let camera_up = camera_up + (GRAPPLE_UP - camera_up) * grapple;
     let camera_back = view.camera_back * (1.0 - GRAPPLE_BACK * grapple);
+    let camera_back = camera_back
+        + if great {
+            22.0
+        } else if wide {
+            10.0
+        } else {
+            0.0
+        } * chase.aside;
     let camera_side = view.camera_side + GRAPPLE_SIDE * grapple;
     // Whoever flies close under something would have the camera in it, or right in their neck.
     let wall = halyard::out_of_the_wall(&sim.world, PLAYER);
@@ -557,7 +578,7 @@ const RIFLE_ZOOM: f32 = 13.0;
 
 /// Whether a weapon burns on and on, instead of striking. The camera has its own way to feel those.
 fn steady(weapon: Weapon) -> bool {
-    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan | Weapon::Sting | Weapon::Blade)
+    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Swell | Weapon::Twin | Weapon::Fan | Weapon::Sting | Weapon::Blade)
 }
 
 /// How hard a gun throws the camera back, in m/s, and how many degrees wider the view is for a moment. For each of
@@ -565,7 +586,6 @@ fn steady(weapon: Weapon) -> bool {
 fn kick_of(weapon: Weapon) -> (f32, f32) {
     match weapon {
         Weapon::Shell => (74.0, 5.0),
-        Weapon::Swell => (104.0, 7.5),
         Weapon::Cluster => (58.0, 4.0),
         Weapon::Harpoon => (40.0, 2.5),
         Weapon::Slug => (30.0, 1.8),
@@ -583,7 +603,6 @@ fn kick_of(weapon: Weapon) -> (f32, f32) {
 fn blast_felt(weapon: Weapon) -> (f32, f32) {
     match weapon {
         Weapon::Mortar => (130.0, 0.75),
-        Weapon::Swell => (190.0, 0.95),
         Weapon::Rifle => (40.0, 0.25),
         Weapon::Shell | Weapon::Cluster | Weapon::Rail => (90.0, 0.6),
         Weapon::Missile | Weapon::Rocket | Weapon::Bomblet => (48.0, 0.38),

@@ -83,6 +83,7 @@ mod panel;
 mod passing;
 mod plain_sky;
 mod plasma;
+mod plough;
 mod plunge;
 mod practice;
 mod profile;
@@ -96,6 +97,7 @@ mod rehearse;
 mod report;
 mod resolution;
 mod rip;
+mod river;
 mod roam;
 mod ruins;
 mod scene;
@@ -527,7 +529,7 @@ fn main() -> AppExit {
                 lines::plugin,
                 strikes::plugin,
                 (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin),
-                (grab::plugin, joust::plugin, topple::plugin, limbs::plugin),
+                (grab::plugin, plough::plugin, joust::plugin, topple::plugin, limbs::plugin),
                 (
                     fortress::plugin,
                     beacon::plugin,

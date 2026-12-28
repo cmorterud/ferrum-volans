@@ -249,6 +249,7 @@ tuning! {
         beam_impact = "7", "0" ..= "500" by "1" "impact", "BEAM CANNON: how far each of those goes toward a stagger";
         beam_push = "3", "0" ..= "200" by "1" "m/s", "BEAM CANNON: how hard each of those shoves the target";
         beam_turn = "16", "0" ..= "720" by "1" "deg/s", "BEAM CANNON: how fast it swings to the aim. Lower is easier to dodge";
+        beam_size = "3", "0.5" ..= "20" by "0.2" "m", "BEAM CANNON: half as wide as it is. Over 4 it breaks all that it reaches to each side, too";
         beam_reach = "1400", "50" ..= "2000" by "50" "m", "BEAM CANNON: how far it reaches";
         beam_brace = "55", "5" ..= "100" by "5" "% of normal", "BEAM CANNON: how fast the shooter still moves";
         beam_recoil = "50", "0" ..= "500" by "5" "m/s2", "BEAM CANNON: how hard it pushes the shooter back";
@@ -396,15 +397,18 @@ tuning! {
         swell_charge = "2.2", "0.1" ..= "10" by "0.1" "s", "GREAT CANNON: held this long, no more goes in. It waits like that";
         swell_hurry = "190", "100" ..= "500" by "5" "%", "GREAT CANNON: how fast it charges once its mech is braced";
         swell_burden = "80", "5" ..= "100" by "5" "% of normal", "GREAT CANNON: how fast its mech still moves while it charges";
-        swell_fuse = "0.3", "0" ..= "3" by "0.05" "s", "GREAT CANNON: from letting go to the blast. This is the warning";
-        swell_flash = "0.2", "0" ..= "2" by "0.0167" "s", "GREAT CANNON: how long before that it flashes and holds its aim";
-        swell_reload = "0.8", "0.05" ..= "10" by "0.05" "s", "GREAT CANNON: from the blast to when it can charge again";
-        swell_speed = "800", "20" ..= "3000" by "10" "m/s", "GREAT CANNON: speed of the blast. Lower is easier to dodge";
-        swell_damage = "1500", "0" ..= "5000" by "10" "armor", "GREAT CANNON: damage of a whole one";
-        swell_impact = "160", "0" ..= "500" by "2" "impact", "GREAT CANNON: how far that goes toward a stagger";
-        swell_push = "110", "0" ..= "200" by "2" "m/s", "GREAT CANNON: how hard it shoves whoever it strikes";
-        swell_blast = "50", "0" ..= "200" by "1" "m", "GREAT CANNON: how far it reaches where it bursts";
-        swell_recoil = "60", "0" ..= "200" by "2" "m/s", "GREAT CANNON: how hard it shoves the shooter";
+        swell_fuse = "0.3", "0" ..= "3" by "0.05" "s", "GREAT CANNON: from letting go to the beam. This is the warning";
+        swell_flash = "0.25", "0" ..= "2" by "0.0167" "s", "GREAT CANNON: how long before that it flashes and holds its aim";
+        swell_burn = "1.8", "0.1" ..= "10" by "0.1" "s", "GREAT CANNON: how long the beam burns if it was full";
+        swell_reload = "0.8", "0.05" ..= "10" by "0.05" "s", "GREAT CANNON: from the end of the beam to when it can charge again";
+        swell_size = "14", "0.5" ..= "20" by "0.5" "m", "GREAT CANNON: half as wide as the beam is if it was full";
+        swell_reach = "1400", "50" ..= "2000" by "50" "m", "GREAT CANNON: how far the beam reaches";
+        swell_turn = "17", "0" ..= "720" by "1" "deg/s", "GREAT CANNON: how fast the beam swings to the aim. Lower is easier to dodge";
+        swell_damage = "140", "0" ..= "1000" by "2" "armor", "GREAT CANNON: damage, 12 times a second";
+        swell_impact = "18", "0" ..= "500" by "1" "impact", "GREAT CANNON: how far each of those goes toward a stagger";
+        swell_push = "7", "0" ..= "200" by "1" "m/s", "GREAT CANNON: how hard each of those shoves the target";
+        swell_brace = "50", "5" ..= "100" by "5" "% of normal", "GREAT CANNON: how fast its mech still moves while the beam burns";
+        swell_recoil = "70", "0" ..= "500" by "5" "m/s2", "GREAT CANNON: how hard the beam pushes the shooter back";
     }
     brace {
         brace_settle = "0.8", "0" ..= "5" by "0.05" "s", "BRACE: how long it takes until the gun is the better for it";

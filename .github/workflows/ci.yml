@@ -7,6 +7,10 @@
 # The simulation is tested on all three systems, because it must reach the same checksum on each. The longest fights,
 # which are there for balance, are played on Linux before a merge, and on macOS and Windows on main after it.
 # So look at main's run once your pull request is in.
+#
+# The jobs run side by side. GitHub gives the whole account 20 at once and 5 of them on Macs, so another job on a Mac makes
+# other pull requests wait: split one only if the parts together take hardly longer than the whole did.
+#
 # The app is built on all three. Nothing here can judge frame rate or feel: runners have no GPU.
 # Timing on a real card is gpu-profile.yml, which costs money and is never required.
 name: CI
@@ -36,9 +40,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # The models and pictures are 700 MB, a minute to fetch, and only the app needs them.
       - uses: actions/checkout@v7
-        with:
+        with: &without-art
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/crates/mech-art/assets/
       # The version comes from rust-toolchain.toml.
       - run: rustup show
       - name: Formatting
@@ -46,8 +55,53 @@ jobs:
       - name: Rules for renting the GPU machine
         run: node --test tools/gpu-runner/*.test.mjs
 
-  game:
-    name: Game (${{ matrix.name }})
+  # Everything of the simulation but the long fights. It needs no Bevy and none of the art, so it is built from nothing in
+  # two minutes, side by side with the app.
+  simulation:
+    name: Simulation (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest }
+          - { name: macOS, os: macos-latest }
+          - { name: Windows, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: *without-art
+      - run: rustup show
+      - run: .github/install-nextest.sh
+        shell: bash
+      - name: Test the simulation
+        shell: bash
+        run: .github/test-simulation.sh short
+
+  # The tests listed in .github/long-fights.txt, in two halves. Macs are scarce, so before a merge only Linux plays them.
+  long-fights:
+    name: Long fights (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(github.event_name == 'pull_request' && '["Linux 1", "Linux 2"]' || '["Linux 1", "Linux 2", "macOS", "Windows"]') }}
+        include:
+          - { name: Linux 1, os: ubuntu-latest, part: 1 }
+          - { name: Linux 2, os: ubuntu-latest, part: 2 }
+    runs-on: ${{ matrix.os || (matrix.name == 'macOS' && 'macos-latest' || 'windows-latest') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: *without-art
+      - run: rustup show
+      - run: .github/install-nextest.sh
+        shell: bash
+      - name: Play the long fights
+        shell: bash
+        run: .github/test-simulation.sh long ${{ matrix.part }}
+
+  app:
+    name: App (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
@@ -62,34 +116,26 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show
-      # Keeps the built libraries, mostly Bevy, and leaves out our own crates, which change every
-      # time. When Cargo.lock changes it starts from the last build and compiles only what is new.
+      # Keeps the built libraries, mostly Bevy, and leaves out our own crates, which change every time. When Cargo.lock
+      # changes it starts from the last build and compiles only what is new.
+      #
+      # It would leave out vendor/bevy_render too, as something of ours, and much of Bevy is built on that. So what was
+      # built of it is kept in a folder of its own.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        id: cache
+        with:
+          shared-key: app-${{ hashFiles('vendor/**') }}
+          cache-directories: built-vendor
+      # Cargo builds it again when its files are newer than what was built, and here they are as new as the checkout. They
+      # can be made old because the cache's key has their contents in it: other contents never meet an old build.
+      - name: Put the built bevy_render back
+        shell: bash
+        run: |
+          find vendor -type f -exec touch -t 202001010000 {} +
+          if [ -d built-vendor ]; then mkdir -p target/ci && cp -Rp built-vendor/. target/ci/; fi
       - name: Install what Bevy needs
         if: runner.os == 'Linux'
         run: .github/install-bevy-libraries.sh
-      # These few take two thirds of the time of all of them, and Macs are scarce. A test that checks a known checksum
-      # must not be left out here. One that is renamed is played everywhere again.
-      - name: Test the simulation
-        shell: bash
-        run: |
-          options=()
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$RUNNER_OS" != Linux ]; then
-            options=(--exact)
-            for fight in \
-              every_ace_can_be_beaten_in_every_mech_and_wins_some \
-              an_ace_turns_up_once_in_a_battle_and_somebody_else_has_the_mech_before_and_after \
-              every_item_wins_fights_and_loses_some \
-              it_can_be_won_and_lost \
-              it_can_be_won_and_lost_with_any_mech \
-              it_can_be_won_with_any_mech_and_lost \
-              an_easier_rival_is_easier \
-              a_battle_hurts_less_at_the_edge_and_on_a_lower_level_and_the_sky_stays_full \
-              a_battle_can_be_fought_in_every_place \
-              bots_can_fight_everywhere
-            do options+=(--skip "$fight"); done
-          fi
-          cargo test --locked --profile ci -p mech-sim -- "${options[@]}"
       # Same profile as the tests, so that build scripts and macros are built once for both.
       - name: Lint
         if: runner.os == 'Linux'
@@ -97,10 +143,18 @@ jobs:
       # Everything else in the workspace, so that a new crate is tested without being named here.
       - name: Test the app
         run: cargo test --locked --profile ci --workspace --exclude mech-sim
+      - name: Keep the built bevy_render
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          rm -rf built-vendor
+          mkdir -p built-vendor/deps built-vendor/.fingerprint
+          cp -Rp target/ci/deps/*bevy_render-* built-vendor/deps/
+          cp -Rp target/ci/.fingerprint/bevy_render-* built-vendor/.fingerprint/
 
   gate:
     name: Merge gate
-    needs: [quick, game]
+    needs: [quick, simulation, long-fights, app]
     # Without always() a failure above would skip this job, and GitHub counts a skipped check as passed.
     if: always()
     runs-on: ubuntu-latest

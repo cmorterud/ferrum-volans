@@ -596,8 +596,9 @@ impl Mech {
     fn held_by_a_beam(&self) -> Option<u16> {
         /// Ticks before a beam comes from which on it counts.
         const SOON: u16 = 18;
-        /// Straight up or down there is nothing to turn away from.
-        const STEEP: Fp = Fp::lit("0.3");
+        /// How far a beam goes ahead with each meter of its own that it has to at least. Nearly straight up or down the least step
+        /// changes its yaw, and a body that turned after that would take its gun along with it, round and round.
+        const STEEP: Fp = Fp::lit("0.6");
         let burns = self.beam.filter(|_| !self.winds() && self.weapons[Slot::RightHand.mount()].windup <= SOON);
         let sighted = || {
             let hands = [Slot::RightHand, Slot::LeftHand].into_iter();

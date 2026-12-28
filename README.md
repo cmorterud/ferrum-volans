@@ -1146,7 +1146,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   what the simulation burns (`Combat::burns`), and the light is drawn from the muzzle down the barrel (`line_of`). A test plays every
   beam weapon with its real models and measures both: `cargo test -p mech-app every_beam -- --nocapture`. A new one goes into `GUNS`
   in `mech-app/src/art/barrels.rs`. While a beam burns, its mech can look anywhere but not turn its body more than 40 degrees
-  from it (`Mech::held_by_a_beam`).
+  from it, unless it goes steeply up or down (`Mech::held_by_a_beam`).
 - Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.
 - Every word over a fight is picked in `mech-app/src/words.rs`, which also says what deserves one. It keeps words from flickering, and

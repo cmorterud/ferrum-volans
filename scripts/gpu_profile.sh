@@ -18,11 +18,15 @@
 # would take the better part of an hour.
 # GPU_PROFILE_IN="drum landfall" picks others. Its tables go under the comparison.
 #
-# GPU_PROFILE_WHAT=mechs times mechs instead of arenas: a duel of each signature mech with itself, each ace in the last of
-# their three mechs, battles that an ace turns up in, and the missions. Then it profiles the slowest of the duels and a battle.
+# GPU_PROFILE_WHAT=mechs times mechs instead of arenas: a duel of each ready-made and each signature mech with itself, each ace
+# in the last of their three mechs, battles that an ace turns up in, and ten at once of each enemy that nobody pilots. It times
+# the missions named in GPU_PROFILE_ARENAS as well. Then it profiles the slowest of the duels and crowds, and a battle.
 #
 # GPU_PROFILE_WHAT=effects times the effects that change the whole picture, each alone and all together, next
 # to none of them, in the colony and in a battle. Then it profiles both with all of them on, and takes pictures without and with.
+#
+# GPU_PROFILE_WHAT=missions times every mission for two and a half minutes, every arena, a battle, and a battle in which mechs
+# lose arms, once each. Then it profiles the two slowest missions. It takes no pictures.
 #
 # GPU_PROFILE_WHAT=graphics times what the settings offer, from low to best, in the colony and in a battle.
 #
@@ -114,11 +118,12 @@ done
 if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
   usage=$("$(realpath "$branch")" --help 2>&1 || true)
   aces=$(grep -oE -- '--ace [a-z|]+' <<< "$usage" | cut -d' ' -f2 | tr '|' '\n')
-  missions=$(grep -oE -- '--mission [a-z|-]+' <<< "$usage" | cut -d' ' -f2 | tr '|' '\n')
+  kinds=$(grep -oE -- '--enemies [a-z|]+\[' <<< "$usage" | tr -d '[' | cut -d' ' -f2 | tr '|' '\n' || true)
   # What comes after "arena-" in the name of a run's folder, and the options it is played with.
   declare -A how=([nerve]="--nerve" [battle]="--nerve --battle")
   duels=()
-  for mech in ammonite hermit thumbsplitter man_o_war fiddler wrecklight; do
+  ready="seawall groundswell carapace skipjack cloudburst crosscurrent marlin"
+  for mech in $ready ammonite hermit thumbsplitter man_o_war fiddler wrecklight; do
     how[$mech]="--nerve --mech $mech --rival $mech"
     duels+=("$mech")
   done
@@ -128,12 +133,17 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
   done
   # An ace turns up half a minute into a battle.
   for ace in hush patience; do how[battle-$ace]="--nerve --battle --ace $ace --beaten 2"; done
-  for mission in $missions; do how[$mission]="--nerve --mission $mission"; done
-  for name in nerve "${duels[@]}" battle battle-hush battle-patience $missions; do
+  crowds=()
+  for kind in $kinds; do
+    how[ten-$kind]="--nerve --battle-of 1x10 --enemies $kind"
+    crowds+=("ten-$kind")
+  done
+  # Missions that somebody asked for.
+  for mission in ${GPU_PROFILE_ARENAS:-}; do how[$mission]="--nerve --mission $mission"; done
+  for name in nerve "${duels[@]}" battle battle-hush battle-patience "${crowds[@]}" ${GPU_PROFILE_ARENAS:-}; do
     length="$seconds"
     [[ "$name" == battle* ]] && length=75
-    [[ " ${missions//$'\n'/ } " == *" $name "* ]] && length=118
-    [[ "$name" == liftoff ]] && length=181
+    [[ " ${GPU_PROFILE_ARENAS:-} " == *" $name "* ]] && length=150
     echo "Branch, $name: ${how[$name]}"
     # shellcheck disable=SC2086 # These are several options.
     play branch "$out/arena-$name-1" --no-vsync --autotest "$length" ${how[$name]} \
@@ -141,7 +151,7 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
   done
   python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
   grep -m1 -o 'AdapterInfo.*' "$out/branch-1/log.txt"
-  slowest=$(for name in "${duels[@]}"; do
+  slowest=$(for name in "${duels[@]}" "${crowds[@]}"; do
     awk -F, -v name="$name" '$3 == "run" { p99 = $8 } END { if (p99) print p99, name }' \
       "$out/arena-$name-1/logs/frame-times.csv" 2> /dev/null || true
   done | sort -rn | head -1 | cut -d' ' -f2)
@@ -152,10 +162,37 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
     play branch "$out/profile-$name" --profile --shots pictures ${how[$name]} || true
     { echo; echo "$name"; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$out/profile-$name/log.txt"; echo '```'; } >> "$out/summary.md"
   done
-  for name in "${duels[@]}"; do
+  for name in $ready "${crowds[@]}"; do
     mkdir -p "$out/pictures/$name"
     # shellcheck disable=SC2086
     play branch "$out/$name-pictures" --autotest 12 --every 90 --shots "$out/pictures/$name" ${how[$name]} || true
+  done
+  shrink_pictures
+  exit
+fi
+if [[ "${GPU_PROFILE_WHAT:-arenas}" == missions ]]; then
+  usage=$("$(realpath "$branch")" --help 2>&1 || true)
+  missions=$(grep -oE -- '--mission [a-z|-]+' <<< "$usage" | head -1 | cut -d' ' -f2 | tr '|' '\n')
+  arenas=$(grep -oE -- '--arena [a-z|-]+' <<< "$usage" | head -1 | cut -d' ' -f2 | tr '|' '\n' | tail -n +2)
+  declare -A how=([battle]="--battle --autotest 60" [battle-limbs]="--battle --limbs --autotest 60")
+  for mission in $missions; do how[$mission]="--mission $mission --autotest 150"; done
+  for arena in ${GPU_PROFILE_ARENAS:-$arenas}; do how[$arena]="--arena $arena --autotest $seconds"; done
+  for name in battle battle-limbs $missions ${GPU_PROFILE_ARENAS:-$arenas}; do
+    echo "Branch, $name: ${how[$name]}"
+    # shellcheck disable=SC2086 # These are several options.
+    play branch "$out/arena-$name-1" --no-vsync ${how[$name]} || echo "::warning::The run ended with a failure; see arena-$name-1/log.txt."
+    # So that the numbers are there even if the workflow runs out of time.
+    python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
+  done
+  slowest=$(for mission in $missions; do
+    awk -F, -v name="$mission" '$3 == "run" { p99 = $8 } END { if (p99) print p99, name }' \
+      "$out/arena-$mission-1/logs/frame-times.csv" 2> /dev/null || true
+  done | sort -rn | head -2 | cut -d' ' -f2)
+  for mission in $slowest; do
+    echo "Profile of $mission"
+    mkdir -p "$out/profile-$mission/pictures"
+    play branch "$out/profile-$mission" --profile --shots pictures --mission "$mission" || true
+    { echo; echo "$mission"; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$out/profile-$mission/log.txt"; echo '```'; } >> "$out/summary.md"
   done
   shrink_pictures
   exit

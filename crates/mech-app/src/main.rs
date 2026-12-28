@@ -151,6 +151,8 @@ pub struct Options {
     pub fight: sim::Fight,
     /// What the light mechs of the other side in a battle are, one after another.
     pub enemies: Vec<mech_sim::TroopKind>,
+    /// The army on the other side of a battle, if one was asked for.
+    pub army: Option<mech_sim::Army>,
     /// What there is to practice on, on a practice range.
     pub target: mech_sim::Target,
     /// How well the bot plays in a duel. Unless it is named, a scripted run has the best there is, so that runs
@@ -219,10 +221,11 @@ fn usage() -> String {
     let targets = mech_sim::Target::ALL.map(mech_sim::Target::name).join("|");
     let missions = mech_sim::MissionKind::ALL.map(mech_sim::MissionKind::name).join("|");
     let kinds = mech_sim::TroopKind::NAMES.join("|");
+    let armies = mech_sim::Army::ALL.map(mech_sim::Army::name).join("|");
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
@@ -306,9 +309,14 @@ impl Options {
                 }
                 "--enemies" => {
                     let names = args.next().unwrap_or_default();
-                    let kinds: Option<Vec<_>> = names.split(',').map(mech_sim::TroopKind::named).collect();
-                    let names = || mech_sim::TroopKind::NAMES.join(", ");
-                    options.enemies = kinds.ok_or_else(|| format!("--enemies needs some of these, with commas: {}", names()))?;
+                    options.army = mech_sim::Army::named(&names);
+                    if options.army.is_none() {
+                        let kinds: Option<Vec<_>> = names.split(',').map(mech_sim::TroopKind::named).collect();
+                        let names = || mech_sim::TroopKind::NAMES.join(", ");
+                        options.enemies = kinds.ok_or_else(|| {
+                            format!("--enemies needs mixed or rockets, or some of these, with commas: {}", names())
+                        })?;
+                    }
                     if options.fight == sim::Fight::default() {
                         options.fight = sim::Fight::BATTLE;
                     }
@@ -587,6 +595,11 @@ mod tests {
         assert_eq!(read("--graphics low").unwrap().graphics, Some(graphics::Preset::Low));
         assert_eq!(read("--battle").unwrap().fight, read("--battle-of 3x15").unwrap().fight);
         assert!(read("--battle").unwrap().straight());
+        let asked = read("--enemies lancer,stoker").unwrap();
+        assert_eq!((asked.fight, asked.enemies.len(), asked.army), (sim::Fight::BATTLE, 2, None));
+        let mixed = read("--battle-of 1x10 --enemies mixed").unwrap();
+        assert_eq!((mixed.army, mixed.enemies.len()), (Some(mech_sim::Army::Mixed), 0));
+        assert!(read("--enemies").is_err() && read("--enemies lancer,nobody").is_err());
         let practice = read("--practice stands --arena drum").unwrap();
         assert_eq!((practice.fight, practice.target), (sim::Fight::Practice, mech_sim::Target::Stands));
         let first = read("--first-flight --autotest 9").unwrap();

@@ -135,7 +135,9 @@ fn a_shield_raised_at_the_last_moment_stops_all_of_a_beam_and_one_that_was_up_we
     for (name, held) in GUNS {
         let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -300), 0x8000)];
         let made = [ready_made(name), ready_made("seawall")];
-        let new = || World::with_loadouts(Arena::new(fp_int(3_000), fp_int(1_000), vec![], spawns), Tuning::default(), &made);
+        // So much that it stands to the end.
+        let tuning = Tuning { armor_max: fp_int(9_000), ..Tuning::default() };
+        let new = || World::with_loadouts(Arena::new(fp_int(3_000), fp_int(1_000), vec![], spawns), tuning, &made);
         let comes = one_beam(&mut new(), held, |_, _| still());
         let comes = comes.iter().find(|(.., kind)| matches!(kind, EventKind::BeamFired)).unwrap().0;
         let raised = |from: u32| {

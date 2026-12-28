@@ -180,10 +180,13 @@ fn its_beam_is_wider_than_a_mech_is_tall_and_a_short_charge_is_worth_less() {
     assert_eq!(burns(15).0, 0);
 
     // Whoever stands there and takes all of it is gone.
-    let (all, some) = (one_blast(300, false, 150, still).1, one_blast(300, false, 66, still).1);
-    let took =
-        |seen: &[(u32, usize, EventKind)]| seen.iter().filter(|(.., kind)| matches!(kind, EventKind::Hit { by: 0, .. })).count();
-    assert!(took(&all) * 3 > took(&some) * 4 && took(&some) > 5, "{} and {}", took(&all), took(&some));
+    let falls = |held| {
+        let seen = one_blast(300, false, held, still).1;
+        let hits = seen.iter().filter(|(.., kind)| matches!(kind, EventKind::Hit { by: 0, .. })).count();
+        (seen.iter().any(|(.., kind)| matches!(kind, EventKind::Destroyed { .. })), hits)
+    };
+    let (all, some) = (falls(150), falls(66));
+    assert!(all.0 && !some.0 && some.1 > 5, "{all:?} and {some:?}");
 }
 
 #[test]

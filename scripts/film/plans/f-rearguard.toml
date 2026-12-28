@@ -1,0 +1,2 @@
+#args --mission rearguard 
+film = [ { name="a", from=2300, to=2560 }, { name="b", from=6260, to=6500 }, { name="c", from=9230, to=9600 } ]

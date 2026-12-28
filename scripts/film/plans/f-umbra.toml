@@ -1,0 +1,2 @@
+#args --mission umbra --level normal
+film = [ { name="a", from=430, to=700 }, { name="b", from=8120, to=8430 }, { name="c", from=9190, to=9720 } ]

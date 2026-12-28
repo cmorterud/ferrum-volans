@@ -1,0 +1,18 @@
+#args --mission rearguard --level normal
+full = []
+seed = 900
+film = [ { name="a", from=1, to=420 } ]
+step = [ { t=0, do="own", aim="", who=0 } ]
+[[cam]]
+from = 1
+to = 150
+keys = ["1 | b0:12,3,-34 | b0:-6,11,20 | 46 | 0.5", "150 | b0:12,4,-30 | b0:-6,11,20 | 46 | 0.8"]
+[[cam]]
+from = 150
+to = 280
+keys = ["150 | b0:-16,5,18 | b0:4,10,-60 | 58 | 1"]
+[[cam]]
+from = 280
+to = 460
+turn = 0.5
+keys = ["280 | v0:16,5,-28 | v0:0,10,14 | 54 | 1"]

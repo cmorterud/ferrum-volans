@@ -1,0 +1,10 @@
+0 heat 0
+4 heat 1
+10 strike
+10 heat 2
+27 heat 3
+36 strike
+36 heat 3
+48 strike
+48 won
+54 end

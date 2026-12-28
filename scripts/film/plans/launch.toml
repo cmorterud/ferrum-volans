@@ -1,0 +1,18 @@
+#args --arena colony --rival juggernaut
+full = [0]
+seed = 900
+film = [ { name="a", from=20, to=240 } ]
+step = [ { t=0, do="none", aim="0,0", who=0 },
+ { t=36, do="burn", aim="0,0", who=0 },
+ { t=120, do="none", aim="0,0", who=0 } ]
+put = [ { t=1, until=36, who=0, at=[0, 0, 330], yaw=0 },
+ { t=1, until=400, who=1, at=[400, 0, -940] } ]
+[[cam]]
+from = 1
+to = 96
+keys = ["20 | b0:8,5,17 | b0:1,12,0 | 36 | 0.4", "96 | b0:6,4,14 | b0:0,12,0 | 38 | 1"]
+[[cam]]
+from = 96
+to = 300
+turn = 0.3
+keys = ["96 | w:-13,4,150 | p0:0,11,0 | 50 | 1"]

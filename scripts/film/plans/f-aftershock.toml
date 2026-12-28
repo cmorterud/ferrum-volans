@@ -1,0 +1,2 @@
+#args --mission aftershock 
+film = [ { name="a", from=1300, to=1560 }, { name="b", from=3240, to=3460 }, { name="c", from=3900, to=4200 }, { name="d", from=8190, to=8760 } ]

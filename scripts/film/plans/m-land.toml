@@ -1,0 +1,25 @@
+#args --mission landfall --level normal
+full = []
+seed = 900
+film = [ { name="a", from=240, to=960 } ]
+step = [ { t=0, do="own", aim="", who=0 } ]
+[[cam]]
+from = 1
+to = 420
+turn = 0.5
+keys = ["1 | v0:9,4,-30 | v0:0,9,4 | 48 | 1"]
+[[cam]]
+from = 420
+to = 600
+turn = 0.5
+keys = ["420 | v0:-30,7,-6 | v0:0,9,-12 | 56 | 1"]
+[[cam]]
+from = 600
+to = 780
+turn = 0.5
+keys = ["600 | v0:5,3,26 | v0:0,12,-60 | 62 | 1", "780 | v0:-6,5,24 | v0:0,12,-60 | 62 | 1"]
+[[cam]]
+from = 780
+to = 1000
+turn = 0.5
+keys = ["780 | v0:-12,2,-34 | v0:0,9,10 | 50 | 1"]

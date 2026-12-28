@@ -1,0 +1,2 @@
+#args --mission last-light 
+film = [ { name="a", from=140, to=330 }, { name="b", from=2380, to=2640 }, { name="c", from=2690, to=2920 }, { name="d", from=3120, to=3400 }, { name="e", from=3650, to=3740 }, { name="f", from=3930, to=4060 }, { name="g", from=4140, to=5400 } ]

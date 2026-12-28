@@ -130,6 +130,12 @@ pub struct Chase {
     aside: f32,
 }
 
+impl Chase {
+    pub fn trauma(&self) -> f32 {
+        self.trauma
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<Chase>().add_systems(Startup, spawn).add_systems(
         Update,

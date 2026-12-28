@@ -92,6 +92,7 @@ mod props_art;
 mod quills;
 mod radio;
 mod record;
+mod reel;
 mod rehearse;
 mod report;
 mod resolution;
@@ -571,7 +572,7 @@ fn main() -> AppExit {
             ),
             (panel::plugin, editor::plugin, menu::plugin, interface::plugin, letters::plugin, voyage::plugin),
             (frame_stats::plugin, report::plugin),
-            (autotest::plugin, tour::plugin, gpu_times::plugin, profile::plugin),
+            (autotest::plugin, reel::plugin, tour::plugin, gpu_times::plugin, profile::plugin),
         ))
         .add_plugins(sound::plugin);
     #[cfg(target_os = "macos")]

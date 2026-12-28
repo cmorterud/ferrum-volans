@@ -1,0 +1,2 @@
+#args --mission flashover 
+film = [ { name="a", from=100, to=350 }, { name="b", from=860, to=1120 }, { name="c", from=3130, to=3300 }, { name="d", from=3500, to=4080 } ]

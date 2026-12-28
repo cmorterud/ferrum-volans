@@ -3,14 +3,15 @@
 
 mod around;
 
-use super::{GOLD, LOST, Now, PALE, Piece, SHOWN, Said, Show, WON, across, clock, goals, on_edge, words};
+use super::{GOLD, LOST, Now, PALE, Piece, SHOWN, Said, Show, WON, across, clock, goals, on_edge, show, words};
 use crate::Draw;
 use crate::bindings::Act;
 use crate::camera::ChaseCamera;
 use crate::cinema::{Frame, Plays, Scenery, Shot, smooth};
 use crate::descent::BREAKS_UP;
-use crate::radio::{call, script::perigee as lines};
+use crate::radio::{self, call, script::perigee as lines};
 use crate::sim::{Sim, vec3};
+use crate::sound::Wish;
 use bevy::prelude::*;
 use mech_art::places::gravamen::LEVEL;
 use mech_sim::{Breath, FixtureKind, NEAR_ENOUGH, Objective, Outcome, Slot, TICKS_PER_SECOND, World};
@@ -23,6 +24,7 @@ pub(super) const SHOW: Show = Show {
     par: 150,
     state: height,
     shot,
+    fills: |world| world.has_great_shot().then(|| world.mission.as_ref().map_or(0.0, |mission| mission.shot.charge.to_num())),
     marks: |now, me| {
         let world = &now.sim.world;
         match now.objective() {
@@ -59,8 +61,24 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(5, 0.5), lines::TURN_ROUND),
         call(|now| now.won(4.0), lines::WON).waits(15.0),
     ],
+    music,
     ..SHOWN
 };
+
+/// It is loud as it begins, and as the ship comes apart. When the two are face to face nobody breathes.
+fn music(now: &radio::Scene) -> Wish {
+    let (wish, since) = (Wish::NONE, now.goes_on());
+    match now.mission.goal {
+        _ if now.is_won().is_some() => wish,
+        // Until the camera is back with whoever flies.
+        0 if since < 5.6 => wish.most(1.0).strikes(5.4 - since),
+        BREAKS_UP => wish.least(2.9).strikes(-since),
+        3 => wish,
+        5 if since < 3.5 => wish.most(0.2).strikes(3.4 - since),
+        5 => wish.least(2.9),
+        _ => wish.least(2.0),
+    }
+}
 
 /// How full the great shot is: what holds the bar, and the bar.
 #[derive(Component)]
@@ -203,6 +221,11 @@ fn height(now: &Now) -> Said {
     (format!("{height:.0} km up{time}"), if counts && left <= 30 { LOST } else { PALE })
 }
 
+/// What this is called on the keys or the pad that the player holds.
+pub(super) fn key(now: &Now, act: Act, pad: &'static str) -> &'static str {
+    if now.controls.on_pad { pad } else { now.bindings.label(act).unwrap_or("?") }
+}
+
 /// What to do with the great shot.
 fn shot(now: &Now) -> Said {
     let (sim, mission) = (now.sim, now.mission);
@@ -212,8 +235,7 @@ fn shot(now: &Now) -> Said {
     let shot = &mission.shot;
     let ready = shot.charge >= 1 && shot.sure > 0 && shot.burning == 0;
     let color = if ready { Color::WHITE } else { GOLD };
-    let key = |act: Act, pad: &'static str| if now.controls.on_pad { pad } else { now.bindings.label(act).unwrap_or("?") };
-    let (fire, burn) = (key(Act::RightHand, "RT"), key(Act::Afterburner, "right bumper"));
+    let (fire, burn) = (key(now, Act::RightHand, "RT"), key(now, Act::Afterburner, "right bumper"));
     let said = if shot.burning > 0 {
         if shot.hits { String::new() } else { format!("MISSED   hold {fire} again") }
     } else if !sim.world.stays_ahead() {
@@ -236,14 +258,15 @@ fn gather(
     mut whole: Single<&mut Visibility, With<Gathers>>,
     mut bar: Single<(&mut Node, &mut BackgroundColor), With<Bar>>,
 ) {
-    whole.set_if_neq(if sim.world.has_great_shot() { Visibility::Inherited } else { Visibility::Hidden });
-    let Some(shot) = sim.world.mission.as_ref().map(|mission| mission.shot) else { return };
+    let fills = sim.world.mission.as_ref().and_then(|mission| (show(mission.kind).fills)(&sim.world));
+    whole.set_if_neq(if fills.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    let Some(charge) = fills else { return };
     let (node, color) = &mut *bar;
-    let width = percent(shot.charge.to_num::<f32>() * 100.0);
+    let width = percent(charge * 100.0);
     if node.width != width {
         node.width = width;
     }
-    color.set_if_neq(BackgroundColor(if shot.charge >= 1 { Color::WHITE } else { WON }));
+    color.set_if_neq(BackgroundColor(if charge >= 1.0 { Color::WHITE } else { WON }));
 }
 
 /// How wide the cross of the sight is, in pixels.

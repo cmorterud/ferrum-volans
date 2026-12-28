@@ -360,9 +360,10 @@ impl World {
         battle.hush.iter_mut().for_each(|wait| *wait = wait.saturating_sub(1));
         let first = self.mechs.len();
         let plans = (0..battle.squads.len()).filter(|squad| (self.tick + *squad as u32 * 7).is_multiple_of(PLAN));
-        let flies = self.light_ones_fly();
+        let (flies, drill) = (self.light_ones_fly(), self.drill());
+        let knows = [0, 1].map(|side| self.knows_the_tide(side));
         let fixed = first + battle.troops.len();
-        plans.for_each(|squad| battle.plan(squad, first, &units, &self.tuning, flies, fixed));
+        plans.for_each(|squad| battle.plan(squad, first, &units, &drill, flies, fixed));
         let (mut smashed, mut wrecked) = (Vec::new(), Vec::new());
         for index in 0..battle.troops.len() {
             let me = first + index;
@@ -387,7 +388,7 @@ impl World {
             let troop = &mut battle.troops[index];
             let (at, velocity, grounded) = (troop.position, &mut troop.velocity, &mut troop.grounded);
             self.arena.vents.iter().for_each(|vent| vent.lift(self.tick, at, velocity, grounded));
-            if let Some(surge) = self.arena.surge {
+            if let Some(surge) = self.arena.surge.filter(|_| knows[usize::from(troop.side)]) {
                 surge.hop(self.tick, at, velocity, grounded);
             }
             let ride = Ride::begin(&self.arena.lanes, troop.position, &mut troop.velocity);
@@ -409,7 +410,7 @@ impl World {
             }
             let follows = troop.target.is_some_and(|target| units[usize::from(target)].position.y < 0);
             let floor = self.arena.deck_under(troop.position.flat(), troop.position.y).unwrap_or(Fp::ZERO);
-            if let Some(speed) = troop.walk(&self.tuning, &mut ground, follows, floor) {
+            if let Some(speed) = troop.walk(&drill, &mut ground, follows, floor) {
                 self.events.push(Event { mech: me, kind: EventKind::Landed { speed } });
             }
             ride.end(&mut troop.position, &mut troop.velocity);
@@ -761,7 +762,7 @@ impl Battle {
         let faces = i32::from(want.wrapping_sub(troop.yaw) as i16).abs() < FACING;
         let ready =
             troop.gun.wait == 0 && troop.gun.windup == 0 && (troop.grounded || troop.kind.flies() || world.light_ones_fly());
-        if !ready || !faces || self.hush[target] > 0 || tuning.bot_fights == 0 || world.light_falls().is_some() {
+        if !ready || !faces || self.hush[target] > 0 || tuning.bot_fights == 0 || world.light_ones_hold_fire() {
             return;
         }
         let (from, to) = (troop.unit().middle(), units[target].middle());

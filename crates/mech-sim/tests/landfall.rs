@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Bot, Buttons, Dynamo, EventKind, Fixture, FixtureKind, Input, LIGHT_SPLASHES, Level, Loadout, MissionKind, Outcome, Pilot,
-    Solid, Tuning, Vec3Fp, World, fp_int, quarter,
+    BRACE_LANDS, Bot, Buttons, Dynamo, EventKind, Fixture, FixtureKind, Fp, Input, LIGHT_SPLASHES, Level, Loadout, MissionKind,
+    Outcome, Pilot, Solid, Troop, TroopKind, Tuning, Vec3Fp, World, fp_int, quarter,
 };
 
 /// The numbers as somebody plays with them, with what is changed by hand: SET="brace_armor=800".
@@ -61,6 +61,9 @@ fn how_it_goes() {
         all.get(all.len() / 2).copied().unwrap_or_default().round()
     };
     let lost: Vec<_> = (0..5).map(|goal| runs.iter().filter(|run| run.goals.len() == goal).count()).collect();
+    for (index, run) in runs.iter().enumerate().filter(|(_, run)| run.world.mission.as_ref().unwrap().outcome.is_none()) {
+        println!("run {} hangs at goal {}: {:?}", index + 1, goal(&run.world), run.world.mechs[0].position);
+    }
     let stuck = runs.iter().filter(|run| run.world.mission.as_ref().unwrap().outcome.is_none()).count();
     let times: Vec<_> = (0..5).map(|goal| middle(won.iter().map(|run| run.goals[goal] as f32 / 60.0).collect())).collect();
     let armor: Vec<_> = (0..5).map(|goal| middle(won.iter().map(|run| run.armor[goal]).collect())).collect();
@@ -303,4 +306,77 @@ fn inside_it_goes_the_same_way_from_any_moment_on() {
     fly(&mut world, &mut first, 200);
     let (mut again, mut second) = (world.clone(), first.clone());
     assert_eq!(fly(&mut world, &mut first, 900), fly(&mut again, &mut second, 900));
+}
+
+/// The light mechs of the other side that are of this kind, by place in the battle's list.
+fn of(world: &World, kind: TroopKind) -> Vec<usize> {
+    let troops = world.battle.as_ref().unwrap().troops.iter().enumerate();
+    troops.filter(|(_, troop)| troop.side == 1 && troop.kind == kind).map(|(index, _)| index).collect()
+}
+
+fn troop(world: &World, index: usize) -> &Troop {
+    &world.battle.as_ref().unwrap().troops[index]
+}
+
+#[test]
+fn skates_come_from_ahead_in_pairs_and_dive_before_they_are_passed() {
+    let mech = Loadout::default();
+    let mut world = World::for_mission(MissionKind::Landfall, tuning(), mech, mech);
+    let (mut pilot, skates) = (Pilot::new(3), of(&world, TroopKind::Skate));
+    let ahead = |world: &World, index: usize| (world.mechs[0].position.z - troop(world, index).position.z).to_num::<f32>();
+    let (mut came, mut dived) = (0, 0);
+    while goal(&world) == 0 {
+        let before: Vec<_> = skates.iter().map(|index| (troop(&world, *index).alive(), troop(&world, *index).dives())).collect();
+        world.step(&[pilot.think(&world), Input::default()]);
+        for (index, (alive, dives)) in skates.iter().zip(before) {
+            let now = troop(&world, *index);
+            if now.alive() && !alive {
+                came += 1;
+                assert!(ahead(&world, *index) > 1_200.0 && world.arrives(world.mechs.len() + index));
+            }
+            if now.dives() && !dives {
+                dived += 1;
+                assert!(ahead(&world, *index) > 200.0, "it dives only {} ahead", ahead(&world, *index));
+            }
+        }
+        assert!(world.tick < 60 * 60, "it never got across");
+    }
+    assert_eq!((came, dived), (8, 8));
+}
+
+#[test]
+fn a_stoker_stirs_when_somebody_is_near_and_does_not_come_back() {
+    let mut world = inside(Vec3Fp::ints(-890, 40, -5_300));
+    let stokers = of(&world, TroopKind::Stoker);
+    let wake = |world: &mut World| world.battle.as_mut().unwrap().troops.iter_mut().for_each(|troop| troop.down_ticks = 0);
+    wake(&mut world);
+    (0..120).for_each(|_| world.step(&[Input::default(), Input::default()]));
+    assert!(stokers.iter().all(|index| troop(&world, *index).sleeps()));
+    put(&mut world, Vec3Fp::ints(0, 60, -6_330));
+    wake(&mut world);
+    (0..120).for_each(|_| world.step(&[Input::default(), Input::default()]));
+    assert!(stokers.iter().all(|index| troop(&world, *index).rises_in() == 0));
+    // Longer than a wave takes.
+    put(&mut world, Vec3Fp::ints(0, 60, -5_300));
+    for _ in 0..900 {
+        world.mechs[0].armor = fp_int(2_400);
+        world.step(&[Input::default(), Input::default()]);
+    }
+    assert!(stokers.iter().all(|index| !troop(&world, *index).alive()));
+    assert!(of(&world, TroopKind::Lancer).iter().any(|index| troop(&world, *index).alive()));
+}
+
+#[test]
+fn a_brace_comes_down_on_the_stoker_beside_it() {
+    let mut world = inside(Vec3Fp::ints(0, 40, -5_300));
+    let stokers = of(&world, TroopKind::Stoker);
+    world.battle.as_mut().unwrap().troops.iter_mut().for_each(|troop| troop.down_ticks = 0);
+    let brace = all(&world, FixtureKind::Brace)[0];
+    let first = world.first_fixture();
+    world.mission.as_mut().unwrap().fixtures[brace - first].armor = Fp::ZERO;
+    let alive = |world: &World| [0, 1].map(|at| troop(world, stokers[at]).alive());
+    (1..BRACE_LANDS).for_each(|_| world.step(&[Input::default(), Input::default()]));
+    assert_eq!(alive(&world), [true, true]);
+    world.step(&[Input::default(), Input::default()]);
+    assert_eq!(alive(&world), [false, true]);
 }

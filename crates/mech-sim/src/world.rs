@@ -20,6 +20,7 @@ use crate::greatsword::Stroke;
 use crate::harpoon::Line;
 use crate::heavy::Weight;
 use crate::holes::Ruins;
+use crate::hunt::Hunt;
 use crate::lanes::Ride;
 use crate::level::Level;
 use crate::loadout::{Loadout, Rig, Slot};
@@ -32,6 +33,7 @@ use crate::practice::Target;
 use crate::props::{Ground, PropKind, PropState};
 use crate::rend;
 use crate::salvo::Marked;
+use crate::stand::{FRIEND, Stand};
 use crate::troops::Battle;
 use crate::tuning::Tuning;
 use crate::units::Size;
@@ -127,6 +129,17 @@ pub enum EventKind {
         at: Vec3Fp,
         reach: Fp,
     },
+    /// A rifle's beam went from here to there, through everybody in between. `sharp` if it was held steady.
+    Needled {
+        id: u32,
+        from: Vec3Fp,
+        to: Vec3Fp,
+        sharp: bool,
+    },
+    /// It is braced for the gun in both its hands, and that is the better for it from now on.
+    Braced,
+    /// No more goes into its cannon.
+    Brimming,
     /// The weapon at this mount began to glow, and goes off when it is done.
     Primed {
         mount: u8,
@@ -389,6 +402,18 @@ pub enum EventKind {
     Turned,
     /// And this one of a rival who was beaten sets off, a while after that.
     TakesOff,
+    /// In a hunt, a rival gets up again whom losing all of their armor didn't stop.
+    Rises,
+    /// In a hunt, whoever flies this mech lit a lamp, and is gone from where they were.
+    LampLit {
+        at: Vec3Fp,
+        from: Vec3Fp,
+    },
+    /// It went out, either because somebody came up to it or because they found who hung it up.
+    LampOut {
+        at: Vec3Fp,
+        found: bool,
+    },
     Respawned,
     /// This mech did what a mission asked for: the goal of this number.
     GoalReached {
@@ -512,6 +537,29 @@ pub enum EventKind {
     },
     /// Nothing holds the station's arm any more.
     ArmParts,
+    /// The cannon at the end of the dead fleet begins to gather its light, fires, and is done.
+    GnomonGathers,
+    GnomonFires,
+    GnomonRests,
+    /// Its light struck this wreck, which had this mech behind it.
+    Shaded {
+        wreck: usize,
+    },
+    /// A light mech was in its light.
+    BurnedUp {
+        at: Vec3Fp,
+    },
+    /// A wreck came apart, because it burned through.
+    WreckGone {
+        wreck: usize,
+    },
+    /// The player, who sits at that cannon now, lets it gather, and fires it. A ship is cut in two by that.
+    SeatGathers,
+    SeatFires,
+    ShipCut {
+        ship: usize,
+        at: Vec3Fp,
+    },
     /// A piece of that is about to go.
     PairStrains {
         pair: usize,
@@ -522,6 +570,15 @@ pub enum EventKind {
     },
     /// Something of a drop from orbit.
     OnTheDrop(crate::drop::Moment),
+    /// A surge got into a crawler that had lost its mast.
+    CrawlerBlew {
+        crawler: usize,
+        at: Vec3Fp,
+    },
+    /// This mech came down with both hammers in the ground.
+    Slams {
+        at: Vec3Fp,
+    },
     /// This mech began to gather for the great shot, or fired it.
     GreatShotGathers,
     /// Its engines swing round and burn astern, to stay ahead of what falls.
@@ -608,6 +665,8 @@ pub struct World {
     pub(crate) covers: Vec<Cover>,
     /// The aces among them, if there are any. See [`World::cast`].
     pub(crate) rivals: Vec<Rival>,
+    /// What is special about the duel with one of those. See [`World::hunt`].
+    pub(crate) hunt: Option<Hunt>,
     /// The light mechs and how it stands, if this is a battle and not a duel.
     pub battle: Option<Battle>,
     /// How the mission is going, if this is one. It is a battle too.
@@ -616,6 +675,8 @@ pub struct World {
     pub practice: Option<Target>,
     /// The fortress that walks, where there is one.
     pub giant: Option<Giant>,
+    /// How a last stand goes, in the mission that is one.
+    pub(crate) stand: Option<Stand>,
     /// Nothing hurts the player for now: they watch something else, and can't see what comes at them.
     pub spared: bool,
     /// How each of the arena's props is doing, in the arena's order.
@@ -660,10 +721,12 @@ impl World {
             rewards: Vec::new(),
             covers: Vec::new(),
             rivals: Vec::new(),
+            hunt: None,
             battle: None,
             mission: None,
             practice: None,
             giant: None,
+            stand: None,
             spared: false,
             props,
             ruins: Ruins::default(),
@@ -717,6 +780,9 @@ impl World {
         let grabs = self.before_grabs(inputs);
         self.begin_bursts();
         self.walk_on();
+        self.roll_on();
+        let swept = (!self.mechs.is_empty()).then(|| self.swept_along(inputs[0]));
+        let stands = self.has_just_landed();
         let kept: Vec<_> = self.mechs.iter().map(rend::kept).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
         let through: Vec<Vec<Solid>> = (0..self.mechs.len()).map(|index| self.lets_through(index)).collect();
@@ -747,13 +813,17 @@ impl World {
                     _ if mech.blade.thrown() => Input { buttons: Buttons::default(), ..input },
                     _ => staggered(input),
                 };
+                let input = swept.filter(|_| index == 0 && mech.stagger_ticks == 0).unwrap_or(input);
+                let input = if stands && index == FRIEND { still(input) } else { input };
                 let flow = self.giant.as_ref().map(|giant| giant.carry(index, &mut mech.position, &mut mech.velocity));
                 let tower = self.mission.as_ref().and_then(|mission| mission.gale.as_ref()).map(|gale| &gale.tower);
                 let rides = tower.and_then(|tower| tower.carry(index, &mut mech.position, &mut mech.velocity));
+                let carried = self.stand.as_ref().map(|stand| stand.carry(&mut mech.position, &mut mech.velocity));
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
                 ground.deck = ground.deck.or_else(|| tower.and_then(|tower| tower.deck(mech.position)));
                 ground.through = &through[index];
+                ground.deck = ground.deck.or_else(|| self.stand.as_ref().and_then(|stand| stand.footing(mech.position)));
                 ground.floor = sunk.unwrap_or(ground.floor);
                 let rig = &self.rigs[index];
                 let mut input = input;
@@ -794,6 +864,7 @@ impl World {
                     mech.velocity = mech.velocity + flow;
                 }
                 mech.velocity = mech.velocity + rides.unwrap_or_default();
+                mech.velocity = mech.velocity + carried.unwrap_or_default();
                 // The speed it leaves a lane with bleeds off as slowly as an afterburner's.
                 mech.coasting |= ride.end(&mut mech.position, &mut mech.velocity);
                 smashed.extend(ground.smashed.into_iter().map(|(prop, way)| (prop, way, index)));
@@ -816,6 +887,7 @@ impl World {
             self.carry(inputs, grabs);
         }
         self.get_away();
+        self.tend_the_lamps();
         self.blow_back();
         self.weigh_on_ice(&landed);
         self.burn_fuses();
@@ -833,7 +905,9 @@ impl World {
         self.blow_out();
         self.go_up();
         self.go_down();
+        self.stand_fast();
         self.go_to_pieces();
+        self.turn_the_cannon();
         self.plunge_on(inputs, &before);
         self.fire_guns();
         self.run_the_keep();
@@ -883,9 +957,11 @@ impl World {
             "keep" => self.keep().is_some(),
             "launch" => self.rocket().is_some(),
             "rend" => self.rend().is_some(),
+            "gnomon" => self.gnomon().is_some(),
             "giant" => self.giant.is_some(),
             "drop" => self.drop().is_some(),
             "plunge" => self.plunge().is_some(),
+            "stand" => self.stand.is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),
@@ -902,6 +978,9 @@ impl World {
             "drone" => carried(Weapon::Drone),
             "ward" => carried(Weapon::Ward),
             "guard" => carried(Weapon::Guard),
+            "rifle" => carried(Weapon::Rifle),
+            "swell" => carried(Weapon::Swell),
+            "brace" => carried(Weapon::Brace),
             "scatter" => carried(Weapon::Scatter),
             "volley" => carried(Weapon::Rocket),
             "mortar" => carried(Weapon::Mortar),
@@ -931,6 +1010,7 @@ impl World {
             self.rewards.iter().for_each(|level| sum.add(level.map_or(-1, |level| level as i64)));
         }
         self.rivals.iter().for_each(|rival| rival.add_to(&mut sum));
+        self.hunt.iter().for_each(|hunt| hunt.add_to(&mut sum));
         self.arrivals.iter().for_each(|arrival| arrival.add_to(&mut sum));
         self.covers.iter().for_each(|cover| cover.add_to(&mut sum));
         sum.add(i64::from(self.next_id));
@@ -1016,6 +1096,9 @@ impl World {
         }
         if let Some(giant) = &self.giant {
             giant.add_to(&mut sum);
+        }
+        if let Some(stand) = &self.stand {
+            stand.add_to(&mut sum);
         }
         if let Some(target) = self.practice {
             sum.add(target as i64);
@@ -1166,7 +1249,8 @@ impl World {
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
                 if self.tuning.opens_strikers() {
-                    let Weight { heavy, loose, held, parries, again, met, early_parry, hurries, reels, bare, early } = weight;
+                    let Weight { heavy, loose, held, parries, again, met, early_parry, hurries, reels, bare, early, stale } =
+                        weight;
                     sum.add(
                         i64::from(*again) << 36
                             | i64::from(*parries) << 20
@@ -1175,7 +1259,7 @@ impl World {
                             | i64::from(*early_parry) << 1
                             | i64::from(*reels),
                     );
-                    sum.add(i64::from(*heavy) << 1 | i64::from(*loose));
+                    sum.add(i64::from(stale[0]) << 3 | i64::from(stale[1]) << 2 | i64::from(*heavy) << 1 | i64::from(*loose));
                     sum.add(i64::from(*held) << 16 | i64::from(*bare));
                     sum.add(early.map_or(-1, |(strike, left)| i64::from(left) << 1 | strike as i64));
                 }
@@ -1266,6 +1350,11 @@ impl World {
 /// What a reeling mech makes of its orders: only a quick boost still works.
 fn staggered(input: Input) -> Input {
     Input { buttons: Buttons(input.buttons.0 & Buttons::QUICK_BOOST.0), ..input }
+}
+
+/// They only look around.
+fn still(input: Input) -> Input {
+    Input { yaw: input.yaw, pitch: input.pitch, ..Input::default() }
 }
 
 /// FNV-1a, a byte at a time. Small, and pinned here so that no library update can change it.

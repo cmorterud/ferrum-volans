@@ -6,6 +6,7 @@
 use crate::arena::Place;
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, fp_int, wide_mul};
 use crate::mech::{Input, Mech, forward};
+use crate::places::umbra;
 use crate::world::{Checksum, World};
 
 /// Somebody on the way in, by [`World::unit`].
@@ -90,7 +91,8 @@ impl World {
     /// when they are there. `yaw` is the way they face. Says where they begin. Only a mission does this.
     pub(crate) fn come_flying(&mut self, unit: usize, to: Vec3Fp, yaw: u16, speed: Vec3Fp) -> Option<Vec3Fp> {
         self.mission.as_ref()?;
-        let from = self.door(to).or_else(|| self.through_the_hole(to)).or_else(|| self.way_here(to, yaw, &WAYS))?;
+        let from = if self.gnomon().is_some() { umbra::door(to) } else { self.door(to) };
+        let from = from.or_else(|| self.through_the_hole(to)).or_else(|| self.way_here(to, yaw, &WAYS))?;
         self.set_out(unit, from, to, speed, &Path::default());
         Some(from)
     }
@@ -220,10 +222,12 @@ mod tests {
         let mut came = 0;
         for seed in seeds {
             let mut world = World::for_mission(kind, Tuning::default(), Loadout::default(), Loadout::default());
-            let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
+            let mut pilot = Pilot::new(seed);
+            let mut bots: Vec<Bot> = (1..world.mechs.len() as u32).map(|mech| Bot::new(seed + 50 * mech, 0x8000)).collect();
             let mut before: Vec<Option<Vec3Fp>> = Vec::new();
             while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 240 * 60 {
-                let inputs = [pilot.think(&world), rival.think(&world, 1)];
+                let mut inputs = vec![pilot.think(&world)];
+                inputs.extend(bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index + 1)));
                 world.step(&inputs);
                 let me = world.mechs[0].middle();
                 let new = |unit: usize| world.events.iter().any(|event| (event.mech, event.kind) == (unit, EventKind::Respawned));
@@ -272,6 +276,11 @@ mod tests {
     #[test]
     fn nor_in_the_fortress_that_falls() {
         assert!(everybody_flies_in(MissionKind::Perigee, 0..4, 700) > 60);
+    }
+
+    #[test]
+    fn nor_under_the_cable() {
+        assert!(everybody_flies_in(MissionKind::Rearguard, 0..3, 700) > 60);
     }
 
     #[test]

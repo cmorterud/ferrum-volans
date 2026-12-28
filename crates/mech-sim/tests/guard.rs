@@ -233,14 +233,17 @@ fn bots_can_play_all_of_them() {
                 let made = [ready_made(name), Loadout::default()];
                 let mut world = World::with_loadouts(Arena::colony(), Tuning::default(), &made);
                 let mut bots = [Bot::new(index as u32 * 13 + 1, 0), Bot::new(index as u32 + 90, 0x8000)];
-                let mut hits = 0;
+                // Not how often it hits: one of them is slow to charge.
+                let mut dealt = Fp::ZERO;
                 for _ in 0..60 * 90 {
                     let inputs = [0, 1].map(|index| bots[index].think(&world, index));
                     world.step(&inputs);
-                    let hit = |kind: &EventKind| matches!(kind, EventKind::Hit { by: 0, .. });
-                    hits += world.events.iter().filter(|event| event.mech == 1 && hit(&event.kind)).count();
+                    dealt += world.events.iter().filter(|event| event.mech == 1).fold(Fp::ZERO, |all, event| match event.kind {
+                        EventKind::Hit { by: 0, damage, .. } | EventKind::Blasted { by: 0, damage } => all + damage,
+                        _ => all,
+                    });
                 }
-                assert!(hits > 5, "{name} hit {hits} times");
+                assert!(dealt > 900, "{name} did {dealt}");
             });
         }
     });

@@ -225,6 +225,17 @@ impl World {
         fp_int(i32::from(other.blade.windup)) + flies <= TICKS
     }
 
+    /// Whether this strike is a parry that somebody needs who also stands in front of a tower: an enemy with a blade out is near,
+    /// or a shot is about to be here.
+    pub(crate) fn has_to_parry(&self, me: usize, strike: Strike) -> bool {
+        if !self.tuning.parries() || strike != Strike::Sweep {
+            return false;
+        }
+        let lasts = Fp::from_num(self.parry_lasts(me)) / 60;
+        let comes = |shot: &Projectile| self.on_course(shot, me).is_some_and(|seconds| seconds <= lasts);
+        self.blade_after(me).is_some() || self.faces_a_blade(me).is_some() || self.projectiles.iter().any(comes)
+    }
+
     /// Whether an enemy lunges at this mech who could still be parried.
     pub fn could_parry(&self, me: usize) -> bool {
         self.can_parry(me) && self.blade_after(me).is_some()

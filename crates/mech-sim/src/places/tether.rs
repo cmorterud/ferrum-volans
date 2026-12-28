@@ -7,7 +7,7 @@
 use crate::arena::{Arena, Place, Solid, Stuff, block};
 use crate::math::{Vec3Fp, fp_int};
 use crate::props::{self, Prop, PropKind, Stack, boxed, stack};
-use crate::surge::Surge;
+use crate::surge::{self, Surge};
 
 /// The foot of the cable, which has no twin because it is in the middle. One model covers it all.
 const FOOT: &[Solid] = &[
@@ -193,6 +193,15 @@ pub(crate) fn tether() -> Arena {
         .in_place(Place::Tether)
         .with_props(props::both_sides(STACKS, LOOSE))
         .with_landmarks(&[(480, 180, 14)], &[(320, 330, 80), (-640, 420, 80), (640, 600, 80)]);
-    (arena.ground, arena.surge) = (Stuff::Water, Some(Surge { first: 1_080 }));
+    (arena.ground, arena.surge) = (Stuff::Water, Some(Surge { first: 1_080, every: surge::EVERY }));
+    arena
+}
+
+/// The same with room for two armies, and nothing in the water until somebody lets it run.
+pub(crate) fn moorings() -> Arena {
+    let mut arena = tether().in_place(Place::Moorings);
+    (arena.half, arena.surge) = (fp_int(1_400), None);
+    // The front rows stand a little ahead of these, with the open plain between them.
+    arena.spawns = [(Vec3Fp::ints(0, 0, -250), 0), (Vec3Fp::ints(0, 0, -966), 0x8000)];
     arena
 }

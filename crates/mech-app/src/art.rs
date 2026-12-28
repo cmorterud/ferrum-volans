@@ -27,10 +27,12 @@ use crate::halyard;
 use crate::light;
 use crate::limbs;
 use crate::loading::Loading;
+use crate::long_guns;
 use crate::look::{Look, Style, art_shows};
 use crate::menu;
 use crate::outrush;
 use crate::props_art;
+use crate::rearguard;
 use crate::rip;
 use crate::sever::Severed;
 use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
@@ -138,8 +140,10 @@ pub fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Spaceport => Place::Spaceport,
         mech_sim::Place::Outskirts => Place::Outskirts,
         mech_sim::Place::Halyard => Place::Halyard,
+        mech_sim::Place::Umbra => Place::Umbra,
         mech_sim::Place::Cantonment => Place::Cantonment,
         mech_sim::Place::Karman => Place::Karman,
+        mech_sim::Place::Moorings => Place::Moorings,
     }
 }
 
@@ -263,6 +267,7 @@ fn build(
     commands.run_system_cached(fortress::dress);
     commands.run_system_cached(light::dress);
     commands.run_system_cached(beacon::dress);
+    commands.run_system_cached(rearguard::dress);
     commands.run_system_cached(background::dress);
     scenery.workshop.rehearse(&mut commands, root);
     scenery.workshop.foresee(&needed(&designs, &sim));
@@ -675,13 +680,15 @@ impl Act {
         // A weapon in both hands points where the simulation has it, and opens as it charges.
         if mech.loadout.two_handed() {
             let bolt = mech.weapons[Slot::LeftHand.mount()].windup > 0;
-            let full = mech.loaded(rig).map(|full| full.to_num::<f32>());
+            let long = long_guns::gathers(mech, rig);
+            let full = mech.loaded(rig).map(|full| full.to_num::<f32>()).or(long.map(|(_, full)| full));
             if full.is_some() {
                 self.aiming = self.aiming.max(0.5);
             }
             // The housing stays hot for a while.
             let burns = mech.burns();
             let coil = mech.loadout.weapon(Slot::RightHand) == Weapon::Coil;
+            let swells = mech.loadout.weapon(Slot::RightHand) == Weapon::Swell;
             // The jaws of a coil's cannon only part once it is let go.
             let open = match full {
                 Some(_) if coil => {
@@ -701,10 +708,16 @@ impl Act {
                 }
             };
             toward(&mut d.open, open, 16.0, 1.4, seconds);
-            toward(&mut d.wound, full.filter(|_| coil).unwrap_or(0.0), 20.0, 3.0, seconds);
+            toward(&mut d.wound, full.filter(|_| coil || swells).unwrap_or(0.0), 20.0, 3.0, seconds);
+            let steady = mech.steadied(rig).to_num::<f32>();
+            toward(&mut d.steady, steady, 12.0, 7.0, seconds);
+            // The spades have to reach the ground.
+            if swells && on_deck {
+                d.land = d.land.max(0.4 * d.steady);
+            }
             toward(&mut d.kick, if burns { 0.55 } else { 0.0 }, 30.0, 5.0, seconds);
         } else {
-            (d.open, d.kick, d.wound) = (0.0, 0.0, 0.0);
+            (d.open, d.kick, d.wound, d.steady) = (0.0, 0.0, 0.0, 0.0);
         }
         // With the blade out the gun arm swings that, and all that lets heat out is open.
         let (blade, own) = (&mech.blade, &rig.body);
@@ -1326,6 +1339,7 @@ fn pose(
                 // What falls or rains was fired long ago.
                 EventKind::Launched { weapon: Weapon::Mortar | Weapon::Bomblet | Weapon::Drone, .. } => {}
                 EventKind::Pierced { .. } => (act.aiming, act.drive.kick, act.drive.bolt) = (1.4, 2.4, 1.0),
+                EventKind::Needled { sharp, .. } => (act.aiming, act.drive.kick) = (1.2, if sharp { 1.4 } else { 0.9 }),
                 // Nobody aims a storm. Only the left arm throws.
                 EventKind::Primed { .. }
                     if mech.loadout.weapon(Slot::RightHand) == Weapon::Sting && mech.storm(&sim.world.rig(*index)).is_some() => {}
@@ -1339,6 +1353,9 @@ fn pose(
                         && let EventKind::Launched { weapon: Weapon::Cannon, .. } = event.kind
                     {
                         act.drive.kick = 1.1;
+                    }
+                    if let EventKind::Launched { weapon: Weapon::Swell, .. } = event.kind {
+                        (act.aiming, act.drive.kick) = (1.6, 2.4);
                     }
                 }
                 EventKind::BeamFired => (act.aiming, act.drive.kick) = (1.2, 1.5),
@@ -1923,6 +1940,12 @@ mod tests {
         for name in descent::sections(&world).iter().map(|section| section.name).chain(hulks).chain(["buoy"]) {
             let name = name.trim_end_matches("_left");
             assert!(station.contains(&format!("\"{name}\"")), "art/blender/halyard.py has to make {name}");
+        }
+        // The wrecks in front of the cannon are those of the drift.
+        let cannon = names("umbra.glb");
+        for hulk in &mech_sim::Place::Umbra.arena().hulks {
+            let there = [&cannon, &drift].iter().any(|made| made.contains(&format!("\"{}\"", hulk.name)));
+            assert!(there, "art/blender/umbra.py has to make {}", hulk.name);
         }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");

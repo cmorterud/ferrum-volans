@@ -20,7 +20,7 @@ const FILE: &str = "campaign.toml";
 pub const ACTS: [&[MissionKind]; 3] = [
     &[MissionKind::Freefall, MissionKind::Landfall, MissionKind::Aftershock],
     &[MissionKind::Liftoff, MissionKind::Blowout, MissionKind::Flashover, MissionKind::Breakaway],
-    &[MissionKind::Perigee, MissionKind::LastLight],
+    &[MissionKind::Umbra, MissionKind::Perigee, MissionKind::Rearguard, MissionKind::LastLight],
 ];
 
 /// What each act is about, in the order of [`ACTS`].
@@ -44,7 +44,7 @@ pub const HUNTS: [Hunt; 4] = [
         place: Place::Glacier,
         after: "landfall",
         name: "Hush",
-        about: "One name on the list has never been seen. Somebody hangs out a lamp on the glacier at night, and whoever walks up to it doesn't come back. The lamp is never where Hush is.",
+        about: "One name on the list has never been seen. Somebody hangs out a lamp on the glacier at night, and whoever walks up to it doesn't come back. The lamp is never where Hush is, but a line runs from one to the other.",
         par: 120,
     },
     Hunt {
@@ -315,6 +315,11 @@ impl Campaign {
         let mut campaign = Self::default();
         campaign.win(Fight::Mission(kind), Best { level: Level::Normal, seconds: 100, unbeaten: true });
         campaign
+    }
+
+    #[cfg(test)]
+    pub fn all_won() -> Self {
+        Self::up_to(Fight::Hunt(HUNTS[0].ace))
     }
 
     /// As if this had just been won.

@@ -19,6 +19,7 @@ pub mod gravamen;
 pub mod halyard;
 pub mod headlong;
 pub mod karman;
+mod moorings;
 pub mod outskirts;
 pub mod reentry;
 pub mod refinery;
@@ -26,6 +27,7 @@ pub mod shipfall;
 pub mod spaceport;
 mod swell;
 pub mod tether;
+pub mod umbra;
 
 use crate::colony;
 use crate::heavens::HeavensMaterial;
@@ -79,10 +81,14 @@ pub enum Place {
     Outskirts,
     /// One arm of a space station, and the rest of that beyond its neck.
     Halyard,
+    /// A dead fleet on the night side of a planet, and the cannon that killed it.
+    Umbra,
     /// A garrison on a plain in winter, and all the way down to it from orbit.
     Cantonment,
     /// The edge of space over a planet at night, and the fire that two mechs make of its air.
     Karman,
+    /// The tether, with a war that has come to the foot of its cable.
+    Moorings,
 }
 
 impl Place {
@@ -94,6 +100,17 @@ impl Place {
             let end = assets.load(format!("{}/models/bulkhead.glb", crate::ROOT));
             return Own { models: city.models.into_iter().chain([end]).collect(), ..city };
         }
+        if self == Self::Moorings {
+            let harbour = Self::Tether.own(assets);
+            let war = assets.load(format!("{}/models/moorings.glb", crate::ROOT));
+            return Own { models: harbour.models.into_iter().chain([war]).collect(), ..harbour };
+        }
+        if self == Self::Umbra {
+            // Its wrecks are those of the Drift.
+            let fleet = Self::Drift.own(assets);
+            let cannon = assets.load(format!("{}/models/umbra.glb", crate::ROOT));
+            return Own { models: fleet.models.into_iter().chain([cannon]).collect(), ..fleet };
+        }
         // What of the fortress is taken apart has a file of its own.
         let more = (self == Self::Cape).then_some("keep.glb");
         let (models, pictures): (_, &[Picture]) = match self {
@@ -104,13 +121,13 @@ impl Place {
             Self::Refinery => (Some("refinery.glb"), &[("cloud_sky.jpg", Kind::Color), ("cloud_sea.png", Kind::Numbers)]),
             Self::Glacier => (None, &[]),
             Self::Forge => (Some("forge.glb"), &forge::PICTURES),
-            Self::Tether => (Some("tether.glb"), &[("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)]),
+            Self::Tether => (Some("tether.glb"), &tether::PICTURES),
             Self::FrozenSea => (None, frozen_sea::PICTURES),
             Self::Drift => (Some("drift.glb"), &drift::PICTURES),
             Self::Cape => (Some("cape.glb"), &cape::PICTURES),
             Self::Gravamen => (Some("gravamen.glb"), &gravamen::PICTURES),
             Self::Candlemas => (Some("candlemas.glb"), &candlemas::PICTURES),
-            Self::Bulkhead => unreachable!("it has two files of models"),
+            Self::Bulkhead | Self::Umbra | Self::Moorings => unreachable!("they have two files of models"),
             Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
             Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
             Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
@@ -134,7 +151,7 @@ impl Place {
             Self::Refinery => refinery::sun(),
             Self::Glacier => glacier::sun(),
             Self::Forge => forge::sun(),
-            Self::Tether => tether::sun(),
+            Self::Tether | Self::Moorings => tether::sun(),
             Self::FrozenSea => frozen_sea::sun(),
             Self::Drift => drift::sun(),
             Self::Cape => cape::sun(),
@@ -144,6 +161,7 @@ impl Place {
             Self::Spaceport => spaceport::sun(),
             Self::Outskirts => outskirts::sun(),
             Self::Halyard => halyard::sun(),
+            Self::Umbra => umbra::sun(),
             Self::Cantonment => cantonment::sun(),
             Self::Karman => karman::sun(),
         }
@@ -177,6 +195,8 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         gravamen::paint(name, textures)
     } else if textures.has(&candlemas::PICTURES) {
         candlemas::paint(name, textures)
+    } else if textures.has(&tether::PICTURES) {
+        moorings::paint(name, textures)
     } else {
         headlong::paint(name, textures)
     }
@@ -359,6 +379,8 @@ pub struct Scenery<'w> {
     night: ResMut<'w, Assets<halyard::NightMaterial>>,
     fall: ResMut<'w, Assets<karman::FallMaterial>>,
     rend: ResMut<'w, Assets<halyard::RendMaterial>>,
+    dark: ResMut<'w, Assets<umbra::DarkMaterial>>,
+    flood: ResMut<'w, Assets<umbra::FloodMaterial>>,
     ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
     plunge: ResMut<'w, Assets<cantonment::PlungeMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
@@ -388,7 +410,7 @@ impl Scenery<'_> {
             Place::Refinery => refinery::raise(self, commands, parent, half, blocks, storm.unwrap_or_default()),
             Place::Glacier => glacier::raise(self, commands, parent, arena),
             Place::Forge => forge::raise(self, commands, parent, half, blocks, melts),
-            Place::Tether => tether::raise(self, commands, parent, half, blocks),
+            Place::Tether | Place::Moorings => tether::raise(self, commands, parent, half, blocks),
             Place::FrozenSea => frozen_sea::raise(self, commands, parent, arena),
             Place::Drift => drift::raise(self, commands, parent, half, *high, hulks),
             Place::Cape => cape::raise(self, commands, parent, blocks),
@@ -398,6 +420,7 @@ impl Scenery<'_> {
             Place::Spaceport => spaceport::raise(self, commands, parent, arena),
             Place::Outskirts => outskirts::raise(self, commands, parent, blocks),
             Place::Halyard => halyard::raise(self, commands, parent, arena),
+            Place::Umbra => umbra::raise(self, commands, parent, hulks),
             Place::Cantonment => cantonment::raise(self, commands, parent, arena),
             Place::Karman => karman::raise(self, commands, parent, arena),
         };

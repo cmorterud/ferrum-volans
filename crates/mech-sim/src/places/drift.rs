@@ -36,7 +36,7 @@ const HUB: &[Solid] = &[
 ];
 
 /// carrier
-const CARRIER: &[Solid] = &[
+pub(super) const CARRIER: &[Solid] = &[
     block(0, 0, 90, 300, -14, 0),
     block(0, 20, 64, 250, -52, -14),
     block(36, 60, 18, 70, 0, 38),
@@ -45,7 +45,7 @@ const CARRIER: &[Solid] = &[
 ];
 
 /// bow
-const BOW: &[Solid] = &[
+pub(super) const BOW: &[Solid] = &[
     block(20, 0, 170, 64, -30, 28),
     block(-95, 0, 70, 42, -22, 18),
     block(-150, 0, 44, 22, -14, 8),
@@ -55,7 +55,7 @@ const BOW: &[Solid] = &[
 ];
 
 /// ribs
-const RIBS: &[Solid] = &[
+pub(super) const RIBS: &[Solid] = &[
     block(0, 0, 330, 18, -62, -44),
     block(-140, 48, 12, 14, -56, 40),
     block(-140, -48, 12, 14, -56, 40),
@@ -76,7 +76,7 @@ const RIBS: &[Solid] = &[
 ];
 
 /// drive
-const DRIVE: &[Solid] = &[
+pub(super) const DRIVE: &[Solid] = &[
     block(0, 0, 100, 110, -48, 48),
     block(-68, 0, 36, 80, -34, 34),
     block(74, 30, 48, 46, 2, 48),
@@ -87,7 +87,7 @@ const DRIVE: &[Solid] = &[
 ];
 
 /// turret
-const TURRET: &[Solid] = &[
+pub(super) const TURRET: &[Solid] = &[
     block(-20, 0, 84, 76, -14, 22),
     block(-24, 0, 50, 50, -40, -14),
     block(76, 22, 108, 12, -2, 10),
@@ -96,10 +96,10 @@ const TURRET: &[Solid] = &[
 ];
 
 /// slab
-const SLAB: &[Solid] = &[block(0, 0, 150, 96, -5, 5), block(48, -6, 34, 60, 5, 15)];
+pub(super) const SLAB: &[Solid] = &[block(0, 0, 150, 96, -5, 5), block(48, -6, 34, 60, 5, 15)];
 
 /// spoke
-const SPOKE: &[Solid] =
+pub(super) const SPOKE: &[Solid] =
     &[block(0, 0, 40, 40, -150, 110), block(0, 0, 120, 60, 110, 150), block(0, 0, 66, 66, -40, -10), block(0, 0, 66, 66, 50, 80)];
 
 struct Float {

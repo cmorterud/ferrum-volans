@@ -47,7 +47,8 @@ fn layers(folder: &Path, suite: &Suite) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Nobody there, somebody near, a fight, as hard as one gets, time standing still, and the end.
+/// Nobody there, somebody near, a fight, a goal, as hard as one gets, time standing still, something that comes down,
+/// and the end.
 fn tour(folder: &Path, suite: &Arc<Suite>) -> std::io::Result<()> {
     let mut mixer = Mixer::new(RATE as f32);
     mixer.score(suite.clone());
@@ -59,13 +60,22 @@ fn tour(folder: &Path, suite: &Arc<Suite>) -> std::io::Result<()> {
         ("peak", 20.0, 3.0, 0.0),
         ("slow", 4.0, 3.0, 1.0),
         ("peak", 8.0, 3.0, 0.0),
-        ("won", 11.0, 0.0, 0.0),
+        ("comes down", 10.0, 2.0, 0.0),
+        ("down", 14.0, 2.0, 0.0),
+        ("won", 19.0, 0.0, 0.0),
     ];
+    let mut turns = 0;
     for (name, seconds, heat, slow) in parts {
         let from = samples.len();
-        let music = MusicLevel { theme: suite.theme, heat, ended: (name == "won").then_some(true), behind: 0.0 };
-        mixer.set(Levels { music, slow, running: false, ..Levels::default() });
-        samples.extend((0..(seconds * RATE as f32) as usize).map(|_| mixer.next_frame()));
+        turns += u32::from(name == "peak");
+        let ended = (name == "won").then_some(true);
+        for tick in 0..(seconds * TICKS_PER_SECOND as f32) as i32 {
+            let left = seconds - tick as f32 / TICKS_PER_SECOND as f32;
+            let strikes = (name == "comes down").then_some(left);
+            let music = MusicLevel { theme: suite.theme, heat, ended, strikes, turns, behind: 0.0 };
+            mixer.set(Levels { music, slow, running: false, ..Levels::default() });
+            samples.extend((0..RATE / TICKS_PER_SECOND as u32).map(|_| mixer.next_frame()));
+        }
         println!("{:>5.0} s", from as f32 / RATE as f32);
         describe(name, &samples[from..]);
     }

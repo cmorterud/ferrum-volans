@@ -120,6 +120,10 @@ SLOTS = [
     "yard_glow",  # its lines of light
     "yard_hot",   # wherever it is torn or cut
     "yard_ember", # and where that has cooled a little
+    "gnomon",       # the great cannon's ceramic
+    "gnomon_dark",  # what that covers
+    "gnomon_brass", # its hoops
+    "gnomon_glow",  # its coils, which light up before it fires
     "camp",       # the garrison: concrete and steel, painted for a plain
     "camp_dark",  # the same in the shade
     "camp_trim",  # its painted edges

@@ -3,7 +3,8 @@
 //! another for when half of their armor is gone, and one for when they get away.
 
 use crate::Draw;
-use crate::aces::{billing, spoils};
+use crate::aces::{billing, for_us, hunted, spoils};
+use crate::battle::OURS;
 use crate::design::Designs;
 use crate::entrance;
 use crate::sim::{Fight, Happened, Sim};
@@ -29,6 +30,9 @@ const LOW: Val = Val::Percent(76.0);
 /// The same between the bars of what a mission shows by itself.
 const FRAMED: Val = Val::Percent(68.0);
 
+/// What somebody has to know who has walked up to a lamp of Hush's once.
+const FOLLOW: &str = "Follow the line, not the lamp";
+
 /// The line for a side's first mech.
 #[derive(Component)]
 pub struct Line(usize);
@@ -43,7 +47,8 @@ struct Arrived {
     at: [Option<u32>; 2],
     last: u32,
     /// And that an ace changed at, and got away at.
-    turned: Option<u32>,
+    /// The newest thing that whoever is known has said in the middle of the fight, and when.
+    says: Option<(u32, &'static str)>,
     left: Option<u32>,
     /// It was the first time, and it left something behind that can be worn.
     won: bool,
@@ -84,8 +89,9 @@ fn announce(
     mut lines: Query<(&Line, &mut Text, &mut TextColor, &mut TextShadow)>,
 ) {
     let now = sim.world.tick;
+    let is_a_friend = sim.brings_a_friend();
     let top = match sim.fight() {
-        _ if sim.watching().is_some() || entrance::is_on(&sim) => LOW,
+        _ if sim.watching().is_some() || entrance::is_on(&sim) || is_a_friend && sim.stage.has_the_screen() => LOW,
         _ if sim.names_the_ace() => FRAMED,
         Fight::Battle { .. } => UNDER,
         Fight::Mission(_) => ORDERED,
@@ -94,20 +100,31 @@ fn announce(
     names.iter_mut().filter(|node| node.top != top).for_each(|mut node| node.top = top);
     if now < arrived.last || arrived.last == 0 {
         arrived.at = if now == 0 { [None; 2] } else { [Some(now); 2] };
-        (arrived.turned, arrived.left) = (None, None);
+        (arrived.says, arrived.left) = (None, None);
         arrived.who = None;
     }
     arrived.last = now;
     for Happened(event) in happened.read() {
         // Penitent changes in its own way.
         if matches!(event.kind, EventKind::Turned) || matches!(event.kind, EventKind::SealsBroke) && sim.world.comes_and_goes() {
-            arrived.turned = Some(now);
+            arrived.says = sim.ace().map(|rival| (now, billing(rival.ace).turns));
         }
+        // And in a hunt there is more to say.
+        let says = match event.kind {
+            EventKind::Rises | EventKind::LampOut { found: true, .. } => sim.ace().map(|rival| hunted(rival.ace)[1]),
+            EventKind::LampLit { .. } => Some(FOLLOW),
+            _ => None,
+        };
+        arrived.says = says.map(|words| (now, words)).or(arrived.says);
         if matches!(event.kind, EventKind::Withdrew { .. }) {
             arrived.left = Some(now);
             arrived.won = sim.ace().is_some_and(|rival| rival.beaten == 1 && !spoils(rival.ace).is_empty());
         }
-        if !matches!(event.kind, EventKind::Respawned) {
+        // A friend is named once they have come down, and nobody has to ask who that was.
+        if matches!(event.kind, EventKind::Slams { .. }) && is_a_friend {
+            arrived.at[1] = Some(now);
+        }
+        if !matches!(event.kind, EventKind::Respawned) || sim.world.rival(event.mech).is_some() && is_a_friend {
             continue;
         }
         // An ace may come in place of any of them.
@@ -145,8 +162,16 @@ fn announce(
             Some((left, words))
         }
         // No name over that, since the fight goes on.
-        (Some(ace), at, _) if speaks && arrived.turned > at => arrived.turned.map(|at| (at, [String::new(), ace.turns.into()])),
-        (Some(ace), Some(at), _) => Some((at, [ace.name.to_uppercase(), ace.line.into()])),
+        (Some(_), at, _) if speaks && arrived.says.map(|(at, _)| at) > at => {
+            arrived.says.map(|(at, words)| (at, [String::new(), words.into()]))
+        }
+        (Some(ace), Some(at), _) => {
+            let line = match sim.fight() {
+                Fight::Hunt(ace) => hunted(ace)[0],
+                _ => arrived.who.filter(|_| is_a_friend).map_or(ace.line, for_us),
+            };
+            Some((at, [ace.name.to_uppercase(), line.into()]))
+        }
         _ => None,
     };
     let left_of = |at: u32| (at + STAYS).saturating_sub(now);
@@ -163,7 +188,8 @@ fn announce(
             text.0 = words;
         }
         let solid = (left as f32 / FADES as f32).min(1.0);
-        color.set_if_neq(TextColor(COLORS[whose].with_alpha(solid)));
+        let color_of = if is_a_friend { OURS } else { COLORS[whose] };
+        color.set_if_neq(TextColor(color_of.with_alpha(solid)));
         shadow.color = Color::linear_rgba(0.0, 0.0, 0.0, 0.8 * solid);
     }
 }

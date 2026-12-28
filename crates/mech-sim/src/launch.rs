@@ -256,6 +256,9 @@ impl World {
 
     /// Where the light mechs of a side come from, and which way they face.
     pub(crate) fn comes_from(&self, side: usize) -> (Vec3Fp, u16) {
+        if let Some(stand) = &self.stand {
+            return stand.comes_from(side);
+        }
         let (from, yaw) = self.posts_of_the_light_ones(side).unwrap_or(self.arena.spawns[side]);
         if self.rocket().is_none_or(|launch| launch.stage != Stage::Climb) || side == 0 {
             return (from, yaw);
@@ -546,7 +549,7 @@ impl World {
         let edge = Vec3Fp::up(fp_int(DECKS[0] + 45)).with_flat(me.position.flat().normalized().scaled(fp_int(150)));
         let way = (edge - me.position).normalized();
         // In hundreds of metres a second, so that their squares are numbers that fit.
-        let (rises, fast) = ((launch.speed + fp_int(30)) / 100, self.tuning.burn_speed / 100);
+        let (rises, fast) = ((launch.speed + fp_int(30)) / 100, self.tuning_of(0).burn_speed / 100);
         let along = mul(rises, way.y);
         let closes = (mul(along, along) + mul(fast, fast) - mul(rises, rises)).max(Fp::ZERO).sqrt() - along;
         Some((way.scaled(closes) + Vec3Fp::up(rises)).normalized())

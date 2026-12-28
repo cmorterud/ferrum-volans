@@ -541,7 +541,11 @@ impl World {
         }
         let share = match plunge.act {
             Act::Guns if self.stands_open(victim) => tuning.plunge_open,
-            Act::Guns => tuning.plunge_shut,
+            // Slowly at first. Whoever only has one slow gun, or can't get it to bear in time, isn't stuck here for that.
+            Act::Guns => {
+                let softened = share(plunge.ticks, u32::from(ticks(tuning.plunge_softens)));
+                tuning.plunge_shut + mul(tuning.plunge_open - tuning.plunge_shut, mul(softened, softened))
+            }
             Act::Blades => tuning.plunge_rival,
             Act::Pass => fp_int(100),
             _ => return Some((Fp::ZERO, Fp::ZERO)),
@@ -646,5 +650,26 @@ const _: () = assert!(SHOULDER.to_bits() > Size::MECH.radius.to_bits());
 impl Vec3Fp {
     fn clamped(self, most: Fp) -> Self {
         if self.length() > most { self.normalized().scaled(most) } else { self }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Input, Loadout, MissionKind, Tuning};
+
+    #[test]
+    fn the_heat_softens_a_shell_that_nobody_opens() {
+        let mech = Loadout::default();
+        let mut world = World::for_mission(MissionKind::LastLight, Tuning::default(), mech, mech);
+        world.step(&[Input::default(); 2]);
+        let mut costs = |seconds: u32| {
+            let plunge = world.mission.as_mut().and_then(|mission| mission.plunge.as_mut()).unwrap();
+            (plunge.act, plunge.ticks) = (Act::Guns, seconds * 60);
+            world.in_the_plunge(1, 0, fp_int(100)).unwrap().0
+        };
+        let [first, soon, late, last] = [0, 20, 50, 200].map(&mut costs);
+        assert!(first < 19 && soon - first < 6, "{first} {soon}: it is best to wait for an opening");
+        assert!(late > first * 2 && last > late && last <= 75, "{late} {last}: but not for ever");
     }
 }

@@ -14,6 +14,8 @@ mod landfall;
 mod last_light;
 mod liftoff;
 mod perigee;
+mod rearguard;
+mod umbra;
 
 use crate::aces::Ace;
 use crate::arena::Place;
@@ -23,6 +25,7 @@ use crate::drop::Drop;
 use crate::fall::Fall;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
 use crate::gale::{Gale, Stretch};
+use crate::gnomon::Gnomon;
 use crate::great_shot::GreatShot;
 use crate::launch::{self, Launch, Step};
 use crate::level::Level;
@@ -31,6 +34,7 @@ use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, ticks};
 use crate::places::gravamen;
 use crate::plunge::Plunge;
 use crate::rend::Rend;
+use crate::stand::Part;
 use crate::troops::TroopKind;
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
@@ -52,8 +56,12 @@ pub enum MissionKind {
     Aftershock,
     /// Along the arm of a space station with a blade in it, and then a duel on what that cuts loose.
     Breakaway,
+    /// Through a dead fleet toward the cannon that killed it, from one shadow to the next, and then at that cannon.
+    Umbra,
     /// Down from orbit in a shell, and into a garrison that is asleep.
     Freefall,
+    /// The last ones left under a cable to orbit, against an army, until the last lift goes up.
+    Rearguard,
     /// The last duel, on the way down through the burning air.
     LastLight,
 }
@@ -82,6 +90,10 @@ pub enum Objective {
     /// Get into the fortress that walks, and then well away from it.
     Enter,
     GetClear,
+    /// Fly down the barrel of the cannon, get to where it is aimed from, and fire it.
+    Bore,
+    Seat,
+    Fire,
     /// See out this stretch of a colony's last minutes.
     Breach(Stretch),
     /// Fall until the shell can be left, and then get out of it and down.
@@ -91,6 +103,8 @@ pub enum Objective {
     Wreck(usize),
     /// Answer the last order.
     Choose,
+    /// What the last stand asks for: see `stand.rs`.
+    Stand(Part),
 }
 
 /// A time that can be tuned.
@@ -161,8 +175,14 @@ struct Plan {
     rival: (Vec3Fp, u16),
     /// Who that is.
     ace: Ace,
+    /// Which of their mechs they come in, if it is always the same one: 0 is the first.
+    form: Option<u32>,
     /// Percent of all that hits the player which still counts, on easy and on normal. On hard it is all of it.
     counts: [i32; 2],
+    /// The same for full mechs on the player's side, and for more on the other. They have the numbers before and after the
+    /// rival's.
+    friends: &'static [(Vec3Fp, u16)],
+    more: &'static [(Vec3Fp, u16)],
     /// What stands there, and which way each looks.
     fixtures: fn() -> Vec<(FixtureKind, Vec3Fp, u16)>,
     /// How high the place is at first, in kilometres, if it falls.
@@ -189,7 +209,10 @@ const USUAL: Plan = Plan {
     foes: &[],
     rival: (Vec3Fp::ZERO, 0),
     ace: Ace::Marrow,
+    form: None,
     counts: [50, 75],
+    friends: &[],
+    more: &[],
     fixtures: Vec::new,
     height: None,
     begins: |_| {},
@@ -233,6 +256,8 @@ pub struct Mission {
     pub launch: Option<Launch>,
     /// How much of the station is cut, if it is one.
     pub(crate) rend: Option<Rend>,
+    /// The cannon at the end of the dead fleet, if this is where it is.
+    pub(crate) gnomon: Option<Gnomon>,
     /// How the drop from orbit is going, if it begins with one.
     pub(crate) drop: Option<Drop>,
     /// How far down the last duel is, if it is that.
@@ -243,7 +268,7 @@ pub struct Mission {
 }
 
 impl MissionKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Landfall,
         Self::Perigee,
         Self::Flashover,
@@ -251,7 +276,9 @@ impl MissionKind {
         Self::Liftoff,
         Self::Aftershock,
         Self::Breakaway,
+        Self::Umbra,
         Self::Freefall,
+        Self::Rearguard,
         Self::LastLight,
     ];
 
@@ -264,6 +291,8 @@ impl MissionKind {
             Self::Liftoff => &liftoff::PLAN,
             Self::Aftershock => &aftershock::PLAN,
             Self::Breakaway => &breakaway::PLAN,
+            Self::Rearguard => &rearguard::PLAN,
+            Self::Umbra => &umbra::PLAN,
             Self::Freefall => &freefall::PLAN,
             Self::LastLight => &last_light::PLAN,
         }
@@ -291,9 +320,26 @@ impl MissionKind {
         self.plan().ace
     }
 
+    /// Which of their mechs that one comes in, if it doesn't depend on how often they were beaten.
+    pub fn form(self) -> Option<u32> {
+        self.plan().form
+    }
+
     /// Whether the rival is there from the first moment to the last, and doesn't only turn up.
     pub fn is_a_duel(self) -> bool {
         self.goals()[0].rival.is_some()
+    }
+
+    /// How many full mechs are in it, the player's included, and how many of those are on the player's side. They come
+    /// first.
+    pub fn crew(self) -> (usize, usize) {
+        let plan = self.plan();
+        (2 + plan.friends.len() + plan.more.len(), 1 + plan.friends.len())
+    }
+
+    /// Whether whoever turns up in it is on the player's side.
+    pub fn brings_a_friend(self) -> bool {
+        !self.plan().friends.is_empty()
     }
 
     /// The line where the run in is over.
@@ -350,6 +396,7 @@ impl Mission {
             keep,
             launch,
             rend,
+            gnomon,
             drop,
             plunge,
             quiet,
@@ -382,6 +429,9 @@ impl Mission {
         if let Some(rend) = rend {
             rend.add_to(sum);
         }
+        if let Some(gnomon) = gnomon {
+            gnomon.add_to(sum);
+        }
         if let Some(drop) = drop {
             drop.add_to(sum);
         }
@@ -398,13 +448,16 @@ impl World {
     /// A mission from its beginning. The player's mech is the first of [`World::mechs`].
     pub fn for_mission(kind: MissionKind, tuning: Tuning, player: Loadout, rival: Loadout) -> Self {
         let plan = kind.plan();
-        let mut world = Self::for_battle(plan.place.arena(), tuning, [&[player], &[rival]], plan.light);
+        let of = |side: &[(Vec3Fp, u16)], first: Loadout| [&[first][..], &vec![rival; side.len()]].concat();
+        let sides = [of(plan.friends, player), of(plan.more, rival)];
+        let mut world = Self::for_battle(plan.place.arena(), tuning, [&sides[0], &sides[1]], plan.light);
+        let starts = [&[plan.start], plan.friends, &[plan.rival], plan.more].concat();
         let battle = world.battle.as_mut().expect("just made");
-        battle.starts = vec![plan.start, plan.rival];
+        battle.starts.clone_from(&starts);
         // It is the goals that decide this and not how many are left.
         battle.strength = [u16::MAX; 2];
         battle.full_strength = [u16::MAX; 2];
-        for (mech, (at, yaw)) in world.mechs.iter_mut().zip([plan.start, plan.rival]) {
+        for (mech, (at, yaw)) in world.mechs.iter_mut().zip(starts) {
             (mech.position, mech.aim_yaw, mech.body_yaw, mech.burn_yaw) = (at, yaw, yaw, yaw);
         }
         for (index, kind) in (plan.light..plan.light * 2).zip(plan.foes.iter().cycle()) {
@@ -430,6 +483,7 @@ impl World {
             keep: None,
             launch: None,
             rend: None,
+            gnomon: None,
             drop: None,
             plunge: None,
             quiet: 90,
@@ -506,7 +560,9 @@ impl World {
             Objective::Wreck(_) => self.parked_left().is_some_and(|(_, left)| left == 0),
             // They only came for a look, and leave with the rest of it.
             Objective::Beat(left) if mission.drop.is_some() => {
-                self.mechs[1].alive() && self.mechs[1].armor <= self.rigs[1].body.armor_max / 100 * left
+                // One hard blow may take all that they had left.
+                let seen_enough = self.mechs[1].armor <= self.rigs[1].body.armor_max / 100 * left;
+                if self.mechs[1].alive() { seen_enough } else { self.is_leaving(1) }
             }
             // Or the hall goes first, and there is another behind it.
             Objective::Beat(left) => {
@@ -519,10 +575,14 @@ impl World {
             Objective::Sever(first, end) => {
                 mission.rend.as_ref().is_some_and(|rend| (first..end).all(|seam| rend.is_through(seam)))
             }
+            Objective::Bore => self.is_through_the_bore(),
+            Objective::Seat => self.is_at_the_seat(),
+            Objective::Fire => self.has_fired_it(),
             Objective::Hold => launch::over(mission, self.tick, &self.tuning),
             Objective::Breach(stretch) => self.is_past(stretch),
             Objective::Choose => self.has_answered(),
             Objective::Catch => self.rocket().is_some_and(|launch| launch.caught.is_some()),
+            Objective::Stand(part) => self.stood(part),
             Objective::Climb(height) => {
                 self.rocket().is_some_and(|launch| launch.aboard(me.position, height))
                     || launch::over(mission, self.tick, &self.tuning)
@@ -615,10 +675,12 @@ impl World {
         match mission.goal()?.objective {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
             Objective::Destroy(_) | Objective::Beat(_) | Objective::Sever(..) | Objective::Hold => None,
+            Objective::Bore | Objective::Seat | Objective::Fire => None,
             Objective::Land | Objective::Wreck(_) => None,
             Objective::Fall => Some((self.mechs[0].position.y - fp_int(crate::drop::OPENS)).max(Fp::ZERO)),
             Objective::Choose => None,
             Objective::Catch => self.rocket().map(|launch| launch.away(self.mechs[0].position)),
+            Objective::Stand(_) => None,
             Objective::Breach(stretch) => self.way_past(stretch),
             Objective::Upwind(z) => Some((fp_int(z) - self.mechs[0].position.z).max(Fp::ZERO)),
             Objective::Climb(height) => Some((fp_int(height) - self.mechs[0].position.y).max(Fp::ZERO)),

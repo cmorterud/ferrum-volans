@@ -8,7 +8,7 @@ use crate::math::Fp;
 pub struct Param {
     pub name: &'static str,
     /// What it belongs to: dash, movement, aim, weapons, heavy, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, limb, battle, kinds, cover, mission,
-    /// blaze, gale, launch, rend, giant, drop or plunge.
+    /// blaze, gale, launch, rend, giant, drop, plunge, stand or gnomon.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -376,6 +376,37 @@ tuning! {
         guard_moment = "0.22", "0" ..= "1" by "0.02" "s", "GUARD: how long after it is raised it takes everything for nothing";
         guard_again = "0.9", "0" ..= "5" by "0.05" "s", "GUARD: how long it has to be down before there is such a moment again";
         guard_fires = "0", "0" ..= "1" by "1" "", "GUARD: 1 lets the other hand fire from behind it";
+    }
+    rifle {
+        rifle_windup = "0.36", "0" ..= "3" by "0.02" "s", "RIFLE: it glows this long before it fires, which is the warning";
+        rifle_flash = "0.25", "0" ..= "2" by "0.0167" "s", "RIFLE: how long before that it flashes and holds its aim. This is the time to dodge";
+        rifle_reload = "1.2", "0.05" ..= "10" by "0.05" "s", "RIFLE: from one shot to the next";
+        rifle_damage = "400", "0" ..= "3000" by "10" "armor", "RIFLE: damage to everybody on the line";
+        rifle_impact = "60", "0" ..= "500" by "2" "impact", "RIFLE: how far that goes toward a stagger";
+        rifle_push = "40", "0" ..= "200" by "2" "m/s", "RIFLE: how hard it shoves them";
+        rifle_recoil = "18", "0" ..= "200" by "2" "m/s", "RIFLE: how hard a shot shoves the shooter, and twice that if it was steady";
+        rifle_reach = "900", "50" ..= "4000" by "50" "m", "RIFLE: how far it reaches";
+        rifle_far = "2200", "50" ..= "4000" by "50" "m", "RIFLE: how far if it was held steady";
+        rifle_sharp = "175", "100" ..= "500" by "5" "%", "RIFLE: how much of its damage it does then";
+    }
+    swell {
+        swell_charge = "2.2", "0.1" ..= "10" by "0.1" "s", "GREAT CANNON: held this long, no more goes in. It waits like that";
+        swell_hurry = "190", "100" ..= "500" by "5" "%", "GREAT CANNON: how fast it charges once its mech is braced";
+        swell_burden = "80", "5" ..= "100" by "5" "% of normal", "GREAT CANNON: how fast its mech still moves while it charges";
+        swell_fuse = "0.3", "0" ..= "3" by "0.05" "s", "GREAT CANNON: from letting go to the blast. This is the warning";
+        swell_flash = "0.2", "0" ..= "2" by "0.0167" "s", "GREAT CANNON: how long before that it flashes and holds its aim";
+        swell_reload = "0.8", "0.05" ..= "10" by "0.05" "s", "GREAT CANNON: from the blast to when it can charge again";
+        swell_speed = "800", "20" ..= "3000" by "10" "m/s", "GREAT CANNON: speed of the blast. Lower is easier to dodge";
+        swell_damage = "1500", "0" ..= "5000" by "10" "armor", "GREAT CANNON: damage of a whole one";
+        swell_impact = "160", "0" ..= "500" by "2" "impact", "GREAT CANNON: how far that goes toward a stagger";
+        swell_push = "110", "0" ..= "200" by "2" "m/s", "GREAT CANNON: how hard it shoves whoever it strikes";
+        swell_blast = "50", "0" ..= "200" by "1" "m", "GREAT CANNON: how far it reaches where it bursts";
+        swell_recoil = "60", "0" ..= "200" by "2" "m/s", "GREAT CANNON: how hard it shoves the shooter";
+    }
+    brace {
+        brace_settle = "0.8", "0" ..= "5" by "0.05" "s", "BRACE: how long it takes until the gun is the better for it";
+        brace_speed = "45", "0" ..= "100" by "5" "% of normal", "BRACE: how fast its mech still moves";
+        brace_sees = "100", "50" ..= "400" by "5" "%", "BRACE: how far off it can lock on then";
     }
     cores {
         core_need = "2200", "50" ..= "20000" by "50" "armor", "CORE: damage dealt and taken, together, that fills it";
@@ -1032,6 +1063,22 @@ tuning! {
         gunship_bite = "120", "0" ..= "20000" by "10" "armor", "GUNSHIPS: what one beam takes off the rocket";
         backwash_damage = "150", "0" ..= "5000" by "10" "armor", "EXHAUST: what falling off the rocket costs. It throws you back up";
     }
+    stand {
+        stand_charge = "24", "5" ..= "120" by "1" "s", "THE CHARGE: how long it goes on if nobody gets through";
+        stand_breaks = "7", "1" ..= "100" by "1" "", "THE CHARGE: how many of them the player has to break for it to be over sooner";
+        stand_crawl = "26", "0" ..= "100" by "1" "m/s", "CRAWLERS: how fast they wade in";
+        stand_mast = "620", "10" ..= "20000" by "20" "armor", "CRAWLERS: what the mast on one takes";
+        stand_cuts = "2.5", "0" ..= "50" by "0.5" "% per s", "CRAWLERS: what one takes off the cable once it is there";
+        stand_blast = "160", "0" ..= "5000" by "10" "armor", "CRAWLERS: damage to whoever is beside one that blows up";
+        stand_repair = "350", "0" ..= "20000" by "50" "armor", "CRAWLERS: what the player gets back for each";
+        stand_stay = "700", "10" ..= "20000" by "20" "armor", "SIEGE GUNS: what holds up the tower over one takes";
+        stand_bite = "13", "0" ..= "100" by "1" "%", "SIEGE GUNS: what one beam takes off the cable";
+        stand_line = "26", "5" ..= "120" by "1" "s", "THE LINE: how long it holds at most";
+        stand_slam = "1600", "0" ..= "5000" by "10" "armor", "THE FRIEND: what coming down beside somebody does to them";
+        stand_shared = "40", "1" ..= "500" by "5" "% of normal", "THE FRIEND: what a hit does to the player while there are two of them";
+        stand_waits = "26", "5" ..= "300" by "1" "s", "THE LIFT: how long until the cable starts to give";
+        stand_frays = "2.5", "0" ..= "50" by "0.5" "% per s", "THE LIFT: how fast it does";
+    }
     rend {
         rend_speed = "230", "110" ..= "400" by "10" "m/s", "BLADE IN THE HULL: how fast it goes through metal, at least";
         rend_most = "320", "110" ..= "600" by "10" "m/s", "BLADE IN THE HULL: how fast it goes through metal, at most";
@@ -1045,6 +1092,21 @@ tuning! {
         wreck_spares = "40", "0" ..= "100" by "5" "% of armor", "THE WRECK: what the rival keeps until the first piece goes, and half of it until the second";
         wreck_time = "136", "10" ..= "600" by "4" "s", "THE WRECK: how long until the last of it goes";
         wreck_hurts = "420", "0" ..= "5000" by "10" "armor", "THE WRECK: what being on a piece of it that goes costs";
+    }
+    gnomon {
+        gnomon_first = "4.5", "1" ..= "60" by "0.5" "s", "THE GNOMON: how long until it takes aim for the first time";
+        gnomon_rests = "5.4", "1" ..= "60" by "0.2" "s", "THE GNOMON: how long it rests after a shot";
+        gnomon_gathers = "3.2", "0.5" ..= "20" by "0.2" "s", "THE GNOMON: how long it gathers for the next one";
+        gnomon_holds = "0.8", "0" ..= "5" by "0.1" "s", "THE GNOMON: how much of that its aim stands still for";
+        gnomon_burns = "1.2", "0.2" ..= "10" by "0.1" "s", "THE GNOMON: how long it burns";
+        gnomon_hurts = "30", "0" ..= "100" by "1" "% of armor", "THE GNOMON: what a whole shot costs the player";
+        gnomon_rival = "40", "0" ..= "100" by "1" "% of armor", "THE GNOMON: what a whole shot costs the rival";
+        gnomon_wreck = "2", "1" ..= "20" by "1" "shots", "THE GNOMON: how many a large wreck keeps from somebody before it comes apart";
+        gnomon_duel = "9", "1" ..= "60" by "0.5" "s", "THE GNOMON: how long it rests during the duel";
+        gnomon_bore = "10", "1" ..= "60" by "0.5" "s", "THE GNOMON: how long it rests before the way down its barrel";
+        seat_time = "45", "5" ..= "300" by "1" "s", "AT THE GNOMON: how long until the ships fire";
+        seat_charge = "2.6", "0.2" ..= "20" by "0.2" "s", "AT THE GNOMON: how long the trigger is held for a full charge";
+        seat_burns = "4.6", "0.5" ..= "20" by "0.2" "s", "AT THE GNOMON: how long it burns, and can be dragged across the ships";
     }
     giant {
         giant_speed = "12", "0" ..= "60" by "1" "m/s", "THE WALKING FORTRESS: how fast it walks on all of its spars";
@@ -1060,6 +1122,7 @@ tuning! {
         step_reach = "150", "10" ..= "1000" by "10" "m", "ITS STEPS: how far that ring goes";
         step_crush = "1100", "0" ..= "10000" by "50" "armor", "ITS STEPS: what being under one costs";
         heave_damage = "260", "0" ..= "5000" by "10" "armor", "SHAKING OFF: what it costs whoever stands on it when it heaves";
+        heave_reels = "2", "0" ..= "10" by "0.1" "s", "SHAKING OFF: how long whoever guards its hatch reels then";
         spoke_damage = "270", "0" ..= "5000" by "10" "armor", "THE FURNACE: what one of its beams does";
         giant_fuse = "17", "2" ..= "120" by "1" "s", "THE FURNACE: how long there is to get away once it is broken";
     }
@@ -1067,13 +1130,14 @@ tuning! {
         flak_damage = "200", "0" ..= "2000" by "10" "armor", "FLAK: what a burst does to whoever is in it";
         flak_warning = "2.1", "0.5" ..= "5" by "0.1" "s", "FLAK: how long a burst can be seen coming";
         shell_reach = "96", "10" ..= "300" by "2" "m", "THE SHELL: how far around it wrecks things when it strikes. A third more if it was left late";
-        wake_gap = "4.2", "0.2" ..= "30" by "0.1" "s", "THE GARRISON: from one light mech that wakes up to the next";
+        wake_gap = "6", "0.5" ..= "120" by "0.5" "s", "THE GARRISON: from one row of light mechs that wakes up to the next";
         lifter_armor = "900", "10" ..= "20000" by "10" "armor", "THE CARRIER: what one of its engines takes";
         start_time = "50", "5" ..= "600" by "5" "s", "THE CARRIER: how long until it goes, whatever is left of it";
     }
     plunge {
         plunge_open = "75", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the rival while its needles are out and it stands there";
         plunge_shut = "18", "1" ..= "500" by "5" "% of normal", "THE FALL: and at any other time";
+        plunge_softens = "70", "5" ..= "300" by "5" "s", "THE FALL: after how long with guns the heat has softened its shell so far that it counts as open at any time";
         plunge_player = "33", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the player while there are guns";
         plunge_rival = "80", "1" ..= "500" by "5" "% of normal", "THE FALL: what a blade does to the rival once there are only blades";
         plunge_blades = "120", "1" ..= "500" by "5" "% of normal", "THE FALL: and to the player";

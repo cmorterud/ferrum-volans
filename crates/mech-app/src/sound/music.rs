@@ -142,7 +142,8 @@ pub fn conduct(
         for Happened(event) in happened.read() {
             score.conductor.hear(&sim.world, event);
         }
-        score.level = score.conductor.level(&sim.world, time.delta_secs());
+        let level = score.conductor.level(&sim.world, time.delta_secs());
+        score.level = super::wish::of(&sim.world).change(level);
     } else {
         happened.clear();
         score.level = MusicLevel { ended, behind: f32::from(u8::from(paused && ended.is_none())), ..score.level };

@@ -3,11 +3,12 @@
 use super::{LOST, PALE, SHOWN, Show, goals, rival};
 use crate::background::{Drive, Scene, When};
 use crate::ostinato;
-use crate::radio::{call, script::aftershock as lines};
+use crate::radio::{self, call, script::aftershock as lines};
 use crate::sim::{Sim, vec3};
+use crate::sound::Wish;
 use bevy::prelude::*;
 use mech_art::background::{Burns, Group, Lights, Path, Traffic, War, models};
-use mech_sim::{MawPhase, Objective, PropKind, World};
+use mech_sim::{Gait, MawPhase, Objective, PropKind, TICKS_PER_SECOND, World};
 
 /// How many towers to hide behind have a mark.
 const SHELTERS: usize = 2;
@@ -18,11 +19,12 @@ pub(super) const SHOW: Show = Show {
         let (said, soon) = ostinato::says(&now.sim.world);
         (said, if soon { LOST } else { PALE })
     },
-    // What stands on the deck of a fortress when that heaves is thrown off.
+    // What stands on the deck of a fortress when that heaves is thrown off, and whoever guards it reels.
     cries: |world| {
         let hides = matches!(gun(world), Some(MawPhase::Opens(_) | MawPhase::Warns(_)));
         let hides = hides.then_some("GET BEHIND A TOWER");
-        ostinato::jump_now(world).then_some("JUMP").or(hides)
+        let strikes = ostinato::guard_reels(world).then_some("STRIKE NOW");
+        ostinato::jump_now(world).then_some("JUMP").or(strikes).or(hides)
     },
     bar: rival,
     marks: |now, me| {
@@ -55,8 +57,34 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(5, 0.0), lines::GET_OUT),
         call(|now| now.won(4.0), lines::WON).waits(20.0),
     ],
+    music,
     ..SHOWN
 };
+
+/// It walks to it, and each of its legs that goes down goes down with it.
+fn music(now: &radio::Scene) -> Wish {
+    /// The tick that it puts down the first of its feet in. Nobody can keep it from that.
+    const FIRST_FOOT: u32 = 258;
+    let (wish, world) = (Wish::NONE, now.world);
+    let Some(giant) = world.giant.as_ref() else { return wish };
+    if now.mission.outcome.is_some() {
+        let ticks = world.giant_goes().map(|(_, ticks, _)| ticks as f32 / TICKS_PER_SECOND as f32);
+        return ticks.map_or(wish, |ticks| wish.strikes(ostinato::BREAKS - ticks));
+    }
+    // With the last of its legs the hull goes, which is there first.
+    let after = if giant.gait == Gait::Walks { ostinato::LIES_AFTER } else { ostinato::HULL_LIES_AFTER };
+    let broke = giant.spars.iter().filter_map(|spar| spar.broke).max();
+    let wish = wish.strikes_at(world, broke.map(|broke| broke + after));
+    match now.mission.goal {
+        0 if world.tick <= FIRST_FOOT => wish.least(0.6).most(1.0).strikes_at(world, Some(FIRST_FOOT)),
+        1 => wish.least(1.6),
+        // Down into it, where it is dark.
+        3 => wish.most(1.0),
+        4 => wish.least(1.6),
+        5 => wish.least(3.0),
+        _ => wish,
+    }
+}
 
 /// What its main gun is doing, while it does something.
 fn gun(world: &World) -> Option<MawPhase> {

@@ -64,9 +64,11 @@ mod light;
 mod limbs;
 mod lines;
 mod ostinato;
+mod rearguard;
 
 mod cuts;
 mod loading;
+mod long_guns;
 mod look;
 mod maw;
 mod menu;
@@ -107,6 +109,7 @@ mod targeting;
 mod tempest;
 mod topple;
 mod tour;
+mod umbra;
 mod view_tuning;
 mod voyage;
 mod words;
@@ -529,6 +532,7 @@ fn main() -> AppExit {
                     abroad::plugin,
                     (ostinato::plugin, maw::plugin),
                     halyard::plugin,
+                    (rearguard::plugin, umbra::plugin),
                     freefall::plugin,
                     plunge::plugin,
                 ),

@@ -165,7 +165,8 @@ it takes time to charge and hardly turns.
 ## Fight
 
 The screen says little on purpose. A word means that you have to do something now, such as `DODGE`, or that a key won't do what it should,
-such as `OUT OF ENERGY`. What your mech does you see and hear on the mech itself. A mark at the side of the view points at an
+such as `OUT OF ENERGY`. At the top stands who fights or what the orders are, over the middle what has become of your mech, and under
+the middle, in large red letters, what to do this very moment. What your mech does you see and hear on the mech itself. A mark at the side of the view points at an
 enemy who is out of sight: amber means that a heavy gun there glows for you, and red that its shot is about to hit.
 
 Keep the enemy near the middle of the view until the corners close on it: that is a lock. Shots then
@@ -178,10 +179,13 @@ you have locked is too steeply over or under you, the word `TOO STEEP` stands ov
 jump. Missiles, mortars and drones find their own way, so they don't care, and neither do blades. Bots have the same limits, and
 back out from under you.
 
-The row over the bars has every weapon that your mech carries with its key: one for each hand and one for the shoulders, whatever
-is there. A weapon for both hands does one thing on the right hand's key and another on the left hand's. The key lights up when
-the weapon is loaded, something is locked, and that is near enough for it to tell. A weapon that could have been fired for eight
-seconds gets a word over the row: `weapon_hints` in the F2 panel says how long, and 0 is never.
+At the foot of the screen are your armor and, under it, your energy. Armor that you just lost stays orange for a moment. The weapons in
+your two hands stand to the left and right of that, each beside a mouse with the button that fires it. If you gave one of them another key,
+that is there instead. Whatever else your mech has, its blade first of all, is in a smaller row over the bars. A weapon for both hands
+does one thing on the right hand's button and another on the left hand's. The button lights up when the weapon is loaded, something is
+locked, and that is near enough for it to tell. The one of a shield lights up when something is about to hit you, and its bar is what
+the shield can still take. A weapon that could have been fired for eight seconds gets a word over the row: `weapon_hints` in the F2
+panel says how long, and 0 is never.
 
 - A **missile barrage** opens out, turns over and arrives all at once. The marks round the middle show
   where each missile comes from. Red ones have committed and can hardly turn: dash on `DODGE`. Each missile
@@ -262,9 +266,13 @@ blade that is only out stops nothing any more:
 - **Too early is only a graze** against easy and normal enemies, too late is a full hit. Whoever parries nothing with a blade near them
   has none for half a second, and the next few parries are short ones. So neither button gets anybody far by being hammered or held.
 - **They parry too**, the more surely the more you only click.
+- **They draw their own blade** if you only keep lunging at their guns. The aces don't, and keep to what they are known for.
 - **Whatever flies can be parried**: bolts, shells, slugs, rockets and missiles from the front, all that come while it lasts. They are
   gone, and don't fly back. What is simply there from one end to the other can't be: beams, the great cannon's too, rails, lightning.
-- Right click still cuts whatever is close, scenery and light mechs like before. Against a mech it hardly hurts.
+- Right click still cuts whatever is close, scenery and light mechs like before. Against a mech it hardly hurts. Beside a tower it
+  parries first if something is about to strike you, and takes hold of the tower otherwise.
+- **A button you held for a gun** as the blade came out does nothing until you let go of it, so no parry is wasted on it. A parry
+  that has begun is seen through before the blade goes away.
 
 The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100, and
 somebody who only clicks left about 20: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
@@ -598,7 +606,7 @@ the Drift, where they are the better shots, 180. With that a battle takes about 
 
 `cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
 `--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock`, `--mission breakaway`,
-`--mission freefall` and `--mission last-light`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
+`--mission umbra`, `--mission freefall` and `--mission last-light`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
 
 What a mission is about is told over the radio while you fly: a line or two at a time under the middle of the screen, with the
@@ -620,12 +628,14 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   over, so launch and stay on it. The guns can see you coming, and every beam can be read: a thin line follows you, then
   stands still and turns bright for a moment, and then it burns. A ring shows where a line will cross your way. A **needle** is one beam:
   steer off it, or dash if it is late. A **scythe** sweeps across at your height: go over it or under it. A **rake** is seven beams
-  side by side: go between them. The **lighthouse** is the largest gun of all. Fly through the gate, which falls shut behind you.
+  side by side: go between them. The **lighthouse** is the largest gun of all. **Skates** come at you from ahead, two at a time,
+  with their guns running: fly under them, or shoot them as they dive. Fly through the gate, which falls shut behind you.
   Inside, three **dynamos** sit in shells that let hardly anything through. Come close and one gathers a charge: get out of the
   ring on the ground before it strikes, because it has to open up to cool after that. A blade goes through the shell at any time,
   and so does the mast beside it if you bring that down on it. With each dynamo a part of the base goes dark, guns and all. Then
   two braces hold the lighthouse: stand beside one while the lamp fires at you and its own beam burns through it, or use a blade.
-  Nobody sends for more light mechs after that. Drive off the one who guards it, cut the hinge on the cliff behind it, and it
+  A **Stoker** sleeps beside each of them until you come near, and one that is still there when its brace comes down goes with it.
+  Nobody sends for more light mechs after that, and those that are left only look on. Drive off the one who guards it, cut the hinge on the cliff behind it, and it
   falls across its own fortress. All the while warships trade fire with the coast, and trucks flee over the cliff roads.
 - **perigee**: a ship fourteen kilometres long is falling to Earth. Fly in between the two great engines at its stern. They burn
   by turns: stay out of the fire, and hit each one in the few seconds that it stands open, which takes one or two good shots. The
@@ -674,8 +684,9 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   opens its main gun on you. The beam comes down beside you and burns a trench through the town to where you are. A tower holds it up
   until it falls, a dash across its way leaves it behind, and it can't point under its own hull. At the third leg the hull
   comes down on its keel, still crawling. Climb it and break the three locks on its decks. When its lamps blink it is about to
-  heave, and whoever isn't in the air then is thrown off. Old Patience comes down on the deck to guard the hatch: bring them to half
-  their armor and they go down with it. Drop in through the top. The furnace inside turns behind three plates while it burns, and its fire
+  heave, and whoever isn't in the air then is thrown off. Old Patience comes down on the deck to guard the hatch, behind a
+  shield that throws back what it stops. They won't jump when the hull heaves, so they reel for two seconds after each, and have
+  no shield then: that is when to strike. Bring them to half their armor and they go down with the hatch. Drop in through the top. The furnace inside turns behind three plates while it burns, and its fire
   comes in sheets, by turns low enough to jump and high enough to stay under. Then the plates sink, and it can be struck: three good
   volleys put it out. After that there are seventeen seconds to be nine hundred metres away. If the fortress gets to the
   city, the mission is lost. The town empties along the roads beside you meanwhile, and the army shells the fortress, to no avail.
@@ -688,13 +699,21 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   you on it, and that is where the duel ends. The arm goes to pieces from its crown on, a piece every seventeen seconds, and
   whoever is still on one that goes is hurt. With the first of them it rolls over, and the planet is above you. The firebrand never
   goes out in here. Once the last piece goes, the mission is lost.
+- **umbra**: a dead fleet drifts in front of the Gnomon, a cannon more than a kilometre long that fires every few seconds. What
+  is behind a wreck when it does is in shadow, and everything else burns, you as much as those who hunt you there. So stay behind
+  something, and fly on once the light is gone. It says at the top how long you have, and whether you are covered. The wreck that
+  shades you doesn't last: the thin ones are gone after one shot, the thick ones after two. Odile Tarn is waiting near the cannon
+  in the Hermit, and its light burns the Hermit too. After that fly down the barrel between two shots, go up through the hatch and
+  take the seat. Five living warships are on their way. Hold the trigger until the cannon is full, let go, and draw its light
+  across them. It fires once. The one in the middle has to go, the others count for the pride of it.
 - **freefall**: hundreds of shells fall out of orbit onto a planet in winter, and you are in one of them. Steer it, and dash to
   jerk it aside: a ring that closes shows where a burst of flak is about to go off, and walls and circles of them always leave a
   way through. Under the clouds the shell can be left: jump, dash or shoot. The later you do, the harder it comes down, and it takes
-  what it lands on with it. The base is asleep. Its light mechs are parked in rows with their lamps out, so wreck as many as you can
-  before the alarm gets them up. Friends come down behind you once it sounds. Then a carrier starts its engines to get away.
-  Break three of the four, or watch it go: it doesn't get far. Marrow comes for a look at you through the fire, and leaves once
-  half of their armor is gone.
+  what it lands on with it. The base is asleep. Fifty Lancers and Drummers are parked in rows of five with their eyes dark, and once the
+  alarm sounds they get up, a row at a time: first those in the hangars, then the one farthest from you. Two of each row are Drummers: shoot one, and the
+  drum on its back takes those beside it along. Friends come down behind you. Then a carrier starts its engines to get away.
+  Break three of the four, or watch it go: it doesn't get far. Marrow comes for a look at you through the fire, gets serious at
+  half of their armor, and leaves once two thirds of it are gone.
 - **last-light**: the last duel, against Volans. The two of you fall out of orbit among the wreckage of a fortress, and the
   further down you are, the more of the air burns round you. How far down that is follows the fight, not a clock. In the first
   half you have all that you carry, and so does Volans, who hardly feels a shot while its needles are in their fan. Once they are
@@ -716,6 +735,16 @@ Four of the eight can be hunted after the missions: Hush on the glacier, Old Pat
 refinery and Penitent in the star forge. Nobody has to. Each is a duel against the last and strongest of their mechs, opens
 once its mission is won, and has the same three marks. Whoever goes down in one comes back, but not unbeaten. `--hunt hush` (or
 `patience`, `merrin`, `penitent`) starts one right away.
+
+**Hush has to be found.** Three lamps stand on the ice, and one of them burns, with a shaft of light over it that can be seen from
+anywhere. Walk up to it and it goes out: that is when Hush, who waits behind something close by, steps out and spends everything at
+once. A dark line runs over the ice from each lamp to where they are, with a light running along it. Follow that instead, come up to
+them before the lamp goes out, and they stand there for a moment without a shot. Then they fight as they always do, until there is
+smoke and the next lamp burns somewhere else. No mark and no arrow shows where they are while they wait. After the third lamp, or
+with half of their armor gone, there is nowhere left to hide.
+
+**The other three don't take the first no for an answer.** Beat them, and they get up once more with nearly half of their armor.
+Nothing hurts them while they do.
 
 ## Where you fight
 
@@ -814,17 +843,24 @@ as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
 | | Left click | Right click | Speed |
 | --- | --- | --- | --- |
 | `seawall` | A beam cannon with a short charge | A shield | average |
-| `groundswell` | A great cannon with a long charge | | 85% |
+| `groundswell` | A great cannon: hold to charge, let go for a blast wider than a mech | Digs in: it stands still and charges in half the time | 85% |
 | `carapace` | A short, wide beam gun | A shield that stops everything, and it shoots from behind it | 85% |
 | `skipjack` | A rifle that fires once a click, six rounds to a magazine | A small shield | 125% |
 | `cloudburst` | A gatling gun on each arm, both at once | A barrage of missiles | average |
 | `crosscurrent` | One beam cannon | The other one | average |
-| `marlin` | A long beam cannon | | average |
+| `marlin` | A long rifle: a thin beam through everybody on its line | Holds it steady: the next shot goes farther and hits far harder | average |
 
 **A shield** is up for as long as you hold it, and only covers your front. It takes most of each hit on itself, and 30% gets through.
 Once it has taken 900 it breaks and is gone for five seconds. While it is down it mends. Your gun waits while it is up. **Raise it in the
 last fifth of a second before something hits, and it stops all of that for nothing.** Tapping it all the time doesn't work: it has to
 be down for a moment before that counts again. The numbers are in the group `guard`, and the bar over the weapon shows what is left.
+With the firebrand out the shield is away, and the same button is the blade's; it mends meanwhile, but no faster.
+
+**Two guns take both hands.** Marlin's rifle winds up for a third of a second and flashes, and then the beam is there at once. Held
+steady it slows the mech to less than half, the view narrows, and whoever it points at sees the line it is about to shoot along.
+Groundswell's cannon charges for a little over two seconds, or half of that dug in. Let go sooner and the blast is thinner and weaker,
+and with less than a quarter in it nothing comes. The flash tells you to dash: a step to the side is not enough. The numbers
+are `rifle_*`, `swell_*` and `brace_*` in the tuning panel.
 
 **Skipjack's rifle** remembers a click that comes while the bolt is still back, and fires it as soon as it can. Holding the button does
 nothing more. The magazine changes by itself when it is empty. Its shield takes a third of what Seawall's does.
@@ -1106,6 +1142,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   them have to be: different from the bot, and possible to beat in every mech. `World::cast` puts one in any fight.
   How they come, change and leave is in `mech-sim/src/acts.rs`, the looks at that in `mech-app/src/entrance.rs`, and the dust and
   lightning in `mech-app/src/flourish.rs`. A mission that shows its rival arrive by itself calls that shot `rival`.
+  Hush's lamps, and who gets up again in a hunt, are in `mech-sim/src/hunt.rs` (`World::hunt`), and `mech-app/src/lines.rs` draws the
+  lamps and their lines. Where they stand and where Hush waits is made for the glacier.
 - A battle is a `World` made with `World::for_battle`. Only full mechs take an `Input`. The simulation moves the light ones by itself, in
   `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before
@@ -1133,7 +1171,7 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   place is not in `Place::ALL`. `Pilot` flies one by itself, for the tests and for `--mission landfall --autotest 120`. The app draws
   the guns in `fortress.rs` and their beams in `barrage.rs`.
 - What the fortress of landfall stands on is in `mech-sim/src/beacon.rs`: the dynamos, whose quarter each one feeds, the braces,
-  the gate. `mech-app/src/beacon.rs` draws how that comes apart, and the lighthouse going over. Nothing the lighthouse does as it falls
+  the gate. Who holds the sea and the base besides its guns, and when each of them comes, is in `beacon/watch.rs`. `mech-app/src/beacon.rs` draws how that comes apart, and the lighthouse going over. Nothing the lighthouse does as it falls
   is known to the simulation but when it breaks, lands and splashes, which the sounds need too.
 - Moments that the camera shows by itself in a mission are in `mech-app/src/cinema.rs`. A mission's file gives a `Shot`: its name, how
   long it lasts, whether the player flies on, and where the camera is at every second of it. The mission's `Show`
@@ -1186,9 +1224,16 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `halyard/life.rs` beside that. To balance it:
   `cargo test --release -p mech-sim --test breakaway -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
   `SET="wreck_time=90"` in front.
+- The dead fleet of umbra is `mech-sim/src/places/umbra.rs`, and what the cannon does is `gnomon.rs` there: when it fires, which wreck
+  shades whom, what burns away, and the one shot from the seat. The scripted pilot's way through it is `prowl.rs`.
+  `mech-art/src/places/umbra.rs` has its light: the cone is one shape, and `shaders/flood.wesl` adds up what lies along each line
+  of sight. The one light that casts shadows is turned to come from the cannon while it fires, so the shadows on the wrecks are the
+  true ones. `mech-app/src/umbra.rs` tells it all that, and has the sparks, the four shots of the camera and the view from the seat.
+  To balance it: `cargo test --release -p mech-sim --test umbra -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
+  `SET="gnomon_rival=30"` in front.
 - The way down in freefall is `mech-sim/src/drop.rs`: how fast a shell falls at which height, the waves of flak, when it can be
   left and what it strikes, the alarm, and the carrier. The player's mech really is that high up, so nothing is drawn far from
-  where it is. The light mechs of the base sleep (`Troop::sleeps`), and after the alarm they get up one by one. The place is
+  where it is. The light mechs of the base sleep (`Troop::sleeps`), and after the alarm they get up row by row. The place is
   `mech-sim/src/places/cantonment.rs`. `mech-app/src/freefall.rs` tells `mech-art/src/places/cantonment.rs` how high up it is, and
   has the three scripted shots. The other shells share one mesh and one material, and `shaders/plunge.wesl` paints Earth, the clouds
   and the sky for every height. To balance it: `cargo test --release -p mech-sim --test freefall -- --ignored --nocapture`, with
@@ -1203,7 +1248,11 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`
   says what flies when each weapon strikes each kind of surface.
-- The row of weapons over the bars is `mech-app/src/arms.rs`. `entry` there says what is to be seen at each place in it: a name, a key,
+- The readouts of a fight have the letters of the menu. `small` and `loud` in `mech-app/src/hud.rs` give them their size and shadow, and
+  text that names no face gets the narrow one of `letters.rs` by itself. Numbers in columns want `letters::typed`. Orders and what else a
+  mission says stand in one column at the top (`mission.rs`), so that nothing lies over anything else, and what to do at once is
+  picked in `words.rs`, a mission's own `cries` first.
+- The weapons beside and over the bars are `mech-app/src/arms.rs`. `entry` there says what is to be seen at each place: a name, a key,
   how full its bar is, and whether it is ready and would tell.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.
@@ -1229,6 +1278,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   a phrase, and a fight starts the theme from its first bar. `conductor.rs` listens to the simulation and says how heated it is: 0 for
   nobody near, 1 for somebody who hasn't fired yet, 2 for a fight, 3 for near misses, great speed and armor that is nearly gone.
   A new theme is a `Theme`, a `Score` and a line in `Theme::of`.
+  A mission asks for more than that with `music` in its `Show`: how heated it is at least and at most, and how many seconds are
+  left until something comes down. All of it leads up to that and stops right before. `sound/wish.rs` has the words for it, and
+  `cargo test -p mech-app what_the_music_does -- --ignored --nocapture` writes down what it does in a flight of each mission.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.

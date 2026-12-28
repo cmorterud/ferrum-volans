@@ -271,7 +271,7 @@ impl Mech {
     /// Whether it cuts its way through whatever comes.
     fn bursts(&self) -> bool {
         let flies = self.burn_ticks > 0 || self.coasting && self.velocity.flat().length() > FAST;
-        self.alive() && flies && self.blade.lit() && self.blade.strike.is_none() && self.stagger_ticks == 0 && !self.grab.busy()
+        self.alive() && flies && self.blade.lit() && !self.blade.lunging() && self.stagger_ticks == 0 && !self.grab.busy()
     }
 }
 

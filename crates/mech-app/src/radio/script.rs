@@ -57,12 +57,14 @@ pub mod freefall {
     /// The lights of the base come on.
     pub const ALARM: &[Line] = &[registrar("There go the lights. They know.")];
     pub const MARROW_LANDS: &[Line] = &[rival(MARROW, "So you're the one they kept. Show me why.")];
-    /// At half armor, on the way out.
+    /// At half armor, where they stop playing.
+    pub const MARROW_TURNS: &[Line] = &[rival(MARROW, "There you are. Now I'm awake too.")];
+    /// A while after that, on the way out.
     pub const MARROW_LEAVES: &[Line] = &[
         rival(MARROW, "Good. Best night I've had since the peace."),
         registrar("That was Marrow. First name on the list, and not crossed out."),
     ];
-    pub const WON: &[Line] = &[registrar("Thirty mechs that nobody has to fight. I like that number.")];
+    pub const WON: &[Line] = &[registrar("Forty mechs that nobody has to fight. I like that number.")];
 }
 
 /// Across the sea to a lighthouse that is a gun.
@@ -78,6 +80,8 @@ pub mod landfall {
     pub const ONE_LEFT: &[Line] = &[rival(ODILE, "You are making my house dark.")];
     pub const THE_LIGHT: &[Line] =
         &[rival(ODILE, "My mother kept this light to bring ships in."), rival(ODILE, "I keep it to stop them.")];
+    /// The light mechs that are left hold their fire from here on.
+    pub const ODILE_COMES: &[Line] = &[rival(ODILE, "Hold your fire, all of you. This one is mine.")];
     pub const ODILE_BEATEN: &[Line] = &[rival(ODILE, "The coast is yours. I know longer distances than this.")];
     /// The lighthouse has come loose, and the player is next to it.
     pub const IT_FALLS: &[Line] = &[registrar("There goes the light. Get out from under it.")];
@@ -195,7 +199,6 @@ pub mod breakaway {
 }
 
 /// Among the dead ships, toward a cannon.
-#[allow(dead_code, reason = "the mission is still being built")]
 pub mod umbra {
     use super::*;
     const ODILE: Ace = Ace::Odile;
@@ -235,7 +238,6 @@ pub mod perigee {
 }
 
 /// The last stand under the cable.
-#[allow(dead_code, reason = "the mission is still being built")]
 pub mod rearguard {
     use super::*;
     const MARROW: Ace = Ace::Marrow;
@@ -245,11 +247,13 @@ pub mod rearguard {
         line("Front row's yours, pilot. We'll try to keep up."),
     ];
     pub const SURGE: &[Line] = &[line("Tide's coming. Keep them on the flats!")];
+    /// Three machines wade in, and everybody else goes back.
     pub const FIRST_POINT_LOST: &[Line] = &[line("We're falling back. Save us a place.")];
-    pub const TOWER: &[Line] = &[line("If that tower was lying down, they'd have to climb it.")];
+    /// The siege guns have a tower and a bridge over them.
+    pub const TOWER: &[Line] = &[line("Big guns, in cover. Make it fall on them.")];
     /// Full mechs break the line.
     pub const LOSING: &[Line] = &[registrar("I have nothing left to send. I'm sorry.")];
-    pub const MARROW_COMES: &[Line] = &[friend(MARROW, "The shortest way is through them.")];
+    /// Once their name is off the screen, and what they always say with it.
     pub const ONE_ARM: &[Line] = &[friend(MARROW, "One arm. Still my good one.")];
     pub const LAST_LIFT: &[Line] = &[line("Last lift's loading. There's a space on it. It's yours.")];
     pub const WON: &[Line] =

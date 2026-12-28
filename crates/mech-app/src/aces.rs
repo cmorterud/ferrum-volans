@@ -22,6 +22,19 @@ pub struct Billing {
     pub leaves: &'static str,
 }
 
+/// What somebody who is hunted says as it begins, and when something doesn't go as anybody thought it would: they are found
+/// before they have struck, or get up again.
+pub fn hunted(ace: Ace) -> [&'static str; 2] {
+    match ace {
+        Ace::Hush => ["Come to the light", "Who showed you"],
+        Ace::Patience => ["I had time to think about it", "No hurry. Once more"],
+        Ace::Merrin => ["You climbed all this way", "I do not fall. I never have"],
+        Ace::Penitent => ["Nobody has to watch this time", "Not yet. I am not done"],
+        // Nobody looks for those.
+        _ => [billing(ace).line, billing(ace).turns],
+    }
+}
+
 pub fn billing(ace: Ace) -> Billing {
     let [name, fights, line, turns, leaves] = match ace {
         Ace::Marrow => ["Marrow", "Charges", "The shortest way is through you", "Now I am awake", "Next time I will not brake"],
@@ -40,6 +53,14 @@ pub fn billing(ace: Ace) -> Billing {
         Ace::Penitent => ["Penitent", "Keeps a vow", "Do not make me draw it", "You made me draw it", "I will bury it again"],
     };
     Billing { name, fights, line, turns, leaves }
+}
+
+/// What is on the screen as they arrive on the player's side.
+pub fn for_us(ace: Ace) -> &'static str {
+    match ace {
+        Ace::Marrow => "The shortest way is through them",
+        _ => billing(ace).line,
+    }
 }
 
 /// What an ace comes in, one after another. They are files like any other design's.

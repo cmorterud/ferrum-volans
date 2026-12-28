@@ -9,10 +9,23 @@ use mech_sim::{
     Plunge, Tuning, Vec3Fp, Weapon, World, fp_int,
 };
 
+/// The ready-made mech that `WITH` names, as in `WITH=seawall`, or the usual one.
+fn flown() -> Loadout {
+    use mech_sim::Slot;
+    let mut made = Loadout::default();
+    let Ok(name) = std::env::var("WITH") else { return made };
+    let slots = [(Slot::Head, "head"), (Slot::Torso, "torso"), (Slot::Arms, "arms"), (Slot::Legs, "legs")];
+    for (slot, part) in slots.into_iter().chain([(Slot::Engines, "engines"), (Slot::RightHand, "gun")]) {
+        made.set(slot, &format!("{name}_{part}")).unwrap_or_else(|why| panic!("{name}_{part}: {why:?}"));
+    }
+    made.set(Slot::Shoulders, "bare").unwrap();
+    made
+}
+
 /// With a rival who is this good.
 fn last_light(level: Level) -> World {
     let rivals = forms(Ace::Volans);
-    let mut world = World::for_mission(MissionKind::LastLight, tuning(), Loadout::default(), rivals[0]);
+    let mut world = World::for_mission(MissionKind::LastLight, tuning(), flown(), rivals[0]);
     world.cast(1, Ace::Volans, &rivals[..1], 0);
     world.set_level(1, level);
     world

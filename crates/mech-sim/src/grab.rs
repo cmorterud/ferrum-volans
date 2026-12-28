@@ -578,6 +578,7 @@ impl World {
         let was = self.mechs[victim].position;
         let mut ground = Ground::new(&self.arena, &mut self.props, &eager, Size::MECH);
         ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(was));
+        ground.deck = ground.deck.or_else(|| self.stand.as_ref().and_then(|stand| stand.footing(was)));
         let mech = &mut self.mechs[victim];
         let mut going = velocity;
         let contact = body::advance(&mut ground, &mut mech.position, &mut going, false, step);

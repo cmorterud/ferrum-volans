@@ -26,7 +26,7 @@ pub struct Weight {
     pub(crate) loose: bool,
     /// Ticks that a heavy strike has been held for since it was ready to go.
     pub(crate) held: u16,
-    /// Ticks for which a sweep still turns another strike aside.
+    /// Ticks for which a parry still turns a strike aside.
     pub(crate) parries: u16,
     /// Ticks until another one can begin.
     pub(crate) again: u16,

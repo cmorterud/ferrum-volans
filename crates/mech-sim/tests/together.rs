@@ -96,7 +96,7 @@ fn a_click_during_a_launch_runs_nobody_into_a_wall() {
 }
 
 #[test]
-fn a_parry_comes_before_a_tower() {
+fn a_parry_is_one_next_to_a_tower_too() {
     // The tower is right in front of it, and an enemy 80 metres off lunges past that.
     let beside = |far: i32| {
         let mut world = arena(Arena::colony());
@@ -110,10 +110,13 @@ fn a_parry_comes_before_a_tower() {
         [if tick == 27 { PARRY } else { NOTHING }, if tick == 0 { LUNGE } else { NOTHING }]
     });
     assert!(first(&all, 0, |kind| matches!(kind, EventKind::Parried { .. })).is_some());
-    // With nothing to parry it still goes for the tower.
-    let mut world = beside(400);
-    run(&mut world, yaws, 3, |tick| [if tick == 0 { PARRY } else { NOTHING }, NOTHING]);
-    assert!(world.rips(0).is_some());
+    // With nothing to parry only a lunge goes for the tower.
+    let rips = |button: Buttons| {
+        let mut world = beside(400);
+        run(&mut world, yaws, 3, |tick| [if tick == 0 { button } else { NOTHING }, NOTHING]);
+        world.rips(0).is_some()
+    };
+    assert!(!rips(PARRY) && rips(LUNGE));
 }
 
 #[test]
@@ -124,7 +127,7 @@ fn a_trigger_that_was_held_for_a_gun_is_no_strike() {
         let tab = |tick: u32| if tick == 5 { Buttons::BLADE } else { NOTHING };
         let all = run(&mut world, EYE_TO_EYE, 90, |tick| [held(tick).with(tab(tick)), NOTHING]);
         let lit = first(&all, 0, |kind| matches!(kind, EventKind::BladeLit)).expect("it is out");
-        first(&all, 0, |kind| matches!(kind, EventKind::BladeRaised { .. })).map(|tick| tick - lit)
+        first(&all, 0, |kind| matches!(kind, EventKind::BladeRaised { .. } | EventKind::ParryRaised)).map(|tick| tick - lit)
     };
     // On a mouse the same button is the left hand's until the guns are away.
     assert_eq!(raised(|tick| if tick < 6 { Buttons::LEFT_HAND } else { PARRY }), None);

@@ -4,7 +4,7 @@
 //! A blade that is up catches what comes from the front, so a good one goes round it, or keeps at it until the guard
 //! breaks.
 //!
-//! Where a sweep is a parry it answers with that, by its level.
+//! Where there is a parry in place of the sweep it answers with that, by its level.
 //!
 //! With heavy strikes switched on it breaks a guard with one of those instead, and strikes at whoever gathers one.
 //!
@@ -152,12 +152,15 @@ impl Bot {
     pub(crate) fn fence(&mut self, world: &World, me: usize, target: usize) -> Input {
         let (mech, foe) = (&world.mechs[me], &world.unit(target));
         let own = world.tuning_of(me);
+        // A parry cuts nobody.
+        let sweeps = if own.parries() { Fp::ZERO } else { SWEEPS };
         let mut skill = Skill::of(world, me);
         if own.parries() && me != 0 {
             self.watch_the_clicks(world, target);
-            // Nothing is ever worn down here, so it comes sooner, and parries better the further on it is.
-            let hall = world.blaze().map_or(0, |blaze| blaze.hall) as u16;
-            skill.parries = self.parries_how_often(&world.level(me).habits(&own)) + hall * 8;
+            // Nothing is ever worn down here, so it comes sooner. Every strike is a lunge that hurts, so there are fewer of
+            // them in a row.
+            skill.parries = self.parries_how_often(&world.level(me).habits(&own));
+            skill.strikes = skill.strikes.min(2);
             (skill.circles, skill.rests) = ((skill.circles.0 / 2, skill.circles.1 / 2), (skill.rests.0 / 2, skill.rests.1));
         }
         // Over its last strike it doesn't turn after anybody, and that is the way past its guard. Not where a strike
@@ -264,7 +267,7 @@ impl Bot {
                     self.fencer.holds = world.hold_for_heavy(me) + self.roll(24);
                     input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
                     self.fencer.phase = Phase::Strikes;
-                } else if ready && far < SWEEPS {
+                } else if ready && far < sweeps {
                     input.buttons = input.buttons.with(Buttons::SHOULDERS);
                     self.fencer.phase = Phase::Strikes;
                 } else if ready && sight && far < LUNGES {
@@ -287,7 +290,7 @@ impl Bot {
                 } else if self.fencer.more > 0 && far < APART && !is_open(mech) && !mech.blade.is_bare() {
                     if mech.blade.wait == 0 {
                         self.fencer.more -= 1;
-                        let button = if far < SWEEPS { Buttons::SHOULDERS } else { Buttons::RIGHT_HAND };
+                        let button = if far < sweeps { Buttons::SHOULDERS } else { Buttons::RIGHT_HAND };
                         input.buttons = input.buttons.with(button);
                     }
                 } else {

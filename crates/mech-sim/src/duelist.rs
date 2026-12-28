@@ -185,7 +185,7 @@ impl Bot {
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
             return;
         }
-        if own.parries() && self.duelist.clicks > KEEPS_CLICKING && self.roll(100) < habits.sees {
+        if own.parries() && self.duelist.clicks > READS_FROM && self.roll(100) < habits.reads {
             // They will be open by themselves soon, after one that met nothing or one that is parried.
             self.duelist.patience = 20 + self.roll(40);
             return;
@@ -194,7 +194,7 @@ impl Bot {
         let near = |unit: &crate::Unit| (unit.middle() - mech.middle()).length() < own.sweep_reach;
         let round = world.units().filter(|(_, unit)| unit.alive && unit.side != side && near(unit)).count();
         let guesses = own.parries() && round == 0 && far < 90 && self.roll(100) < own.parry_guess.to_num::<u16>();
-        if guesses || round >= 2 || (round == 1 && self.roll(100) < 45) {
+        if guesses || !own.parries() && (round >= 2 || (round == 1 && self.roll(100) < 45)) {
             input.buttons = input.buttons.with(Buttons::SHOULDERS);
         } else if sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
@@ -219,7 +219,7 @@ impl Bot {
 
     /// Notices whether the other one strikes when there is something to strike at, or only keeps clicking.
     pub(crate) fn watch_the_clicks(&mut self, world: &World, target: usize) {
-        let strikes = world.mechs.get(target).is_some_and(|other| other.blade.strike.is_some());
+        let strikes = world.mechs.get(target).is_some_and(|other| other.blade.strike.is_some() || other.blade.parries());
         let begins = strikes && !std::mem::replace(&mut self.duelist.struck, strikes);
         self.duelist.struck = strikes;
         self.duelist.clicks = (self.duelist.clicks.saturating_sub(1) + if begins { 100 } else { 0 }).min(300);

@@ -303,7 +303,7 @@ fn window_keys(
     }
 }
 
-fn read(
+pub(crate) fn read(
     mut controls: ResMut<Controls>,
     bindings: Res<Bindings>,
     view: Res<ViewTuning>,

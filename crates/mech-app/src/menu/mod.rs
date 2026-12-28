@@ -1899,6 +1899,109 @@ mod tests {
         assert_eq!((play.menu().page, play.row()), (Some(Page::Title), Row::Settings), "back where it was left");
     }
 
+    /// Draws the blade, clicks right as a player does on a mouse, and says whether that was a parry and nothing else.
+    fn right_click_parries(play: &mut Play) -> bool {
+        let world = play.app.world_mut();
+        let mut mouse = |button: Option<MouseButton>, blade: bool| {
+            let mut buttons = world.resource_mut::<ButtonInput<MouseButton>>();
+            buttons.reset_all();
+            button.into_iter().for_each(|button| buttons.press(button));
+            world.run_system_once(crate::controls::read).unwrap();
+            world.resource_scope(|world, mut sim: Mut<Sim>| {
+                let mut mine = world.resource_mut::<Controls>().take(&sim.world);
+                if blade {
+                    mine.buttons = mech_sim::Buttons::BLADE;
+                }
+                let mut inputs = vec![default(); sim.world.mechs.len()];
+                inputs[0] = mine;
+                sim.world.step(&inputs);
+                let own = |event: &&mech_sim::Event| event.mech == 0;
+                let kinds: Vec<_> = sim.world.events.iter().filter(own).map(|event| event.kind).collect();
+                (sim.player().blade.lit(), kinds)
+            })
+        };
+        // Some fights begin with an entrance.
+        let lit = (0..1200).any(|tick| mouse(None, tick % 60 == 0).0);
+        assert!(lit, "it has a blade");
+        (0..10).for_each(|_| _ = mouse(None, false));
+        let all: Vec<_> = (0..40).flat_map(|tick| mouse((tick < 5).then_some(MouseButton::Right), false).1).collect();
+        let strikes = |kind: &mech_sim::EventKind| {
+            matches!(kind, mech_sim::EventKind::BladeRaised { .. } | mech_sim::EventKind::BladeSwung { .. })
+        };
+        all.contains(&mech_sim::EventKind::ParryRaised) && !all.iter().any(strikes)
+    }
+
+    #[test]
+    fn right_click_parries_in_every_fight_once_the_settings_say_so() {
+        let strikes = settings::ALL.iter().position(|(setting, _)| *setting == settings::Setting::Strikes).unwrap();
+        let mut play = Play::new();
+        play.app
+            .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()
+            .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>();
+        let parries = |play: &Play| play.sim().world.tuning.parries();
+        let turn_to = |play: &mut Play, parry: bool| {
+            assert!(play.menu().in_settings());
+            for _ in 0..settings::ALL.len() + 2 {
+                if play.row() == Row::Setting(strikes) {
+                    break;
+                }
+                play.tap(DPadDown);
+            }
+            assert_eq!(play.row(), Row::Setting(strikes));
+            for _ in 0..3 {
+                if parries(play) != parry {
+                    play.tap(DPadRight);
+                }
+            }
+            assert_eq!(parries(play), parry);
+        };
+        let stop = |play: &mut Play| {
+            play.controls().playing = false;
+            play.wait(1);
+        };
+
+        // From the settings into free play.
+        play.taps([DPadDown, DPadDown, South]);
+        turn_to(&mut play, true);
+        play.taps([East, DPadUp, South, Start]);
+        assert!(play.is_on() && play.sim().fight() == Fight::Duel);
+        assert!(right_click_parries(&mut play), "a duel");
+        play.app.world_mut().resource_mut::<Sim>().restart();
+        assert!(right_click_parries(&mut play), "the same from the start");
+
+        // Every other kind of fight, one after the other.
+        stop(&mut play);
+        play.app.world_mut().resource_mut::<Menu>().sabers = true;
+        let missions = [MissionKind::Flashover, MissionKind::Landfall, MissionKind::Breakaway].map(Fight::Mission);
+        for fight in [Fight::Duel, Fight::BATTLE, Fight::Practice].into_iter().chain(missions) {
+            let place = fight.place().unwrap_or_default();
+            play.app.world_mut().resource_mut::<Menu>().launch(place, fight);
+            play.wait(15);
+            assert!(play.is_on() && play.sim().fight() == fight, "{fight:?}");
+            assert_eq!(play.sim().world.sabers, fight == Fight::Duel);
+            assert!(right_click_parries(&mut play), "{fight:?}");
+            stop(&mut play);
+        }
+
+        // Every mech, whatever its right button does with the guns out.
+        for design in crate::design::built_in() {
+            let tuning = play.sim().world.tuning;
+            play.app.insert_resource(Sim::new(default(), Fight::Duel, tuning, &[design.loadout; 2]));
+            play.controls().playing = true;
+            assert!(right_click_parries(&mut play), "{}", design.name);
+        }
+
+        // Off and on again in the middle of a fight, from the pause.
+        for parry in [false, true] {
+            stop(&mut play);
+            play.app.world_mut().resource_mut::<Menu>().open(Page::Settings);
+            play.wait(5);
+            turn_to(&mut play, parry);
+            play.controls().playing = true;
+            assert_eq!(right_click_parries(&mut play), parry, "from the pause");
+        }
+    }
+
     #[test]
     fn a_key_is_picked_for_something_else_and_does_nothing_else_meanwhile() {
         let mut play = Play::new();

@@ -1,8 +1,9 @@
 //! Parries: a duel of blades in which the right button turns a strike aside.
 //!
-//! A blade that is out guards nothing by itself. A lunge gets through to whoever just stands there. A sweep is a parry in
-//! its first moments: a strike from the front that arrives then is thrown aside, and whoever struck reels, wide open for
-//! a lunge that does more than its usual damage. Between two who both have a blade up a strike does less than that.
+//! A blade that is out guards nothing by itself. A lunge gets through to whoever just stands there. A parry takes the place
+//! of the sweep: the blade is held up across the front for a moment, and cuts nothing. A strike from the front that arrives
+//! then is thrown aside, and whoever struck reels, wide open for a lunge that does more than its usual damage. Between two
+//! who both have a blade out a strike does less than that.
 //!
 //! A shot from the front that arrives in those moments is gone, whatever it was. Light that is simply there, as of a beam
 //! cannon, a rail gun or lightning, isn't stopped by anything.
@@ -31,7 +32,7 @@ pub enum Strikes {
     Quick,
     /// A lunge that is held is a heavy one, which breaks a guard. See [`crate::heavy`].
     Heavy,
-    /// A sweep is a parry, and nothing guards by itself.
+    /// There is a parry in place of the sweep, and nothing guards by itself.
     Parry,
 }
 
@@ -66,7 +67,7 @@ impl Tuning {
         self
     }
 
-    /// Whether a sweep is a parry.
+    /// Whether there is a parry in place of the sweep.
     pub fn parries(&self) -> bool {
         self.parry_on > 0
     }
@@ -110,7 +111,19 @@ impl World {
         }
     }
 
-    /// For how many ticks a sweep of this mech is a parry. That depends on how good whoever it faces is.
+    /// The blade goes up to turn aside whatever arrives now.
+    pub(crate) fn raise_parry(&mut self, index: usize) {
+        if self.mechs[index].blade.parries() {
+            return;
+        }
+        let (lasts, wait) = (self.parry_lasts(index), ticks(self.rigs[index].body.sweep_wait).max(1));
+        let blade = &mut self.mechs[index].blade;
+        (blade.weight.parries, blade.weight.met) = (lasts, false);
+        (blade.weight.again, blade.wait) = (wait, wait);
+        self.tell(index, EventKind::ParryRaised);
+    }
+
+    /// For how many ticks a parry of this mech counts. That depends on how good whoever it faces is.
     pub(crate) fn parry_lasts(&self, index: usize) -> u16 {
         let far = |foe: &usize| (self.mechs[*foe].position - self.mechs[index].position).length();
         let foes = (0..self.mechs.len()).filter(|foe| self.side(*foe) != self.side(index) && self.mechs[*foe].alive());
@@ -197,8 +210,7 @@ impl World {
         } else {
             own.parry_duel
         };
-        let sweeps = if self.mechs[by].blade.strike == Some(Strike::Sweep) { own.parry_sweeps / 100 } else { Fp::ONE };
-        mul(share / 100, sweeps)
+        share / 100
     }
 
     /// The nearest enemy that has a blade out, if that is near enough for a lunge.
@@ -225,17 +237,6 @@ impl World {
         fp_int(i32::from(other.blade.windup)) + flies <= TICKS
     }
 
-    /// Whether this strike is a parry that somebody needs who also stands in front of a tower: an enemy with a blade out is near,
-    /// or a shot is about to be here.
-    pub(crate) fn has_to_parry(&self, me: usize, strike: Strike) -> bool {
-        if !self.tuning.parries() || strike != Strike::Sweep {
-            return false;
-        }
-        let lasts = Fp::from_num(self.parry_lasts(me)) / 60;
-        let comes = |shot: &Projectile| self.on_course(shot, me).is_some_and(|seconds| seconds <= lasts);
-        self.blade_after(me).is_some() || self.faces_a_blade(me).is_some() || self.projectiles.iter().any(comes)
-    }
-
     /// Whether an enemy lunges at this mech who could still be parried.
     pub fn could_parry(&self, me: usize) -> bool {
         self.can_parry(me) && self.blade_after(me).is_some()
@@ -244,7 +245,7 @@ impl World {
     /// Whether a click would be a parry at once. It doesn't have to wait for its last lunge, unless that met nobody.
     pub fn can_parry(&self, me: usize) -> bool {
         let (mech, blade) = (&self.mechs[me], &self.mechs[me].blade);
-        let ready = blade.lit() && blade.strike.is_none() && !blade.is_bare() && blade.weight.again == 0;
+        let ready = blade.lit() && blade.strike.is_none() && !blade.parries() && !blade.is_bare() && blade.weight.again == 0;
         self.tuning.parries() && ready && mech.stagger_ticks == 0 && mech.landing_ticks == 0
     }
 }

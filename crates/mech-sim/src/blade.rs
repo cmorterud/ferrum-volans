@@ -108,6 +108,16 @@ impl Blade {
         self.weight.reels && self.weight.bare > 0
     }
 
+    /// Whether it is held up to parry, and turns aside what comes now.
+    pub fn parries(&self) -> bool {
+        self.weight.parries > 0
+    }
+
+    /// Whether it can't be used for a moment because its parry met nothing.
+    pub fn missed(&self) -> bool {
+        !self.weight.reels && self.weight.bare > 0
+    }
+
     /// Whether it flies at somebody.
     pub(crate) fn lunging(&self) -> bool {
         self.strike == Some(Strike::Lunge) && self.windup == 0
@@ -325,9 +335,12 @@ impl World {
             self.mechs[index].blade.wait = 0;
         }
         let wants = self.ask_early(index, wants);
+        if tuning.parries() && wants == Some(Strike::Sweep) {
+            return self.raise_parry(index);
+        }
         let blade = &self.mechs[index].blade;
         if let (None, 0, Some(strike)) = (blade.strike, blade.wait, wants)
-            && !(self.nobody_near(index, strike) && !self.has_to_parry(index, strike) && self.begin_to_rip(index))
+            && !(self.nobody_near(index, strike) && self.begin_to_rip(index))
         {
             self.wind_up(index, strike);
         }
@@ -361,10 +374,7 @@ impl World {
                 mech.landing_ticks = mech.landing_ticks.max(ticks(slides));
                 mech.velocity = mech.velocity.scaled(Fp::lit("0.5"));
             }
-            // A sweep is over sooner than the parry in it.
-            let parries = mech.blade.weight.parries;
             mech.blade.end_strike();
-            mech.blade.weight.parries = parries;
         }
     }
 
@@ -384,7 +394,6 @@ impl World {
             }
             Strike::Sweep => None,
         };
-        let lasts = self.parry_lasts(index);
         let mech = &mut self.mechs[index];
         let speed = mech.velocity.length();
         // From a little over what boosting alone gives it, to a dash.
@@ -396,10 +405,6 @@ impl World {
         let windup = self.warning(index, strike, target, windup);
         let mech = &mut self.mechs[index];
         let blade = &mut mech.blade;
-        if strike == Strike::Sweep && tuning.parries() {
-            (blade.weight.parries, blade.weight.met) = (lasts, false);
-            blade.weight.again = ticks(tuning.sweep_wait).max(1);
-        }
         blade.strike = Some(strike);
         blade.rush = ((speed - boosting) / (tuning.quick_speed - boosting).max(fp_int(10))).clamp(Fp::ZERO, Fp::ONE);
         blade.windup = ticks(windup).max(1);
@@ -632,17 +637,6 @@ impl World {
         if !other.blade.cutting() || !faces {
             return false;
         }
-        let parries = [index, victim].map(|who| self.mechs[who].blade.weight.parries > 0);
-        if parries[0] != parries[1] {
-            // Whichever of the two strikes was carried through first in this tick.
-            let (by, whose, contact) = if parries[1] { (index, victim, -gap.flat()) } else { (victim, index, gap.flat()) };
-            // From behind, or nearly, a parry is no more in the way than a blade that is only out.
-            if !self.faces(whose, contact) {
-                return false;
-            }
-            self.catch(by, whose, Strike::Lunge, contact, before, share);
-            return true;
-        }
         let heavy = [index, victim].map(|who| self.mechs[who].blade.weight.heavy);
         if heavy[0] != heavy[1] {
             // One that has let go of a heavy strike can't be stopped by a quick one any more.
@@ -679,7 +673,7 @@ impl World {
     pub(crate) fn guards_toward(&self, me: usize, from: Vec2Fp) -> bool {
         let Some(mech) = self.mechs.get(me) else { return false };
         let blade = &mech.blade;
-        let up = if self.tuning.parries() { blade.weight.parries > 0 } else { !blade.cutting() && !blade.gathers() };
+        let up = if self.tuning.parries() { blade.parries() } else { !blade.cutting() && !blade.gathers() };
         let up = up && mech.alive() && blade.lit() && mech.stagger_ticks == 0 && !blade.is_bare();
         up && self.faces(me, from)
     }

@@ -201,7 +201,10 @@ impl Lesson {
             Some(Move::Blade) => vec![
                 ask(Key(Act::Blade), "draw it"),
                 ask(Key(Act::RightHand), "lunge at the target"),
-                ask(Key(Act::LeftHand), "sweep all round you"),
+                ask(
+                    Key(Act::LeftHand),
+                    if world.tuning.parries() { "parry: it stops a lunge that lands now" } else { "sweep all round you" },
+                ),
                 ask(Key(Act::Blade), "put it away: your guns are back"),
             ],
             Some(Move::Commit) => vec![
@@ -344,7 +347,8 @@ impl Lesson {
                     _ => last,
                 });
                 done[1] |= self.strike == Some(Strike::Lunge) && world.events.iter().any(|event| cuts(event.kind));
-                done[2] |= any(&|kind| kind == EventKind::BladeSwung { strike: Strike::Sweep });
+                let second = |kind| matches!(kind, EventKind::ParryRaised | EventKind::BladeSwung { strike: Strike::Sweep });
+                done[2] |= any(&second);
                 done[3] |= struck && !drawn;
                 let far = world.nearest_foe(PLAYER).is_some_and(|far| far > world.tuning_of(PLAYER).lunge_reach);
                 self.hint = if !done[0] && !mech.blade.open() && !mech.blade_ready(&world.tuning_of(PLAYER)) {

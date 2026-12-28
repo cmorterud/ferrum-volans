@@ -70,6 +70,10 @@ pub enum Weapon {
     Quill,
     /// A sword in both hands, and the split in the ground that runs on from one of its blows: see [`World::wield`].
     Greatsword,
+    /// Nothing at all, for a place that a ready-made mech leaves empty.
+    Bare,
+    /// A shield that is held up in front, takes most of a hit, and breaks if it takes too much: see [`World::hold_guard`].
+    Guard,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,7 +121,9 @@ impl Weapon {
             | Self::Fan
             | Self::Drone
             | Self::Sting
-            | Self::Lure => Fp::ONE,
+            | Self::Lure
+            | Self::Bare
+            | Self::Guard => Fp::ONE,
             Self::Coil => fp_int(6),
             Self::Greatsword => fp_int(7),
             Self::Ward => fp_int(10),
@@ -150,13 +156,14 @@ impl Weapon {
             Self::Rocket | Self::Spear => fp_int(420),
             Self::Plasma => fp_int(600),
             Self::Ward => fp_int(450),
+            Self::Bare => Fp::ZERO,
             Self::Rotary | Self::Drone => fp_int(600),
             Self::Mortar => fp_int(700),
             Self::Beam => fp_int(800),
             Self::Coil => fp_int(1000),
             // As far as a lunge goes.
             Self::Blade => fp_int(130),
-            Self::Cannon | Self::Missile | Self::Shell | Self::Rail | Self::Cluster | Self::Bomblet => Fp::MAX,
+            Self::Cannon | Self::Missile | Self::Shell | Self::Rail | Self::Cluster | Self::Bomblet | Self::Guard => Fp::MAX,
         }
     }
 
@@ -187,7 +194,9 @@ impl Weapon {
             | Self::Hammer
             | Self::Blade
             | Self::Sting
-            | Self::Lure => 0,
+            | Self::Lure
+            | Self::Bare
+            | Self::Guard => 0,
             Self::Drone => 60,
             // That is up to its fuse.
             Self::Crescent | Self::Harpoon | Self::Quill | Self::Greatsword => u16::MAX,
@@ -242,6 +251,7 @@ impl Weapon {
             // The whole shell, on somebody who was in its way.
             Self::Cluster => (tuning.cluster_damage * 2, tuning.cluster_impact * 2, tuning.cluster_push * 2, Fp::ZERO),
             Self::Bomblet => (tuning.cluster_damage, tuning.cluster_impact, tuning.cluster_push, tuning.cluster_blast),
+            Self::Bare | Self::Guard => (Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO),
         };
         Blow { damage, impact, push, blast }
     }
@@ -531,6 +541,7 @@ impl World {
     fn shoot(&mut self, index: usize, input: Input) {
         let input = if index == 0 { self.great_shot(input) } else { input };
         let input = if index == 0 { self.at_the_cannon(input) } else { input };
+        self.mend_guards(index);
         if self.mechs[index].stagger_ticks > 0 {
             self.drop_blows(index);
             return;
@@ -543,7 +554,7 @@ impl World {
             if self.mechs[index].has_lost(slot) {
                 continue;
             }
-            let pulled = input.buttons.has(slot.button());
+            let pulled = input.buttons.has(slot.button()) && !self.behind_a_guard(index, slot);
             match self.mechs[index].loadout.weapon(slot) {
                 // The two ways one weapon fires share its barrel.
                 Weapon::Cannon => self.fire_cannon(index, slot, pulled && self.mechs[index].beam.is_none()),
@@ -574,7 +585,8 @@ impl World {
                     self.burst_of(index, slot, pulled, count, reload, Self::launch_drone);
                 }
                 Weapon::Ward => self.hold_ward(index, slot, pulled),
-                Weapon::Blade => {}
+                Weapon::Blade | Weapon::Bare => {}
+                Weapon::Guard => self.hold_guard(index, slot, pulled),
                 Weapon::Rotary => self.fire_rotary(index, slot, pulled && self.mechs[index].beam.is_none()),
                 Weapon::Shell => self.fire_shells(index, slot, pulled),
                 Weapon::Scatter => {
@@ -857,6 +869,8 @@ impl World {
                 | Weapon::Lure
                 | Weapon::Quill
                 | Weapon::Greatsword
+                | Weapon::Bare
+                | Weapon::Guard
                 | Weapon::Blade => None,
                 Weapon::Ward => Some(own.ward_speed),
                 Weapon::Crescent => Some(own.crescent_speed),
@@ -1103,9 +1117,10 @@ impl World {
         let built = victim >= self.first_fixture();
         let damage = if built { mul(damage, projectile.weapon.on_what_is_built(self.maker(projectile))) } else { damage };
         let at = if projectile.weapon == Weapon::Crescent { self.carved_at(projectile, at, victim) } else { at };
-        if self.shot_parried(victim, projectile, at) || self.swallowed(victim, projectile.id, at, damage) {
+        if self.shot_parried(victim, projectile, at) {
             return;
         }
+        let Some((damage, impact)) = self.past_the_shields(victim, projectile.id, at, (damage, impact)) else { return };
         let by = usize::from(projectile.owner);
         let mut part = Part::Torso;
         if let Some(mech) = self.mechs.get_mut(victim) {
@@ -1177,9 +1192,7 @@ impl World {
         // Full at the middle of it and nothing at the edge.
         let share = Fp::ONE - gap.length() / reach;
         let damage = mul(damage, share);
-        if self.swallowed(victim, 0, at, damage) {
-            return;
-        }
+        let Some((damage, impact)) = self.past_the_shields(victim, 0, at, (damage, impact)) else { return };
         // Whoever holds somebody has them between itself and what they are driven into.
         let shielded = self.mechs.get(victim).is_some_and(|mech| mech.grab.holds().is_some());
         let kept = if shielded { Fp::ONE - self.tuning.grab_shield / 100 } else { Fp::ONE };

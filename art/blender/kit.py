@@ -137,6 +137,7 @@ SLOTS = [
 ]
 # The first three halls of the burning ship are painted each in its own way, and the rest of it like the last.
 SLOTS += [f"{name}@{hall}" for name in ("candle", "candle_dark", "candle_deck", "candle_trim", "candle_lit", "candle_room") for hall in range(3)]
+SLOTS += ["glow"]   # light inside a gun, as bright as the gun is hot
 # How wide the seams between plates are, as a share of what each call asks for. Narrower seams
 # make the whole machine read as bigger.
 SEAM = 0.55

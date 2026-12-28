@@ -12,6 +12,7 @@ use crate::aces::{billing, mechs};
 use crate::arrival;
 use crate::controls::Controls;
 use crate::editor::Editor;
+use crate::entrance;
 use crate::finish::Finish;
 use crate::interface::{Bare, Cover};
 use crate::letters::Letters;
@@ -449,7 +450,9 @@ fn talk(
         *radio = default();
         return;
     }
-    let named = names.iter().any(|name| !name.0.is_empty());
+    // A name is put away with the readouts when the mission shows something else, and is in nobody's way then.
+    let seen = !sim.stage.has_the_screen() || sim.names_the_ace() || entrance::is_on(&sim);
+    let named = seen && names.iter().any(|name| !name.0.is_empty());
     let cut = finish.is_some_and(|finish| finish.is_shown());
     radio.pass(&sim.world, if cut { Way::Danger } else { way(&sim, &words, named) });
 }

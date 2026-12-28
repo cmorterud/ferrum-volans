@@ -100,6 +100,15 @@ pub enum EventKind {
         id: u32,
         at: Vec3Fp,
     },
+    /// Its shield was raised only a moment before this struck it, and took all of it for nothing. `id` as above.
+    Stopped {
+        id: u32,
+        at: Vec3Fp,
+    },
+    /// Its shield has taken too much, and is gone for a while.
+    ShieldBroken {
+        mount: u8,
+    },
     /// This mech's core is full.
     CoreReady,
     /// It spent its core, and what that did for a while is over.
@@ -917,6 +926,7 @@ impl World {
             "fan" => carried(Weapon::Fan),
             "drone" => carried(Weapon::Drone),
             "ward" => carried(Weapon::Ward),
+            "guard" => carried(Weapon::Guard),
             "scatter" => carried(Weapon::Scatter),
             "volley" => carried(Weapon::Rocket),
             "mortar" => carried(Weapon::Mortar),

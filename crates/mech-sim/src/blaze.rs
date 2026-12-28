@@ -8,6 +8,7 @@
 //! are what they always were.
 
 use crate::blade::Stance;
+use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, ticks};
 use crate::mech::Mech;
 use crate::mission::{Mission, MissionKind, Objective, Outcome};
@@ -306,6 +307,10 @@ impl World {
         self.mission.as_mut().expect("it was there").blaze = Some(blaze);
         if !over {
             self.throw_out_of_the_well();
+        } else if self.is_leaving(1) && !self.mechs[1].lost.left {
+            // The last cut went through the arm without the blade, and it stays behind.
+            let way = self.mechs[1].position - self.mechs[0].position;
+            self.take_arm(1, Slot::LeftHand, way);
         }
     }
 

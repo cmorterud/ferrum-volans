@@ -795,6 +795,30 @@ the path of your file instead of a name.
 `ammonite`, `hermit`, `thumbsplitter`, `man_o_war`, `fiddler`, `wrecklight`, `volans` and `penitent` are signature mechs: the pieces of each are its own, built around one idea. They can be flown as they are,
 and their pieces go on any other mech too.
 
+### The ready-made mechs
+
+`seawall`, `groundswell`, `carapace`, `skipjack`, `cloudburst`, `crosscurrent` and `marlin` come as they are: nothing on them comes
+off, and their parts go on no other mech. In return each does two things that no other can, one on each mouse button, and there is
+nothing on Q. All of them have the firebrand. Until a mech has its own model it wears the default parts and is only there by name,
+as in `--mech seawall`. After that the hangar has it too, under "Ready-made".
+
+| | Left click | Right click | Speed |
+| --- | --- | --- | --- |
+| `seawall` | A beam cannon with a short charge | A shield | average |
+| `groundswell` | A great cannon with a long charge | | 85% |
+| `carapace` | A short, wide beam gun | A shield that stops everything, and it shoots from behind it | 85% |
+| `skipjack` | A quick gun | A small shield | 125% |
+| `cloudburst` | Gatling guns | A barrage of missiles | average |
+| `crosscurrent` | One beam cannon | The other one | average |
+| `marlin` | A long beam cannon | | average |
+
+**A shield** is up for as long as you hold it, and only covers your front. It takes most of each hit on itself, and 30% gets through.
+Once it has taken 900 it breaks and is gone for five seconds. While it is down it mends. Your gun waits while it is up. **Raise it in the
+last fifth of a second before something hits, and it stops all of that for nothing.** Tapping it all the time doesn't work: it has to
+be down for a moment before that counts again. The numbers are in the group `guard`, and the bar over the weapon shows what is left.
+
+`cargo test --release -p mech-sim --test guard lineup_table -- --ignored --nocapture` has bots fight with all of them.
+
 | Slot | Choices, the default first |
 | --- | --- |
 | `head` | `watchman`; `lookout` has a visor that drops once you hold your aim on somebody: then it locks from twice as far and shots spread less, but a dash throws it up again; `anchorite` is hard to daze and sees far, but is slow to lock; `masthead` locks from the farthest, in its own time; `ocelli` sees to all sides and locks soon, but not far; `gimlet` sees to all sides and locks at once, but not far; `lorgnette` has whoever is straight ahead at once, and nobody else; `souwester` sees far and wide, in its own time; `diadem` locks soon and from farther, in a narrower cone; `cowl` is hard to stagger, and sees only what is right ahead |

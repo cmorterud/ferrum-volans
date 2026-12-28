@@ -40,9 +40,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # The models and pictures are 700 MB, a minute to fetch, and only the app needs them.
       - uses: actions/checkout@v7
-        with:
+        with: &without-art
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/crates/mech-art/assets/
       # The version comes from rust-toolchain.toml.
       - run: rustup show
       - name: Formatting
@@ -64,12 +69,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-        with: &without-art
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/crates/mech-art/assets/
+        with: *without-art
       - run: rustup show
       - run: .github/install-nextest.sh
         shell: bash

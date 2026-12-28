@@ -17,7 +17,7 @@ use mech_art::{
     severed::{self, Bench, Breakable, Goes, Made, Severing, Standing, lump},
     shadows::Caster,
     slice::Plane,
-    surfaces::ColonyMaterial,
+    surfaces::{ColonyMaterial, FrostMaterial},
 };
 use std::time::Duration;
 
@@ -69,7 +69,10 @@ pub fn run(
     mut severing: Query<&mut Severing>,
     standing: Standing,
     mut tower: Query<&mut Breakable>,
-    camera: Single<(&mut Transform, &mut Projection, &mut Camera), (Without<MeshMaterial3d<ColonyMaterial>>, Without<Caster>)>,
+    camera: Single<
+        (&mut Transform, &mut Projection, &mut Camera),
+        (Without<MeshMaterial3d<ColonyMaterial>>, Without<MeshMaterial3d<FrostMaterial>>, Without<Caster>),
+    >,
     mut exit: MessageWriter<AppExit>,
 ) {
     let (Some(mut film), Some(job), Some(_)) = (film, job, built) else { return };

@@ -109,7 +109,7 @@ fn tell(
     let Some(battle) = battle else { return };
     for (piece, mut node) in &mut bars {
         if let Piece::Strength(side) = piece {
-            let left = percent(f32::from(battle.strength[*side]) / f32::from(battle.full_strength.max(1)) * 100.0);
+            let left = percent(f32::from(battle.strength[*side]) / f32::from(battle.full_strength[*side].max(1)) * 100.0);
             if node.width != left {
                 node.width = left;
             }

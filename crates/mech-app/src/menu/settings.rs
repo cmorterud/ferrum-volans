@@ -19,7 +19,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
-use mech_sim::{Ace, Level, Place, Strikes, Target};
+use mech_sim::{Ace, Army, Level, Place, Strikes, Target};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -420,6 +420,8 @@ pub fn load(
             knobs.take(&table, &options).iter().for_each(|trouble| warn!("{}: {trouble}", path.display()));
             let level = table.get("level").and_then(|name| name.as_str()).and_then(Level::named);
             menu.level = options.level.or(level).unwrap_or(menu.level);
+            let army = table.get("army").and_then(|name| name.as_str()).and_then(Army::named);
+            menu.army = options.army.or(army).unwrap_or(menu.army);
             // Whoever has never seen the offer sees it once, new or not.
             menu.flown = table.get("flown").and_then(|flown| flown.as_bool()).unwrap_or(false);
             if !options.straight() {
@@ -447,6 +449,7 @@ fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     table.insert("fight".into(), fight.name().into());
     table.insert("level".into(), menu.level.name().into());
     table.insert("target".into(), menu.target.name().into());
+    table.insert("army".into(), menu.army.name().into());
     table.insert("flown".into(), menu.flown.into());
     if let Some(ace) = menu.rival {
         table.insert("rival".into(), ace.id().into());
@@ -515,6 +518,7 @@ mod tests {
         first.resource_mut::<Menu>().fight = Fight::Roam;
         first.resource_mut::<Menu>().level = Level::Easy;
         first.resource_mut::<Menu>().target = Target::Stands;
+        first.resource_mut::<Menu>().army = Army::Rockets;
         first.resource_mut::<Menu>().rival = Some(Ace::Odile);
         let kick = crate::bindings::Key::Board(KeyCode::KeyK);
         first.resource_mut::<Bindings>().put(crate::bindings::Act::Blade, 0, kick);
@@ -535,6 +539,7 @@ mod tests {
         let menu = second.resource::<Menu>();
         assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
         assert_eq!((menu.rival, menu.target, menu.flown), (Some(Ace::Odile), Target::Stands, true));
+        assert_eq!(menu.army, Army::Rockets);
         assert_eq!(second.resource::<Bindings>(), first.resource::<Bindings>());
         assert_ne!(*second.resource::<Bindings>(), Bindings::default());
     }

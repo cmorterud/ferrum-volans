@@ -13,8 +13,8 @@ use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
-    Ace, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge, TICKS_PER_SECOND,
-    Target, Troop, TroopKind, Tuning, Unit, World as SimWorld,
+    Ace, Army, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge,
+    TICKS_PER_SECOND, Target, Troop, TroopKind, Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
 use std::time::Duration;
@@ -189,6 +189,8 @@ pub struct Sim {
     target: Target,
     /// What the light mechs of the other side in a battle are, one after another, if it isn't left to the battle.
     enemies: Vec<TroopKind>,
+    /// And what the battle has there, if it is.
+    army: Army,
     /// What the picked mech of each side was made of, whoever flies it by now.
     built: Vec<Loadout>,
     /// The ace who was to come, and how often they had been beaten before.
@@ -258,6 +260,7 @@ impl Sim {
             level: Level::Hard,
             target: Target::default(),
             enemies: Vec::new(),
+            army: Army::Rockets,
             built: loadouts.to_vec(),
             guest: None,
             bots,
@@ -292,7 +295,17 @@ impl Sim {
         self
     }
 
-    /// The light mechs that were picked for the other side of a battle, if any were.
+    /// The same with this army on the other side of a battle, unless the light mechs there were asked for one by one.
+    pub fn fielding(mut self, army: Army) -> Self {
+        if matches!(self.fight, Fight::Battle { .. }) && self.enemies.is_empty() {
+            self.world.field(army);
+            self.light_before = light(&self.world).to_vec();
+        }
+        self.army = army;
+        self
+    }
+
+    /// The light mechs that this fight was asked for with, if it was for any.
     pub fn enemies(&self) -> &[TroopKind] {
         &self.enemies
     }
@@ -478,6 +491,7 @@ impl Sim {
         let (ace, beaten) = self.guest.map(|(ace, before)| (ace, beaten(before))).unzip();
         *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts)
             .facing(&self.enemies)
+            .fielding(self.army)
             .at(self.level)
             .on(self.target)
             .against(ace, beaten.unwrap_or(0));
@@ -670,6 +684,8 @@ pub fn plugin(app: &mut App) {
             .at(options.level.unwrap_or(Level::Hard))
             .on(options.target)
             .facing(&options.enemies)
+            // Scripted battles are compared with each other, and stay as they were.
+            .fielding(options.army.unwrap_or(Army::Rockets))
             .against(options.ace, options.beaten)
             .fencing(options.blades),
     )

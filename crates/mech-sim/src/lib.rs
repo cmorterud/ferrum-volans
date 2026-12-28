@@ -164,7 +164,7 @@ pub use surge::{Current, Surge};
 pub use threat::{Alarm, Heavy, Threat};
 pub use topple::{Fate, Footing, Landmark, Left, STANDS_OUT, Strip, Toppling, Wear};
 pub use tower::{Course, FALLS as TOWER_FALLS, PUSHES as TOWER_PUSHES, Tower};
-pub use troops::{Battle, Troop, TroopKind};
+pub use troops::{Army, Battle, Troop, TroopKind};
 pub use tuning::{Param, Tuning};
 pub use units::{Size, Unit};
 pub use vents::{Blow, Vent};

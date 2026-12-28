@@ -1,7 +1,10 @@
 //! What it is like to be the player in a large battle: how much fire has to be dodged, and where.
 #![allow(clippy::float_arithmetic)]
 
-use mech_sim::{Arena, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, Tuning, Vec2Fp, Vec3Fp, Weapon, World, fp_int};
+use mech_sim::{
+    Arena, Army, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, Place, TroopKind, Tuning, Vec2Fp, Vec3Fp, Weapon, World,
+    fp_int,
+};
 use std::collections::BTreeMap;
 
 /// Where the stand-in for the player keeps itself.
@@ -37,6 +40,10 @@ struct Tally {
     fights: f64,
     /// How deep in it it was, summed over seconds.
     deep: f64,
+    /// How much more its side had left at the end than the other.
+    ahead: f64,
+    /// What each side lost: full mechs and light ones.
+    lost: [[f64; 2]; 2],
 }
 
 impl Tally {
@@ -55,6 +62,8 @@ impl Tally {
             won: self.won + other.won,
             fights: self.fights + other.fights,
             deep: self.deep + other.deep,
+            ahead: self.ahead + other.ahead,
+            lost: [0, 1].map(|side| [0, 1].map(|light| self.lost[side][light] + other.lost[side][light])),
         }
     }
 }
@@ -96,7 +105,15 @@ fn steer(world: &World, input: &mut Input, stays: Stays) {
 /// `level` is None for a battle that spares nobody and is on hard, as they all were at first.
 fn play(stays: Stays, level: Option<Level>, seed: u32, seconds: u32) -> Tally {
     let side = [Loadout::default(); 3];
-    let mut world = World::for_battle(Arena::colony(), tuning(), [&side, &side], 15);
+    let place = std::env::var("PLACE").map_or(Place::Colony, |name| Place::named(&name).expect("a place"));
+    let mut world = World::for_battle(place.arena(), tuning(), [&side, &side], 15);
+    let foes = std::env::var("ARMY").unwrap_or(Army::Rockets.name().into());
+    match Army::named(&foes) {
+        Some(army) => world.field(army),
+        None => (15..30).zip(foes.split(',').cycle()).for_each(|(index, name)| {
+            world.enlist(index, TroopKind::named(name).expect("an army, or kinds of light mechs"));
+        }),
+    }
     // A person: neither as quick nor as sure as a bot at its best.
     world.set_level(0, if std::env::var_os("GOOD").is_some() { Level::Hard } else { Level::Normal });
     (1..6).for_each(|mech| world.set_rewards(mech, Level::Normal));
@@ -123,6 +140,8 @@ fn play(stays: Stays, level: Option<Level>, seed: u32, seconds: u32) -> Tally {
             match event.kind {
                 EventKind::Destroyed { by } => {
                     tally.deaths += f64::from(event.mech == 0);
+                    let side = usize::from(world.side(event.mech));
+                    tally.lost[side][usize::from(!world.is_mech(event.mech))] += 1.0;
                     tally.kills += f64::from(u8::from(by == 0));
                 }
                 EventKind::Hit { damage, by, .. } | EventKind::Blasted { damage, by } if event.mech == 0 && by != 0 => {
@@ -156,7 +175,9 @@ fn play(stays: Stays, level: Option<Level>, seed: u32, seconds: u32) -> Tally {
             tally.attacks += f64::from(u8::from(last.is_none_or(|last| world.tick - last > 30)));
         }
     }
-    tally.won = f64::from(u8::from(world.battle.unwrap().winner == Some(0)));
+    let battle = world.battle.unwrap();
+    tally.won = f64::from(u8::from(battle.winner == Some(0)));
+    tally.ahead = f64::from(battle.strength[0]) - f64::from(battle.strength[1]);
     tally
 }
 
@@ -172,7 +193,7 @@ fn fights(stays: Stays, level: Option<Level>, count: u32, seconds: u32) -> Tally
 }
 
 /// `cargo test --release -p mech-sim --test crowd -- --ignored --nocapture`, with SET, and with ONLY="Front normal" for some of it.
-/// FIGHTS=48 is surer.
+/// FIGHTS=48 is surer. ARMY=mixed is the other army, ARMY=lancer,stoker is of those, and PLACE=drift is elsewhere.
 #[test]
 #[ignore = "prints what a player has to dodge in a battle, by where they are, to tune by"]
 fn crowd_table() {
@@ -190,7 +211,7 @@ fn crowd_table() {
             let all = fights(stays, level, many, 400);
             let (minutes, alive) = (all.seconds / 60.0, all.alive);
             println!(
-                "{:7} {:9} {:5.2} {:5.2}  {:5.0} {:5.0}  {:5.2} {:4.0}%  {:5.1} {:5.2}  {:5.2}  {:3.0}% of {:.0}, {:.0} s each, {:.2} deep",
+                "{:7} {:9} {:5.2} {:5.2}  {:5.0} {:5.0}  {:5.2} {:4.0}%  {:5.1} {:5.2}  {:5.2}  {:3.0}% of {:.0}, {:.0} s each, {:.2} deep, ahead by {:.0}, lost full and light {:.0} {:.0}, they {:.0} {:.0}",
                 format!("{stays:?}"),
                 name,
                 all.deaths / (alive / 60.0),
@@ -206,6 +227,11 @@ fn crowd_table() {
                 all.fights,
                 all.seconds / all.fights,
                 all.deep / alive,
+                all.ahead / all.fights,
+                all.lost[0][0] / all.fights,
+                all.lost[0][1] / all.fights,
+                all.lost[1][0] / all.fights,
+                all.lost[1][1] / all.fights,
             );
         }
     }

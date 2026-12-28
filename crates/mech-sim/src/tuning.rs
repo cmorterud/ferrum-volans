@@ -844,6 +844,8 @@ tuning! {
         rocket_impact = "8", "0" ..= "500" by "1" "impact", "ROCKETS: how far each goes toward a stagger";
     }
     kinds {
+        army_more = "15", "0" ..= "200" by "5" "%", "MIXED ARMY: how much more its side can lose, as none of them has rockets. From the next restart";
+        fleet_less = "10", "0" ..= "95" by "5" "%", "MIXED ARMY: in open space it can lose this much less, as those are better than what they stand in for";
         chatter_damage = "12", "0" ..= "500" by "1" "armor", "MACHINE GUN: damage of each round of a Drummer or a Skate";
         chatter_speed = "560", "50" ..= "3000" by "10" "m/s", "MACHINE GUN: speed of a round";
         chatter_gap = "0.0667", "0.0167" ..= "1" by "0.0167" "s", "MACHINE GUN: from one round to the next";

@@ -26,7 +26,7 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(3, 0.0), lines::SECOND_HALL_GOES),
         call(|now| now.at(4, 6.0), lines::YOU_TOO),
         call(|now| now.at(6, 4.5) && now.world.blaze().is_some_and(|blaze| blaze.torn == 0), lines::LAST_HALL),
-        call(|now| now.world.blaze().is_some_and(|blaze| blaze.torn > 100), lines::OPENS).waits(4.0),
+        call(|now| now.world.blaze().is_some_and(|blaze| blaze.torn >= 60), lines::OPENS).waits(4.0),
         call(|now| now.world.mechs[1].lost.any(), lines::LOSES_AN_ARM),
         call(|now| now.won(2.0), lines::WON).waits(15.0),
     ],

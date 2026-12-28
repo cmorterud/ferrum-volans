@@ -246,6 +246,94 @@ pub fn cleave(world: &World) -> Input {
     }
 }
 
+/// Ticks that a run with `--bursts` spends on one building, and when in that it is launched.
+const BURSTS: u32 = 240;
+const LAUNCHES: u32 = 30;
+
+/// The buildings that such a run is launched at: where from, and which way. Each kind of them comes once.
+fn runs_up(world: &World) -> Vec<(Vec3Fp, u16)> {
+    let arena = world.arena.place.arena();
+    let mut known = Vec::new();
+    let mut all = Vec::new();
+    // Whoever is launched from under the clouds of a storm is lost.
+    let low = arena.storm.map_or(Fp::MIN, |storm| storm.top);
+    let towers = arena.props().iter().filter(|prop| prop.kind == PropKind::Tower).map(|prop| &prop.solid);
+    for block in arena.solids.iter().chain(towers).filter(|block| block.max.y - block.min.y > 24 && block.min.y > low) {
+        let size = block.max - block.min;
+        if known.contains(&size) {
+            continue;
+        }
+        let start = |yaw: u16| {
+            let way = mech_sim::mech::forward(yaw);
+            let deep = if way.x.abs() > way.z.abs() { size.x } else { size.z } / 2;
+            Vec3Fp::up(block.min.y.max(Fp::ZERO)).with_flat(block.middle().flat() - way.scaled(deep + fp_int(170)))
+        };
+        // From somewhere in the arena, with nothing in between.
+        let free = |yaw: &u16| {
+            let (from, way) = (start(*yaw), mech_sim::mech::forward(*yaw));
+            let clear = |far: i32| {
+                let at = from + Vec3Fp::up(fp_int(9)) + Vec3Fp::ZERO.with_flat(way.scaled(fp_int(far)));
+                !arena.solids.iter().any(|solid| (solid.closest(at) - at).length() < 8)
+            };
+            from.x.abs() < arena.half - fp_int(20)
+                && from.z.abs() < arena.half - fp_int(20)
+                && (0..15).all(|step| clear(step * 10))
+        };
+        let from = known.len() % 4;
+        if let Some(yaw) = [0u16, 0x4000, 0x8000, 0xC000].into_iter().cycle().skip(from).take(4).find(free) {
+            known.push(size);
+            all.push((start(yaw), yaw));
+        }
+    }
+    // The wrecks that float at an angle, each kind once.
+    let mut names = Vec::new();
+    for hulk in arena.hulks.iter().filter(|hulk| !hulk.level) {
+        if !names.contains(&hulk.name) {
+            names.push(hulk.name);
+            let yaw = [0u16, 0x4000][names.len() % 2];
+            let way = Vec3Fp::ZERO.with_flat(mech_sim::mech::forward(yaw));
+            all.push((hulk.middle - way.scaled(hulk.reach + fp_int(170)) - Vec3Fp::up(fp_int(9)), yaw));
+        }
+    }
+    all
+}
+
+/// For such a run: launches the player at the next one.
+pub fn launch(world: &mut World) {
+    let (on, at) = ((world.tick / BURSTS) as usize, world.tick % BURSTS);
+    if on == 0 || at > LAUNCHES {
+        return;
+    }
+    let all = runs_up(world);
+    let Some(&(from, yaw)) = all.get((on - 1) % all.len().max(1)) else { return };
+    if let Some(other) = world.mechs.get_mut(1) {
+        other.position = Vec3Fp::up(other.position.y).with_flat(-from.flat());
+    }
+    let mech = &mut world.mechs[0];
+    (mech.position, mech.velocity, mech.aim_yaw, mech.body_yaw) = (from, Vec3Fp::ZERO, yaw, yaw);
+    if at == LAUNCHES {
+        (mech.burn_ticks, mech.burn_yaw, mech.burn_pitch) = (80, yaw, 0);
+        (mech.charge, mech.boosting) = (Fp::ONE, true);
+    }
+}
+
+/// What the player does then: it looks back at what is left.
+pub fn burst(world: &World) -> Input {
+    let at = world.tick % BURSTS;
+    let mech = &world.mechs[0];
+    let draws = !mech.blade.lit() && world.tick.is_multiple_of(40);
+    let turns = (LAUNCHES + 75..LAUNCHES + 75 + 32).contains(&at) && world.tick > BURSTS;
+    let yaw = mech.aim_yaw.wrapping_add(if turns { 0x0400 } else { 0 });
+    let back = (LAUNCHES + 60..LAUNCHES + 75).contains(&at);
+    Input {
+        move_right: 0,
+        move_forward: if back { -127 } else { 0 },
+        yaw,
+        pitch: if at > LAUNCHES + 75 { 0x0300 } else { 0 },
+        buttons: if draws { Buttons::BLADE } else { Buttons::default() },
+    }
+}
+
 /// For a run with `--hews`: goes from one thing that a blade cuts to the next, the largest and masts above all, and cuts it down.
 /// Until the tick in `watches` it stands and looks at the place of the last one.
 pub fn hew(world: &World, watches: &mut (u32, Vec3Fp)) -> Input {

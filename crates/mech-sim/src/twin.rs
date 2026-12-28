@@ -1,5 +1,6 @@
 //! Twin beams: a gun in each hand with a tank of its own. Each burns for a moment, from where its aim stood still since it
 //! flashed, and fills again by itself. Pulled together they join into one great stream, and that takes all there is in both of them.
+//! Somebody who has lost an arm has one gun left, and nothing for it to join.
 
 use crate::beam::{AT_ONCE, BITE, LET_GO};
 use crate::combat::{Blow, Weapon};
@@ -25,6 +26,11 @@ impl Mech {
         self.loadout.weapon(Slot::RightHand) == Weapon::Twin
     }
 
+    /// The hand that speaks for both: the right one, for as long as it is there.
+    pub(crate) fn first_twin(&self) -> Slot {
+        HANDS[usize::from(self.has_lost(Slot::RightHand))]
+    }
+
     /// Whether both guns are at it together: they gather, or their stream burns.
     pub fn joins(&self) -> bool {
         self.has_twins() && self.beam.is_some()
@@ -32,10 +38,8 @@ impl Mech {
 
     /// Whether both have nothing left after that.
     pub fn is_emptied(&self) -> bool {
-        self.has_twins()
-            && self.beam.is_none()
-            && self.weapons[Slot::RightHand.mount()].next > 0
-            && !self.streams(Slot::RightHand)
+        let hand = self.first_twin();
+        self.has_twins() && self.beam.is_none() && self.weapons[hand.mount()].next > 0 && !self.streams(hand)
     }
 
     /// Whether the gun in this hand burns by itself.
@@ -49,7 +53,11 @@ impl Mech {
             return None;
         }
         let own = &rig.weapons[Slot::RightHand.mount()];
-        let share = |of: u16, whole: Fp| Fp::from_num(of) / i32::from(ticks(whole).max(1));
+        // A gun that is gone never comes back, and that is a longer wait than fits in a number.
+        let share = |of: u16, whole: Fp| {
+            let whole = ticks(whole).max(1);
+            Fp::from_num(of.min(whole)) / i32::from(whole)
+        };
         let right = &self.weapons[Slot::RightHand.mount()];
         Some(HANDS.map(|hand| {
             let gun = &self.weapons[hand.mount()];
@@ -77,7 +85,7 @@ impl World {
         // One that already glows still joins the other. One that has flashed goes off by itself.
         let waits = |hand: Slot| {
             let gun = &mech.weapons[hand.mount()];
-            gun.left == 0 && (gun.wait == 0 || gun.windup > ticks(own.twin_flash))
+            !mech.has_lost(hand) && gun.left == 0 && (gun.wait == 0 || gun.windup > ticks(own.twin_flash))
         };
         if pulled == [true; 2] && HANDS.into_iter().all(waits) && !mech.charging && mech.burn_ticks == 0 {
             let from = self.clear_of_walls(index, self.between_twins(index));
@@ -94,7 +102,9 @@ impl World {
             return;
         }
         for (hand, pulled) in HANDS.into_iter().zip(pulled) {
-            self.fire_twin(index, hand, pulled);
+            if !self.mechs[index].has_lost(hand) {
+                self.fire_twin(index, hand, pulled);
+            }
         }
     }
 

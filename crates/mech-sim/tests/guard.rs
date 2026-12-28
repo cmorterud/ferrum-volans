@@ -156,6 +156,18 @@ fn tapping_it_all_the_time_makes_no_wall() {
 }
 
 #[test]
+fn it_goes_with_the_arm_that_raises_it() {
+    for name in ["seawall", "carapace"] {
+        let mut world = range(name, |_| {});
+        world.take_arm(1, Slot::LeftHand, mech_sim::Vec3Fp::ZERO);
+        play(&mut world, 90, |_, _| [Input::default(), holds(Buttons::LEFT_HAND)]);
+        let mech = &world.mechs[1];
+        assert!(mech.guarding().is_none() && mech.guard_left(&own(&world)) == 0, "{name}");
+        assert!(!mech.has_lost(Slot::RightHand), "{name} keeps its gun");
+    }
+}
+
+#[test]
 fn it_only_covers_the_front() {
     let mut world = range("carapace", |_| {});
     let away = Input { buttons: SHIELD, ..Input::default() };

@@ -210,6 +210,13 @@ impl Loadout {
         self.get(Slot::RightHand).fits == Fits::BothHands
     }
 
+    /// Whether that weapon is held in both hands at once. Some are a pair: a gun in the right hand, and a shield or
+    /// another gun in the left one.
+    pub fn held_in_both(&self) -> bool {
+        let pair = [Slot::RightHand, Slot::LeftHand].map(|hand| self.weapon(hand));
+        self.two_handed() && !matches!(pair, [_, Weapon::Guard] | [Weapon::Twin, Weapon::Twin])
+    }
+
     /// Puts the item with this id in a slot, or says why it can't go there and changes nothing.
     /// A weapon for both hands goes in both, and leaves both: the other hand then gets back what
     /// the default mech holds there. A fitting is only there once: it leaves the other place it was in.

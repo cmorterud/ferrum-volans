@@ -8,6 +8,7 @@ use crate::Draw;
 use crate::aces;
 use crate::animate::{Engines, MechEngines};
 use crate::background;
+use crate::beacon;
 use crate::camera::ChaseCamera;
 use crate::candlemas;
 use crate::carapace;
@@ -24,6 +25,7 @@ use crate::great_cannon;
 use crate::greatsword;
 use crate::halyard;
 use crate::light;
+use crate::limbs;
 use crate::loading::Loading;
 use crate::look::{Look, Style, art_shows};
 use crate::menu;
@@ -95,7 +97,15 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (keep_sky_light, end_rehearsal).run_if(art_shows))
         .add_systems(
             Update,
-            (rebuild, kindle, pose.run_if(not(menu::on_stage)), stand.run_if(menu::on_stage), place, (blow, pull, pour, surge))
+            (
+                rebuild,
+                kindle,
+                pose.run_if(not(menu::on_stage)),
+                stand.run_if(menu::on_stage),
+                limbs::tear,
+                place,
+                (blow, pull, pour, surge),
+            )
                 .chain()
                 .in_set(Draw::Art)
                 .run_if(resource_exists::<Root>),
@@ -128,6 +138,8 @@ pub fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Spaceport => Place::Spaceport,
         mech_sim::Place::Outskirts => Place::Outskirts,
         mech_sim::Place::Halyard => Place::Halyard,
+        mech_sim::Place::Cantonment => Place::Cantonment,
+        mech_sim::Place::Karman => Place::Karman,
     }
 }
 
@@ -236,7 +248,8 @@ fn build(
         storm: arena.storm.map(|storm| storm.top.to_num()),
         melts: melts(arena),
         high: arena.ceiling.to_num(),
-        hulks: hulks(arena),
+        // In the last duel some may be gone already.
+        hulks: hulks(sim.world.plunge().map_or(arena, mech_sim::Plunge::whole)),
         sections: descent::sections(&sim.world),
         plumes: descent::plumes(&sim.world),
         ship: candlemas::ship(&sim.world),
@@ -248,7 +261,8 @@ fn build(
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
     commands.run_system_cached(fortress::dress);
-    commands.run_system_cached(light::rehearse);
+    commands.run_system_cached(light::dress);
+    commands.run_system_cached(beacon::dress);
     commands.run_system_cached(background::dress);
     scenery.workshop.rehearse(&mut commands, root);
     scenery.workshop.foresee(&needed(&designs, &sim));
@@ -904,9 +918,21 @@ impl Act {
         d.grips = if threw { 0.0 } else { d.grips };
         toward(&mut d.grips, is(holds), 40.0, 40.0, seconds);
         toward(&mut d.limp, is(held), 26.0, 6.0, seconds);
+        // Neither gives way, and what they lean into it with grows until it bursts.
+        let locks = mech.grab.locked_with().is_some();
+        if d.locks > 0.5 && !locks && !thrown {
+            d.hurls = 1.0;
+        }
+        toward(&mut d.locks, is(locks), 40.0, 12.0, seconds);
+        if locks {
+            d.shake += 0.9;
+            if mech.blade.open() {
+                d.swing = Swing::Guard;
+            }
+        }
         // Fire all round the two would hide what they do to each other.
         d.thrust = d.thrust.min(1.6 - d.grips);
-        if held || holds {
+        if held || holds || locks {
             (self.aiming, d.aim) = (0.0, 0.0);
             // The jolt of whatever breaks, for as long as both hang in it.
             d.shake += if mech.grab.still > 0 { 2.2 } else { 0.5 };
@@ -1237,8 +1263,12 @@ fn pose(
         let shown = &everybody[*index];
         for event in &happened {
             match event.kind {
-                EventKind::Blocked { .. } if event.mech == *index => act.met = Some((Met::Caught, 0.0)),
-                EventKind::Blocked { by, .. } if by == *index => act.met = Some((Met::Thrown, 0.0)),
+                EventKind::Blocked { .. } | EventKind::Parried { .. } if event.mech == *index => {
+                    act.met = Some((Met::Caught, 0.0))
+                }
+                EventKind::Blocked { by, .. } | EventKind::Parried { by, .. } if by == *index => {
+                    act.met = Some((Met::Thrown, 0.0))
+                }
                 EventKind::Clash { with, .. } if event.mech == *index || with == *index => act.met = Some((Met::Locked, 0.0)),
                 _ => {}
             }
@@ -1384,10 +1414,14 @@ fn pose(
         }
         toward(&mut act.drags.1, if stands.is_some() { 1.0 } else { 0.0 }, 10.0, 6.0, seconds);
         let turn = turn.slerp(act.drags.0, act.drags.1);
+        if let Some(swing) = rip::swings(&sim.world, *index, turn, fixed.overstep_fraction()) {
+            act.drive.swing = swing;
+        }
         if let Some(swing) = finish.swing(*index, turn) {
             act.drive.swing = swing;
         }
-        act.drive.thrust *= finish.throttle(*index);
+        act.drive.thrust *= finish.throttle(*index) * crate::plunge::throttle(&sim.world);
+        act.drive.unarmed = sim.world.plunge().is_some_and(mech_sim::Plunge::is_bare);
         let armor = tuning.armor_max.to_num::<f32>().max(1.0);
         let worn = 1.0 - mech.armor.to_num::<f32>() / armor;
         act.drive.damage = worn * 0.6;
@@ -1841,8 +1875,22 @@ mod tests {
         }
         // Its halls hold all of their blocks, and a test in `candlemas.rs` looks at the rest.
         let ship = names("candlemas.glb");
-        for name in ["hall_boats", "hall_engines", "hall_well", "hall_window", "bulkhead", "leaf", "girder", "plate_a", "plate_b"]
-        {
+        let halls = [
+            "hall_boats",
+            "hall_hold",
+            "hall_well",
+            "hall_window",
+            "bulkhead_0",
+            "bulkhead_1",
+            "bulkhead_2",
+            "bulkhead_3",
+            "leaf",
+            "girder",
+            "plate_a",
+            "plate_b",
+        ];
+        let aboard = ["side_low_a", "side_low_b", "side_high_a", "side_high_b", "cab", "runner", "pod", "escort"];
+        for name in halls.into_iter().chain(aboard) {
             assert!(ship.contains(&format!("\"{name}\"")), "art/blender/candlemas.py has to make {name}");
         }
         let site = names("spaceport.glb");
@@ -1856,6 +1904,19 @@ mod tests {
             .map(|block| places::spaceport::part_name(block.size()))
         {
             assert!(site.contains(&format!("\"{name}\"")), "art/blender/spaceport.py has to make {name}");
+        }
+        let base = names("cantonment.glb");
+        let drop = mech_sim::World::for_mission(mech_sim::MissionKind::Freefall, default(), default(), default());
+        let whole = ["wall", "dish", "lifter", "lifter_broken", "shell_nose", "shell_petal", "shell_cap", "shell_far"];
+        let sections = descent::sections(&drop);
+        let stands = blocks(&drop.arena)
+            .iter()
+            .map(Block::size)
+            .filter(|size| !places::cantonment::has_no_model(*size))
+            .collect::<Vec<_>>();
+        let stands = stands.into_iter().map(places::cantonment::part_name);
+        for name in sections.iter().map(|section| section.name).chain(whole).map(String::from).chain(stands) {
+            assert!(base.contains(&format!("\"{name}\"")), "art/blender/cantonment.py has to make {name}");
         }
         let outskirts = names("outskirts.glb");
         let town = mech_sim::Place::Outskirts.arena();
@@ -1875,8 +1936,14 @@ mod tests {
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");
         let built = blocks(&mech_sim::Place::Cape.arena()).into_iter().filter(places::cape::is_built);
+        let keep = names("keep.glb");
         for name in built.map(|block| places::cape::part_name(block.size())) {
-            assert!(cape.contains(&format!("\"{name}\"")), "art/blender/cape.py has to make {name}");
+            let name = format!("\"{name}\"");
+            assert!(cape.contains(&name) || keep.contains(&name), "art/blender/cape.py or keep.py has to make {name}");
+        }
+        for name in ["dynamo_petal", "brace", "gate"] {
+            let name = format!("\"{name}\"");
+            assert!(cape.contains(&name) || keep.contains(&name), "art/blender/cape.py or keep.py has to make {name}");
         }
         let world = mech_sim::World::for_mission(mech_sim::MissionKind::Blowout, default(), default(), default());
         let city = blocks(&world.arena).into_iter().filter(places::bulkhead::is_built).chain(outrush::tops(&world));

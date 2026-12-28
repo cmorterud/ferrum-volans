@@ -137,6 +137,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let (own, color) = (&rig.body, label(Weapon::Blade).2);
             let (name, wait, tells) = match slot {
                 Slot::RightHand => ("LUNGE", own.lunge_wait, sim.world.lunge_connects(PLAYER).is_some()),
+                Slot::LeftHand if sim.world.tuning.parries() => ("PARRY", own.sweep_wait, sim.world.could_parry(PLAYER)),
                 Slot::LeftHand => ("SWEEP", own.sweep_wait, sim.world.sweep_connects(PLAYER)),
                 _ => return None,
             };
@@ -148,8 +149,8 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let (name, color, full) = gathered.map_or((name, color, full), |done| ("HEAVY", Color::WHITE, done.to_num::<f32>()));
             (name, color, full, ready, tells)
         }
-        // Nothing wears it down where only a heavy strike breaks it.
-        Spot::Blade if sim.world.blades_only() && sim.world.tuning.weighs_strikes() => return None,
+        // Nothing wears it down where one that holds isn't any hotter for it.
+        Spot::Blade if sim.world.blades_only() && sim.world.tuning.opens_strikers() => return None,
         // There it is never put away, and all that heats it is what it catches.
         Spot::Blade if sim.world.blades_only() => {
             let (heat, broken) = (mech.blade.heat.to_num::<f32>(), mech.blade.broken());
@@ -419,15 +420,20 @@ fn build(mut commands: Commands) {
             });
         }
     });
-    let word = Node { display: Display::None, ..line(142.0, 9.0) };
-    commands.spawn((Piece::Word, word)).with_children(|word| {
-        word.spawn((Piece::WordKey, BackgroundColor(PALE), BorderColor::all(PALE), chip())).with_child((
-            Piece::WordKey,
-            Text::default(),
-            TextFont { font_size: FontSize::Px(17.0), ..default() },
-            TextColor(DARK),
-        ));
-        word.spawn((Piece::WordText, Text::default(), small(17.0), TextColor(PALE)));
+    // In a line of its own, because that is what gets put away with everything else, whatever this one does.
+    let word = Node { display: Display::None, column_gap: px(9), align_items: AlignItems::Center, ..default() };
+    let mut row = commands.spawn(line(142.0, 9.0));
+    row.with_children(|row| {
+        let mut word = row.spawn((Piece::Word, word));
+        word.with_children(|word| {
+            word.spawn((Piece::WordKey, BackgroundColor(PALE), BorderColor::all(PALE), chip())).with_child((
+                Piece::WordKey,
+                Text::default(),
+                TextFont { font_size: FontSize::Px(17.0), ..default() },
+                TextColor(DARK),
+            ));
+            word.spawn((Piece::WordText, Text::default(), small(17.0), TextColor(PALE)));
+        });
     });
 }
 
@@ -456,7 +462,7 @@ fn show(
         flash[at] = if ready && !before[at] { FLASH } else { (flash[at] - seconds).max(0.0) };
         before[at] = ready;
     }
-    if sim.world.tick == 0 || sim.alone() || !sim.player().alive() {
+    if sim.world.tick == 0 || sim.alone() || !sim.player().alive() || sim.stage.has_the_screen() {
         *forgotten = default();
     }
     // One thing at a time: a reprisal that waits to be let go is worth more than any of these, and so is a warning.

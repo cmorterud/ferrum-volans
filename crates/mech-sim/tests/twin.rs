@@ -156,6 +156,36 @@ fn the_tanks_run_out_and_fill_again() {
 }
 
 #[test]
+fn with_one_arm_left_the_other_gun_fires_alone() {
+    for (gone, left) in [(Slot::RightHand, Slot::LeftHand), (Slot::LeftHand, Slot::RightHand)] {
+        // The first is on nobody's side here, so it can lose one too.
+        let mut world = range(150);
+        world.take_arm(0, gone, Vec3Fp::ZERO);
+        assert!(world.mechs[0].has_lost(gone) && !world.mechs[0].has_lost(left));
+        let burnt = pull(&mut world, BOTH, 240).concat();
+        assert!(!burnt.is_empty() && burnt.iter().all(|&(mount, strand)| usize::from(mount) == left.mount() && strand == 0));
+        assert!(!world.mechs[0].is_emptied());
+        let cells = world.mechs[0].cells(&world.rig(0)).unwrap();
+        assert_eq!(cells[usize::from(gone == Slot::LeftHand)], Fp::ZERO, "nothing is in the one that is gone");
+    }
+}
+
+#[test]
+fn losing_one_while_they_burn_as_one_puts_an_end_to_it() {
+    let mut world = range(150);
+    let gathers = seconds(world.tuning.twin_join_charge);
+    let burnt = pull(&mut world, BOTH, gathers + 20);
+    assert!(burnt.concat().contains(&(Slot::RightHand.mount() as u8, JOINED)));
+    world.take_arm(0, Slot::RightHand, Vec3Fp::ZERO);
+    let after = (0..300).flat_map(|_| {
+        world.step(&[hold(LEFT), still()]);
+        world.beams.iter().map(|beam| (beam.mount, beam.strand)).collect::<Vec<_>>()
+    });
+    let after: Vec<_> = after.collect();
+    assert!(!after.is_empty() && after.iter().all(|burnt| *burnt == (Slot::LeftHand.mount() as u8, 0)), "{after:?}");
+}
+
+#[test]
 fn a_launch_takes_the_joined_stream_away() {
     let mut world = range(200);
     pull(&mut world, BOTH, 60);

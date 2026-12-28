@@ -2,8 +2,9 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Blow, CoreKind, Current, Event, EventKind, FixtureKind, Fp, LANE_REACH, Outcome, Pour, PropKind, Quill, Slot, Step, Strike,
-    Stroke, TICKS_PER_SECOND, Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
+    Ace, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS,
+    LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke, TICKS_PER_SECOND,
+    Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -144,12 +145,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
 fn along(world: &World, unit: usize, ears: &Ears) -> Option<(Offset, f32)> {
     let kind = world.fixtures().get(unit.checked_sub(world.first_fixture())?)?.kind;
     let rays = world.mission.iter().flat_map(|mission| &mission.rays).filter(|ray| ray.gun == unit);
-    let near = rays.map(|ray| {
-        let (from, to) = (ears.offset(ray.from), ears.offset(ray.to));
-        let way = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-        let share = (-dot(from, way) / far(&way).max(1.0)).clamp(0.0, 1.0);
-        [0, 1, 2].map(|axis| from[axis] + way[axis] * share)
-    });
+    let near = rays.map(|ray| nearest(ears.offset(ray.from), ears.offset(ray.to)));
     let near = near.min_by(|a, b| far(a).total_cmp(&far(b)))?;
     Some((near, if kind == FixtureKind::Lamp { 1.0 } else { 0.0 }))
 }
@@ -171,6 +167,7 @@ pub struct Director {
     next_sear: f32,
     /// The same for somebody who is dragged along the ground, and for the ring that shuts on whoever is held.
     next_scrape: f32,
+    next_strain: f32,
     tolls: bool,
     /// Seconds until the next tick of the missile warning.
     next_warning: f32,
@@ -183,6 +180,9 @@ pub struct Director {
     ring: f32,
     /// How often the ship that blows up has been heard to.
     booms: u32,
+    /// How far the lighthouse of a fortress has fallen, in ticks, and whether its light has found the player.
+    falls: u32,
+    found: bool,
 }
 
 impl Director {
@@ -196,6 +196,7 @@ impl Director {
             needles: None,
             next_sear: 0.0,
             next_scrape: 0.0,
+            next_strain: 0.0,
             tolls: false,
             next_warning: 0.0,
             dodge_wait: 0.0,
@@ -203,6 +204,8 @@ impl Director {
             surge: Current::Quiet,
             ring: 0.0,
             booms: 0,
+            falls: 0,
+            found: false,
         }
     }
 
@@ -276,6 +279,34 @@ impl Director {
                     .map(|(sound, pitch)| Play::at(sound, ears.offset(MOUTH).map(|part| part * 0.3)).level(1.3).pitch(pitch))
                     .into()
             }
+            // A leaf as heavy as a ship comes down in one go.
+            EventKind::GateFell => {
+                let at = Vec3Fp::ints(0, 20, -5_028);
+                vec![
+                    huge(ears, at, Sound::GatesClose).level(1.5).pitch(0.4),
+                    huge(ears, at, Sound::Crash).level(1.3).pitch(0.4),
+                    huge(ears, at, Sound::FuelTank).level(0.9).pitch(0.5),
+                ]
+            }
+            // It fills for as long as there is to get away from it.
+            EventKind::DynamoGathers => {
+                let whole = float(world.tuning.dynamo_gathers).max(0.1);
+                vec![place(Sound::Gather).level(1.2), place(Sound::CannonCharge).pitch((0.27 / whole).clamp(0.2, 2.0))]
+            }
+            EventKind::DynamoStrikes => vec![
+                place(Sound::Discharge).level(1.4),
+                place(Sound::Thunder).level(0.9).pitch(0.8),
+                place(Sound::GatesOpen).pitch(0.7),
+            ],
+            EventKind::TowerFalls => {
+                let sounds = [(Sound::Snap, 0.4), (Sound::Rubble, 0.45), (Sound::Crumple, 0.34)];
+                sounds.map(|(sound, pitch)| there(sound, mech_sim::TOWER_FOOT).level(1.4).pitch(pitch)).into()
+            }
+            EventKind::TowerStrikes { .. } => {
+                let sounds = [(Sound::Crash, 0.4), (Sound::FuelTank, 0.4), (Sound::Rubble, 0.42), (Sound::Crumple, 0.3)];
+                sounds.map(|(sound, pitch)| there(sound, MOUTH).level(1.4).pitch(pitch)).into()
+            }
+            EventKind::Leaps => vec![place(Sound::Snap).pitch(0.7), place(Sound::Crackle)],
             EventKind::DoorsClose { place } => {
                 let at = ears.offset(MOUTH).map(|part| part * 0.35);
                 if place + 1 < mech_sim::GAPS.len() {
@@ -428,6 +459,10 @@ impl Director {
             EventKind::BladeOut { overheated } => vec![place(Sound::Gutter).level(if overheated { 1.4 } else { 0.7 })],
             EventKind::BladeStowed => vec![place(Sound::GatesClose).level(0.7).pitch(1.2)],
             // The engines are what is heard of a lunge that is about to come.
+            // Where it can be parried, the blade of somebody else is heard to flare up too.
+            EventKind::BladeRaised { strike: Strike::Lunge } if world.warns(event.mech) && !mine => {
+                vec![place(Sound::Crackle).level(1.2).pitch(1.5), place(Sound::Ignite).level(1.2).pitch(1.9)]
+            }
             EventKind::BladeRaised { strike: Strike::Lunge } => vec![place(Sound::Crackle).pitch(1.5)],
             EventKind::BladeRaised { strike: Strike::Sweep } => Vec::new(),
             // The hum of the blade climbs for as long as it is gathered: see `ray`.
@@ -451,6 +486,16 @@ impl Director {
             EventKind::Blocked { at, .. } => {
                 vec![there(Sound::Clash, at).level(0.8).pitch(1.45), there(Sound::Whip, at).level(0.7).pitch(1.3)]
             }
+            // The loudest of them, and it rings.
+            EventKind::Parried { at, .. } => {
+                vec![
+                    there(Sound::Clash, at).level(1.5).pitch(1.1),
+                    there(Sound::Clash, at).level(0.9).pitch(2.1),
+                    there(Sound::Whip, at).pitch(0.8),
+                ]
+            }
+            // Only a tick.
+            EventKind::ShotParried { at, .. } => vec![there(Sound::Clash, at).level(0.35).pitch(2.3)],
             EventKind::GuardBroken { .. } => vec![place(Sound::Rend).pitch(1.3), place(Sound::Gutter).level(1.3).pitch(0.8)],
             EventKind::Swallowed { at, .. } => vec![there(Sound::Swallow, at)],
             // Clear as a bell: that was the moment.
@@ -520,12 +565,36 @@ impl Director {
                 there(Sound::Crumple, at).pitch(0.6),
             ],
             EventKind::Threw { .. } => vec![place(Sound::Whip).level(1.2).pitch(0.5), place(Sound::Launch).level(0.7).pitch(1.4)],
+            // Two launches come to a dead stop against each other, and both roar on.
+            EventKind::HeadOn { at, .. } => vec![
+                there(Sound::Ram, at).level(1.4).pitch(0.6),
+                there(Sound::Clash, at).level(1.2).pitch(0.6),
+                there(Sound::Launch, at).level(1.1).pitch(0.7),
+            ],
+            EventKind::Shoved => vec![place(Sound::QuickBoost).level(1.2).pitch(1.25)],
+            EventKind::SmashedThrough { at, .. } => vec![
+                there(Sound::BigBlast, at).level(1.3).pitch(0.6),
+                there(Sound::Crash, at).level(1.3).pitch(0.6),
+                there(Sound::Launch, at).level(1.1).pitch(1.3),
+            ],
+            // It goes off between them, and nobody goes on.
+            EventKind::BlownApart { at, .. } => vec![
+                there(Sound::BigBlast, at).level(1.4).pitch(0.5),
+                there(Sound::FuelTank, at).level(1.1).pitch(0.6),
+                there(Sound::Crumple, at).pitch(0.6),
+            ],
             // Servos that howl, and nothing comes of it.
             EventKind::Strained => vec![place(Sound::SpinUp).level(0.7).pitch(1.8)],
             EventKind::BrokeFree { .. } => vec![place(Sound::Clash).level(1.2).pitch(0.7), place(Sound::Launch).pitch(1.3)],
             EventKind::Slipped { .. } => vec![place(Sound::Whip).level(1.2).pitch(0.8)],
             EventKind::Righted => vec![place(Sound::QuickBoost).level(0.8).pitch(0.8)],
             EventKind::Staggered => vec![place(Sound::Stagger)],
+            // A blast in the shoulder, and metal that gives.
+            EventKind::LostArm { .. } => vec![
+                place(Sound::BigBlast).level(0.8).pitch(1.25),
+                place(Sound::Crumple).level(1.2).pitch(1.1),
+                place(Sound::Snap).level(1.1).pitch(0.7),
+            ],
             // The roar of the exhaust, and what it does to the armor.
             EventKind::Backwash { .. } => vec![place(Sound::Launch).level(1.3).pitch(0.6), place(Sound::Armor).pitch(0.7)],
             EventKind::Struck { .. } => vec![place(Sound::Thunder), place(Sound::Armor)],
@@ -550,6 +619,22 @@ impl Director {
                         Play::here(Sound::Pour).level(1.2).pitch(0.7),
                         Play::here(Sound::Crumple).pitch(0.4),
                     ],
+                    FixtureKind::Dynamo => vec![
+                        place(Sound::FuelTank).level(1.3).pitch(0.8),
+                        place(Sound::Discharge).level(1.1).pitch(0.7),
+                        place(Sound::Crumple).pitch(0.6),
+                    ],
+                    // It groans as it goes, all the way up to the lamp.
+                    FixtureKind::Brace => vec![
+                        place(Sound::Snap).level(1.4).pitch(0.4),
+                        huge(ears, fixture.position, Sound::Crumple).level(1.4).pitch(0.3),
+                        huge(ears, fixture.position, Sound::Crash).level(0.9).pitch(0.4),
+                    ],
+                    FixtureKind::Hinge => vec![
+                        place(Sound::Snap).level(1.5).pitch(0.32),
+                        place(Sound::BigBlast).pitch(0.6),
+                        huge(ears, fixture.position, Sound::Crumple).level(1.5).pitch(0.22),
+                    ],
                     FixtureKind::Generator => vec![place(Sound::FuelTank).level(1.2), place(Sound::Discharge).level(0.8)],
                     FixtureKind::Drive => vec![place(Sound::FuelTank).level(1.4).pitch(0.6), place(Sound::Discharge).pitch(0.7)],
                     // The last thing there is to hear, and heard as if it were right here.
@@ -564,7 +649,21 @@ impl Director {
             EventKind::Destroyed { .. } if !world.is_mech(event.mech) => vec![place(Sound::BigBlast).pitch(0.8)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
             // The blast that would have been the end of it, and the engines that take it away.
+            EventKind::Withdrew { .. } if world.comes_and_goes() => {
+                vec![place(Sound::BigBlast), place(Sound::Crumple).pitch(0.7)]
+            }
             EventKind::Withdrew { .. } => vec![place(Sound::BigBlast), place(Sound::Launch).pitch(0.85)],
+            // Something in it gives, and something else wakes up.
+            EventKind::Turned => vec![
+                place(Sound::Crumple).level(1.1).pitch(0.8),
+                place(Sound::Vent).level(1.2).pitch(0.7),
+                place(Sound::CoreReady).pitch(0.7),
+            ],
+            // What a storm has of its own is thunder.
+            EventKind::TakesOff if world.rival(event.mech).is_some_and(|rival| rival.ace == Ace::Merrin) => {
+                vec![place(Sound::Launch).level(1.2), place(Sound::Thunder).level(1.2).pitch(0.8)]
+            }
+            EventKind::TakesOff => vec![place(Sound::Launch).level(1.2).pitch(0.85)],
             EventKind::Respawned => only_mine(Sound::PowerUp),
             EventKind::GoalReached { .. } => {
                 let mut plays = vec![Play::here(Sound::PowerUp)];
@@ -603,6 +702,21 @@ impl Director {
             EventKind::HallGoes { .. } => {
                 vec![Play::here(Sound::FuelTank).level(1.3).pitch(0.42), Play::here(Sound::Crumple).level(1.1).pitch(0.36)]
             }
+            EventKind::KickedIn => {
+                let at = ears.offset(world.mechs[event.mech].position).map(|part| part * 0.5);
+                vec![
+                    Play::at(Sound::FuelTank, at).level(1.1).pitch(0.6),
+                    Play::at(Sound::Crash, at).level(1.3).pitch(0.5),
+                    Play::at(Sound::Crumple, at).level(1.1).pitch(0.55),
+                ]
+            }
+            // It tears from one end to the other, and then all of its air goes.
+            EventKind::SideGoes => vec![
+                Play::here(Sound::Snap).level(1.4).pitch(0.35),
+                Play::here(Sound::FuelTank).level(1.4).pitch(0.33),
+                Play::here(Sound::Crumple).level(1.3).pitch(0.3),
+                Play::here(Sound::Vent).level(1.4).pitch(0.28),
+            ],
             EventKind::GivesWay { loose } | EventKind::CameDown { loose } => {
                 let prop = candlemas::prop_of(loose);
                 let at = ears.offset(world.arena.props()[prop].solid.middle()).map(|part| part * 0.7);
@@ -639,6 +753,26 @@ impl Director {
                     huge(ears, at, Sound::Rubble).level(1.2).pitch(0.4),
                 ]
             }
+            // Iron slams shut over the fire.
+            EventKind::FurnaceShuts => vec![
+                place(Sound::Crash).level(1.3).pitch(0.5),
+                place(Sound::BigBlast).level(1.1).pitch(0.6),
+                Play::here(Sound::Whistle).level(0.9).pitch(0.5),
+            ],
+            // Its jaws come apart, it breathes in, and then it burns. The hum that goes with that is in `levels`.
+            EventKind::MawOpens => vec![
+                Play::here(Sound::Whistle).level(0.8).pitch(0.24),
+                huge(ears, port(world), Sound::Vent).level(1.0).pitch(0.4),
+                huge(ears, port(world), Sound::SpinUp).level(0.9).pitch(0.3),
+            ],
+            EventKind::MawFires => {
+                vec![Play::here(Sound::Ray).level(1.4).pitch(0.42), Play::here(Sound::BigBlast).level(1.2).pitch(0.4)]
+            }
+            // The ground goes up behind it.
+            EventKind::MawCarves { at, .. } if world.tick.is_multiple_of(12) => {
+                vec![huge(ears, at, Sound::Blast).level(1.1).pitch(0.5), huge(ears, at, Sound::Rubble).level(0.8).pitch(0.5)]
+            }
+            EventKind::MawCarves { .. } => Vec::new(),
             EventKind::Groans => {
                 vec![Play::here(Sound::Whistle).level(0.7).pitch(0.3), Play::here(Sound::Crumple).level(1.1).pitch(0.27)]
             }
@@ -688,6 +822,49 @@ impl Director {
                 Play::here(Sound::Launch).level(1.2).pitch(0.5),
             ],
             EventKind::TanksDropped => vec![Play::here(Sound::Snap), Play::here(Sound::Crumple).level(0.7)],
+            EventKind::OnTheDrop(moment) => match moment {
+                Moment::Went(flak) if flak.piece => vec![huge(ears, flak.at, Sound::Passing).level(0.9).pitch(1.5)],
+                Moment::Went(flak) => vec![there(Sound::BigBlast, flak.at).level(1.1).pitch(0.75)],
+                Moment::ShellLost { at } => {
+                    vec![huge(ears, at, Sound::FuelTank).level(1.1).pitch(0.6), huge(ears, at, Sound::Crumple).pitch(0.6)]
+                }
+                // The bolts, and then the wind.
+                Moment::BrokeOut { well } => vec![
+                    Play::here(Sound::Snap).level(1.4).pitch(0.6),
+                    Play::here(Sound::Launch).level(if well { 1.4 } else { 1.0 }).pitch(0.7),
+                    Play::here(Sound::Crumple).level(1.0).pitch(0.8),
+                ],
+                Moment::ShellStruck { at, .. } => vec![
+                    huge(ears, at, Sound::BigBlast).level(1.6).pitch(0.4),
+                    huge(ears, at, Sound::Crash).level(1.4).pitch(0.4),
+                    huge(ears, at, Sound::Rubble).level(1.2).pitch(0.5),
+                ],
+                Moment::Alarm => {
+                    let at = Vec3Fp::ints(-215, 170, -330);
+                    vec![
+                        huge(ears, at, Sound::Bell).level(1.3).pitch(0.8),
+                        huge(ears, at, Sound::Discharge).level(0.7).pitch(0.6),
+                    ]
+                }
+                Moment::Wakes => vec![place(Sound::PowerUp).level(0.9).pitch(1.2)],
+                Moment::CarrierStarts => {
+                    let at = Vec3Fp::ints(0, 40, -520);
+                    vec![huge(ears, at, Sound::SpinUp).level(1.4).pitch(0.35), huge(ears, at, Sound::CannonCharge).pitch(0.28)]
+                }
+                Moment::CarrierLifts => {
+                    let at = Vec3Fp::ints(0, 40, -520);
+                    vec![
+                        huge(ears, at, Sound::Launch).level(1.6).pitch(0.38),
+                        huge(ears, at, Sound::Crumple).level(1.2).pitch(0.3),
+                    ]
+                }
+                Moment::CarrierDown { at } => vec![
+                    huge(ears, at, Sound::Destroyed).level(1.6).pitch(0.4),
+                    huge(ears, at, Sound::FuelTank).level(1.6).pitch(0.27),
+                    huge(ears, at, Sound::Crash).level(1.5).pitch(0.3),
+                    huge(ears, at, Sound::Rubble).level(1.3).pitch(0.35),
+                ],
+            },
             // Louder and lower the nearer it is to giving way.
             EventKind::PropHit { prop, at } if world.arena.props()[prop].kind == PropKind::Crust => {
                 let worn = float(world.props[prop].damage) / float(world.tuning.crust_armor).max(1.0);
@@ -731,6 +908,20 @@ impl Director {
                     huge(ears, at, Sound::Rubble).level(1.0).pitch(0.4),
                 ]
             }
+            // Through the wall and out of it, as fast as that is.
+            EventKind::BurstIn { at, .. } => {
+                vec![huge(ears, at, Sound::Sever).level(1.3).pitch(0.9), huge(ears, at, Sound::Crash).level(1.1).pitch(0.62)]
+            }
+            EventKind::BurstOut { at, .. } => vec![
+                huge(ears, at, Sound::BigBlast).level(1.0).pitch(0.7),
+                huge(ears, at, Sound::Crumple).level(1.2).pitch(0.5),
+                huge(ears, at, Sound::Rubble).level(1.2).pitch(0.6),
+            ],
+            // What only slips grinds, and stops.
+            EventKind::LandmarkFell { landmark } if world.arena.landmarks[landmark].fate == Fate::Slips => {
+                let at = world.lies(landmark);
+                vec![huge(ears, at, Sound::Crash).level(0.7).pitch(0.34), huge(ears, at, Sound::Rubble).level(0.7).pitch(0.42)]
+            }
             EventKind::LandmarkFell { landmark } => {
                 let at = world.lies(landmark);
                 vec![
@@ -768,11 +959,28 @@ impl Director {
         }
         self.moment = moment;
         // And so can the ring that is about to shut on it: one tick of a clock before, and one as it does.
-        let tolls = world.grip(self.me).is_some_and(|grip| !grip.wasted && grip.left < 12 && grip.left > -3);
+        let rings = world.grip(self.me).is_some_and(|grip| !grip.wasted && grip.left < 12 && grip.left > -3);
+        let tolls = rings || world.bind(self.me).is_some_and(|bind| bind.pressed.is_none() && bind.left < 12);
         if tolls && !self.tolls {
             plays.push(Play::here(Sound::Recovered).level(0.9).pitch(1.4));
         }
         self.tolls = tolls;
+        self.next_strain -= seconds;
+        if self.next_strain <= 0.0 {
+            let locked = world.mechs.iter().enumerate().filter(|(index, mech)| mech.grab.locked_with() > Some(*index));
+            for (index, mech) in locked {
+                // Metal that gives a little more each time, higher and higher up to where it has to burst.
+                let bind = world.bind(index).expect("it is locked");
+                let tight = 1.0 - (bind.left as f32 / f32::from(bind.whole)).clamp(0.0, 1.0);
+                let at = ears.offset((mech.middle() + world.mechs[bind.with].middle()).scaled(Fp::ONE / 2));
+                plays.extend([
+                    Play::at(Sound::Rend, at).level(0.45 + 0.45 * tight).pitch(0.55 + 0.75 * tight),
+                    Play::at(Sound::Crackle, at).level(0.5 + 0.5 * tight).pitch(0.6 + 0.5 * tight),
+                    Play::at(Sound::Launch, at).level(0.25 + 0.4 * tight).pitch(0.6 + 0.5 * tight),
+                ]);
+                self.next_strain = 0.16;
+            }
+        }
         self.next_scrape -= seconds;
         if self.next_scrape <= 0.0 {
             let scraped = world.mechs.iter().filter(|mech| mech.grab.scrapes);
@@ -867,6 +1075,7 @@ impl Director {
         self.pour = pour;
         self.surge(world, ears, &mut plays);
         self.ship_goes(world, &mut plays);
+        self.light_falls(world, ears, &mut plays);
 
         // Whoever comes to grab this one is told of like a missile.
         let grabs = world.grab_threat(self.me);
@@ -931,6 +1140,41 @@ impl Director {
         }
     }
 
+    /// The lighthouse groans as it goes over, breaks at its neck, lies down on its own fortress, and its lamp goes into the water.
+    fn light_falls(&mut self, world: &World, ears: &Ears, plays: &mut Vec<Play>) {
+        let Some(ticks) = world.light_falls() else {
+            self.falls = 0;
+            // Long before that, a horn sounds over the water as the light finds whoever comes.
+            let found = world.keep().is_some() && world.tick >= LIGHT_FINDS;
+            if found && !self.found && world.tick < LIGHT_FINDS + 60 {
+                plays.extend([Play::here(Sound::Bell).level(1.2).pitch(0.4), Play::here(Sound::LockedBy).level(0.8).pitch(0.7)]);
+            }
+            self.found = found;
+            return;
+        };
+        let last = std::mem::replace(&mut self.falls, ticks);
+        let due = |at: u32| last < at && at <= ticks;
+        let at = |z: i32| Vec3Fp::ints(0, 60, z);
+        let mut some = |z: i32, sounds: &[(Sound, f32, f32)]| {
+            plays.extend(sounds.iter().map(|&(sound, level, pitch)| huge(ears, at(z), sound).level(level).pitch(pitch)));
+        };
+        if due(100) {
+            some(-6_600, &[(Sound::Crumple, 1.3, 0.24), (Sound::Rubble, 0.8, 0.4)]);
+        }
+        if due(200) {
+            some(-6_600, &[(Sound::Crumple, 1.5, 0.2), (Sound::Snap, 1.2, 0.34)]);
+        }
+        if due(LIGHT_BREAKS) {
+            some(-6_500, &[(Sound::Destroyed, 1.5, 0.5), (Sound::Snap, 1.5, 0.3)]);
+        }
+        if due(LIGHT_LANDS) {
+            some(-6_300, &[(Sound::BigBlast, 1.6, 0.32), (Sound::Crash, 1.7, 0.26), (Sound::Rubble, 1.6, 0.32)]);
+        }
+        if due(LIGHT_SPLASHES) {
+            some(-5_880, &[(Sound::Vent, 1.6, 0.4), (Sound::Crash, 1.2, 0.36), (Sound::Sear, 1.2, 0.5)]);
+        }
+    }
+
     /// The surge is heard from the foot of the cable, and its ring where it goes by.
     fn surge(&mut self, world: &World, ears: &Ears, plays: &mut Vec<Play>) {
         let now = world.arena.surge.map_or(Current::Quiet, |surge| surge.current(world.tick));
@@ -987,7 +1231,13 @@ impl Director {
         if let Some((level, at)) = going.min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))) {
             (levels.rays[1], levels.ray_at) = (level, at);
         }
+        if let Some((level, at)) = maw(world, ears) {
+            (levels.rays[1], levels.ray_at) = (level, at);
+        }
         levels.roar = roar(world, me, ears);
+        // It takes the air in the last hall of the burning ship a while to get out.
+        let torn = world.blaze().filter(|_| world.ship_goes().is_none()).map_or(0, |blaze| blaze.torn);
+        levels.airless = ((torn as f32 / TICKS_PER_SECOND as f32 - 1.0) / 8.0).clamp(0.0, 1.0);
         levels
     }
 }
@@ -1009,6 +1259,28 @@ fn ship(world: &World, me: usize) -> ShipLevel {
         (1.0 - at[1] / float(LANE_REACH)).clamp(0.0, 1.0) * (1.0 - beside / 25.0).max(0.0)
     };
     ShipLevel { drive: f32::from(u8::from(!lanes.is_empty())), track: lanes.iter().map(track).fold(0.0, f32::max) }
+}
+
+/// The main gun of the fortress that walks: where its beam leaves it, and what that does and where it comes nearest.
+fn port(world: &World) -> Vec3Fp {
+    world.giant.as_ref().map_or(Vec3Fp::ZERO, |giant| giant.port())
+}
+
+fn maw(world: &World, ears: &Ears) -> Option<(RayLevel, Offset)> {
+    let maw = &world.giant.as_ref()?.maw;
+    let level = match maw.phase {
+        MawPhase::Warns(left) => RayLevel { charge: 1.0 - 0.9 * f32::from(left) / f32::from(MAW_WARNS), burn: 0.0 },
+        MawPhase::Burns(_) => RayLevel { charge: 0.0, burn: 1.0 },
+        _ => return None,
+    };
+    Some((level, nearest(ears.offset(port(world)), ears.offset(maw.ends)).map(|part| part * 0.45)))
+}
+
+/// Where a line comes nearest to the ears.
+fn nearest(from: Offset, to: Offset) -> Offset {
+    let way = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let share = (-dot(from, way) / far(&way).max(1.0)).clamp(0.0, 1.0);
+    [0, 1, 2].map(|axis| from[axis] + way[axis] * share)
 }
 
 /// What a mech's beam cannon is doing, if it carries one.
@@ -1085,6 +1357,14 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         if level > loudest.0 {
             loudest = (level, at);
         }
+        // And then its air, as it leaves on the other side.
+        let leaves = 0.9 * (1.0 - blaze.torn as f32 / (11.0 * TICKS_PER_SECOND as f32)).max(0.0);
+        if blaze.torn > 0 && leaves > loudest.0 {
+            loudest = (
+                leaves,
+                ears.offset(Vec3Fp { x: Fp::from_num(candlemas::WALL), z: world.mechs[0].position.z, y: Fp::from_num(40) }),
+            );
+        }
     }
     // The engines of a rocket: from its foot, and once it has left the ground through its hull. There is less and less
     // air to hear them in.
@@ -1105,6 +1385,25 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         let level = 0.85 * ((280.0 - float(fall.height())) / 220.0).clamp(0.0, 1.0).powi(2);
         if level > loudest.0 {
             loudest = (level, [0.0, -30.0, -80.0]);
+        }
+    }
+    // The same round a shell, all the way down, and the engines of the carrier once they burn.
+    if let Some(drop) = world.drop() {
+        let shell = if world.in_the_shell() { 0.42 + 0.4 * (1.0 - (me[1] - 5_000.0).abs() / 5_000.0).max(0.0) } else { 0.0 };
+        let burns = drop.starts.is_some() && drop.crashed.is_none();
+        let carrier = if burns { ears.offset(Vec3Fp::ints(0, 40, -520)) } else { [0.0; 3] };
+        let near = 1.0 - (carrier.iter().map(|part| part * part).sum::<f32>().sqrt() / 1_200.0).min(1.0);
+        let engines = if burns { if drop.lifts.is_some() { 0.9 * near } else { 0.5 * near } } else { 0.0 };
+        let (level, at) = if shell > engines { (shell, [0.0, -30.0, 0.0]) } else { (engines, carrier.map(|part| part * 0.3)) };
+        if level > loudest.0 {
+            loudest = (level, at);
+        }
+    }
+    // And so does the air that two mechs fall through, from below and ahead.
+    if let Some(plunge) = world.plunge() {
+        let level = 0.8 * float(plunge.heat).powf(1.3);
+        if level > loudest.0 {
+            loudest = (level, [0.0, -50.0, -60.0]);
         }
     }
     // The air of a colony on its way out, from where it goes and all round whoever is in it.

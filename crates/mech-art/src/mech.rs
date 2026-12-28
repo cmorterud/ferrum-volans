@@ -99,6 +99,8 @@ pub struct Drive {
     pub grips: f32,
     pub hurls: f32,
     pub limp: f32,
+    /// How hard it leans into somebody who launched at it as it did at them, 0 to 1.
+    pub locks: f32,
     /// How far the hammers on the arms are drawn back, how much it is on its way at somebody with them, and how
     /// far they are thrown out, all 0 to 1.
     pub drawn: f32,
@@ -109,6 +111,8 @@ pub struct Drive {
     /// How far the armor is open and the guns are away, 0 to 1, what the arm with the blade does, and how fast
     /// the mech goes with it, 0 to 1.
     pub bare: f32,
+    /// Its guns are gone for good: they burned off.
+    pub unarmed: bool,
     pub swing: blade::Swing,
     pub fast: f32,
     /// The drones that belong in the racks: the lowest on the right, on the left, and so on up.
@@ -395,6 +399,26 @@ const HURL: &[Joint] = &[
     ("forearm", [8.0, 0.0, 0.0]),
     ("hand", [10.0, 0.0, 0.0]),
 ];
+/// Up against somebody who won't give way either: low, one leg far back, and both arms into it.
+const STRAIN: &[Joint] = &[
+    ("pelvis", [-30.0, 0.0, 0.0]),
+    ("torso", [-6.0, 0.0, 0.0]),
+    ("head", [34.0, 0.0, 0.0]),
+    ("thigh_R", [-26.0, -6.0, 10.0]),
+    ("shin_R", [-18.0, 0.0, 0.0]),
+    ("foot_R", [-10.0, 0.0, 0.0]),
+    ("thigh_L", [56.0, 8.0, -12.0]),
+    ("shin_L", [-62.0, 0.0, 0.0]),
+    ("foot_L", [6.0, 0.0, 0.0]),
+    ("shoulder", [12.0, 0.0, -4.0]),
+    ("upper_arm", [104.0, 0.0, 12.0]),
+    ("forearm", [26.0, -10.0, 0.0]),
+    ("hand", [-20.0, 0.0, 0.0]),
+    ("skirt_front", [26.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 20.0]),
+    ("skirt_rear", [-24.0, 0.0, 0.0]),
+    ("engine", [-6.0, 0.0, 12.0]),
+];
 /// Carried off backward: the limbs are left behind.
 const LIMP: &[Joint] = &[
     ("pelvis", [18.0, 0.0, 0.0]),
@@ -588,6 +612,8 @@ struct Node {
     /// It moves by itself.
     swing: Option<Swing>,
     puffers: Vec<Puffer>,
+    /// Which arm it hangs from, 0 the right one and 1 the left. Not the upper arm itself, of which a stump stays.
+    arm: Option<usize>,
     glows: bool,
 }
 
@@ -626,6 +652,8 @@ pub struct Mech {
     pub flash: f32,
     /// Damage on top of the drive's, by the place that was hit.
     pub hurt: [f32; PLACES],
+    /// Which arms are gone, right and left, with whatever was in the hand: see limbs.rs.
+    lost: [bool; 2],
     spin: f32,
     time: f32,
     turned: f32,
@@ -839,6 +867,10 @@ impl Mech {
                     let size = moving::which_spine(&base).zip(hubs[usize::from(left)]);
                     let size = size.map_or(1.0, |(i, hub)| moving::fan_size(i, p.rest - hub));
                     let above = parent.map_or(Vec3::ZERO, |above| nodes[above].rest);
+                    let arm = parent.and_then(|above| match &nodes[above] {
+                        upper if upper.base == "upper_arm" => Some(usize::from(upper.left)),
+                        other => other.arm,
+                    });
                     nodes.push(Node {
                         base,
                         left,
@@ -856,6 +888,7 @@ impl Mech {
                         scars: p.scars,
                         swing: p.swing.or_else(|| hangs(&p.name, p.rest, above)),
                         puffers: p.puffers,
+                        arm,
                         glows: p.glows,
                         name: p.name,
                     });
@@ -911,6 +944,7 @@ impl Mech {
             waited: 0.0,
             flash: 0.0,
             hurt: [0.0; PLACES],
+            lost: [false; 2],
             spin: 0.0,
             time: 0.0,
             turned: 0.0,
@@ -1098,7 +1132,7 @@ impl Mech {
         {
             a = a.lerp(b, raised);
         }
-        for (pose, w) in [(JOINED, d.joined), (REACH, d.reaches), (GRIP, d.grips), (HURL, d.hurls), (LIMP, d.limp)] {
+        for (pose, w) in [(JOINED, d.joined), (REACH, d.reaches), (GRIP, d.grips), (HURL, d.hurls), (LIMP, d.limp), (STRAIN, d.locks)] {
             if w > 0.0
                 && let Some(b) = look_up(pose, &n.name, &n.base, n.left)
             {
@@ -1413,7 +1447,7 @@ impl Mech {
                 "pelvis" | "torso" if self.drive.recline > 0.6 => (330.0, 0.74),
                 // Hands that shut on somebody, or throw them, and somebody who is thrown about.
                 "torso" | "shoulder" | "upper_arm" | "forearm" | "hand" | "head"
-                    if self.drive.grips.max(self.drive.hurls) > 0.2 =>
+                    if self.drive.grips.max(self.drive.hurls).max(self.drive.locks) > 0.2 =>
                 {
                     (420.0, 0.8)
                 }
@@ -1743,6 +1777,57 @@ impl Mech {
                 _ => {}
             }
         }
+        self.fold_lost_arms();
+    }
+
+    /// What was lost is as good as nothing, and at the shoulder.
+    fn fold_lost_arms(&mut self) {
+        for side in [0, 1] {
+            if !self.lost[side] {
+                continue;
+            }
+            let shoulder = self.nodes.iter().find(|n| n.base == "upper_arm" && usize::from(n.left) == side);
+            let Some(shoulder) = shoulder.map(|n| n.world.translation) else { continue };
+            for n in self.nodes.iter_mut().filter(|n| n.arm == Some(side)) {
+                n.world = Affine3A { matrix3: bevy::math::Mat3A::from_diagonal(Vec3::splat(TUCKED)), translation: shoulder };
+            }
+        }
+    }
+
+    pub fn has_lost(&self, left: bool) -> bool {
+        self.lost[usize::from(left)]
+    }
+
+    /// Everything below an upper arm is gone, or is there again with the next step.
+    pub(crate) fn lose(&mut self, left: bool, gone: bool) {
+        self.lost[usize::from(left)] = gone;
+        self.fold_lost_arms();
+    }
+
+    /// The entity of an upper arm.
+    pub(crate) fn upper_part(&self, left: bool) -> Option<Entity> {
+        self.nodes.iter().find(|n| n.base == "upper_arm" && n.left == left).map(|n| n.entity)
+    }
+
+    /// An arm as it is now: the upper one first, then whatever hangs from it and can be seen. If its gun hangs on the hips
+    /// while there is something else in the hand, that is apart.
+    pub(crate) fn arm_of(&self, left: bool) -> [Vec<Jointed>; 2] {
+        let upper = self.nodes.iter().position(|n| n.base == "upper_arm" && n.left == left);
+        let below = |i: &usize| self.nodes[*i].arm == Some(usize::from(left)) && !self.is_away(&self.nodes[*i]);
+        let apart = |i: &usize| {
+            let mut up = Some(*i);
+            self.away() > 0.3
+                && std::iter::from_fn(|| up.inspect(|i| up = self.nodes[*i].parent)).any(|i| self.is_gun(&self.nodes[i]))
+        };
+        let (guns, arm): (Vec<_>, Vec<_>) = (0..self.nodes.len()).filter(below).partition(apart);
+        [upper.into_iter().chain(arm).collect::<Vec<_>>(), guns].map(|parts| self.jointed(&parts))
+    }
+
+    /// From the space of an upper arm's model to the world, and how long it is, down to the elbow.
+    pub(crate) fn upper_arm(&self, left: bool) -> Option<(Affine3A, f32)> {
+        let i = self.nodes.iter().position(|n| n.base == "upper_arm" && n.left == left)?;
+        let elbow = self.nodes.iter().find(|n| n.parent == Some(i) && n.base == "forearm");
+        Some((self.nodes[i].drawn(), elbow.map_or(4.0, |n| n.rest.length())))
     }
 
     /// How far its own guns are on their way to the hips, from 0 to 1.
@@ -2236,7 +2321,7 @@ impl Mech {
     pub fn placed(&self) -> impl Iterator<Item = (&str, Entity, Transform)> {
         let parts = self.nodes.iter().map(|n| {
             let mut place = Transform::from_matrix(Mat4::from(n.world));
-            place.scale *= n.bulk;
+            place.scale *= if self.drive.unarmed && self.is_weapon(n) { Vec3::ZERO } else { n.bulk };
             (n.name.as_str(), n.entity, place)
         });
         let cloak = self.cloak.as_ref().map(|cloak| (CLOAK, cloak.entity, Transform::from_translation(self.at)));
@@ -2245,7 +2330,10 @@ impl Mech {
 
     /// Every part that can be seen, as a rigid thing on a joint, for whoever takes the mech apart.
     pub fn joints(&self) -> Vec<Jointed> {
-        let seen: Vec<usize> = (0..self.nodes.len()).filter(|&i| !self.is_away(&self.nodes[i])).collect();
+        self.jointed(&(0..self.nodes.len()).filter(|&i| !self.is_away(&self.nodes[i])).collect::<Vec<_>>())
+    }
+
+    fn jointed(&self, seen: &[usize]) -> Vec<Jointed> {
         let place = |i: &usize| seen.iter().position(|other| other == i);
         let joint = |&i: &usize| {
             let n = &self.nodes[i];
@@ -2283,8 +2371,24 @@ impl Mech {
         (self.drive.damage * share).max(self.hurt[place(part)])
     }
 
+    /// Whether it is a gun or a part of one. What hangs from the shoulders of whoever has a fan of spines is no weapon.
+    fn is_weapon(&self, n: &Node) -> bool {
+        const FANNED: [&str; 3] = [crate::moving::HUB, crate::moving::SPINE, YOKE];
+        const GUNS: [&str; 14] = [
+            "gun", "barrel", "lance", "rotary", "leaf", "fan0", "fan1", "rotor", "rack", "tubes", "drum", "drone", "bolt",
+            "great",
+        ];
+        let any = |names: &[&str]| names.iter().any(|name| n.base.starts_with(name));
+        if self.yoked { any(&FANNED) } else { any(&GUNS) }
+    }
+
     fn is_away(&self, n: &Node) -> bool {
-        n.tucked() && blade::out(&n.base, self.drive.bare) < 0.5 || n.sent(&self.drive).is_some_and(|jet| jet != Jet::Home)
+        if self.drive.unarmed && self.is_weapon(n) {
+            return true;
+        }
+        n.arm.is_some_and(|side| self.lost[side])
+            || n.tucked() && blade::out(&n.base, self.drive.bare) < 0.5
+            || n.sent(&self.drive).is_some_and(|jet| jet != Jet::Home)
     }
 
     /// Where a line first meets the mech as it stands now: which part, and the place in the world.

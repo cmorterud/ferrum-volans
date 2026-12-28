@@ -45,7 +45,12 @@ impl Conductor {
             }
             EventKind::NearMiss { close, .. } if mine => (0.25, 0.04 + 0.1 * float(close)),
             EventKind::Afterburner { charge } if mine => (0.0, 0.25 * float(charge)),
-            EventKind::Clash { with, .. } if mine || with == self.me => (0.8, 0.5),
+            EventKind::Clash { with, .. } | EventKind::HeadOn { with, .. } if mine || with == self.me => (0.8, 0.5),
+            EventKind::SmashedThrough { other: with, .. } | EventKind::BlownApart { from: with, .. }
+                if mine || with == self.me =>
+            {
+                (0.8, 0.5)
+            }
             EventKind::Blocked { by, .. } if mine || by == self.me => (0.6, 0.3),
             EventKind::Rammed { other, .. } | EventKind::Grabbed { other, .. } | EventKind::Smashed { other, .. }
                 if mine || other == self.me =>

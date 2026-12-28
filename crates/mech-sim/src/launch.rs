@@ -319,6 +319,7 @@ impl World {
         if step != Step::LiftsOff {
             launch.hull = (launch.hull + self.tuning.rocket_repair).min(launch.whole);
         }
+        let before = launch.stage;
         match step {
             Step::Raids => launch.raided = Some(tick),
             Step::Torches => (launch.torched, launch.torch) = (Some(tick), Some(COMES_DOWN)),
@@ -331,7 +332,10 @@ impl World {
             Step::Floats => (launch.floats, launch.stage) = (Some(tick), Stage::Orbit),
         }
         let launch = &*launch;
-        self.arena = launch.arenas[launch.stage as usize].clone();
+        if launch.stage != before {
+            // What was cut or fell is left behind with the site.
+            (self.arena, self.ruins) = (launch.arenas[launch.stage as usize].clone(), Default::default());
+        }
         for (index, fixture) in mission.fixtures.iter_mut().enumerate() {
             fixture.shut = !is_open(index, launch) && index != 0;
         }
@@ -785,14 +789,10 @@ impl World {
         }
     }
 
-    /// Nobody walks through a gun as large as a house.
-    fn keep_off_the_guns(&mut self) {
-        let guns: Vec<_> = self
-            .fixtures()
-            .iter()
-            .filter(|gun| gun.standing() && !gun.shut && matches!(gun.kind, FixtureKind::Breaker | FixtureKind::Gunship))
-            .map(Fixture::unit)
-            .collect();
+    /// Nobody walks through a gun as large as a house, or an engine.
+    pub(crate) fn keep_off_the_guns(&mut self) {
+        let guns: Vec<_> =
+            self.fixtures().iter().filter(|gun| gun.standing() && !gun.shut && is_large(gun.kind)).map(Fixture::unit).collect();
         for mech in self.mechs.iter_mut().filter(|mech| mech.alive()) {
             for gun in &guns {
                 let off = mech.position - gun.position;
@@ -881,6 +881,10 @@ fn is_open(index: usize, launch: &Launch) -> bool {
 /// Shuts all that has no part in how it begins.
 pub(crate) fn shut_the_rest(fixtures: &mut [Fixture], launch: &Launch) {
     fixtures.iter_mut().enumerate().for_each(|(index, fixture)| fixture.shut = !is_open(index, launch));
+}
+
+fn is_large(kind: FixtureKind) -> bool {
+    matches!(kind, FixtureKind::Breaker | FixtureKind::Gunship | FixtureKind::Lifter)
 }
 
 fn per_tick_of(velocity: Vec3Fp) -> Vec3Fp {

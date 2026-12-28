@@ -2,7 +2,7 @@
 //! bring the chosen card to the middle, the wheel or a swipe pushes the row, and so does the mouse at a side of the screen.
 
 use super::screen::{Shown, come_in};
-use super::{Menu, Press, RIVALS};
+use super::{Menu, Press};
 use crate::campaign;
 use crate::letters::{BONE, DARK, ORANGE};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
@@ -13,10 +13,6 @@ use mech_sim::Place;
 /// A place's card, and the gap between two.
 pub(super) const CARD: f32 = 252.0;
 pub(super) const GAP: f32 = 16.0;
-/// The plate of a rival, and the gap between two. So wide that the last one in sight is cut off, and tells that there are
-/// more.
-pub(super) const ACE: f32 = 157.0;
-pub(super) const NARROW: f32 = 10.0;
 
 /// How soon a row is where it is going, per second. It starts and stops gently.
 const ROLLS: f32 = 14.0;
@@ -42,7 +38,6 @@ const SHADOW: f32 = 96.0;
 pub(super) enum Long {
     Missions,
     Places,
-    Rivals,
 }
 
 /// How many there are in a row, how wide each is, and the gap between two.
@@ -83,14 +78,13 @@ enum Push {
 }
 
 impl Long {
-    const COUNT: usize = 3;
-    const ALL: [Self; Self::COUNT] = [Self::Missions, Self::Places, Self::Rivals];
+    const COUNT: usize = 2;
+    const ALL: [Self; Self::COUNT] = [Self::Missions, Self::Places];
 
     fn cards(self) -> Cards {
         match self {
             Self::Missions => Cards { many: campaign::STOPS, wide: CARD, gap: GAP },
             Self::Places => Cards { many: Place::ALL.len(), wide: CARD, gap: GAP },
-            Self::Rivals => Cards { many: RIVALS.len(), wide: ACE, gap: NARROW },
         }
     }
 
@@ -98,7 +92,6 @@ impl Long {
         let chosen = match self {
             Self::Missions => campaign::number(menu.fight),
             Self::Places => Some(menu.place.index()),
-            Self::Rivals => RIVALS.iter().position(|rival| *rival == menu.rival),
         };
         chosen.unwrap_or(0)
     }

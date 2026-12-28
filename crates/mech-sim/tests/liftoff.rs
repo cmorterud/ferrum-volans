@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Bot, Buttons, EventKind, FixtureKind, Fp, Input, Loadout, MissionKind, Outcome, Pilot, Slot, Step, Tuning, Vec3Fp, World,
-    fp_int,
+    Bot, Buttons, EventKind, FixtureKind, Fp, Input, Loadout, MissionKind, Outcome, Pilot, Slot, Step, TroopKind, Tuning, Vec3Fp,
+    World, fp_int,
 };
 
 fn liftoff() -> World {
@@ -361,4 +361,83 @@ fn it_goes_the_same_way_again_from_any_moment() {
             });
         }
     });
+}
+
+/// Every light enemy that is there, by kind.
+fn foes(world: &World) -> Vec<TroopKind> {
+    let troops = &world.battle.as_ref().unwrap().troops;
+    troops.iter().filter(|troop| troop.side == 1 && troop.alive()).map(|troop| troop.kind).collect()
+}
+
+#[test]
+fn others_come_on_the_ground_than_in_space_and_all_from_far_off() {
+    use TroopKind::{Drummer, Garfish, Grouper, Lancer, Skate};
+    let mut world = liftoff();
+    assert!(!foes(&world).contains(&Skate), "they come later");
+    let (mut pilot, mut rival) = (Pilot::new(2), Bot::new(52, 0x8000));
+    let mut seen = [const { Vec::new() }; 8];
+    while outcome(&world).is_none() {
+        world.mechs[0].armor = fp_int(2_000);
+        let inputs = [pilot.think(&world), rival.think(&world, 1)];
+        world.step(&inputs);
+        let goal = goal(&world);
+        for kind in foes(&world) {
+            if !seen[goal].contains(&kind) {
+                seen[goal].push(kind);
+            }
+        }
+        // In space they come out of the ship, and that is where the player goes.
+        for event in world.events.iter().filter(|event| event.kind == EventKind::Respawned && goal < 7) {
+            if world.side(event.mech) == 1 && !world.is_mech(event.mech) {
+                let far = (world.unit(event.mech).position - world.mechs[0].position).length();
+                assert!(far > 600, "{far} m off, tick {}", world.tick);
+            }
+        }
+    }
+    assert_eq!(outcome(&world), Some(Outcome::Won));
+    for (goal, kinds) in seen.iter().enumerate() {
+        let wanted: &[_] = match goal {
+            3 => &[Skate],
+            7 => &[Garfish, Grouper],
+            _ => &[Lancer, Drummer, Skate],
+        };
+        assert!(kinds.len() == wanted.len() && wanted.iter().all(|kind| kinds.contains(kind)), "{kinds:?} in goal {goal}");
+    }
+}
+
+#[test]
+fn a_slow_mech_catches_it_too() {
+    let mut world = liftoff();
+    world.tuning.burn_speed = fp_int(300);
+    let mut pilot = Pilot::new(1);
+    while goal(&world) < 4 {
+        let inputs = [if goal(&world) == 3 { pilot.think(&world) } else { Input::default() }, Input::default()];
+        world.mechs[0].armor = fp_int(2_000);
+        world.step(&inputs);
+        assert!(outcome(&world).is_none() && world.tick < 60 * 120);
+    }
+}
+
+/// The one that falls does so for as long as the others are there.
+#[test]
+fn a_fight_with_the_gunships_can_take_long() {
+    let mut world = on_the_way_up();
+    world.tuning.gunship_bite = Fp::ZERO;
+    world.battle.as_mut().unwrap().troops.iter_mut().for_each(|troop| troop.down_ticks = 60_000);
+    while goal(&world) < 6 {
+        world.mechs[0].position = Vec3Fp::ints(0, 510, 100);
+        idle(&mut world, 1, |_| {});
+        assert!(outcome(&world).is_none());
+    }
+    let ship = world.fixtures().iter().position(|fixture| fixture.kind == FixtureKind::Gunship).unwrap();
+    world.mission.as_mut().unwrap().fixtures[ship].armor = Fp::ZERO;
+    let mut nearest = Fp::MAX;
+    idle(&mut world, 60 * 100, |world| {
+        for other in world.fixtures().iter().filter(|other| other.kind == FixtureKind::Gunship && other.standing()) {
+            nearest = nearest.min((other.position - world.mechs[0].position).length());
+        }
+    });
+    assert_eq!((goal(&world), outcome(&world)), (6, None));
+    assert!(world.fixtures()[ship].position.y < -5_000);
+    assert!(nearest < 120, "no nearer than {nearest}: a short gun never reaches them");
 }

@@ -671,7 +671,8 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   spotter shows it where. Hit any of them while they are about to fire, which does three times the damage. The rocket doesn't wait
   for you: wind up the afterburner and fly at the mark to catch it. If you miss it, it throttles back once. The thrust holds
   everybody on its decks, so walk and fight on them as on the ground, while light mechs and gunships come at you and the
-  desert falls away. Go over the edge and the exhaust throws you back up, which costs some armor. Climb to the upper deck
+  desert falls away. A gunship comes in close to fire: that is when a short gun reaches it. Lancers, Drummers and Skates come over
+  the desert and up beside the rocket, Garfish and Groupers out of the ship in space. A slow mech has a slower rocket to catch. Go over the edge and the exhaust throws you back up, which costs some armor. Climb to the upper deck
   before the boosters go, since the lower ones go with them. When the engines stop, everybody floats, and a ship is in the
   way: break its three generators. The bar at the top is the rocket's hull, and if that runs out you have lost.
 - **aftershock**: the Ostinato is a fortress that walks. Its hull hangs three hundred metres up between six straight legs, each

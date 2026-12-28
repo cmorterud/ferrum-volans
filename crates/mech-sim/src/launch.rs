@@ -15,6 +15,7 @@ use crate::mech::{self, Mech};
 use crate::mission::{Mission, Objective, Outcome};
 use crate::places::spaceport::{self, ABOARD, DECKS, GUNSHIPS, Of, RAIDERS, Stage, TRACKS};
 use crate::props::PropKind;
+use crate::troops::TroopKind::{self, Garfish, Grouper, Skate};
 use crate::tuning::Tuning;
 use crate::world::{Checksum, EventKind, World};
 use std::sync::Arc;
@@ -76,8 +77,11 @@ const FIRST_ABOARD: usize = FIRST_GUNSHIP + GUNSHIPS;
 const APART: u32 = 4 * 60;
 /// How fast they crawl.
 const CRAWLS: Fp = fp_int(44);
-/// How far from the rocket's middle gunships stay, and how fast they get there.
-const OFF: Fp = fp_int(265);
+/// How far from the rocket's middle gunships stay, and those whose turn it is to fire, and how fast they get there.
+const OFF: Fp = fp_int(240);
+const NEAR: Fp = fp_int(168);
+/// Ticks from one beam of a gunship to its next.
+const TURN: u32 = 380;
 const GUNSHIP_SPEED: Fp = fp_int(170);
 /// Feet this low, and the exhaust has whoever that is: under the lowest deck, and then under the next.
 const CAUGHT: [i32; 2] = [70, 400];
@@ -98,6 +102,16 @@ const THROWS: Fp = fp_int(150);
 const WITHIN: i32 = 250;
 /// So long after the last one who could have stopped it is gone, it lights its engines.
 const AT_EASE: u32 = 90;
+/// Light mechs on each side, by five to a squad, and the first of the other side's that goes for the rocket all the way.
+pub(crate) const FOES: usize = 15;
+const HUNTERS: usize = FOES + 10;
+/// Who comes out of the ship in space: two squads for the player, and one for what is left of the rocket.
+#[rustfmt::skip]
+const FROM_THE_SHIP: [TroopKind; FOES] = [
+    Garfish, Garfish, Grouper, Garfish, Garfish,
+    Garfish, Garfish, Grouper, Garfish, Garfish,
+    Garfish, Garfish, Grouper, Garfish, Garfish,
+];
 /// This far from its middle nothing of that deck is over anybody's head.
 const CLEAR_OF_IT: i32 = 172;
 
@@ -255,12 +269,17 @@ impl World {
     }
 
     /// Where the light mechs of a side come from, and which way they face.
-    pub(crate) fn comes_from(&self, side: usize) -> (Vec3Fp, u16) {
+    pub(crate) fn comes_from(&self, side: usize, flies: bool) -> (Vec3Fp, u16) {
+        /// So much nearer to the rocket those come down that fly over the desert to it.
+        const NEARER: Fp = fp_int(470);
         if let Some(stand) = &self.stand {
             return stand.comes_from(side);
         }
         let (from, yaw) = self.arena.spawns[side];
-        if self.rocket().is_none_or(|launch| launch.stage != Stage::Climb) || side == 0 {
+        if flies && side == 1 && self.rocket().is_some_and(|launch| launch.stage == Stage::Ground) {
+            return (from.with_flat(from.flat() + mech::forward(yaw).scaled(NEARER)), yaw);
+        }
+        if self.rocket().is_none_or(|launch| !matches!(launch.stage, Stage::Chase | Stage::Climb)) || side == 0 {
             return (from, yaw);
         }
         // Another side of the rocket for every wave, a little lower than whoever defends it.
@@ -285,11 +304,12 @@ impl World {
         self.mission.as_ref().is_some_and(|mission| mission.launch.is_some() && mission.outcome.is_some())
     }
 
-    /// Takes something off the rocket's hull.
+    /// Takes something off the rocket's hull, unless the player is still after it and can't do anything about that.
     pub(crate) fn hurt_rocket(&mut self, damage: Fp) {
         if let Some(mission) = &mut self.mission
             && mission.outcome.is_none()
             && let Some(launch) = &mut mission.launch
+            && launch.stage != Stage::Chase
         {
             launch.hull = (launch.hull - damage).max(Fp::ZERO);
         }
@@ -370,8 +390,20 @@ impl World {
                 self.hurt(unit, unit, Fp::MAX, Fp::ZERO, Vec2Fp::ZERO);
             }
         }
+        // More of those that fly go for it as it climbs, and are there before the player is.
+        for hunter in HUNTERS..FOES * 2 {
+            self.enlist(hunter, Skate);
+            self.calls_up(hunter, 150 + (hunter - HUNTERS) as u16 * 20);
+        }
         self.projectiles.clear();
         self.marked.clear();
+    }
+
+    /// Has a light mech come so many ticks from now, wherever it is.
+    pub(crate) fn calls_up(&mut self, troop: usize, wait: u16) {
+        if let Some(battle) = &mut self.battle {
+            battle.troops[troop].down_ticks = wait;
+        }
     }
 
     fn break_off(&mut self, of: Of) {
@@ -391,10 +423,9 @@ impl World {
     fn put_up_the_ship(&mut self) {
         self.set_ship(false);
         // Those that came up beside the rocket stay behind with its fire. More of them come from the ship.
-        if let Some(battle) = &mut self.battle {
-            for (index, troop) in battle.troops.iter_mut().enumerate().filter(|(_, troop)| troop.side == 1) {
-                troop.down_ticks = 90 + (index % 15) as u16 * 24;
-            }
+        for (place, kind) in FROM_THE_SHIP.into_iter().enumerate() {
+            self.enlist(FOES + place, kind);
+            self.calls_up(FOES + place, 90 + place as u16 * 24);
         }
         // What was just standing on a deck now floats off it a little.
         for mech in &mut self.mechs {
@@ -431,12 +462,16 @@ impl World {
             self.bring_up_raiders(&mut mission, &launch);
             self.bring_up_gunships(&mut mission, &launch);
         }
-        // In the chase and on the way from one deck to the next nobody new comes.
-        let breather = matches!(mission.goal().map(|goal| goal.objective), Some(Objective::Climb(_) | Objective::Catch));
+        // In the chase and on the way from one deck to the next nobody new comes for the player.
+        let breather = match mission.goal().map(|goal| goal.objective) {
+            Some(Objective::Climb(_)) => FOES..FOES * 2,
+            Some(Objective::Catch) => FOES..HUNTERS,
+            _ => 0..0,
+        };
         self.mission = Some(mission);
         self.hurt_rocket(burnt);
-        if breather && let Some(battle) = &mut self.battle {
-            let down = battle.troops.iter_mut().filter(|troop| troop.side == 1 && troop.down_ticks > 0);
+        if let Some(battle) = &mut self.battle {
+            let down = battle.troops[breather].iter_mut().filter(|troop| troop.down_ticks > 0);
             down.for_each(|troop| troop.down_ticks = troop.down_ticks.max(90));
         }
         self.keep_off_the_guns();
@@ -527,7 +562,11 @@ impl World {
 
     /// The rocket goes up, a tick's worth.
     fn rise(&mut self) {
-        let (tick, tuning) = (self.tick, self.tuning);
+        /// How fast it gets until it is caught, for each that the player's own afterburner does.
+        const SHARE: Fp = Fp::lit("0.825");
+        // A slow mech has a slower one to catch. Without that some never would.
+        let chase_speed = self.tuning.chase_speed.min(mul(self.tuning_of(0).burn_speed, SHARE));
+        let (tick, tuning) = (self.tick, Tuning { chase_speed, ..self.tuning });
         let launch = self.launch_mut();
         launch.speed = launch.next_speed(tick, &tuning);
         launch.way += i64::from(launch.speed.to_bits()) / 60;
@@ -622,8 +661,8 @@ impl World {
         let from = mech.position;
         let deck = DECKS[usize::from(from.y > DECKS[1] - 5)];
         let out = if from.flat().length() < 1 { mech::forward(mech.body_yaw) } else { from.flat().normalized() };
-        let to = Vec3Fp::up(fp_int(deck)).with_flat(out.scaled(fp_int(if deck == DECKS[0] { 116 } else { 90 })));
-        self.set_down(0, to, fp_int(120));
+        let to = if deck == DECKS[0] { between_the_boosters(out) } else { out.scaled(fp_int(90)) };
+        self.set_down(0, Vec3Fp::up(fp_int(deck)).with_flat(to), fp_int(120));
     }
 
     /// What the beams that burned in the last step take off its hull.
@@ -733,7 +772,7 @@ impl World {
                 ship.position = ship.position + per_tick_of(ship.velocity);
                 ship.yaw = yaw_of(ship.velocity.flat());
                 // Out of the picture, and out of the mission.
-                ship.shut = left < -2_000;
+                ship.shut = left < TURNS && ship.position.flat().length() > 2_000;
             }
         }
         if let Some(since) = launch.torched {
@@ -764,18 +803,30 @@ impl World {
         let Some(since) = launch.staged.filter(|_| launch.stage == Stage::Climb) else { return };
         let level = me.y.clamp(fp_int(DECKS[1]), fp_int(DECKS[2] + 40));
         let middle = i32::from(yaw_of(if me.flat().length() < 4 { Vec2Fp::new(Fp::ZERO, Fp::NEG_ONE) } else { me.flat() }));
-        for (index, ship) in mission.fixtures[FIRST_GUNSHIP..FIRST_ABOARD].iter_mut().enumerate() {
+        let ships = &mut mission.fixtures[FIRST_GUNSHIP..FIRST_ABOARD];
+        let left = ships.iter().filter(|ship| ship.standing()).count() as i32;
+        let mut place = -1;
+        for (index, ship) in ships.iter_mut().enumerate() {
             if !ship.standing() {
                 ship.velocity.y = (ship.velocity.y - per_tick(fp_int(90))).max(fp_int(-420));
+                // Long out of sight by then, and before its height is no number any more.
+                if ship.position.y < -20_000 {
+                    ship.velocity = Vec3Fp::ZERO;
+                }
                 ship.position = ship.position + per_tick_of(ship.velocity);
                 continue;
             }
             let index = index as i32;
-            // From left to right, no two at the same height, and never quite still.
+            // They take turns. Whose turn it is comes in close to the deck for it, where every weapon reaches them.
+            let turn = (self.tick + index as u32 * (TURN / 4)) % TURN;
+            let near = !(TURN / 4..=TURN * 3 / 4).contains(&turn);
+            let (off, high) = if near { (NEAR, fp_int(20)) } else { (OFF, fp_int([18, 74, 48, 6][index as usize % 4])) };
+            // From left to right, no two at the same height, and never quite still. Those that are left close the gaps.
+            place += 1;
             let sway = cos_sin(((self.tick * 70) as i32 + index * 17_000) as u16);
-            let round = middle + (index * 2 - 3) * 0x1700 + (sway.0 * 1_400).to_num::<i32>();
-            let out = mech::forward(round as u16);
-            let post = Vec3Fp::up(level + fp_int([18, 74, 48, 6][index as usize % 4]) + sway.1 * 16).with_flat(out.scaled(OFF));
+            let aside = (place * 2 - left + 1) * if near { 0x800 } else { 0x1700 };
+            let out = mech::forward((middle + aside + (sway.0 * 1_400).to_num::<i32>()) as u16);
+            let post = Vec3Fp::up(level + high + sway.1 * 16).with_flat(out.scaled(off));
             if self.tick - since < 2 {
                 ship.position = Vec3Fp::up(level - fp_int(620)).with_flat(out.scaled(OFF + fp_int(60)));
             }
@@ -785,8 +836,7 @@ impl World {
             ship.velocity = way.normalized().scaled(fast);
             ship.position = ship.position + per_tick_of(ship.velocity);
             ship.yaw = yaw_of((me - ship.position).flat());
-            // They take turns.
-            if far < 60 && (self.tick + index as u32 * 95).is_multiple_of(380) {
+            if far < 60 && turn == 0 {
                 ship.sweep_at(&self.unit(0), index % 2 == 0, &self.tuning);
             }
         }
@@ -884,6 +934,18 @@ fn is_open(index: usize, launch: &Launch) -> bool {
 /// Shuts all that has no part in how it begins.
 pub(crate) fn shut_the_rest(fixtures: &mut [Fixture], launch: &Launch) {
     fixtures.iter_mut().enumerate().for_each(|(index, fixture)| fixture.shut = !is_open(index, launch));
+}
+
+/// Where to come down on the lowest deck on about this side. A booster stands at each of its corners.
+fn between_the_boosters(out: Vec2Fp) -> Vec2Fp {
+    const OUT: Fp = fp_int(115);
+    const ASIDE: Fp = fp_int(34);
+    let aside = |part: Fp| mul(part, OUT).clamp(-ASIDE, ASIDE);
+    if out.x.abs() > out.z.abs() {
+        Vec2Fp::new(OUT * out.x.signum(), aside(out.z))
+    } else {
+        Vec2Fp::new(aside(out.x), OUT * out.z.signum())
+    }
 }
 
 fn is_large(kind: FixtureKind) -> bool {

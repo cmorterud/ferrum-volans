@@ -91,7 +91,9 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Cluster => (Sound::Shell, Sound::Shower),
         Weapon::Bomblet => (Sound::Shower, Sound::Blast),
         // Nothing ever leaves these.
-        Weapon::Bare | Weapon::Guard => (Sound::Ward, Sound::Swallow),
+        Weapon::Bare | Weapon::Guard | Weapon::Brace => (Sound::Ward, Sound::Swallow),
+        Weapon::Rifle => (Sound::Rail, Sound::Sear),
+        Weapon::Swell => (Sound::Ray, Sound::BigBlast),
     }
 }
 
@@ -125,7 +127,9 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Rocket => tuning.volley_damage,
             Weapon::Mortar => tuning.mortar_damage,
             Weapon::Cluster | Weapon::Bomblet => tuning.cluster_damage,
-            Weapon::Bare | Weapon::Guard => Fp::ONE,
+            Weapon::Rifle => tuning.rifle_damage,
+            Weapon::Swell => tuning.swell_damage,
+            Weapon::Bare | Weapon::Guard | Weapon::Brace => Fp::ONE,
         })
     };
     let own = match world.battle.as_ref().filter(|_| !world.is_mech(unit)).map(|battle| &battle.troops[unit - world.mechs.len()])
@@ -322,6 +326,15 @@ impl Director {
             EventKind::Visor { down: true } => vec![place(Sound::GatesClose).level(0.3).pitch(2.0)],
             EventKind::Visor { down: false } => Vec::new(),
             EventKind::Pierced { to, .. } => vec![place(Sound::Rail), there(Sound::BigBlast, to).level(0.7)],
+            // A dry crack, and a deeper one with a ring to it from a steady rifle.
+            EventKind::Needled { sharp: false, .. } => vec![place(Sound::Rail).level(0.7).pitch(1.7)],
+            EventKind::Needled { sharp: true, .. } => {
+                vec![place(Sound::Rail).level(0.95).pitch(1.25), place(Sound::Reprisal).level(0.4).pitch(1.8)]
+            }
+            // Everything on the mech locks, and what it stands on takes the weight.
+            EventKind::Braced => vec![place(Sound::GatesClose).level(0.6).pitch(0.7), place(Sound::Landing).level(0.35)],
+            EventKind::Brimming if mine => vec![Play::here(Sound::Recovered).level(0.7).pitch(1.1)],
+            EventKind::Brimming => Vec::new(),
             EventKind::CoreReady => only_mine(Sound::CoreReady),
             EventKind::CoreSpent => only_mine(Sound::Burnout),
             EventKind::Core { kind } => vec![place(match kind {
@@ -352,6 +365,10 @@ impl Director {
                     // The slug rams home, the shutters snap open, the tubes are uncovered, and all of them hum before they go off.
                     Weapon::Shell => return vec![place(Sound::GatesOpen).pitch(0.75), place(Sound::CannonCharge).pitch(0.55)],
                     Weapon::Scatter => return vec![place(Sound::GatesOpen).pitch(1.5), place(Sound::CannonCharge).pitch(0.9)],
+                    // Whoever hears that has as long as the flash lasts.
+                    Weapon::Swell => {
+                        return vec![place(Sound::GatesOpen).pitch(0.5), place(Sound::Crackle).level(1.3).pitch(0.6)];
+                    }
                     Weapon::Rocket => return vec![place(Sound::GatesOpen).pitch(1.1), place(Sound::CannonCharge).pitch(0.7)],
                     _ => Sound::Crackle,
                 })]
@@ -459,6 +476,14 @@ impl Director {
                 let left = world.mechs[event.mech].weapons[usize::from(mount)].left;
                 let play = if mine { Play::here(Sound::Sting) } else { there(Sound::Sting, at) };
                 vec![play.level(0.45).pitch(1.5 - 0.05 * f32::from(left.min(14)))]
+            }
+            EventKind::Launched { weapon: Weapon::Swell, id, .. } => {
+                let shot = world.projectiles.iter().find(|shot| shot.id == id);
+                let share = shot.map_or(1.0, |shot| float(shot.swelled()));
+                vec![place(Sound::Ray).level(1.3 * share).pitch(0.6), place(Sound::BigBlast).level(share).pitch(0.6)]
+            }
+            EventKind::Burst { weapon: Weapon::Swell, at, .. } => {
+                vec![there(Sound::BigBlast, at).level(1.4).pitch(0.6), there(Sound::Discharge, at).pitch(0.7)]
             }
             EventKind::Launched { weapon, mount, at, .. } => {
                 let (fired, heavy) = (sounds_of(weapon).0, heaviness(world, event.mech, usize::from(mount), weapon));
@@ -1023,6 +1048,9 @@ fn ray(world: &World, index: usize) -> RayLevel {
         && let Some(left) = mech.storm(&world.rig(index))
     {
         return RayLevel { charge: if mech.stings() { 0.45 + 0.15 * float(left) } else { 0.25 }, burn: 0.0 };
+    }
+    if let Some(full) = mech.swelling(&world.rig(index)).filter(|_| mech.alive()) {
+        return RayLevel { charge: float(full).max(0.05), burn: 0.0 };
     }
     if mech.beam.is_none() || !mech.alive() {
         RayLevel::default()

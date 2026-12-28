@@ -74,6 +74,12 @@ pub enum Weapon {
     Bare,
     /// A shield that is held up in front, takes most of a hit, and breaks if it takes too much: see [`World::hold_guard`].
     Guard,
+    /// A thin beam that is there at once and goes through everybody on its line: see [`World::fire_rifle`].
+    Rifle,
+    /// A blast wider than a mech is tall, let go once it has charged: see [`World::fire_swell`].
+    Swell,
+    /// No weapon, but what the other trigger does for one: its mech braces for it, see [`World::brace`].
+    Brace,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,12 +129,16 @@ impl Weapon {
             | Self::Sting
             | Self::Lure
             | Self::Bare
-            | Self::Guard => Fp::ONE,
+            | Self::Guard
+            | Self::Brace => Fp::ONE,
+            // One that was let go early is narrower: see [`World::half_width`].
+            Self::Swell => fp_int(11),
             Self::Coil => fp_int(6),
             Self::Greatsword => fp_int(7),
             Self::Ward => fp_int(10),
             Self::Cluster
             | Self::Rail
+            | Self::Rifle
             | Self::Arc
             | Self::Hammer
             | Self::Spear
@@ -156,7 +166,9 @@ impl Weapon {
             Self::Rocket | Self::Spear => fp_int(420),
             Self::Plasma => fp_int(600),
             Self::Ward => fp_int(450),
-            Self::Bare => Fp::ZERO,
+            Self::Bare | Self::Brace => Fp::ZERO,
+            Self::Rifle => fp_int(850),
+            Self::Swell => fp_int(650),
             Self::Rotary | Self::Drone => fp_int(600),
             Self::Mortar => fp_int(700),
             Self::Beam => fp_int(800),
@@ -196,7 +208,10 @@ impl Weapon {
             | Self::Sting
             | Self::Lure
             | Self::Bare
-            | Self::Guard => 0,
+            | Self::Guard
+            | Self::Rifle
+            | Self::Brace => 0,
+            Self::Swell => 220,
             Self::Drone => 60,
             // That is up to its fuse.
             Self::Crescent | Self::Harpoon | Self::Quill | Self::Greatsword => u16::MAX,
@@ -251,7 +266,9 @@ impl Weapon {
             // The whole shell, on somebody who was in its way.
             Self::Cluster => (tuning.cluster_damage * 2, tuning.cluster_impact * 2, tuning.cluster_push * 2, Fp::ZERO),
             Self::Bomblet => (tuning.cluster_damage, tuning.cluster_impact, tuning.cluster_push, tuning.cluster_blast),
-            Self::Bare | Self::Guard => (Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO),
+            Self::Rifle => (tuning.rifle_damage, tuning.rifle_impact, tuning.rifle_push, Fp::ZERO),
+            Self::Swell => (tuning.swell_damage, tuning.swell_impact, tuning.swell_push, tuning.swell_blast),
+            Self::Bare | Self::Guard | Self::Brace => (Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO),
         };
         Blow { damage, impact, push, blast }
     }
@@ -343,6 +360,7 @@ impl World {
     pub fn half_width(&self, projectile: &Projectile) -> Fp {
         match projectile.weapon {
             Weapon::Plasma => self.maker(projectile).plasma_size,
+            Weapon::Swell => mul(Weapon::Swell.radius(), projectile.swelled()),
             weapon => weapon.radius(),
         }
     }
@@ -350,7 +368,12 @@ impl World {
     /// What it does to whatever it strikes.
     pub(crate) fn blow_of(&self, projectile: &Projectile) -> Blow {
         let blow = projectile.weapon.blow(self.maker(projectile));
-        Blow { damage: blow.damage + projectile.power, impact: blow.impact + projectile.power / 10, ..blow }
+        let blow = Blow { damage: blow.damage + projectile.power, impact: blow.impact + projectile.power / 10, ..blow };
+        if projectile.weapon != Weapon::Swell {
+            return blow;
+        }
+        let of = |all: Fp| mul(all, projectile.swelled());
+        Blow { damage: of(blow.damage), impact: of(blow.impact), push: of(blow.push), blast: of(blow.blast) }
     }
 
     /// Two mechs can't stand in the same place. The lighter one gives way more.
@@ -580,6 +603,9 @@ impl World {
                 Weapon::Ward => self.hold_ward(index, slot, pulled),
                 Weapon::Blade | Weapon::Bare => {}
                 Weapon::Guard => self.hold_guard(index, slot, pulled),
+                Weapon::Rifle => self.fire_rifle(index, slot, pulled),
+                Weapon::Swell => self.fire_swell(index, slot, pulled),
+                Weapon::Brace => self.brace(index, slot, pulled),
                 Weapon::Rotary => self.fire_rotary(index, slot, pulled && self.mechs[index].beam.is_none()),
                 Weapon::Shell => self.fire_shells(index, slot, pulled),
                 Weapon::Scatter => {
@@ -846,6 +872,7 @@ impl World {
                 Weapon::Shell => Some(own.shell_speed),
                 Weapon::Scatter => Some(own.scatter_speed),
                 Weapon::Cluster => Some(own.cluster_speed),
+                Weapon::Swell => Some(own.swell_speed),
                 Weapon::Missile
                 | Weapon::Beam
                 | Weapon::Coil
@@ -864,6 +891,8 @@ impl World {
                 | Weapon::Greatsword
                 | Weapon::Bare
                 | Weapon::Guard
+                | Weapon::Rifle
+                | Weapon::Brace
                 | Weapon::Blade => None,
                 Weapon::Ward => Some(own.ward_speed),
                 Weapon::Crescent => Some(own.crescent_speed),
@@ -985,7 +1014,7 @@ impl World {
                 let by = usize::from(projectile.owner);
                 let broke = prop.is_some_and(|prop| self.hit_prop(prop, damage, at, projectile.velocity, by));
                 // A bolt goes on through what it breaks.
-                if !(broke && matches!(projectile.weapon, Weapon::Cannon | Weapon::Crescent)) {
+                if !(broke && matches!(projectile.weapon, Weapon::Cannon | Weapon::Crescent | Weapon::Swell)) {
                     self.burst(projectile, at, prop);
                     if projectile.weapon == Weapon::Harpoon {
                         self.hook(by, at, None);

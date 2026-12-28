@@ -78,6 +78,7 @@ impl Mech {
             unshackle(&mut rig.body, game);
         }
         self.bend(&mut rig.body, &mut rig.weapons);
+        self.settle_down(&mut rig.body, &rig.weapons);
         rig
     }
 }

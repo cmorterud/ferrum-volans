@@ -377,6 +377,37 @@ tuning! {
         guard_again = "0.9", "0" ..= "5" by "0.05" "s", "GUARD: how long it has to be down before there is such a moment again";
         guard_fires = "0", "0" ..= "1" by "1" "", "GUARD: 1 lets the other hand fire from behind it";
     }
+    rifle {
+        rifle_windup = "0.36", "0" ..= "3" by "0.02" "s", "RIFLE: it glows this long before it fires, which is the warning";
+        rifle_flash = "0.18", "0" ..= "2" by "0.0167" "s", "RIFLE: how long before that it flashes and holds its aim. This is the time to dodge";
+        rifle_reload = "1.5", "0.05" ..= "10" by "0.05" "s", "RIFLE: from one shot to the next";
+        rifle_damage = "380", "0" ..= "3000" by "10" "armor", "RIFLE: damage to everybody on the line";
+        rifle_impact = "60", "0" ..= "500" by "2" "impact", "RIFLE: how far that goes toward a stagger";
+        rifle_push = "40", "0" ..= "200" by "2" "m/s", "RIFLE: how hard it shoves them";
+        rifle_recoil = "18", "0" ..= "200" by "2" "m/s", "RIFLE: how hard a shot shoves the shooter, and twice that if it was steady";
+        rifle_reach = "900", "50" ..= "4000" by "50" "m", "RIFLE: how far it reaches";
+        rifle_far = "2200", "50" ..= "4000" by "50" "m", "RIFLE: how far if it was held steady";
+        rifle_sharp = "175", "100" ..= "500" by "5" "%", "RIFLE: how much of its damage it does then";
+    }
+    swell {
+        swell_charge = "2.2", "0.1" ..= "10" by "0.1" "s", "GREAT CANNON: held this long, no more goes in. It waits like that";
+        swell_hurry = "190", "100" ..= "500" by "5" "%", "GREAT CANNON: how fast it charges once its mech is braced";
+        swell_burden = "80", "5" ..= "100" by "5" "% of normal", "GREAT CANNON: how fast its mech still moves while it charges";
+        swell_fuse = "0.3", "0" ..= "3" by "0.05" "s", "GREAT CANNON: from letting go to the blast. This is the warning";
+        swell_flash = "0.2", "0" ..= "2" by "0.0167" "s", "GREAT CANNON: how long before that it flashes and holds its aim";
+        swell_reload = "0.8", "0.05" ..= "10" by "0.05" "s", "GREAT CANNON: from the blast to when it can charge again";
+        swell_speed = "800", "20" ..= "3000" by "10" "m/s", "GREAT CANNON: speed of the blast. Lower is easier to dodge";
+        swell_damage = "1500", "0" ..= "5000" by "10" "armor", "GREAT CANNON: damage of a whole one";
+        swell_impact = "160", "0" ..= "500" by "2" "impact", "GREAT CANNON: how far that goes toward a stagger";
+        swell_push = "110", "0" ..= "200" by "2" "m/s", "GREAT CANNON: how hard it shoves whoever it strikes";
+        swell_blast = "50", "0" ..= "200" by "1" "m", "GREAT CANNON: how far it reaches where it bursts";
+        swell_recoil = "60", "0" ..= "200" by "2" "m/s", "GREAT CANNON: how hard it shoves the shooter";
+    }
+    brace {
+        brace_settle = "0.8", "0" ..= "5" by "0.05" "s", "BRACE: how long it takes until the gun is the better for it";
+        brace_speed = "45", "0" ..= "100" by "5" "% of normal", "BRACE: how fast its mech still moves";
+        brace_sees = "100", "50" ..= "400" by "5" "%", "BRACE: how far off it can lock on then";
+    }
     cores {
         core_need = "2200", "50" ..= "20000" by "50" "armor", "CORE: damage dealt and taken, together, that fills it";
         flood_time = "8", "0.5" ..= "60" by "0.5" "s", "FLOODTIDE: how long the energy doesn't run dry, and the engines give more than they should";

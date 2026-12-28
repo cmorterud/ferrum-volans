@@ -1041,11 +1041,11 @@ pub static ITEMS: &[Item] = &[
         ],
     )),
     own(great_weapon(
-        (Weapon::Coil, Weapon::Bare),
+        (Weapon::Swell, Weapon::Brace),
         ("groundswell_gun", "Groundswell"),
         8,
-        "One cannon, longer than its mech. Hold it to charge, and let go of a blast wider than you are",
-        changes![coil_damage * "1.8", coil_impact * "1.5", coil_wind * "0.8", coil_vent * "0.6"],
+        "One cannon, longer than its mech. Hold it to charge and let go of a blast wider than you are. The other trigger digs you in: you stand still and it charges in half the time",
+        changes![brace_speed * "0", brace_settle * "0.6"],
     )),
     // Carapace.
     own(part(Fits::Head, ("carapace_head", "Carapace"), 4, "A blunt beak under a heavy brow", &[])),
@@ -1151,10 +1151,10 @@ pub static ITEMS: &[Item] = &[
     own(part(Fits::Legs, ("marlin_legs", "Marlin"), 28, "As long as legs get", &[])),
     own(part(Fits::Engines, ("marlin_engines", "Marlin"), 17, "Two long blades of engines", &[])),
     own(great_weapon(
-        (Weapon::Beam, Weapon::Bare),
+        (Weapon::Rifle, Weapon::Brace),
         ("marlin_gun", "Marlin"),
         11,
-        "One long beam cannon for both hands, and thin light that carries a long way",
-        changes![beam_damage * "1.8", beam_impact * "1.5", beam_charge * "0.8", beam_vent * "0.5"],
+        "One long beam rifle for both hands, thin and through everybody on its line. The other trigger steadies it: slower on your feet, you see further and hit far harder",
+        changes![brace_sees * "1.6"],
     )),
 ];

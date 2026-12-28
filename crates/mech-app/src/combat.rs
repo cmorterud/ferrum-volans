@@ -20,6 +20,7 @@ use crate::heed::Heed;
 use crate::lesson;
 use crate::light;
 use crate::lines::{self, Lines};
+use crate::long_guns::{self, Needle};
 use crate::look::{self, Style};
 use crate::passing::Passing;
 use crate::quills;
@@ -272,6 +273,7 @@ pub struct Combat {
     trails: Vec<Trail>,
     rays: Vec<Ray>,
     slugs: Vec<Slug>,
+    needles: Vec<Needle>,
     bolts: Vec<Bolt>,
     ripples: Vec<Ripple>,
     whips: Vec<Whip>,
@@ -571,6 +573,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         combat.trails.clear();
         combat.rays.clear();
         combat.slugs.clear();
+        combat.needles.clear();
         combat.bolts.clear();
         combat.ripples.clear();
         combat.whips.clear();
@@ -581,7 +584,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     for event in &world.events {
         if let EventKind::Launched { id, weapon, mount, at, .. } = event.kind {
             let points = VecDeque::from([(vec3(at), now - 1.0 / TICKS_PER_SECOND as f32)]);
-            let might = shots::might(world, event.mech, usize::from(mount), weapon);
+            let might = shots::might(world, event.mech, usize::from(mount), weapon) * long_guns::share(world, id);
             combat.trails.push(Trail {
                 id,
                 weapon,
@@ -596,6 +599,9 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
         match event.kind {
             EventKind::Pierced { from, to, .. } => {
                 combat.slugs.push(Slug { from: vec3(from), to: vec3(to), owner: event.mech, born: now });
+            }
+            EventKind::Needled { from, to, sharp, .. } => {
+                combat.needles.push(Needle { from: vec3(from), to: vec3(to), owner: event.mech, born: now, sharp });
             }
             EventKind::Arced { from, to, lands } => {
                 let seed = world.tick.wrapping_mul(31).wrapping_add(combat.bolts.len() as u32 * 7);
@@ -638,6 +644,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
     }
     combat.rays.retain(|ray| now - ray.seen < CLOSES);
     combat.slugs.retain(|slug| now - slug.born < SLUG_AIR);
+    combat.needles.retain(|needle| now - needle.born < needle.lasts());
     combat.bolts.retain(|bolt| now - bolt.born < BOLT);
     combat.ripples.retain(|ripple| now - ripple.born < RIPPLE);
     combat.whips.retain(|whip| now - whip.born < WHIP);
@@ -690,7 +697,7 @@ fn leave_the_barrel(sim: Res<Sim>, shown: Res<Shown>, look: Res<look::Look>, gun
     for event in world.events.iter().filter(|event| event.mech < world.mechs.len()) {
         let (from, mount, of) = match event.kind {
             EventKind::Launched { id, weapon, mount, at, .. } if from_a_barrel(weapon) => (at, usize::from(mount), Some(id)),
-            EventKind::Pierced { from, .. } => (from, Slot::RightHand.mount(), None),
+            EventKind::Pierced { from, .. } | EventKind::Needled { from, .. } => (from, Slot::RightHand.mount(), None),
             EventKind::Arced { from, .. } => (from, holding(world, event.mech, Weapon::Arc), None),
             _ => continue,
         };
@@ -715,13 +722,18 @@ fn leave_the_barrel(sim: Res<Sim>, shown: Res<Shown>, look: Res<look::Look>, gun
         }
         let ours = |owner: usize, start: Vec3| owner == event.mech && start == from;
         combat.slugs.iter_mut().filter(|slug| ours(slug.owner, slug.from)).for_each(|slug| slug.from += aside);
+        let needles = combat.needles.iter_mut().filter(|needle| ours(needle.owner, needle.from));
+        needles.for_each(|needle| needle.from += aside);
         combat.bolts.iter_mut().filter(|bolt| ours(bolt.owner, bolt.from)).for_each(|bolt| bolt.from += aside);
     }
 }
 
 /// Whether what this weapon fires flies out of a barrel in a hand.
 fn from_a_barrel(weapon: Weapon) -> bool {
-    matches!(weapon, Weapon::Cannon | Weapon::Plasma | Weapon::Rotary | Weapon::Shell | Weapon::Scatter | Weapon::Harpoon)
+    matches!(
+        weapon,
+        Weapon::Cannon | Weapon::Plasma | Weapon::Rotary | Weapon::Shell | Weapon::Scatter | Weapon::Harpoon | Weapon::Swell
+    )
 }
 
 /// The mount of the first weapon of this kind that a mech carries.
@@ -769,6 +781,10 @@ fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
     let mech = &world.mechs[index];
     Slot::MOUNTS.into_iter().filter(|_| mech.alive()).filter_map(move |slot| {
         let windup = mech.weapons[slot.mount()].windup;
+        if mech.loadout.weapon(slot) == Weapon::Swell {
+            let (_, full) = long_guns::gathers(mech, &world.rig(index))?;
+            return Some(Glow { slot, full, size: 2.4, plasma: false, flash: world.flashes(index, slot) });
+        }
         if windup == 0 {
             return None;
         }
@@ -787,6 +803,7 @@ fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
             Weapon::Beam => (own.beam_charge, 1.9),
             Weapon::Rail => (own.rail_charge, 1.5),
             Weapon::Arc => (own.arc_windup, 1.1),
+            Weapon::Rifle => (own.rifle_windup, 1.0),
             Weapon::Fan => (own.fan_windup, 1.0),
             Weapon::Plasma => (own.plasma_windup, 1.3 * plasma::size(world, index, slot.mount()).sqrt()),
             _ => return None,
@@ -849,7 +866,7 @@ fn react(
                     // Those come out of the sky, or out of another shell.
                     Weapon::Mortar | Weapon::Bomblet => {}
                     Weapon::Drone => combat.muzzle(at, way, 0.6, colors.hot),
-                    Weapon::Ward => combat.muzzle(at, way, 4.0, colors.hot),
+                    Weapon::Ward | Weapon::Swell => combat.muzzle(at, way, 4.0, colors.hot),
                     // Their glow is on the mech itself.
                     Weapon::Spear => {}
                     Weapon::Quill => combat.muzzle(at, way, 0.7, colors.hot),
@@ -865,6 +882,8 @@ fn react(
                     | Weapon::Lure
                     | Weapon::Bare
                     | Weapon::Guard
+                    | Weapon::Rifle
+                    | Weapon::Brace
                     | Weapon::Blade => {}
                 }
             }
@@ -917,6 +936,14 @@ fn react(
                     combat.muzzle(from, way, 3.4, hot);
                 }
                 combat.flash(from + way * 6.0, hot * 0.2 + 0.5, 6.0e8, 0.22);
+            }
+            EventKind::Needled { from, to, sharp, .. } => {
+                let (from, way) = (vec3(from), (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z));
+                let hot = sides.right_hand(event.mech).hot;
+                if !detailed {
+                    combat.muzzle(from, way, 2.4, hot);
+                }
+                combat.flash(from + way * 6.0, hot * 0.25 + 0.4, if sharp { 3.6e8 } else { 1.8e8 }, 0.16);
             }
             EventKind::Released { at } => {
                 let (at, up) = (vec3(at), Vec3::Y);
@@ -989,7 +1016,9 @@ fn plain(world: &World, weapon: Weapon, by: usize, mount: usize, usual: f32) -> 
 fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32) {
     match weapon {
         Weapon::Cannon => combat.explode(at, 1.7 * size, colors.hot),
-        Weapon::Bare | Weapon::Guard => {}
+        Weapon::Bare | Weapon::Guard | Weapon::Brace => {}
+        Weapon::Rifle => combat.explode(at, 1.1 * size, colors.hot),
+        Weapon::Swell => combat.explode(at, 5.0 * size, colors.hot),
         Weapon::Missile => combat.explode(at, 1.15 * size, Vec3::new(2.0, 1.0, 0.4)),
         Weapon::Plasma => combat.explode(at, 1.0 * size, colors.plasma),
         Weapon::Rotary => combat.explode(at, 0.4 * size, POWDER),
@@ -1593,6 +1622,10 @@ pub(crate) fn draw(
                 plasma::gathers(at, full, size, hot, now, view, &mut glow);
                 continue;
             }
+            if sim.world.mechs[index].loadout.weapon(slot) == Weapon::Swell {
+                long_guns::draw_gathering(at, long_guns::ahead(&sim.world, index), full, hot, now, view, &mut glow);
+                continue;
+            }
             glow.spot(at, (2.0 + 7.0 * full) * size, view, hot.extend(1.0) * (0.4 + 0.9 * full));
             glow.spot(at, (1.0 + 2.6 * full) * size, view, Vec4::splat(4.0));
             match sim.world.mechs[index].loadout.weapon(slot) {
@@ -1603,6 +1636,12 @@ pub(crate) fn draw(
                         let turn = (seed.wrapping_mul(2_654_435_761) >> 20) as f32;
                         let away = Vec3::new(turn.sin(), (turn * 0.37).cos(), (turn * 1.7).sin()) * (1.5 + 3.5 * full);
                         draw_bolt((at, at + away), seed, (0.4 + 0.5 * full, 1.0), hot, view, &mut glow);
+                    }
+                }
+                // Only a steady one shows its line, and whoever is on it had better leave that.
+                Weapon::Rifle => {
+                    if let Some((_, way)) = sim.world.rifle_line(index) {
+                        draw_aim(at, vec3(way).normalize_or(Vec3::NEG_Z), full, hot, now, view, &mut glow);
                     }
                 }
                 Weapon::Rail => {
@@ -1622,6 +1661,9 @@ pub(crate) fn draw(
     }
     for slug in &combat.slugs {
         draw_slug(slug, (now - slug.born).max(0.0), sides.right_hand(slug.owner).hot, view, &mut glow, &mut smoke);
+    }
+    for needle in &combat.needles {
+        long_guns::draw_needle(needle, now, sides.right_hand(needle.owner).hot, view, &mut glow);
     }
     for bolt in &combat.bolts {
         let age = (now - bolt.born).max(0.0);

@@ -277,6 +277,14 @@ pub fn follow(
             EventKind::Flares => chase.trauma += 0.22,
             EventKind::Core { .. } => chase.trauma += 0.7,
             EventKind::Pierced { .. } => chase.trauma += 1.0,
+            EventKind::Needled { sharp, .. } => {
+                chase.trauma += if sharp { 0.6 } else { 0.35 };
+                chase.kick_speed += if sharp { 46.0 } else { 24.0 };
+                chase.punch = chase.punch.max(if sharp { 3.0 } else { 1.5 });
+            }
+            EventKind::Launched { weapon: Weapon::Swell, .. } => chase.trauma += 1.0,
+            EventKind::Braced => chase.trauma += 0.16,
+            EventKind::Brimming => chase.trauma += 0.2,
             EventKind::Arced { .. } => chase.trauma += 0.3,
             // Five times a second, from each of the cables.
             EventKind::Stung { foe, .. } => chase.trauma += if foe { 0.09 } else { 0.05 },
@@ -345,8 +353,12 @@ pub fn follow(
     let charge = if mech.charging { mech.charge.to_num::<f32>() } else { 0.0 };
     let astern = sim.world.burns_astern(PLAYER).to_num::<f32>();
     let beyond = ((speed - boost) / (burn * 0.85 - boost).max(1.0)).clamp(0.0, 1.0).max(0.6 * astern);
+    // Over a rifle that is held steady it looks closer, a little.
+    let rifle = mech.loadout.weapon(Slot::RightHand) == Weapon::Rifle;
+    let sharpens = if rifle { mech.steadied(&sim.world.rig(PLAYER)).to_num::<f32>() } else { 0.0 };
     let wide = view.fov + view.fov_boost * (speed / boost).min(1.0) + view.fov_burn * beyond - view.fov_charge * charge
-        + view.surge_fov * surge;
+        + view.surge_fov * surge
+        - RIFLE_ZOOM * sharpens;
     if chase.fov == 0.0 {
         chase.fov = wide;
         chase.share = 1.0;
@@ -514,6 +526,9 @@ pub fn follow(
     sky.translation = at;
 }
 
+/// How many degrees narrower the view is over a rifle that is held steady.
+const RIFLE_ZOOM: f32 = 13.0;
+
 /// Whether a weapon burns on and on, instead of striking. The camera has its own way to feel those.
 fn steady(weapon: Weapon) -> bool {
     matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Fan | Weapon::Sting | Weapon::Blade)
@@ -524,6 +539,7 @@ fn steady(weapon: Weapon) -> bool {
 fn kick_of(weapon: Weapon) -> (f32, f32) {
     match weapon {
         Weapon::Shell => (74.0, 5.0),
+        Weapon::Swell => (104.0, 7.5),
         Weapon::Cluster => (58.0, 4.0),
         Weapon::Harpoon => (40.0, 2.5),
         // Fourteen at once.
@@ -540,6 +556,8 @@ fn kick_of(weapon: Weapon) -> (f32, f32) {
 fn blast_felt(weapon: Weapon) -> (f32, f32) {
     match weapon {
         Weapon::Mortar => (130.0, 0.75),
+        Weapon::Swell => (190.0, 0.95),
+        Weapon::Rifle => (40.0, 0.25),
         Weapon::Shell | Weapon::Cluster | Weapon::Rail => (90.0, 0.6),
         Weapon::Missile | Weapon::Rocket | Weapon::Bomblet => (48.0, 0.38),
         Weapon::Plasma => (80.0, 0.5),

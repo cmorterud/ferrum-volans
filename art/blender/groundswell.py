@@ -15,6 +15,7 @@ import random
 from mathutils import Vector
 
 from ammonite import both
+from cannons import bore, oct8
 from kit import Part, V, basis, mirrored
 from marlin import drum, jet, rivets, slots
 from plates import hand as plated_hand, shell, tasset
@@ -357,20 +358,15 @@ def cannon(p):
 
 
 def tip(p):
-    """The end of it: a thick dark block between the ends of the rails, with a small bore and a dull glow far down in it."""
-    e = END
-    for x in (1, -1):
-        for z in (1, -1):
-            o = V(x * 1.5, 0, z * 1.42)
-            p.beam(o + V(0, e - 2.0, 0), o * 0.9 + V(0, e - 0.2, 0), 0.86, 0.86, "dark", 0.14, up=(0, 0, 1), taper=(0.8, 0.8))
-            p.bolt(o + V(x * 0.42, e - 1.5, 0), (x, 0, 0), 0.09)
-    hoop(p, e - 2.5, 0.7, 1.92, 1.84, "accent", 0.2)
-    for y0, y1, r in ((e - 1.8, e - 1.0, 1.32), (e - 0.9, e + 0.1, 1.25), (e + 0.2, e + 1.1, 1.05)):
-        shell(p, (0, y0, 0), (0, y1, 0), [(0, r * 1.9, r * 0.95, r * 0.95, 0.0, 0, r * 0.55), (0.12, r * 2, r, r, 0.0, 0, r * 0.58), (0.86, r * 2, r, r, 0.0, 0, r * 0.58), (1, r * 1.84, r * 0.92, r * 0.92, 0.0, 0, r * 0.55)], "dark", up=(0, 0, 1), tech=0)
-    p.lathe((0, e + 0.95, 0), (0, e + 1.35, 0), [(0, 0.95, "dark"), (0.25, 0.85, "dark"), (0.38, 0.66, "dark"), (0.4, 0.5, "recess"), (-1.3, 0.42, "recess"), (-1.32, 0.3, "glow"), (-1.3, 0.02, "glow")], "dark", 28)
-    for i in range(8):
-        a = math.pi * (i + 0.5) / 4
-        p.bolt((0.8 * math.cos(a), e + 1.22, 0.8 * math.sin(a)), (0, 1, 0), 0.07)
+    """The end of it: two collars and one solid block, as thick as the four rails, with a bore a third as wide."""
+    with p.at((0, END - 1.75, 0), base=basis(V(0, 1, 0), (0, 0, 1))):
+        for z, mat in ((0, "accent"), (0.74, "dark")):
+            p.loft([oct8(1.9, 1.82, z), oct8(2.1, 2.02, z + 0.1), oct8(2.1, 2.02, z + 0.52), oct8(1.9, 1.82, z + 0.62)], mat, tint=0.5)
+            for x in (1, -1):
+                for y in (0.55, -0.55):
+                    p.bolt((x * 2.1, y * 1.8, z + 0.31), (x, 0, 0), 0.09)
+        p.lathe((0, 0, 0), (0, 0, 1), [(0, 1.5, "recess"), (1.6, 1.5, "recess")], "recess", 24)
+        bore(p, 1.46, 2.05, 1.95, 1.5, 0.78, 1.25)
 
 
 def light_pivot(i):

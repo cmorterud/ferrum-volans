@@ -533,7 +533,7 @@ fn build(mut commands: Commands) {
 fn outcome(seen: &Seen) -> (&'static str, Color) {
     match seen.weapon {
         // It is there to hold up, and not to hit with.
-        None | Some(Weapon::Ward | Weapon::Guard | Weapon::Bare) => ("", PALE),
+        None | Some(Weapon::Ward | Weapon::Guard | Weapon::Bare | Weapon::Brace) => ("", PALE),
         _ if seen.deals > 0.0 => ("HITS", HITS),
         // What happens to it then isn't known: the player does something else again.
         _ if seen.flies_on => ("MAY HIT", PALE),

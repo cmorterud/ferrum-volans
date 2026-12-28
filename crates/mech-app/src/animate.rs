@@ -460,6 +460,12 @@ fn hold(
             EventKind::Released { .. } => pose.squat.speed += 1.6 * view.squat,
             EventKind::Core { .. } => pose.squat.speed += 9.0 * view.squat,
             EventKind::Pierced { .. } => pose.lean_forward.speed -= 8.0 * view.lean,
+            EventKind::Needled { sharp, .. } => pose.lean_forward.speed -= if sharp { 4.0 } else { 2.2 } * view.lean,
+            EventKind::Launched { weapon: Weapon::Swell, .. } => {
+                pose.lean_forward.speed -= 9.0 * view.lean;
+                pose.squat.speed += 7.0 * view.squat;
+            }
+            EventKind::Braced => pose.squat.speed += 4.0 * view.squat,
             EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Fan, .. } => {
                 pose.lean_forward.speed -= 0.3 * view.lean
             }

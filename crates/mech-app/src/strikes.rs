@@ -9,6 +9,7 @@ use crate::art::{self, Drawn};
 use crate::camera::ChaseCamera;
 use crate::combat::{Side, Sides};
 use crate::finish::Finish;
+use crate::long_guns;
 use crate::look::art_shows;
 use crate::mission;
 use crate::plasma;
@@ -125,10 +126,11 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
         match event.kind {
             EventKind::Launched { id, mount, direction, weapon, .. } => {
                 let mount = usize::from(mount);
-                flights.mounts.insert(id, (mount, shots::might(world, event.mech, mount, weapon)));
+                let might = shots::might(world, event.mech, mount, weapon) * long_guns::share(world, id);
+                flights.mounts.insert(id, (mount, might));
                 flights.ways.insert(id, vec3(direction));
             }
-            EventKind::Pierced { id, from, to } => {
+            EventKind::Pierced { id, from, to } | EventKind::Needled { id, from, to, .. } => {
                 let way = (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z);
                 flights.ways.insert(id, way);
                 flights.last.insert(event.mech, way);
@@ -154,6 +156,7 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
                 id,
                 weapon:
                     mech_sim::Weapon::Rail
+                    | mech_sim::Weapon::Rifle
                     | mech_sim::Weapon::Arc
                     | mech_sim::Weapon::Hammer
                     | mech_sim::Weapon::Greatsword
@@ -188,7 +191,8 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
     match of {
         mech_sim::Weapon::Cannon | mech_sim::Weapon::Arc | mech_sim::Weapon::Blade | mech_sim::Weapon::Crescent => Weapon::Beam,
         // Nothing ever leaves these.
-        mech_sim::Weapon::Bare | mech_sim::Weapon::Guard => Weapon::Beam,
+        mech_sim::Weapon::Bare | mech_sim::Weapon::Guard | mech_sim::Weapon::Brace => Weapon::Beam,
+        mech_sim::Weapon::Rifle | mech_sim::Weapon::Swell => Weapon::Beam,
         mech_sim::Weapon::Missile => Weapon::Missile,
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
         mech_sim::Weapon::Rotary => Weapon::Rotary,
@@ -230,7 +234,7 @@ fn heavy(of: mech_sim::Weapon) -> f32 {
         mech_sim::Weapon::Cluster => 0.8,
         mech_sim::Weapon::Scatter | mech_sim::Weapon::Harpoon => 1.25,
         mech_sim::Weapon::Drone => 0.65,
-        mech_sim::Weapon::Greatsword => MOST,
+        mech_sim::Weapon::Greatsword | mech_sim::Weapon::Swell => MOST,
         _ => 1.0,
     }
 }
@@ -241,6 +245,7 @@ fn blasts(of: mech_sim::Weapon) -> f32 {
         mech_sim::Weapon::Cluster => 0.9,
         mech_sim::Weapon::Harpoon => 0.7,
         mech_sim::Weapon::Drone => 0.5,
+        mech_sim::Weapon::Swell => MOST,
         _ => 1.0,
     }
 }
@@ -500,17 +505,25 @@ fn strike(
                 }
                 impacts.fire(&mut fx, &mut loose, &shot);
             }
-            EventKind::BeamFired | EventKind::Pierced { .. } => {
+            EventKind::BeamFired | EventKind::Pierced { .. } | EventKind::Needled { .. } => {
                 let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let (at, _) = body.gun(false);
                 let way = match event.kind {
-                    EventKind::Pierced { from, to, .. } => (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z),
+                    EventKind::Pierced { from, to, .. } | EventKind::Needled { from, to, .. } => {
+                        (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z)
+                    }
                     _ => sim.world.mechs[event.mech].beam.map_or(body.turn * Vec3::NEG_Z, vec3),
                 };
                 let icy = sim.world.arena.ground == Stuff::Ice;
                 let (carried, floor) = (shown.0[event.mech].velocity, art::floor_under(&sim, at));
                 let (weapon, tint) = (Weapon::Ray, tint(Weapon::Ray, &sides.right_hand(event.mech)));
-                impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried, breech: None, floor, icy, tint, power: 1.0 });
+                // One for every shot of a rifle mustn't hide what it is after.
+                let power = match event.kind {
+                    EventKind::Needled { sharp: true, .. } => 0.55,
+                    EventKind::Needled { .. } => 0.35,
+                    _ => 1.0,
+                };
+                impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried, breech: None, floor, icy, tint, power });
             }
             EventKind::DroneDown { at } => {
                 let (now, at) = (fx.now, vec3(at));
@@ -543,6 +556,9 @@ fn strike(
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
                 if fired == mech_sim::Weapon::Plasma {
                     plasma::bursts(&mut fx, at, -way, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
+                }
+                if fired == mech_sim::Weapon::Swell {
+                    plasma::bursts(&mut fx, at, -way, long_guns::burst(&sim.world, by, might_of(id)), tint, dice);
                 }
             }
             EventKind::Destroyed { .. } if event.mech >= sim.world.first_fixture() || severed.just_now(event.mech) => {}
@@ -588,6 +604,9 @@ fn strike(
                 if fired == mech_sim::Weapon::Plasma {
                     plasma::bursts(&mut fx, at, out, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
                 }
+                if fired == mech_sim::Weapon::Swell {
+                    plasma::bursts(&mut fx, at, out, long_guns::burst(&sim.world, by, might_of(id)), tint, dice);
+                }
                 if matches!(fired, mech_sim::Weapon::Blade | mech_sim::Weapon::Greatsword) {
                     // One long cut across the whole of it, from the shoulder down.
                     let across = way.cross(Vec3::Y).normalize_or(Vec3::X);
@@ -622,6 +641,9 @@ fn strike(
                 impacts.strike(&mut fx, &mut loose, &all, &impact);
                 if fired == mech_sim::Weapon::Plasma {
                     plasma::bursts(&mut fx, at, out, plasma::size(&sim.world, event.mech, mount_of(id)), tint, dice);
+                }
+                if fired == mech_sim::Weapon::Swell {
+                    plasma::bursts(&mut fx, at, out, long_guns::burst(&sim.world, event.mech, might_of(id)), tint, dice);
                 }
                 if there
                     && !matches!(surface, Surface::Air | Surface::Water)

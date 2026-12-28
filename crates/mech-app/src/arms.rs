@@ -77,6 +77,9 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
         Weapon::Guard => ("SHIELD", "shield, hold, or raise it just before a hit", Color::srgb(0.6, 0.85, 1.0)),
         Weapon::Bare => ("", "", PALE),
+        Weapon::Rifle => ("RIFLE", "beam rifle", Color::srgb(0.6, 0.95, 0.95)),
+        Weapon::Swell => ("CANNON", "great cannon, hold and let go", Color::srgb(1.0, 0.7, 0.4)),
+        Weapon::Brace => ("BRACE", "brace for the gun, hold", Color::srgb(0.8, 0.85, 0.9)),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
         Weapon::Coil => ("COIL", "coil, hold and let go", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Hammer => ("HAMMERS", "hammers, hold and let go", Color::srgb(1.0, 0.62, 0.35)),
@@ -261,6 +264,17 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 Weapon::Guard => (mech.guard_left(own).to_num(), if state.left > 0 { Color::WHITE } else { color }),
                 Weapon::Beam if mech.beam.is_some() => (share(seconds(state.left), own.beam_burn), color),
                 Weapon::Beam => (loaded(state.wait, own.beam_vent), color),
+                Weapon::Rifle if state.windup > 0 => (1.0 - share(seconds(state.windup), own.rifle_windup), Color::WHITE),
+                Weapon::Rifle => (loaded(state.wait, own.rifle_reload), color),
+                // White as it charges, and it says when no more goes in.
+                Weapon::Swell if state.left > 0 => (mech.swelling(&rig).map_or(0.0, |full| full.to_num::<f32>()), Color::WHITE),
+                Weapon::Swell => (loaded(state.wait, own.swell_reload), color),
+                // How far it has settled, and white once its gun is the better for it.
+                Weapon::Brace if state.left > 0 => {
+                    let firm = mech.steadied(&rig).to_num::<f32>();
+                    (firm, if firm >= 1.0 { Color::WHITE } else { color })
+                }
+                Weapon::Brace => (1.0, color),
                 // It is no gun, and has a place of its own.
                 Weapon::Blade | Weapon::Bare => (0.0, color),
             };
@@ -268,7 +282,9 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let ready = state.wait == 0 && state.left == 0 && mech.beam.is_none();
             // It says when to let go.
             let ready = ready || weapon == Weapon::Coil && mech.is_wound_up();
-            let ready = if weapon == Weapon::Hammer && state.windup > 0 { full >= 1.0 } else { ready };
+            let fills = weapon == Weapon::Hammer && state.windup > 0
+                || matches!(weapon, Weapon::Swell | Weapon::Brace) && state.left > 0 && state.windup == 0;
+            let ready = if fills { full >= 1.0 } else { ready };
             (name, color, full, ready, sim.world.in_reach(PLAYER, slot))
         }
         Spot::Core => {

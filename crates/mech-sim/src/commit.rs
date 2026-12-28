@@ -94,7 +94,7 @@ impl Tuning {
             Weapon::Hammer => (self.hammer_draw, true),
             Weapon::Greatsword => (self.sword_windup, false),
             // For the whole way.
-            Weapon::Coil | Weapon::Ward | Weapon::Guard => (self.commit_time, true),
+            Weapon::Coil | Weapon::Ward | Weapon::Guard | Weapon::Swell => (self.commit_time, true),
             weapon => (tell_of(weapon, self).map_or(Fp::ZERO, |tell| tell.windup), false),
         };
         (ticks(seconds), lets_go)

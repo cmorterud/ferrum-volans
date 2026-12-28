@@ -653,6 +653,10 @@ impl Bot {
             if sworn || weapon == Weapon::Bare {
                 continue;
             }
+            if weapon == Weapon::Brace {
+                Self::brace(world, me, slot, far, input);
+                continue;
+            }
             if weapon == Weapon::Guard {
                 self.cover(world, me, slot, input);
                 continue;
@@ -669,6 +673,16 @@ impl Bot {
                 // Lets go when no more goes in, or when its target can't get out of the way.
                 let caught = other.is_some_and(|(other, _)| other.stagger_ticks > 20) && mech.loaded(&world.rig(me)) > Some(HALF);
                 if !(mech.locked && !shut && (mech.is_wound_up() || caught)) {
+                    input.buttons = input.buttons.with(slot.button());
+                }
+                continue;
+            }
+            if weapon == Weapon::Swell && mech.weapons[index].left > 0 {
+                // The same, but it has to be a clear shot: there is only the one.
+                let full = mech.swelling(&world.rig(me));
+                let caught = other.is_some_and(|(other, _)| other.stagger_ticks > 20) && full > Some(HALF);
+                let sure = mech.locked && !shut && reaches && self.lull == 0 && self.lost_ticks == 0;
+                if !(sure && (full == Some(Fp::ONE) || caught)) {
                     input.buttons = input.buttons.with(slot.button());
                 }
                 continue;
@@ -734,6 +748,20 @@ impl Bot {
 }
 
 impl Bot {
+    /// Braces for its gun while nothing comes for it: for a rifle in time for its next shot, and for a cannon while that
+    /// charges.
+    fn brace(world: &World, me: usize, slot: Slot, far: Fp, input: &mut Input) {
+        /// Nearer than this it is better off on its feet.
+        const NEAR: Fp = fp_int(130);
+        let (mech, own) = (&world.mechs[me], world.rig(me).weapons[slot.mount()]);
+        let gun = &mech.weapons[Slot::RightHand.mount()];
+        let charges = mech.loadout.weapon(Slot::RightHand) != Weapon::Swell || gun.left > 0 && gun.windup == 0;
+        let soon = gun.wait <= ticks(own.brace_settle) + 10;
+        if mech.locked && charges && soon && far > NEAR && !threatened(world, me) {
+            input.buttons = input.buttons.with(slot.button());
+        }
+    }
+
     /// Holds a shield up while something is coming, and for a moment after that.
     fn cover(&mut self, world: &World, me: usize, slot: Slot, input: &mut Input) {
         /// Ticks that it stays up for once nothing comes any more.
@@ -816,7 +844,7 @@ impl Bot {
         for slot in [Slot::RightHand, Slot::LeftHand] {
             let (weapon, state) = (mech.loadout.weapon(slot), &mech.weapons[slot.mount()]);
             // What is wound up, drawn or swung is meant for somebody.
-            let shoots = weapon.points() && !matches!(weapon, Weapon::Coil | Weapon::Harpoon | Weapon::Ward);
+            let shoots = weapon.points() && !matches!(weapon, Weapon::Coil | Weapon::Harpoon | Weapon::Ward | Weapon::Swell);
             if shoots && (state.wait == 0 || mech.beam.is_some()) {
                 input.buttons = input.buttons.with(slot.button());
             }
@@ -1033,7 +1061,8 @@ pub(crate) fn threatened(world: &World, me: usize) -> bool {
             let when = -from.wide_dot(going) / speed;
             when > FpWide::ZERO && when < SOON && {
                 let miss = from + going.scaled(Fp::from_num(when));
-                miss.length_squared() < wide_mul(fp_int(11), fp_int(11))
+                let wide = if projectile.weapon == Weapon::Swell { fp_int(19) } else { fp_int(11) };
+                miss.length_squared() < wide_mul(wide, wide)
             }
         })
 }

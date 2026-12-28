@@ -67,6 +67,18 @@ pub(crate) const APART: &[(&str, &[&str])] = &[
     ("volans", &["diadem", "corselet", "openhand", "procession", "regalia", "entourage", "vestment"]),
     ("penitent", &["cowl", "sackcloth", "penance", "pilgrim", "censer", "vow", "litany"]),
     ("moving", &["lookout", "crucible", "stonemason", "buttress", "thunderhead"]),
+    ("marlin", &["marlin_head", "marlin_torso", "marlin_arms", "marlin_legs", "marlin_engines", "marlin_gun"]),
+    (
+        "groundswell",
+        &[
+            "groundswell_head",
+            "groundswell_torso",
+            "groundswell_arms",
+            "groundswell_legs",
+            "groundswell_engines",
+            "groundswell_gun",
+        ],
+    ),
 ];
 
 /// How a stand-in differs from the default part.

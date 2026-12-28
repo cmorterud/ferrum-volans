@@ -4,6 +4,7 @@
 //! by whoever it comes for, so whatever says how heavy it is has to show from both.
 
 use crate::combat::{POWDER, Paint, Quads, Side, Trail};
+use crate::long_guns;
 use crate::plasma;
 use bevy::prelude::*;
 use mech_sim::{Projectile, Weapon, World};
@@ -44,6 +45,7 @@ pub fn trail_life(weapon: Weapon) -> f32 {
         Weapon::Ward => 0.3,
         Weapon::Spear => 0.24,
         Weapon::Quill => 0.2,
+        Weapon::Swell => 0.65,
         // Nothing of it flies.
         Weapon::Beam
         | Weapon::Coil
@@ -58,6 +60,8 @@ pub fn trail_life(weapon: Weapon) -> f32 {
         | Weapon::Lure
         | Weapon::Bare
         | Weapon::Guard
+        | Weapon::Rifle
+        | Weapon::Brace
         | Weapon::Blade => 0.0,
     }
 }
@@ -87,6 +91,7 @@ pub fn lights(weapon: Weapon, colors: &Side, might: f32) -> (Vec3, f32) {
     let (color, strength) = match weapon {
         Weapon::Plasma => (colors.plasma, 3.0e7),
         Weapon::Cannon => (colors.hot, 2.2e7),
+        Weapon::Swell => (colors.hot, 1.1e8),
         Weapon::Shell | Weapon::Cluster => (POWDER, 2.0e7),
         Weapon::Mortar => (POWDER, 4.0e7),
         Weapon::Missile | Weapon::Rocket => (POWDER, 5.0e6),
@@ -189,6 +194,7 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
             glow.spot(at, 3.4 * flicker, view, paint(hot, 0.7));
             glow.spot(at, 1.4, view, paint(Vec3::new(4.5, 3.4, 1.8), 1.0));
         }
+        Weapon::Swell => long_guns::draw_blast(at, way, long, might, colors.hot, now, view, glow),
         Weapon::Plasma => plasma::bolt(at, way, long, might, colors.plasma, now, view, glow),
         Weapon::Drone => {
             let hot = colors.hot.extend(1.0);
@@ -216,6 +222,8 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
         | Weapon::Lure
         | Weapon::Bare
         | Weapon::Guard
+        | Weapon::Rifle
+        | Weapon::Brace
         | Weapon::Blade => {}
     }
 }
@@ -279,6 +287,8 @@ fn cloud(trail: &Trail, colors: &Side, age: f32, rough: f32) -> (f32, Paint) {
         Weapon::Drone => (0.4 * left, (colors.hot * 0.2).extend(1.0) * left),
         Weapon::Ward => (7.0 * left, (colors.hot * 0.3).extend(1.0) * left),
         Weapon::Spear => (1.7 * left, (colors.hot * 0.5).extend(1.0) * left),
+        // The air that it was pushed out of glows for as long as it takes to fall back in.
+        Weapon::Swell => ((8.0 * left + 2.0) * might, (colors.hot * 0.4).extend(1.0) * left * left),
         Weapon::Quill => (0.9 * left, (colors.hot * 0.35).extend(1.0) * left * left),
         Weapon::Beam
         | Weapon::Coil
@@ -293,6 +303,8 @@ fn cloud(trail: &Trail, colors: &Side, age: f32, rough: f32) -> (f32, Paint) {
         | Weapon::Lure
         | Weapon::Bare
         | Weapon::Guard
+        | Weapon::Rifle
+        | Weapon::Brace
         | Weapon::Blade => (0.0, Vec4::ZERO),
     }
 }

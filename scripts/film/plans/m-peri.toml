@@ -1,0 +1,14 @@
+#args --mission perigee --level normal
+full = []
+seed = 900
+film = [ { name="a", from=1, to=900 } ]
+step = [ { t=0, do="own", aim="", who=0 } ]
+[[cam]]
+from = 1
+to = 200
+keys = ["1 | b0:9,4,24 | b0:0,16,-60 | 50 | 0.6"]
+[[cam]]
+from = 500
+to = 900
+turn = 0.5
+keys = ["500 | v0:13,5,-30 | p0:0,9,0 | 50 | 1"]

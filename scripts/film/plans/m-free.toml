@@ -1,0 +1,16 @@
+#args --mission freefall --level normal --ace marrow
+full = []
+seed = 900
+film = [ { name="a", from=1, to=500 },
+ { name="b", from=2380, to=2900 } ]
+step = [ { t=0, do="own", aim="", who=0 } ]
+[[cam]]
+from = 1
+to = 250
+turn = 0.5
+keys = ["1 | v0:12,6,-32 | p0:0,8,0 | 50 | 1"]
+[[cam]]
+from = 250
+to = 520
+turn = 0.5
+keys = ["250 | v0:-8,14,26 | v0:0,0,-80 | 60 | 1"]

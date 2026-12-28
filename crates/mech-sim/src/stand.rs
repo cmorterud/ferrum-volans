@@ -790,6 +790,8 @@ impl World {
         // Whoever is expected, or else whoever was put there.
         let loadout = self.replacement(FRIEND).map_or(self.mechs[FRIEND].loadout, |(loadout, _)| loadout);
         self.mechs[FRIEND] = Mech::with_loadout(to, yaw, &self.tuning, loadout);
+        // It stayed in the ship that burned.
+        self.mechs[FRIEND].lost.left = true;
         // Out of the sky behind the player.
         if let Some(from) = from {
             (self.mechs[FRIEND].position, self.mechs[FRIEND].grounded) = (from, false);

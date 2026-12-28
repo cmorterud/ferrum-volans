@@ -924,6 +924,7 @@ impl Workshop<'_> {
             }
         }
         let mut mech = Mech::new(pieces);
+        mech.grips = kit.grips();
         mech.scales = coat.map(moving::Worn::new);
         mech.cloak = (!cuts.is_empty()).then(|| mech.hang_cloak(&cuts));
         Plan { mech, parts: planned }

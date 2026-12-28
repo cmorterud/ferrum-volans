@@ -280,6 +280,7 @@ pub fn follow(
             EventKind::SealsBroke => chase.trauma += 0.7,
             EventKind::Lobbed { .. } => chase.trauma += 0.2,
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
+            EventKind::Launched { weapon: Weapon::Slug, .. } => chase.trauma += 0.22,
             EventKind::BeamFired => chase.trauma += 0.9,
             EventKind::Launched { weapon: Weapon::Ward, .. } => chase.trauma += 0.8,
             EventKind::Swallowed { .. } => chase.trauma += 0.08,
@@ -542,6 +543,7 @@ fn kick_of(weapon: Weapon) -> (f32, f32) {
         Weapon::Shell => (74.0, 5.0),
         Weapon::Cluster => (58.0, 4.0),
         Weapon::Harpoon => (40.0, 2.5),
+        Weapon::Slug => (30.0, 1.8),
         // Fourteen at once.
         Weapon::Scatter => (4.6, 4.0),
         Weapon::Rotary => (9.0, 0.5),
@@ -560,6 +562,7 @@ fn blast_felt(weapon: Weapon) -> (f32, f32) {
         Weapon::Missile | Weapon::Rocket | Weapon::Bomblet => (48.0, 0.38),
         Weapon::Plasma => (80.0, 0.5),
         Weapon::Rotary | Weapon::Scatter => (20.0, 0.25),
+        Weapon::Slug => (36.0, 0.3),
         _ => (1.0, 0.0),
     }
 }

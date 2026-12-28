@@ -140,8 +140,9 @@ def tasset(p, at, tip, w0, w1, mat, up, rim=None, thick=0.16, bands=(), bend=0.0
     shell(p, at, tip, [(0, w0 * 0.8, thick, thick, 0.03, 0, 0.1), (0.08, w0, thick, thick, 0.08, 0, 0.1), (0.7, w1, thick, thick, 0.12, 0, 0.1), (1 - point, w1 * 0.96, thick, thick, 0.12, 0, 0.1), (1, w1 * 0.25, thick * 0.6, thick * 0.6, 0.04, 0, 0.05)], mat, up=up, rim=rim, bands=bands, bend=bend, cuts=cuts, lip=0.05)
 
 
-def hand(p, at, way, palm, k=1.0, curl=60, mat="frame", spread=6, point=False, back="armor"):
-    """way: from the wrist to the knuckles; palm: where the palm looks. curl: 0 open, 90 a fist."""
+def hand(p, at, way, palm, k=1.0, curl=60, mat="frame", spread=6, point=False, back="armor", thumb=1):
+    """way: from the wrist to the knuckles; palm: where the palm looks. curl: 0 open, 90 a fist. thumb: which side it is
+    on. With the arm down and the palm toward the body, -1 has it in front, where it is on a right hand."""
     way = Vector(way).normalized(); palm = Vector(palm)
     with p.at(at, base=basis(way, palm), scale=(1, 1, 1)):
         with p.at(scale=(k, k, k)):
@@ -157,6 +158,7 @@ def hand(p, at, way, palm, k=1.0, curl=60, mat="frame", spread=6, point=False, b
                         a += cu * f; d = V(0, math.sin(math.radians(a)), math.cos(math.radians(a)))
                         q2 = q + d * l * (1, 0.8, 0.65)[j]
                         p.beam(q, q2, 0.21, 0.23, mat if j % 2 else "dark", 0.04, up=(1, 0, 0), taper=(0.9, 0.9)); q = q2
-            q = V(0.5, 0.08, 0.3)
+            q = V(0.5 * thumb, 0.08, 0.3)
             for d, l in ((V(0.6, 0.55, 0.6), 0.45), (V(0.15, 0.8, 0.6) if curl > 30 else V(0.35, 0.4, 0.8), 0.42)):
+                d.x *= thumb
                 p.beam(q, q + d.normalized() * l, 0.23, 0.25, mat, 0.04, taper=(0.9, 0.9)); q = q + d.normalized() * l

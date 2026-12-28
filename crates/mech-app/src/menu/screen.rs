@@ -142,7 +142,7 @@ struct Shows {
     flown: bool,
     home: Page,
     /// The way to the fight is what there is to see, and whether it may be cut short.
-    flies: Option<bool>,
+    flight: Option<bool>,
     row: usize,
     place: Place,
     fight: Fight,
@@ -158,6 +158,9 @@ struct Shows {
     /// What is being fought, under a pause.
     now: Fight,
     designs: [String; 2],
+    /// Whether the player's is the campaign's, and which of those is flown while they are on show.
+    lent: bool,
+    flies: Option<usize>,
     /// What is written on the player's mech, if anything is.
     own_name: Option<String>,
     settings: Vec<Reading>,
@@ -172,6 +175,8 @@ struct Board {
     best: Vec<Option<Best>>,
     /// Which stops aren't open yet, and what has to be won for that.
     waits: Vec<Option<Fight>>,
+    /// The same for the mechs.
+    mechs: Vec<Option<Fight>>,
     /// In the order of [`campaign::LIST`].
     crossed_out: Vec<bool>,
     next: Option<Fight>,
@@ -183,6 +188,7 @@ impl Board {
         Self {
             best: campaign::route().map(|fight| campaign.best(fight)).collect(),
             waits: campaign::route().map(|fight| campaign.waits_for(fight)).collect(),
+            mechs: (0..campaign::mechs().len()).map(|at| campaign.mech_waits_for(at)).collect(),
             crossed_out: campaign::LIST.iter().map(|(ace, _)| campaign.is_crossed_out(*ace)).collect(),
             next: campaign.next(),
             over: campaign.is_over(),
@@ -254,18 +260,20 @@ fn draw(
         page,
         flown: menu.flown,
         home: menu.home,
-        flies: (page == Page::Starting && menu.flying).then(|| menu.is_live()),
+        flight: (page == Page::Starting && menu.flying).then(|| menu.is_live()),
         row: menu.row,
         place: menu.place,
         fight: menu.fight,
         level: menu.level,
-        board: matches!(page, Page::Title | Page::Mission | Page::Won).then(|| Board::new(&knobs.campaign)),
+        board: matches!(page, Page::Title | Page::Mission | Page::Mechs | Page::Won).then(|| Board::new(&knobs.campaign)),
         won: menu.won.clone().filter(|_| page == Page::Won),
         target: menu.target,
         rival: menu.rival,
         against: knobs.sim.ace().map(|rival| (rival.ace, rival.beaten)),
         now: knobs.sim.fight(),
-        designs: designs.chosen.each_ref().map(|design| design.name.clone()),
+        designs: [designs.own(), &designs.chosen[1]].map(|design| design.name.clone()),
+        lent: menu.is_lent(),
+        flies: (page == Page::Mechs).then(|| knobs.campaign.flies()),
         own_name: designs.chosen[0].marks.name.clone().filter(|name| !name.trim().is_empty()),
         settings: match page {
             Page::Settings => settings::ALL.iter().map(|(setting, _)| knobs.read(*setting)).collect(),
@@ -301,6 +309,7 @@ fn draw(
             Page::Pause => pause(page, letters, &shows),
             Page::Flown => flown(page, letters, &shows),
             Page::Won => won(page, letters, &shows),
+            Page::Mechs => mechs(page, letters, &shows),
             Page::Starting => starting(page, letters, &shows),
         }
     });
@@ -332,11 +341,12 @@ fn shade(shows: &Shows) -> BackgroundGradient {
     };
     BackgroundGradient(match shows.page {
         // That is to be seen, so no darker than the words need it.
-        Page::Starting if shows.flies.is_some() => vec![up(0.62, 34.0)],
+        Page::Starting if shows.flight.is_some() => vec![up(0.62, 34.0)],
         Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
         Page::Settings => vec![left(0.95, 160.0)],
         Page::Keys => vec![left(0.95, 160.0)],
         Page::Pause | Page::Flown => vec![left(0.94, 72.0)],
+        Page::Mechs => vec![left(0.94, 62.0)],
         Page::Won => vec![left(0.94, 72.0), right()],
         Page::Mission => vec![left(0.88, 66.0), right(), up(0.92, 62.0)],
         Page::Deploy | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
@@ -419,6 +429,10 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
             Some(next) => ("Next mission", format!("{}. {}", view::briefing(next).name, campaign::heading(next))),
             None => ("Campaign", "Every mission is won on hard. Fly any of them again".into()),
         },
+        Row::Hangar if shows.lent && shows.page == Page::Pause => {
+            ("Your mech", format!("You fly the {own}. Leave this fight to pick another"))
+        }
+        Row::Hangar if shows.lent => ("Your mech", format!("You fly the {own}. Pick another for the campaign")),
         Row::Hangar if matches!(shows.page, Page::Mission | Page::Won) => {
             ("Hangar", format!("Your mech is the {own}. Tab or Y goes there too"))
         }
@@ -441,6 +455,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
             let (_, name, about) = target(shows.target);
             (name, format!("{about}. Enter or A changes it"))
         }
+        Row::Mech(_) => ("", String::new()),
         Row::Place | Row::Mission | Row::Enemy | Row::Rival | Row::Army | Row::Go | Row::Setting(_) | Row::Key(_) => {
             ("", String::new())
         }
@@ -501,7 +516,9 @@ fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let keys = match shows.page {
         Page::Title => "Enter or A  pick        Tab or Y  hangar        Mouse, arrows, stick or D-pad  choose",
         Page::Pause if shows.now == Fight::Lesson => "Enter or A  pick        Esc or B  resume",
+        Page::Pause if shows.lent => "Enter or A  pick        Esc or B  resume",
         Page::Pause => "Enter or A  pick        Esc or B  resume        Tab or Y  hangar",
+        Page::Mechs => "Up and down  look at them        Enter or A  fly this one        Esc or B  back",
         Page::Flown | Page::Won => "Enter or A  pick        Esc or B  main menu",
         Page::Deploy | Page::Mission => {
             "Arrows, wheel, or mouse at a side  see more        Enter or A  pick        Start  launch at once        Esc or B  back"
@@ -634,6 +651,11 @@ fn won(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
             top.spawn((words(how, BONE.with_alpha(0.86), 0.1), letters.plain(24.0)));
             top.spawn(Node { height: px(14), ..default() });
             marks(top, letters, won.fight, board.best(won.fight), &won.earned, 0.25);
+            if let Some(mech) = campaign::opened_by(won.fight).filter(|_| won.first) {
+                top.spawn(Node { height: px(8), ..default() });
+                let opens = format!("The {} is yours to fly", mech.design.name);
+                top.spawn((words(opens, ORANGE, 0.7), letters.strong(30.0)));
+            }
             if let Some(hunt) = campaign::HUNTS.iter().find(|hunt| won.first && hunt.opens_with(won.fight)) {
                 top.spawn(Node { height: px(8), ..default() });
                 let opens = format!("{} can be hunted now", hunt.name);
@@ -644,6 +666,74 @@ fn won(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     });
     page.spawn(column(20.0)).with_children(|low| {
         rows(low, letters, shows, 0.5);
+        foot(low, letters, shows);
+    });
+}
+
+/// The mechs that there are for the campaign, with the one that is looked at standing beside them.
+fn mechs(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let Some(board) = &shows.board else { return };
+    let all = campaign::mechs();
+    let mech = all.get(shows.row);
+    let own = "Your own build";
+    let waits = |at: usize| board.mechs.get(at).copied().flatten().map(|first| view::briefing(first).name);
+    page.spawn(column(8.0)).with_children(|top| {
+        top.spawn((words("Your mech for the campaign", ORANGE, 0.0), letters.strong(26.0)));
+        let name = mech.map_or(own, |mech| &mech.design.name);
+        top.spawn((words(name.to_uppercase(), BONE, 0.0), letters.name(if mech.is_some() { 104.0 } else { 78.0 })));
+        let narrow = Node { max_width: px(620), ..default() };
+        let about = mech.map_or("What you built in the hangar, with whatever you put on it.", |mech| mech.prize.about);
+        top.spawn((words(about, BONE.with_alpha(0.86), 0.0), letters.plain(24.0), narrow));
+        top.spawn(Node { height: px(6), ..default() });
+        let does = mech.map_or([""; 3], |mech| mech.prize.does);
+        for (key, does) in ["Left click", "Right click", "Speed"].into_iter().zip(does).filter(|(_, does)| !does.is_empty()) {
+            top.spawn(Node { column_gap: px(14), ..default() }).with_children(|line| {
+                line.spawn((words(key, FAINT, 0.0), letters.plain(21.0), Node { width: px(96), ..default() }));
+                line.spawn((words(does, BONE, 0.0), letters.strong(21.0)));
+            });
+        }
+        if let Some(first) = waits(shows.row) {
+            top.spawn(Node { height: px(6), ..default() });
+            top.spawn((words(format!("Opens once {first} is won"), ORANGE, 0.0), letters.strong(24.0)));
+        }
+    });
+    page.spawn(column(16.0)).with_children(|low| {
+        low.spawn(column(0.0)).with_children(|list| {
+            for at in 0..=all.len() {
+                let name = all.get(at).map_or(own, |mech| &mech.design.name);
+                let node = Node { width: px(430), height: px(41), align_items: AlignItems::Center, ..default() };
+                list.spawn((Press::Row(at), node)).with_children(|line| {
+                    let mark = Node {
+                        position_type: PositionType::Absolute,
+                        left: px(0),
+                        top: px(6),
+                        bottom: px(6),
+                        width: px(6),
+                        ..default()
+                    };
+                    let part = Part::new(On::Row(at), 0.0).fill(NOTHING, ORANGE);
+                    line.spawn((Marker, mark, UiTransform::default(), part, BackgroundColor(NOTHING)));
+                    let rest = if waits(at).is_some() { FAINT.with_alpha(0.4) } else { FAINT };
+                    line.spawn((
+                        Text::new(name.to_uppercase()),
+                        letters.strong(32.0),
+                        LetterSpacing::Px(0.8),
+                        TextColor(NOTHING),
+                        Part::new(On::Row(at), 0.0).ink(rest, BONE),
+                        Slides(ASIDE),
+                        UiTransform::default(),
+                    ));
+                    let note = match waits(at) {
+                        _ if shows.flies == Some(at) => Some(("You fly this one".into(), ORANGE)),
+                        first => first.map(|first| (format!("After {first}"), FAINT.with_alpha(0.5))),
+                    };
+                    if let Some((note, ink)) = note {
+                        let node = Node { margin: UiRect::left(px(34)), ..default() };
+                        line.spawn((words(note, ink, 0.0), letters.plain(18.0), node));
+                    }
+                });
+            }
+        });
         foot(low, letters, shows);
     });
 }
@@ -698,7 +788,10 @@ fn marks(under: &mut ChildSpawnerCommands, letters: &Letters, fight: Fight, best
 fn said_of(mark: Mark, fight: Fight, best: Option<Best>) -> (&'static str, String) {
     let within = clock(campaign::par(fight));
     match (mark, best) {
-        (Mark::Won, None) => ("Win it", "On any level".into()),
+        (Mark::Won, None) => match campaign::opened_by(fight) {
+            Some(mech) => ("Win it", format!("Opens the {}", mech.design.name)),
+            None => ("Win it", "On any level".into()),
+        },
         (Mark::Won, Some(best)) => ("Won", format!("On {}", best.level.name())),
         (Mark::Fast, None) => ("Fast", format!("Within {within}")),
         (Mark::Fast, Some(best)) => ("Fast", format!("Within {within}. Your best is {}", clock(best.seconds))),
@@ -1152,7 +1245,7 @@ fn starting(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         _ => (shown.name, shown.about),
     };
     page.spawn(Node::default());
-    if let Some(ready) = shows.flies {
+    if let Some(ready) = shows.flight {
         page.spawn(column(10.0)).with_children(|low| {
             low.spawn((words(name.to_uppercase(), BONE, 0.0), letters.name(76.0)));
             low.spawn((words(about, BONE.with_alpha(0.86), 0.05), letters.plain(22.0)));
@@ -1339,7 +1432,7 @@ mod tests {
             page,
             flown: true,
             home: Page::Title,
-            flies: None,
+            flight: None,
             row: 0,
             place: Place::Colony,
             fight: Fight::Duel,
@@ -1352,6 +1445,8 @@ mod tests {
             now: Fight::Duel,
             designs: ["Kestrel".into(), "Juggernaut".into()],
             own_name: None,
+            lent: false,
+            flies: None,
             settings: Vec::new(),
             keys: None,
         };

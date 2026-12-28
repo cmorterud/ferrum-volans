@@ -27,7 +27,7 @@ impl Lost {
 impl Mech {
     /// Whether the weapon in this slot is gone together with the arm that held it. One for both hands is held in the other.
     pub fn has_lost(&self, slot: Slot) -> bool {
-        !self.loadout.two_handed()
+        !self.loadout.held_in_both()
             && match slot {
                 Slot::RightHand => self.lost.right,
                 Slot::LeftHand => self.lost.left,
@@ -65,7 +65,7 @@ impl World {
     /// Whether what this mech does takes its right arm: the blade, and whatever is held in both hands.
     fn needs_its_right(&self, index: usize) -> bool {
         let mech = &self.mechs[index];
-        mech.loadout.two_handed() || mech.blade.open() || self.blades_only() || self.rend().is_some()
+        mech.loadout.held_in_both() || mech.blade.open() || self.blades_only() || self.rend().is_some()
     }
 
     /// Whether a mech that takes longer over its weapon since it lost an arm gets no nearer to the next shot in this tick.
@@ -73,7 +73,7 @@ impl World {
         let mech = &self.mechs[index];
         let whole = 100 + self.tuning.limb_slow.to_num::<u32>();
         let done = |tick: u32| u64::from(tick) * 100 / u64::from(whole);
-        mech.lost.any() && mech.loadout.two_handed() && done(self.tick + 1) == done(self.tick)
+        mech.lost.any() && mech.loadout.held_in_both() && done(self.tick + 1) == done(self.tick)
     }
 
     /// This mech was struck, and that way. If it was one blow too many for one of its arms, that is gone.

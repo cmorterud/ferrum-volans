@@ -1,0 +1,21 @@
+# The all-rounder: a beam cannon with a short charge on one arm and a wall on the other.
+# Ready-made: every part is its own, and there is nothing to put on Q.
+name = "Seawall"
+
+[parts]
+head = "seawall_head"
+torso = "seawall_torso"
+arms = "seawall_arms"
+legs = "seawall_legs"
+engines = "seawall_engines"
+right_hand = "seawall_gun"
+shoulders = "bare"
+
+[paint]
+armor = "#4f5d57"
+accent = "#2c3134"
+bone = "#c9c4b5"
+sensor = "#8dffd6"
+flame = "#45f0b8"
+shots = "#8dffd6"
+wear = 0.4

@@ -31,7 +31,8 @@ import mech_art::shaders::coats::{cloud, noise};
 import mech_art::shaders::coats::{Weathered, patterned, pearly, weathered};
 
 struct Battle {
-    // The kind of surface: 0 paint, 1 machinery under the plates, 2 engine heat, 3 bare metal, 4 marking.
+    // The kind of surface: 0 paint, 1 machinery under the plates, 2 engine heat, 3 bare metal, 4 marking, 5 light, 6 light that
+    // charges.
     kind: u32,
     // How worn the paint is before any fight, from 0 to 1.
     wear: f32,
@@ -243,11 +244,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let soot = smoothstep(0.8, 0.5, cloud(local * 0.75 + 11.0) + (1.0 - damage) * 0.5);
         color *= mix(1.0, 0.12, soot);
         rough = mix(rough, 0.9, soot);
+    } else if battle.kind == 6u {
+        // Full at the heat where the bare metal of the same part starts to glow red by itself.
+        let full = min(heat / 0.55, 1.0);
+        light = pbr.material.emissive.rgb * (0.012 + 0.988 * full * full);
+        color = vec3(0.02);
     }
 
     // Wounds, where each shot struck this part.
     let part = tag >> 24u;
-    if part != 0u && battle.kind != 2u && battle.kind != 5u && word(slot, part * PER_PART * 12u + 3u) != 0u {
+    if part != 0u && battle.kind != 2u && battle.kind < 5u && word(slot, part * PER_PART * 12u + 3u) != 0u {
         let to_world = mesh_functions::get_world_from_local(in.instance_index);
         let turn = mat3x3(to_world[0].xyz, to_world[1].xyz, to_world[2].xyz);
         let n = normalize(pbr.world_normal * turn);

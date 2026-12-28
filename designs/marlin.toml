@@ -1,0 +1,20 @@
+# One long beam cannon for both hands. Ready-made: every part is its own.
+name = "Marlin"
+
+[parts]
+head = "marlin_head"
+torso = "marlin_torso"
+arms = "marlin_arms"
+legs = "marlin_legs"
+engines = "marlin_engines"
+right_hand = "marlin_gun"
+shoulders = "bare"
+
+[paint]
+armor = "#1c2a40"
+accent = "#101825"
+bone = "#b7b9ba"
+sensor = "#f0f6ff"
+flame = "#dbe8ff"
+shots = "#f0f6ff"
+wear = 0.4

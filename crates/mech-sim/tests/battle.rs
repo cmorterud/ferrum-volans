@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Slot, Solid, Troop, TroopKind, Tuning, Vec2Fp, Vec3Fp, Weapon,
-    World, fp_int,
+    Arena, Army, Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Slot, Solid, Troop, TroopKind, Tuning, Vec2Fp, Vec3Fp,
+    Weapon, World, fp_int,
 };
 
 fn battle(full: usize, light: usize) -> World {
@@ -92,6 +92,39 @@ fn a_battle_is_the_same_every_time_and_from_a_copy() {
 }
 
 #[test]
+fn the_mixed_army_is_on_one_side_brings_more_and_is_the_same_from_a_copy() {
+    let kinds = |world: &World, side: usize| {
+        let mut kinds: Vec<_> = troops(world)[side * 15..][..15].iter().map(|troop| troop.kind.name()).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        kinds
+    };
+    let side = [Loadout::default(); 3];
+    let mut drift = World::for_battle(Place::Drift.arena(), Tuning::default(), [&side, &side], 15);
+    drift.field(Army::Mixed);
+    assert_eq!(kinds(&drift, 1), ["garfish", "grouper"]);
+    assert_eq!(drift.battle.as_ref().unwrap().strength, [200, 180]);
+
+    let (plain, mut world) = (battle(3, 15), battle(3, 15));
+    world.field(Army::Rockets);
+    assert_eq!(world.checksum(), plain.checksum(), "that is what a battle has by itself");
+    world.field(Army::Mixed);
+    assert_eq!(kinds(&world, 0), ["lancer", "rocketeer"]);
+    assert_eq!(kinds(&world, 1), ["drummer", "lancer", "skate", "stoker"]);
+    let its = world.battle.as_ref().unwrap();
+    assert_eq!((its.strength, its.full_strength), ([200, 230], [200, 230]));
+
+    let mut bots = Bots::new(&world, 2);
+    (0..1_800).for_each(|_| bots.step(&mut world));
+    let (mut copy, mut its_bots) = (world.clone(), Bots(bots.0.clone()));
+    (0..1_800).for_each(|_| bots.step(&mut world));
+    (0..1_800).for_each(|_| its_bots.step(&mut copy));
+    assert_eq!(world.checksum(), copy.checksum());
+    copy.battle.as_mut().unwrap().full_strength[1] -= 1;
+    assert_ne!(world.checksum(), copy.checksum());
+}
+
+#[test]
 fn the_checksum_sees_what_only_a_battle_has() {
     let world = battle(2, 6);
     let changes: [fn(&mut World); 12] = [
@@ -140,9 +173,19 @@ fn everyone_starts_on_clear_ground_with_room_around_them() {
 
 #[test]
 fn a_battle_can_be_fought_in_every_place() {
+    fight_everywhere(Army::Rockets);
+}
+
+#[test]
+fn the_mixed_army_can_be_fought_in_every_place() {
+    fight_everywhere(Army::Mixed);
+}
+
+fn fight_everywhere(army: Army) {
     for place in Place::ALL.into_iter().filter(|place| place.holds_battles()) {
         let side = [Loadout::default(); 3];
         let mut world = World::for_battle(place.arena(), Tuning::default(), [&side, &side], 15);
+        world.field(army);
         let mut bots = Bots::new(&world, 3);
         for _ in 0..3_600 {
             bots.step(&mut world);
@@ -155,7 +198,12 @@ fn a_battle_can_be_fought_in_every_place() {
             }
         }
         let battle = world.battle.as_ref().unwrap();
-        assert!(battle.strength.iter().all(|left| left + 5 < battle.full_strength), "{}: {:?}", place.name(), battle.strength);
+        assert!(
+            battle.strength.iter().zip(battle.full_strength).all(|(left, full)| left + 5 < full),
+            "{}: {:?}",
+            place.name(),
+            battle.strength
+        );
     }
 }
 
@@ -589,5 +637,5 @@ fn a_battle_on_the_glacier_goes_on_above_and_below() {
     println!("strength {:?}, {broken} props gone, {climbed} climbs, longest {longest} ticks", battle.strength);
     assert!(climbed > 0, "no light mech ever climbed out");
     assert!(longest < 600, "a light mech stayed down for {longest} ticks");
-    assert!(battle.strength.iter().all(|left| *left < battle.full_strength - 20), "they hardly fought: {:?}", battle.strength);
+    assert!(battle.strength.iter().all(|left| *left < battle.full_strength[0] - 20), "they hardly fought: {:?}", battle.strength);
 }

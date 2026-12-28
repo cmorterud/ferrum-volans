@@ -546,7 +546,7 @@ told `--topples`: `--autotest 60 --topples --arena colony --shots DIR --every 1`
 each side, and bots drive all but yours. Blue marks are friends and red ones enemies, the large ones full mechs. Your own shots
 are bright blue, your friends' a paler teal, and the enemy's red.
 
-- Each side has a **strength** of 200, in the bars at the top. A light mech lost costs 1 and a full one 4. The side that
+- Each side has a **strength**, 200 as a rule, in the bars at the top. A light mech lost costs 1 and a full one 4. The side that
   gets to 0 loses. Until then whoever is destroyed comes back, the light ones from above, in waves.
 - **Light mechs** walk, never dash, and have one weapon and thin armor. Most have a lance: it glows for a good half
   second, and then fires a bolt that hurts. Every third squad has a rack of four rockets instead. They come on in squads of five,
@@ -585,7 +585,13 @@ come in tens, so each has a warning to heed and a way to be beaten that is quick
 | **Garfish**, in space | Darts about, and stands still only to aim one quick bolt | Wait for it to stand still |
 | **Grouper**, in space | Slow, and slow to turn. One strong bolt after a long warning | Get behind it. Its tanks burst |
 
-No battle has them by itself yet, save the Lancer. `--enemies` puts them on the other side, one of each in turn:
+In a battle the other side is a **mixed army** of them: seven Lancers, two Drummers, three Stokers and three Skates for every fifteen, and in
+the Drift four Garfish for every Grouper. None of them has rockets, so on the ground their side can lose 230 and not 200, and in
+the Drift, where they are the better shots, 180. With that a battle takes about as long and ends as close as one against
+**lances and rockets**, which are what your own side has, and which the Deploy page still offers. `--enemies mixed` and
+`--enemies rockets` pick one from the command line, and scripted runs have rockets unless they are told otherwise.
+
+`--enemies` also takes the kinds one by one, and puts them on the other side in turn:
 `--battle-of 1x10 --enemies stoker`, or `--battle-of 3x15 --enemies lancer,drummer,skate`. `rocketeer` works too.
 
 ## Missions

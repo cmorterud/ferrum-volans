@@ -28,7 +28,7 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::CalculatedClip;
-use mech_sim::{Ace, Level, Place, Target};
+use mech_sim::{Ace, Army, Level, Place, Target};
 use mech_sound::Sound;
 use settings::{Kept, Knobs};
 
@@ -76,6 +76,8 @@ pub enum Row {
     Enemy,
     /// Who it is, for a duel: the bot, or one of the aces.
     Rival,
+    /// Who the light mechs of the other side are, for a battle.
+    Army,
     /// How well the bots play, and in a mission how much hurts.
     Level,
     /// What there is to practice on does, on a practice range.
@@ -134,6 +136,9 @@ impl Page {
             Self::Title if flown => &[Row::Campaign, Row::Deploy, Row::Hangar, Row::Settings, Row::FirstFlight, Row::Quit],
             Self::Title => &[Row::FirstFlight, Row::Campaign, Row::Deploy, Row::Hangar, Row::Settings, Row::Quit],
             Self::Deploy if fight == Fight::Duel => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Rival, Row::Level],
+            Self::Deploy if matches!(fight, Fight::Battle { .. }) => {
+                &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Army, Row::Level]
+            }
             Self::Deploy if fight.has_levels() => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Level],
             Self::Deploy if fight == Fight::Practice => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Target],
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
@@ -196,6 +201,8 @@ pub struct Menu {
     pub fight: Fight,
     pub level: Level,
     pub target: Target,
+    /// What the other side of a battle is made of, besides its full mechs.
+    pub army: Army,
     /// The ace in the bot's place, for a duel.
     pub rival: Option<Ace>,
     /// What was picked on the other page, while a mission is.
@@ -254,6 +261,7 @@ impl Default for Menu {
             fight: Fight::default(),
             level: Level::Normal,
             target: Target::default(),
+            army: Army::default(),
             rival: None,
             aside: None,
             won: None,
@@ -301,10 +309,11 @@ pub fn plugin(app: &mut App) {
         return;
     }
     let (place, fight, level, target, ace) = (options.arena, options.fight, options.level, options.target, options.ace);
+    let army = options.army;
     let (straight, as_new, flies) = (options.straight(), options.as_new(), !options.plain);
     let mut menu = app.world_mut().resource_mut::<Menu>();
     (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
-    (menu.level, menu.target) = (level.unwrap_or(menu.level), target);
+    (menu.level, menu.target, menu.army) = (level.unwrap_or(menu.level), target, army.unwrap_or(menu.army));
     // Until the settings say otherwise.
     (menu.rival, menu.flies, menu.flown) = (ace, flies, false);
     if straight {
@@ -356,7 +365,9 @@ impl Menu {
         };
         let beaten = ace.map_or(0, |ace| record.beaten(ace));
         Sim::new(self.place, fight, last.world.tuning, &designs.loadouts())
-            .facing(last.enemies())
+            // They were asked for with one fight, and that isn't the next one that is picked.
+            .facing(if last.fight() == fight { last.enemies() } else { &[] })
+            .fielding(self.army)
             .at(self.level)
             .on(self.target)
             .against(ace, beaten)
@@ -514,6 +525,13 @@ impl Menu {
         }
     }
 
+    fn pick_army(&mut self, army: Army) {
+        if self.army != army {
+            self.army = army;
+            self.cues.push(Sound::Nudge);
+        }
+    }
+
     /// Goes round, as there are only a few.
     fn next_level(&mut self, steps: i32) {
         let at = Level::ALL.iter().position(|level| *level == self.level).unwrap_or(0) as i32 + steps;
@@ -542,10 +560,10 @@ impl Menu {
             // play.
             Some(Page::Deploy) => {
                 let on = |row: Row| rows.iter().position(|other| *other == row);
-                let lines = [Some(0), Some(1), on(Row::Rival).or(on(Row::Level)).or(on(Row::Target))];
+                let lines = [Some(0), Some(1), on(Row::Rival).or(on(Row::Army)).or(on(Row::Level)).or(on(Row::Target))];
                 let line = match rows[self.row] {
                     Row::Place => 0,
-                    Row::Rival | Row::Level | Row::Target => 2,
+                    Row::Rival | Row::Army | Row::Level | Row::Target => 2,
                     _ => 1,
                 };
                 let count = lines.iter().flatten().count() as i32;
@@ -598,8 +616,14 @@ impl Menu {
                     None => {}
                 }
             }
-            // By itself, in a battle, it is what a step to the side changes.
-            Some(Row::Level) if !self.rows().contains(&Row::Rival) => self.next_level(steps),
+            Some(Row::Army) => {
+                let at = Army::ALL.iter().position(|army| *army == self.army).unwrap_or(0) as i32 + steps;
+                match usize::try_from(at).ok().map(|at| Army::ALL.get(at)) {
+                    Some(Some(army)) => self.pick_army(*army),
+                    Some(None) => self.go_to(row + 1),
+                    None => {}
+                }
+            }
             Some(Row::Level) if steps < 0 => self.go_to(row - 1),
             Some(Row::Target) => self.next_target(),
             Some(Row::Go) if steps < 0 => self.go_to(row - 1),
@@ -657,7 +681,7 @@ impl Menu {
             Row::Quit => self.darken(Then::Quit),
             // Made up one's mind about it, and on to the next.
             Row::Place => self.go_to(row + 1),
-            Row::Enemy | Row::Rival | Row::Mission => {
+            Row::Enemy | Row::Rival | Row::Army | Row::Mission => {
                 let go = self.rows().iter().position(|row| *row == Row::Go);
                 self.go_to(go.unwrap_or(row));
             }
@@ -964,6 +988,7 @@ fn point(
                     Some(Row::Place) => menu.pick_place(Place::ALL[choice]),
                     Some(Row::Mission) => menu.pick_mission(campaign::numbered(choice)),
                     Some(Row::Rival) => menu.pick_rival(RIVALS[choice]),
+                    Some(Row::Army) => Army::ALL.get(choice).into_iter().for_each(|army| menu.pick_army(*army)),
                     Some(Row::Enemy) => menu.pick_fight(Fight::ALL[choice]),
                     _ => {}
                 }
@@ -1035,6 +1060,7 @@ mod tests {
     use crate::resolution::Resolution;
     use crate::view_tuning::ViewTuning;
     use GamepadButton::{DPadDown, DPadLeft, DPadRight, DPadUp, East, North, South, Start};
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::time::TimeUpdateStrategy;
     use mech_sim::MissionKind;
     use std::time::Duration;
@@ -1274,9 +1300,9 @@ mod tests {
         let mut play = Play::new();
         play.taps([Start, DPadDown, DPadRight]);
         assert_eq!((play.row(), play.menu().fight), (Row::Enemy, Fight::BATTLE));
-        play.tap(DPadDown);
+        play.taps([DPadDown, DPadRight, DPadRight]);
         assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Normal));
-        play.tap(DPadLeft);
+        play.taps([South, South]);
         assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Easy));
         play.tap(Start);
         let foe = play.sim().fight().lead(1);
@@ -1362,16 +1388,43 @@ mod tests {
     }
 
     #[test]
-    fn a_battle_is_against_the_light_mechs_that_were_asked_for() {
-        use mech_sim::TroopKind::{Garfish, Skate, Stoker};
+    fn a_battle_is_against_a_mixed_army_unless_the_other_is_picked() {
+        use mech_sim::TroopKind::{Lancer, Rocketeer, Skate};
+        let foes = |play: &Play| play.sim().light()[15..].iter().map(|troop| troop.kind).collect::<Vec<_>>();
         let mut play = Play::new();
-        let asked = Sim::new(default(), Fight::Roam, default(), &[default()]).facing(&[Stoker, Skate]);
+        play.taps([Start, DPadDown, DPadRight, DPadDown]);
+        assert_eq!((play.row(), play.menu().army), (Row::Army, Army::Mixed));
+        play.tap(Start);
+        assert!(play.is_on() && foes(&play).contains(&Skate) && !foes(&play).contains(&Rocketeer));
+        play.controls().playing = false;
+        play.wait(1);
+        // To the title and back.
+        play.taps([DPadUp, South, Start, DPadDown, DPadDown, DPadRight]);
+        assert_eq!((play.row(), play.menu().army), (Row::Army, Army::Rockets));
+        play.taps([South, South]);
+        assert!(play.is_on() && foes(&play).iter().all(|kind| [Lancer, Rocketeer].contains(kind)));
+    }
+
+    #[test]
+    fn a_battle_is_against_the_light_mechs_that_were_asked_for_until_another_is_picked() {
+        use mech_sim::TroopKind::{Garfish, Skate, Stoker};
+        let foes = |play: &Play| play.sim().light()[15..].iter().map(|troop| troop.kind).collect::<Vec<_>>();
+        let mut play = Play::new();
+        let asked = Sim::new(default(), Fight::BATTLE, default(), &[default(), default()]).facing(&[Stoker, Garfish]);
         play.app.insert_resource(asked);
-        play.taps([Start, DPadDown, DPadRight, Start]);
+        let menu = Menu { page: Some(Page::Starting), fight: Fight::BATTLE, veil: 1.0, ..default() };
+        play.app.insert_resource(menu);
+        play.app.world_mut().run_system_once(first_place).unwrap();
+        play.wait(20);
         assert!(play.is_on() && play.sim().fight() == Fight::BATTLE);
-        let kinds: Vec<_> = play.sim().light().iter().map(|troop| troop.kind).collect();
-        assert!(kinds[..15].iter().all(|kind| ![Stoker, Skate, Garfish].contains(kind)), "{kinds:?}");
-        assert!(kinds[15..].iter().zip([Stoker, Skate].iter().cycle()).all(|(is, asked)| is == asked), "{kinds:?}");
+        assert!(foes(&play).iter().zip([Stoker, Garfish].iter().cycle()).all(|(is, asked)| is == asked), "{:?}", foes(&play));
+        assert!(play.sim().light()[..15].iter().all(|troop| ![Stoker, Garfish].contains(&troop.kind)));
+        play.app.world_mut().resource_mut::<Sim>().restart();
+        assert!(foes(&play).contains(&Garfish), "the same again");
+        play.controls().playing = false;
+        play.wait(1);
+        play.taps([DPadUp, South, Start, Start]);
+        assert!(play.is_on() && foes(&play).contains(&Skate) && !foes(&play).contains(&Garfish), "{:?}", foes(&play));
     }
 
     #[test]

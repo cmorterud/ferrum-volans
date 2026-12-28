@@ -496,6 +496,10 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
 
+What a mission is about is told over the radio while you fly: a line or two at a time under the middle of the screen, with the
+emblem of whoever says it. There is nothing to press. A line waits until there is nothing to dodge, and one that is there makes
+way at once if something comes. If you lose and go on, you don't hear it all again. The settings have how large the words are and how loud the radio is.
+
 How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
 and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
 
@@ -548,12 +552,15 @@ you went on. All of that is kept in `garage/campaign.toml`.
   furnace inside turns behind three plates, and its fire comes in sheets, by turns low enough to jump and high enough to stay
   under. Once the furnace is out there are fifteen seconds to be nine hundred metres away. If the fortress gets to the city,
   the mission is lost.
-- **breakaway**: the Halyard is a space station with an arm almost four kilometres long, and Anneke Twice is waiting on it. Fly
-  low along the arm's back on the afterburner with the firebrand out, and the blade goes into the hull by itself and stays there: it
-  cuts a trench that glows behind you, and puts out the guns beside it. Let go, or steer away, and you can go on where you left
-  off. Then cut the neck that holds the arm, on all four sides. It breaks off and drifts away from the station with both of you on
-  it, and that is where the duel ends. The arm goes to pieces from its crown on, a piece every seventeen seconds, and whoever is
-  still on one that goes is hurt. The firebrand never goes out in here. Once the last piece goes, the mission is lost.
+- **breakaway**: the Halyard is a space station with an arm almost four kilometres long, and Anneke Twice is waiting on it. You
+  come in at full speed with the firebrand out, and the blade goes into the hull by itself and stays there while you dash or
+  burn: it cuts a trench that glows behind you, and puts out the guns beside it. The lit line on the hull shows where it goes:
+  down the arm's back, along its side, up again under its belly, and down the back to the neck. Over an edge the blade takes you
+  along. Before the four bends there are arrows: look where they point, or you fly straight on and have to come back. What is cut
+  stays cut. Then cut the neck that holds the arm, on all four sides. It breaks off and drifts away from the station with both of
+  you on it, and that is where the duel ends. The arm goes to pieces from its crown on, a piece every seventeen seconds, and
+  whoever is still on one that goes is hurt. With the first of them it rolls over, and the planet is above you. The firebrand never
+  goes out in here. Once the last piece goes, the mission is lost.
 
 ## Where you fight
 
@@ -932,6 +939,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   names it as its `moment`. It begins with a tick of the simulation, so it is the same in every run. While one is on nothing hurts the
   player, and Enter ends it, or Space if they have their hands off. Look at one with `--mission aftershock --autotest 7 --shots
   FOLDER --every 12 --only-shots`.
+- What is said over the radio in a mission is in `mech-app/src/radio/script.rs`, all of it, with who speaks how at its top. When it
+  is said is up to the mission: its `Show` has a list, `radio`, of `call(when, lines)`, where `when` looks at a `Scene`: which goal it
+  is and for how long, how many targets are left, how much armor the rival has. Each is said once, as soon as there
+  is room for it within `waits` seconds, and lines of a rival who isn't in the fight are left out. `radio.rs` finds that room.
+  `MISSION=landfall cargo test -p mech-app what_is_said -- --ignored --nocapture` flies one without drawing it and writes down what
+  was said and when. A new speaker is a `Voice`. Nobody has a voice yet: what is heard is made of syllables without words, `Sound::Murmur`.
 - The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
   sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/great_cannon.rs` puts its cannon into the mech's
   hands (`Drive::finisher` in `mech-art/src/mech.rs`). `mech-app/src/descent.rs` hands the rest to
@@ -960,10 +973,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   about once. To balance the mission: `cargo test --release -p mech-sim --test aftershock -- --ignored --nocapture how_it_goes`, with
   `SET="ankle_armor=3000 heave_damage=100"` in front.
 - The station of breakaway is `mech-sim/src/places/halyard.rs`, and what a blade does to it is `rend.rs` there: the lines it can go
-  along, what is cut of them, and how the arm goes to pieces. Once the arm is free it is the arm that stands still, and
-  `mech-art/src/places/halyard.rs` moves the rest of the station and the sky. The trench is open from the start, under a lid of hull that
+  along, what is cut of them, and how the arm goes to pieces. The first `LEGS` of the lines are one after
+  another, and `round_the_bend` hands a blade on from one to the next. Once the arm is free it is the arm that stands still, also
+  as it rolls over, and `mech-art/src/places/halyard.rs` moves the rest of the station and the sky. The trench is open from the start, under a lid of hull that
   `shaders/rend.wesl` takes away where it is cut, so cutting makes no new shapes. `mech-app/src/halyard.rs` tells it what is cut, and
-  has the sparks, the blasts and the view at the end. To balance it:
+  has the sparks, the blasts, the moments that are only watched and the view at the end. What goes on around it all is
+  `halyard/life.rs` beside that. To balance it:
   `cargo test --release -p mech-sim --test breakaway -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
   `SET="wreck_time=90"` in front.
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech

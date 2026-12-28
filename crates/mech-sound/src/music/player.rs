@@ -248,6 +248,8 @@ impl Player {
         self.slow = slow;
         self.behind += (level.behind - self.behind) * fade(0.12, 1.0 / every);
         self.open = (1.0 - 0.86 * self.slow.sqrt()) * (1.0 - 0.72 * self.behind);
+        // The last word of it is not talked over by what still burns.
+        let room = if self.rests > 0.0 { room.max(0.95) } else { room };
         let loud = room * (1.0 - 0.45 * self.behind);
         self.loud += (loud - self.loud) * if loud < self.loud { fade(0.02, 1.0 / every) } else { fade(0.35, 1.0 / every) };
         self.rests = (self.rests - every).max(0.0);

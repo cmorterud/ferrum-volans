@@ -73,18 +73,27 @@ fn threads(cores: usize) -> TaskPoolOptions {
 /// the step itself. The large ones still split their own work among all threads, and the picture is still drawn beside the
 /// next step of the game. On four cores this took a quarter off a battle's frames. What only happens at the start stays as
 /// it was: that is long work.
+///
+/// Steps that must run on the main thread do so only where that is the thread they start on: in the game's own world, and in
+/// `ExtractSchedule`. The rest of drawing starts on a thread of its own. On a Mac one step of it, `create_surfaces`, has to be
+/// handed to the main thread, or the game ends as soon as it opens its window. So there Bevy goes on handing those out.
 pub fn one_after_another(app: &mut App) {
-    let in_line = |world: &mut World| {
+    let in_line = |world: &mut World, which: &dyn Fn(&str) -> bool| {
         for (label, schedule) in world.resource_mut::<Schedules>().iter_mut() {
-            if !format!("{label:?}").contains("Startup") {
+            if which(&format!("{label:?}")) {
                 schedule.set_executor(SingleThreadedExecutor::new());
             }
         }
     };
-    in_line(app.world_mut());
+    in_line(app.world_mut(), &|label| !label.contains("Startup"));
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
-        in_line(render.world_mut());
+        in_line(render.world_mut(), &|label| draws_in_line(label, cfg!(target_os = "macos")));
     }
+}
+
+/// Whether the steps of this schedule of the drawing run one after the other.
+fn draws_in_line(schedule: &str, mac: bool) -> bool {
+    schedule == "ExtractSchedule" || !mac && !schedule.contains("Startup")
 }
 
 pub fn plugin(app: &mut App) {
@@ -124,4 +133,19 @@ pub fn read_size(text: &str) -> Option<UVec2> {
     let size = UVec2::new(width.parse().ok()?, height.parse().ok()?);
     // 8192 is the most every desktop card can draw to.
     (size.min_element() > 0 && size.max_element() <= 8192).then_some(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mac_makes_its_window_on_the_main_thread() {
+        // `create_surfaces` is in there.
+        assert!(!draws_in_line("Render", true));
+        assert!(draws_in_line("Render", false));
+        // This one starts on the main thread everywhere.
+        assert!(draws_in_line("ExtractSchedule", true));
+        assert!(!draws_in_line("RenderStartup", true) && !draws_in_line("RenderStartup", false));
+    }
 }

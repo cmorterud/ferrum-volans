@@ -1,4 +1,4 @@
-//! Music that follows the fight. See the README.
+//! Music that follows the fight. See docs/development.md.
 
 mod band;
 mod conductor;

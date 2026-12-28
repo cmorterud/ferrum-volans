@@ -48,6 +48,8 @@ pub enum Page {
     Deploy,
     /// The campaign: what each mission is, what was done of it, and the way into it.
     Mission,
+    /// Which mech to fly in the campaign.
+    Mechs,
     Settings,
     /// Which key does what in a fight.
     Keys,
@@ -69,6 +71,8 @@ pub enum Row {
     Campaign,
     /// Which of the missions, or of the hunts.
     Mission,
+    /// One of [`campaign::mechs`], or after them what the player built.
+    Mech(usize),
     Hangar,
     Settings,
     Quit,
@@ -138,6 +142,7 @@ impl Page {
             Self::Deploy if fight == Fight::Practice => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go, Row::Target],
             Self::Deploy => &[Row::Place, Row::Enemy, Row::Hangar, Row::Go],
             Self::Mission => &[Row::Mission, Row::Hangar, Row::Go, Row::Level],
+            Self::Mechs => &MECHS[..=campaign::mechs().len()],
             Self::Settings => &SETTINGS,
             Self::Keys => &KEYS,
             Self::Pause if fight.has_levels() => &[Row::Resume, Row::Level, Row::Restart, Row::Hangar, Row::Settings, Row::Leave],
@@ -174,6 +179,8 @@ enum Then {
     Play,
     Restart,
     Hangar,
+    /// Out of a mission or a hunt, to pick another mech for it.
+    Mechs,
     /// Out of the fight and back to the title.
     Title,
     /// Out of the fight and on to what comes next in the campaign.
@@ -322,13 +329,49 @@ pub fn plugin(app: &mut App) {
         .add_plugins((view::plugin, screen::plugin));
 }
 
+/// A row for each mech of the campaign, and one for the player's own.
+const MECHS: [Row; campaign::PRIZES.len() + 1] = {
+    let mut rows = [Row::Mech(0); campaign::PRIZES.len() + 1];
+    let mut at = 0;
+    while at < rows.len() {
+        rows[at] = Row::Mech(at);
+        at += 1;
+    }
+    rows
+};
+
 /// Everything that the hands do in the menu.
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Working;
 
 fn systems() -> ScheduleConfigs<ScheduleSystem> {
     let free = |menu: Res<Menu>, editor: Res<Editor>| menu.then.is_none() && !editor.is_open();
-    (watch, (ask, point, steer).chain().run_if(free), pass).chain()
+    (watch, (ask, point, steer).chain().run_if(free), lend, pass).chain()
+}
+
+/// Puts the player into the mech that they fly in the campaign, for as long as they are there.
+fn lend(
+    menu: Res<Menu>,
+    editor: Res<Editor>,
+    campaign: Res<Campaign>,
+    mut designs: ResMut<Designs>,
+    mut sim: ResMut<Sim>,
+    mut due: Local<bool>,
+) {
+    let lent = match menu.page {
+        _ if !menu.is_lent() => None,
+        Some(Page::Mechs) => campaign::mechs().get(menu.row).map(|mech| &mech.design),
+        _ => campaign.mech(),
+    };
+    if designs.lent.as_ref() != lent {
+        designs.lent = lent.cloned();
+        *due = true;
+    }
+    // Not for each of them that is only looked at, and never in a fight.
+    if *due && menu.home == Page::Title && menu.page.is_some_and(|page| page != Page::Mechs) && !editor.is_open() {
+        *due = false;
+        sim.refit(&designs.loadouts());
+    }
 }
 
 /// Whether the player's mech is on show behind the menu or the editor, rather than in a fight.
@@ -649,7 +692,13 @@ impl Menu {
             Row::Next => self.darken(Then::Next),
             Row::Settings => self.turn_page(Page::Settings),
             Row::Back => self.back(),
-            Row::Hangar => self.darken(Then::Hangar),
+            Row::Hangar => self.other_mech(&knobs.campaign),
+            Row::Mech(at) if knobs.campaign.may_fly(*at) => {
+                knobs.campaign.fly(*at);
+                self.turn_page(Page::Mission);
+                self.row = 2;
+            }
+            Row::Mech(_) => self.cues.push(Sound::Back),
             Row::Quit => self.darken(Then::Quit),
             // Made up one's mind about it, and on to the next.
             Row::Place => self.go_to(row + 1),
@@ -688,6 +737,26 @@ impl Menu {
         self.launch(Place::Colony, Fight::Duel);
     }
 
+    /// Whether the player flies what the campaign has for them. It has nothing to do with a mission that was started right away.
+    pub fn is_lent(&self) -> bool {
+        self.aside.is_some() && self.fight.place().is_some()
+    }
+
+    /// To where the player's mech is picked in the campaign, and otherwise to where it is built.
+    fn other_mech(&mut self, campaign: &Campaign) {
+        match self.page {
+            _ if !self.is_lent() => self.darken(Then::Hangar),
+            Some(Page::Mechs) => {}
+            Some(Page::Mission) => self.show_mechs(campaign),
+            _ => self.darken(Then::Mechs),
+        }
+    }
+
+    fn show_mechs(&mut self, campaign: &Campaign) {
+        self.turn_page(Page::Mechs);
+        self.row = campaign.flies();
+    }
+
     fn turn_page(&mut self, page: Page) {
         self.open(page);
         self.cues.push(Sound::Pick);
@@ -698,6 +767,11 @@ impl Menu {
             Some(Page::Deploy | Page::Mission | Page::Settings) => {
                 self.put_back();
                 self.open(self.home);
+                self.cues.push(Sound::Back);
+            }
+            Some(Page::Mechs) => {
+                self.open(Page::Mission);
+                self.row = 1;
                 self.cues.push(Sound::Back);
             }
             Some(Page::Keys) => {
@@ -799,7 +873,7 @@ fn watch(
         Some(Page::Starting) if menu.is_live() && !(menu.flies && look.wanted == Style::Art) => {
             menu.then = Some(Then::Play);
         }
-        Some(Page::Title | Page::Deploy | Page::Mission | Page::Settings | Page::Keys)
+        Some(Page::Title | Page::Deploy | Page::Mission | Page::Mechs | Page::Settings | Page::Keys)
             if menu.home == Page::Title && menu.picked > SETTLE && sim.place() != menu.place =>
         {
             // The guns of a mission are a part of what there is to see. Whoever is hunted is not.
@@ -863,6 +937,13 @@ fn pass(
             menu.play(&mut controls);
         }
         Then::Hangar => editor.bypass_change_detection().ask(),
+        Then::Mechs => {
+            controls.away = false;
+            (menu.home, menu.page, menu.left_at) = (Page::Title, None, 0);
+            menu.show_mechs(&campaign);
+            *sim =
+                menu.begins(if let Fight::Mission(_) = menu.fight { menu.fight } else { Fight::Roam }, &sim, &designs, &record);
+        }
         Then::Title | Then::Next => {
             menu.place = sim.place();
             menu.put_back();
@@ -1011,7 +1092,7 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
             menu.cues.push(Sound::Nudge);
         }
     } else if hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) && !menu.learns() {
-        menu.darken(Then::Hangar);
+        menu.other_mech(&knobs.campaign);
     } else if hands.tapped(&[], &[GamepadButton::Start]) {
         match menu.page {
             Some(Page::Title) => menu.turn_page(Page::Deploy),
@@ -1434,6 +1515,47 @@ mod tests {
         assert_eq!((play.sim().fight(), play.controls().idle), (next, true));
         play.tap(East);
         assert_eq!((play.menu().page, play.menu().picked()), (Some(Page::Title), (Place::default(), Fight::Duel)));
+    }
+
+    #[test]
+    fn the_campaign_has_a_mech_of_its_own_and_only_the_campaign() {
+        let mut play = Play::new();
+        play.app.world_mut().resource_mut::<Menu>().flown = true;
+        let own = play.app.world().resource::<Designs>().chosen[0].clone();
+        let first = &campaign::mechs()[0].design;
+        assert_ne!(own.loadout, first.loadout);
+        let flown = |play: &Play| play.app.world().resource::<Designs>().own().name.clone();
+        play.tap(South);
+        assert_eq!((play.menu().page, flown(&play)), (Some(Page::Mission), first.name.clone()));
+        play.taps([DPadDown, DPadLeft, South]);
+        assert_eq!((play.menu().page, play.row()), (Some(Page::Mechs), Row::Mech(0)));
+        // Their own is the last, and as good as any.
+        play.tap(DPadUp);
+        assert_eq!((play.row(), flown(&play)), (Row::Mech(campaign::mechs().len()), own.name.clone()));
+        play.tap(South);
+        assert_eq!((play.menu().page, play.row(), flown(&play)), (Some(Page::Mission), Row::Go, own.name.clone()));
+        play.taps([North, DPadDown, East]);
+        let back = (play.menu().page, play.row(), flown(&play));
+        assert_eq!(back, (Some(Page::Mission), Row::Hangar, own.name.clone()), "only looked at the other");
+        play.tap(North);
+        assert_eq!(play.menu().page, Some(Page::Mechs), "the same key as to the hangar");
+        play.taps([DPadDown, South, South]);
+        play.wait(30);
+        assert!(play.is_on());
+        assert_eq!(play.sim().world.mechs[0].loadout, first.loadout);
+
+        // Out of the mission to pick another, and then right back to it.
+        let fight = play.sim().fight();
+        play.controls().playing = false;
+        play.wait(12);
+        play.tap(North);
+        assert_eq!((play.menu().page, play.menu().fight), (Some(Page::Mechs), fight));
+        play.taps([East, East]);
+        play.wait(12);
+        assert_eq!((play.menu().page, flown(&play)), (Some(Page::Title), own.name));
+        assert_eq!(play.sim().world.mechs[0].loadout, own.loadout, "free play has what they built");
+        play.tap(North);
+        assert!(play.app.world().resource::<Editor>().was_asked(), "and there it is built");
     }
 
     #[test]

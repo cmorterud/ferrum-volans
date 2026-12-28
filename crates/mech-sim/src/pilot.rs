@@ -438,6 +438,9 @@ impl Pilot {
                             let wound = u32::from(ticks(world.rig(0).weapons[slot.mount()].coil_wind)) + 6;
                             world.tick % (wound + 12) < wound
                         }
+                        Weapon::Swell => mech.swelling(&world.rig(0)) != Some(Fp::ONE),
+                        // That would keep it from going anywhere.
+                        Weapon::Brace => false,
                         _ => world.tick % 40 < 30,
                     };
                     for slot in Slot::MOUNTS.into_iter().filter(|slot| mech.locked && held(*slot)) {

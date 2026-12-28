@@ -17,7 +17,7 @@ from mathutils import Vector
 from ammonite import both
 from crosscurrent import CALM, dressed, hatch, jet, on, rivets, slots
 from kit import Part, V, basis, mirrored
-from plates import blade, hand as plated_hand, shell, tasset
+from plates import blade, hand as plated_hand, hollow, raked_grip, shell, tasset
 
 HIP, KNEE, ANKLE, TOE = V(1.95, 0, 8.7), V(2.2, 0.15, 5), V(2.35, -0.12, 1.15), V(2.35, 1.32, 0.42)
 SHOULDER, ARM, ELBOW, WRIST = V(2.9, -0.1, 13.2), V(4.5, -0.1, 13.2), V(4.72, -0.1, 9.85), V(4.78, 0.05, 6.85)
@@ -276,10 +276,13 @@ def forearm(p):
     p.lathe(along(0.88), along(1.02), [(0, 0.66, "dark"), (0.1, 0.76, "steel"), (0.3, 0.76, "steel"), (0.36, 0.6, "recess")], "steel", 22)
 
 
+PALM, GRASP = WRIST + V(0, 0, -0.2), 1.42        # where a hand begins, and how large it is
+
+
 def hand(p):
     """The right one is a fist round a grip. The left one is open, since it is the hand that sends the plates out."""
     left = p.name.endswith("_L")
-    plated_hand(p, WRIST + V(0, 0, -0.2), (0.0, 0.12, -1), (-1, 0.0, 0), 1.42, 20 if left else 68, back="armor", spread=9 if left else 6)
+    plated_hand(p, PALM, (0.0, 0.12, -1), (-1, 0.0, 0), GRASP, 20 if left else 68, back="armor", spread=9 if left else 6, thumb=-1)
     shell(p, WRIST + V(0.6, 0.1, -0.35), WRIST + V(0.66, 0.2, -1.5), [(0, 0.8, 0.12, 0.2, 0.04), (0.5, 1.25, 0.2, 0.24, 0.06), (1, 0.95, 0.12, 0.2, 0.03)], "armor", up=(1, 0, 0), tech=0, rim="accent")
 
 
@@ -329,8 +332,8 @@ def outline(k, z, w=WIDE, h=HIGH):
     return [V(x * k, y * k, z) for x, y in ((-w * 0.34, h / 2), (-w / 2, h * 0.22), (-w * 0.44, -h * 0.26), (-w * 0.2, -h / 2), (w * 0.2, -h / 2), (w * 0.44, -h * 0.26), (w / 2, h * 0.22), (w * 0.34, h / 2))]
 
 
-FIST = WRIST + V(0, 0.56, -0.87)     # the middle of its right fist, which holds the grip on the gun's back
-BORE, REAR, FRONT = -1.72, -2.1, 2.05
+FIST = hollow(PALM, GRASP)       # what its right fist closes round, which is the grip on the gun's back
+BORE, REAR, FRONT = -1.92, -2.1, 2.05
 
 
 def bore(y=0.0, x=0.0, z=0.0):
@@ -340,11 +343,7 @@ def bore(y=0.0, x=0.0, z=0.0):
 
 def gun(p):
     """Short and as thick as its forearm: a block of iron in armor, with a drum on each flank that shows how full it is."""
-    p.cyl(FIST + V(0, -0.9, 0), FIST + V(0, 0.9, 0), 0.2, "recess", 12)
-    for y in (-1.08, 1.08):
-        p.beam(FIST + V(0, y, 0.16), FIST + V(0, y * 1.1, -0.85), 0.46, 0.42, "steel", 0.06, up=(0, 1, 0))
-        p.cyl(FIST + V(-0.3, y, 0), FIST + V(0.3, y, 0), 0.2, "dark", 12)
-    p.beam(FIST + V(0, 0.5, -0.28), FIST + V(0, 0.44, -0.6), 0.14, 0.16, "steel", 0.02)
+    raked_grip(p, FIST, GRASP, BORE + 1.1)
     shell(p, bore(REAR), bore(FRONT), [(0, 1.5, 0.76, 0.66), (0.12, 2.1, 1.02, 0.94), (0.45, 2.26, 1.08, 1.12), (0.82, 2.24, 1.06, 1.08), (1, 2.12, 0.98, 0.98)], "armor", up=(0, 0, 1), cuts=(0.3, 0.72), rim="accent", steps=4, tech=0.25)
     # A keel of bone under it, and a hump of dark armor on its back ahead of the grip.
     blade(p, [bore(-1.7, z=-0.82), bore(-0.4, z=-1.14), bore(0.9, z=-1.16), bore(1.9, z=-0.9)], [(0, 0.2, 0.2), (0.5, 0.62, 0.34), (1, 0.2, 0.2)], "bone", up=(1, 0, 0), steps=3)

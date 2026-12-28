@@ -162,3 +162,27 @@ def hand(p, at, way, palm, k=1.0, curl=60, mat="frame", spread=6, point=False, b
             for d, l in ((V(0.6, 0.55, 0.6), 0.45), (V(0.15, 0.8, 0.6) if curl > 30 else V(0.35, 0.4, 0.8), 0.42)):
                 d.x *= thumb
                 p.beam(q, q + d.normalized() * l, 0.23, 0.25, mat, 0.04, taper=(0.9, 0.9)); q = q + d.normalized() * l
+
+
+def hollow(at, k):
+    """The middle of what a fist closes round, for a hand from `hand` whose arm hangs down and whose palm looks to (-1, 0, 0)."""
+    return Vector(at) + V(-0.37, 0.11, -0.9) * k
+
+
+def raked_grip(p, at, k, deck, lean=58):
+    """A grip on a gun's back that leans ahead like a pistol's, and a guard in front of the fingers. at: the hollow of the
+    fist that holds it, k: how large that is, deck: how high the gun's back is from there. An arm that carries a gun comes down
+    to it aslant, and one that aims comes from behind it, so an upright grip fits neither and this one both."""
+    g = V(0, math.cos(math.radians(lean)), math.sin(math.radians(lean)))
+    at = Vector(at); low, top = at + g * ((deck - 0.1) / g.z), at + g * 0.76 * k
+    p.cyl(low, top, 0.15 * k, "recess", 12)
+    for t in range(7):
+        q = at + g * k * (t - 3) * 0.16
+        p.cyl(q - g * 0.03 * k, q + g * 0.03 * k, 0.175 * k, "dark", 12)
+    p.lathe(low - g * 0.1, low + g * 0.34 * k, [(0, 0.34 * k, "steel"), (0.22 * k, 0.32 * k, "steel"), (0.34 * k, 0.2 * k, "dark")], "steel", 14)
+    # The guard: over the top of the fist, and down in front of it.
+    bow, foot = V(at.x, at.y + 1.22 * k, at.z + 0.36 * k), V(at.x, at.y + 1.5 * k, at.z + deck - 0.1)
+    p.beam(top - g * 0.08 * k + V(0, -0.14 * k, 0), bow, 0.36 * k, 0.22 * k, "steel", 0.05, up=(1, 0, 0))
+    p.beam(bow + V(0, -0.06 * k, 0.1 * k), foot, 0.36 * k, 0.24 * k, "steel", 0.05, up=(1, 0, 0))
+    p.cyl(bow + V(-0.22 * k, 0, 0), bow + V(0.22 * k, 0, 0), 0.13 * k, "dark", 12)
+    p.beam(at + V(0, 0.2 * k, 0.3 * k), at + V(0, 0.5 * k, 0.1 * k), 0.1 * k, 0.12 * k, "steel", 0.02)

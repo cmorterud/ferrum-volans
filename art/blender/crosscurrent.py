@@ -20,13 +20,14 @@ import mech
 from ammonite import both
 from cannons import muzzle
 from kit import Part, V, basis, mirrored
-from plates import blade, hand as plated_hand, shell, tasset
+from plates import blade, hand as plated_hand, hollow, raked_grip, shell, tasset
 
 ARM = V(4.05, -0.1, 13.0)
 SIDE = V(1.3, -2.55, 13.4)      # an engine: it hangs straight down from here, and the stance slants it
 PETALS, RING, LIP = 8, 0.86, -3.35
 TANK = V(2.35, -0.85, 9.35)     # where a tank hangs from the hips
-FIST = V(4.1, 0.5, 6.05)        # the middle of a fist, which holds the grip on a gun's back
+PALM, GRASP = Vector(mech.WRIST) + V(0, 0, -0.18), 1.14         # where a hand begins, and how large it is
+FIST = hollow(PALM, GRASP)      # what it closes round, which is the grip on a gun's back
 BORE = -1.55                    # how far under that the middle of a gun is
 CALM = dict(tech=0, lip=0.04)
 
@@ -336,7 +337,7 @@ def forearm(p):
 def hand(p):
     """A fist round a grip that runs ahead and back."""
     wrist = Vector(mech.WRIST)
-    plated_hand(p, wrist + V(0, 0, -0.18), (0.0, 0.12, -1), (-1, 0.0, 0), 1.14, 68, back="armor")
+    plated_hand(p, PALM, (0.0, 0.12, -1), (-1, 0.0, 0), GRASP, 68, back="armor", thumb=-1)
     shell(p, wrist + V(0.48, 0.1, -0.3), wrist + V(0.52, 0.18, -1.2), [(0, 0.6, 0.1, 0.18, 0.04), (0.5, 0.95, 0.16, 0.2, 0.06), (1, 0.7, 0.1, 0.18, 0.03)], "armor", up=(1, 0, 0), tech=0, rim="accent")
 
 
@@ -398,12 +399,7 @@ REAR, FRONT = -2.7, 4.3
 
 def gun(p):
     """Deep and flat, like the fin of a ray: thin from above and wide from the side."""
-    # The grip, and the two posts that carry it.
-    p.cyl(FIST + V(0, -0.75, 0), FIST + V(0, 0.75, 0), 0.17, "recess", 12)
-    for y in (-0.92, 0.92):
-        p.beam(FIST + V(0, y, 0.12), FIST + V(0, y * 1.12, -0.95), 0.34, 0.36, "steel", 0.05, up=(0, 1, 0))
-        p.cyl(FIST + V(-0.24, y, 0), FIST + V(0.24, y, 0), 0.17, "dark", 12)
-    p.beam(FIST + V(0, 0.42, -0.24), FIST + V(0, 0.36, -0.52), 0.12, 0.14, "steel", 0.02)
+    raked_grip(p, FIST, GRASP, BORE + 0.9)
     # The body: iron inside, plates over the sides. The doors lie in the gap between those.
     shell(p, bore(REAR), bore(FRONT), FIN, "armor", up=(0, 0, 1), cuts=(0.2, 0.52, 0.82), rim="accent", steps=4, tech=0.25)
     # The keel under it, in bone, where the belly is deepest.

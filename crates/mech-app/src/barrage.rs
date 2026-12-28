@@ -7,6 +7,7 @@ use crate::beacon;
 use crate::combat::{Combat, Quads, side};
 use crate::look::art_shows;
 use crate::sim::{PLAYER, Sim, Team, step, vec3};
+use crate::stemmed::{self, Contact};
 use bevy::prelude::*;
 use mech_art::{
     fx::{Dice, Fx, Kind, Puff},
@@ -92,14 +93,14 @@ impl Barrage {
                         foretell(ray, from, to, left, lamp, at, velocity, view, glow);
                     }
                 }
-                None => burn(ray, from, to, 1.0, lamp, world.tick, view, glow),
+                None => burn(world, ray, from, to, 1.0, lamp, view, glow),
             }
         }
         for (ray, since) in &self.closing {
             let gone = ((world.tick - since) as f32 + part) / TICKS_PER_SECOND as f32;
             let left = (1.0 - gone / CLOSES).clamp(0.0, 1.0);
             let lamp = kind(world, ray) == Some(FixtureKind::Lamp);
-            burn(ray, start(world, ray, part), vec3(ray.to), left, lamp, world.tick, view, glow);
+            burn(world, ray, start(world, ray, part), vec3(ray.to), left, lamp, view, glow);
         }
     }
 }
@@ -220,7 +221,12 @@ fn ring(at: Vec3, radius: f32, view: &Transform, color: Vec4, glow: &mut Quads) 
 }
 
 /// The beam: a white middle in a color, as wide as what it hits. `left` closes it.
-fn burn(ray: &Ray, from: Vec3, to: Vec3, left: f32, lamp: bool, tick: u32, view: &Transform, glow: &mut Quads) {
+#[allow(clippy::too_many_arguments)]
+fn burn(world: &World, ray: &Ray, from: Vec3, to: Vec3, left: f32, lamp: bool, view: &Transform, glow: &mut Quads) {
+    let tick = world.tick;
+    // A shield in its way ends it.
+    let shield = world.shield_on(world.side(ray.gun), ray.from, ray.to - ray.from);
+    let to = shield.map_or(to, |(share, _)| vec3(ray.from + (ray.to - ray.from).scaled(share)));
     let line: Vec<Vec3> = along(from, to, view.translation).collect();
     // Every other tick it is a little wider.
     let flicker = 1.0 + 0.07 * ((tick * 5 + ray.gun as u32 * 3) as f32).sin();
@@ -235,7 +241,12 @@ fn burn(ray: &Ray, from: Vec3, to: Vec3, left: f32, lamp: bool, tick: u32, view:
     let big = (half * 5.0).max(far * 0.0085 * left);
     glow.spot(from, big * 1.8, view, color * 0.7 * left);
     glow.spot(from, big * 0.8, view, Vec4::splat(5.0) * left);
-    if ray.lands {
+    if let Some((_, whose)) = shield {
+        let way = (to - from).normalize_or(Vec3::NEG_Z);
+        let (hot, shield) = (hot(lamp), Vec3::new(0.7, 1.4, 2.4));
+        let contact = Contact { at: to, way, half: half.max(0.8), wide: 9.0, hot, shield, left, mine: whose == PLAYER };
+        stemmed::splash(&contact, tick as f32 / TICKS_PER_SECOND as f32, view, glow);
+    } else if ray.lands {
         let big = (half * 5.0).max(to.distance(view.translation) * 0.006 * left);
         glow.spot(to, big * 1.8, view, color * 0.55 * left);
         glow.spot(to, big * 0.7, view, Vec4::splat(4.5) * left);

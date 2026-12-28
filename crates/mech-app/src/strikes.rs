@@ -120,7 +120,8 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
         thin: world.mechs[usize::from(beam.owner)].loadout.weapon(Slot::MOUNTS[usize::from(beam.mount)]) == mech_sim::Weapon::Fan,
         strand: (beam.mount, beam.strand),
         way: (vec3(beam.to) - vec3(beam.from)).normalize_or(Vec3::NEG_Z),
-        lands: beam.lands,
+        // On a shield it leaves nothing.
+        lands: beam.lands && beam.met.is_none(),
         wide: swath(beam).map_or(1.0, |half| (half.to_num::<f32>() / 3.0).clamp(1.0, 3.2)),
         tick: world.tick,
     });
@@ -250,6 +251,12 @@ fn leaves(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Ward => Weapon::Ray,
         of => weapon(of, colors),
     }
+}
+
+/// Whether somebody strikes with it from right there, and it never flies.
+pub fn by_hand(of: mech_sim::Weapon) -> bool {
+    use mech_sim::Weapon::{Blade, Greatsword, Hammer, Harpoon, Sting};
+    matches!(of, Blade | Greatsword | Hammer | Harpoon | Sting)
 }
 
 /// No shot blasts or strikes more than this much larger than the usual one: a great plasma bolt has bursts of its own.
@@ -613,6 +620,8 @@ fn strike(
             // Light mechs have ways of their own to go down (light/falls.rs).
             EventKind::Destroyed { .. } if !sim.world.is_mech(event.mech) || severed.just_now(event.mech) => {}
             EventKind::Hit { .. } if finish.takes(event.mech) => {}
+            // What comes through a shield does so out of sight: all there is to see is on that.
+            EventKind::Hit { weapon, at, .. } if !by_hand(weapon) && sim.world.has_a_shield_up(event.mech, at) => {}
             EventKind::Hit { id, weapon: fired, at, by, .. } => {
                 let Some((entity, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let colors = colors_of(by, id);
@@ -655,6 +664,19 @@ fn strike(
                     let mark = mark(weapon);
                     let reach = mark.reach(true) * (0.85 + 0.3 * seed(id));
                     body.wound(&mut scars, Scar { at, out, way, reach, mark, seed: seed(id), born });
+                }
+            }
+            // It bursts on a shield as it would on armor, and leaves no mark.
+            EventKind::Fended { id, weapon: fired, by, at, way } => {
+                let colors = colors_of(by, id);
+                let (weapon, way, shown) = (weapon(sim.world.looks_like(by, fired), &colors), vec3(way), &shown.0[event.mech]);
+                let at = vec3(at) - vec3(sim.world.unit(event.mech).position) + shown.position - way * 0.8;
+                let (tint, power) = (tint(weapon, &colors), heavy(fired) * might_of(id) * 0.8);
+                let (surface, carried) = (Surface::Air, shown.velocity);
+                let impact = Impact { weapon, surface, at, out: -way, way, carried, part: None, tint, power };
+                impacts.strike(&mut fx, &mut loose, &all, &impact);
+                if fired == mech_sim::Weapon::Plasma {
+                    plasma::bursts(&mut fx, at, -way, plasma::size(&sim.world, by, mount_of(id)), tint, dice);
                 }
             }
             EventKind::Burst { id, weapon: fired, at } => {

@@ -6,6 +6,7 @@ use crate::beam::{BITE, Beam};
 use crate::combat::Weapon;
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec3Fp, fp_int, mul, wide_mul};
+use crate::shelter::Lee;
 use crate::world::World;
 
 /// Half as wide as this, and it is one of those.
@@ -75,8 +76,11 @@ impl World {
     /// Where the edges of a beam that burns now run into something.
     pub fn grazed(&self, beam: &Beam, half: Fp) -> Vec<Vec3Fp> {
         let swath = Swath { from: beam.from, line: beam.to - beam.from, half };
+        let round = beam.met.is_some_and(|met| !met.ends);
+        let lees = if round { self.lees(self.side(beam.owner.into()), swath.from, swath.line, half) } else { Vec::new() };
         let touch = |(from, line): (Vec3Fp, Vec3Fp)| Some(from + line.scaled(self.first_touch(from, line)?.0));
-        swath.edges().into_iter().filter_map(touch).collect()
+        let lit = |at: &Vec3Fp| !lees.iter().any(|lee| lee.covers(*at));
+        swath.edges().into_iter().filter_map(touch).filter(lit).collect()
     }
 
     /// Takes a bite out of all that stands in it but `spared`, which has had its share.
@@ -87,6 +91,7 @@ impl World {
         swath: &Swath,
         (to_props, to_walls): (Fp, Fp),
         spared: Option<usize>,
+        lees: &[Lee],
     ) {
         let arena = self.arena.clone();
         for (index, prop) in arena.props().iter().enumerate() {
@@ -98,7 +103,8 @@ impl World {
             let (on, along) = swath.beside(prop.solid.closest(on));
             let at = prop.solid.closest(on);
             let half = swath.half_at(along);
-            if (at - on).length_squared() < wide_mul(half, half) && self.lit_by(swath, at, Fp::ONE) {
+            let sheltered = lees.iter().any(|lee| lee.covers(at));
+            if (at - on).length_squared() < wide_mul(half, half) && !sheltered && self.lit_by(swath, at, Fp::ONE) {
                 self.hit_prop(index, to_props, at, swath.line, by);
             }
         }
@@ -106,7 +112,9 @@ impl World {
             return;
         }
         for (from, line) in swath.edges() {
-            if let Some((share, None)) = self.first_touch(from, line) {
+            if let Some((share, None)) = self.first_touch(from, line)
+                && !lees.iter().any(|lee| lee.covers(from + line.scaled(share)))
+            {
                 self.graze_wall(by, weapon, to_walls * i32::from(GRAZES), from + line.scaled(share), line);
             }
         }

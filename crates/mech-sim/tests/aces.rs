@@ -394,7 +394,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
         "7146a21467c1d58d",
         "b0d004d1615f0ea0",
         "9f26643abc078865",
-        "04a25cb04bce9a76",
+        "bd3ff65b2135eb34",
         "dc165a15534b2acc",
         "3fdc9a84c6e6d7c6",
     ];

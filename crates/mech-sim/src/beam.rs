@@ -5,6 +5,7 @@ use crate::combat::{Blow, Weapon, part_at, touch};
 use crate::loadout::{Rig, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, radians_per_tick, ticks};
 use crate::mech::{Mech, Part};
+use crate::shelter::{Lee, Met};
 use crate::swath::Swath;
 use crate::tuning::Tuning;
 use crate::twin::{JOINED, joined_blow};
@@ -25,6 +26,8 @@ pub struct Beam {
     pub to: Vec3Fp,
     /// Whether that is on something, and not just as far as it reaches.
     pub lands: bool,
+    /// A shield that ends it, or that it goes round.
+    pub met: Option<Met>,
 }
 
 /// Ticks from one bite of a beam to the next. In between, it only moves.
@@ -158,25 +161,47 @@ impl World {
             Weapon::Swell => tuning.swell_reach,
             _ => tuning.beam_reach,
         });
-        let wall = loop {
-            let wall = self.first_touch(from, line);
-            let Some((share, Some(prop))) = wall.filter(|_| bites) else { break wall };
-            if !self.hit_prop(prop, damage * CUTS, from + line.scaled(share), line, index) {
-                break wall;
+        let side = self.side(index);
+        let round = Self::goes_round(radius);
+        let shield = if round { None } else { self.shield_on(side, from, line) };
+        let mut lees = if round { self.lees(side, from, line, radius) } else { Vec::new() };
+        // With a shield in its middle it goes on at both sides of that.
+        let split = lees.iter().find(|lee| lee.beside < lee.half);
+        let wall = if let Some(lee) = split {
+            self.beyond(lee, from, line, radius)
+        } else {
+            loop {
+                let wall = self.first_touch(from, line).filter(|(share, _)| shield.is_none_or(|(stands, _)| *share < stands));
+                let Some((share, Some(prop))) = wall.filter(|_| bites) else { break wall };
+                if !self.hit_prop(prop, damage * CUTS, from + line.scaled(share), line, index) {
+                    break wall;
+                }
             }
         };
-        let share = wall.map_or(Fp::ONE, |(share, _)| share);
+        // What stands before the shield ends it as well.
+        let shield = shield.filter(|_| wall.is_none());
+        let share = shield.or(wall.map(|(share, _)| (share, 0))).map_or(Fp::ONE, |(share, _)| share);
         let to = from + line.scaled(share);
-        self.beams.push(Beam { owner: index as u8, mount: slot.mount() as u8, strand, from, to, lands: wall.is_some() });
+        let long = line.scaled(share).length();
+        lees.retain(|lee| lee.along < long);
+        let met = match (shield, lees.first()) {
+            (Some((_, whose)), _) => Some(Met { whose: whose as u8, at: to, half: self.covers(whose), ends: true }),
+            (None, Some(lee)) => {
+                Some(Met { whose: lee.whose as u8, at: from + way.scaled(lee.along), half: lee.half, ends: false })
+            }
+            _ => None,
+        };
+        let lands = shield.is_some() || wall.is_some();
+        self.beams.push(Beam { owner: index as u8, mount: slot.mount() as u8, strand, from, to, lands, met });
         if !bites {
             return;
         }
-        if wall.is_some_and(|(_, prop)| prop.is_none()) {
+        if wall.is_some_and(|(_, prop)| prop.is_none()) && !lees.iter().any(|lee| lee.covers(to)) {
             self.break_wall(index, weapon, damage, to, way);
         }
         let swath = Swath { from, line: line.scaled(share), half: radius };
         if wide {
-            self.lay_waste(index, weapon, &swath, (damage * CUTS, damage), wall.and_then(|(_, prop)| prop));
+            self.lay_waste(index, weapon, &swath, (damage * CUTS, damage), wall.and_then(|(_, prop)| prop), &lees);
         }
         let damage = self.sped_up(index, damage);
         self.pass_line(index, from, line.scaled(share), radius, damage);
@@ -186,17 +211,21 @@ impl World {
             if unit.side == self.side(index) || !unit.alive {
                 continue;
             }
-            let there = touch(from - unit.position, line, unit.size, radius);
+            let fends = shield.is_some_and(|(_, whose)| whose == victim);
+            let there = if fends { Some(share) } else { touch(from - unit.position, line, unit.size, radius) };
             let Some(there) = there.filter(|there| *there <= share) else { continue };
+            if lees.iter().any(|lee| lee.whose != victim && lee.covers(unit.middle())) {
+                continue;
+            }
             let at = from + line.scaled(there);
             // What is built into something may have that in front of its middle, but not in front of the beam's.
             let straight = || touch(from - unit.position, line, unit.size, Fp::ONE).is_some();
-            if wide && !self.lit_by(&swath, unit.middle(), unit.size.radius + Fp::ONE) && !straight() {
+            if wide && !fends && !self.lit_by(&swath, unit.middle(), unit.size.radius + Fp::ONE) && !straight() {
                 continue;
             }
             let hit = (damage, impact);
             let past = if Swath::is_wide(radius) {
-                self.past_a_wide_beam(victim, way, hit)
+                self.past_a_wide_beam(victim, way, fends.then_some(at), hit)
             } else {
                 self.past_the_shields(victim, 0, at, hit)
             };
@@ -205,6 +234,17 @@ impl World {
                 None => self.hold_the_moment(victim),
             }
         }
+    }
+
+    /// Where a wide beam ends that goes round a shield in its middle: it is the farther of its two sides that counts.
+    fn beyond(&self, lee: &Lee, from: Vec3Fp, line: Vec3Fp, half: Fp) -> Option<(Fp, Option<usize>)> {
+        let (way, long) = (line.normalized(), line.length());
+        let flat = way.flat().normalized();
+        let off = Vec3Fp::new(-flat.z, Fp::ZERO, flat.x).scaled((half + lee.half) / 2);
+        let (start, rest) = (from + way.scaled(lee.along), way.scaled(long - lee.along));
+        let ends = |off: Vec3Fp| self.first_touch(start + off, rest).map(|(share, _)| share);
+        let share = ends(off)?.max(ends(-off)?);
+        Some(((lee.along + mul(long - lee.along, share)) / long, None))
     }
 
     /// A hit by something that is there at once, and was never in flight.

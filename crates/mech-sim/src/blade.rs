@@ -19,7 +19,7 @@ use crate::cores::CoreKind;
 use crate::drones::Drone;
 use crate::heavy::Weight;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, radians_per_tick, ticks};
-use crate::mech::{Buttons, Input, Mech, Mount, forward, look};
+use crate::mech::{Input, Mech, Mount, forward, look};
 use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::{EventKind, World};
@@ -245,7 +245,9 @@ impl World {
                 mech.burnout &= mech.energy < mul(tuning.energy_max, tuning.burnout_until / 100);
                 self.tell(index, EventKind::BladeLit);
             }
-            Stance::Drawing => {}
+            Stance::Drawing => {
+                self.asked_for(index, input);
+            }
             Stance::Drawn => {
                 if !endless {
                     blade.heat = (blade.heat + part(tuning.blade_time)).min(Fp::ONE);
@@ -257,10 +259,10 @@ impl World {
                 if staggered {
                     blade.end_strike();
                 }
-                // A strike that has begun is seen through first, and so is a stagger. One that is only gathered is called off.
+                // A strike or a parry that has begun is seen through first, and so is a stagger. One that is only gathered is called off.
                 blade.leaves |= pressed && !endless;
                 let rips = self.ruins.rips.iter().any(|rip| usize::from(rip.by) == index);
-                let free = (blade.strike.is_none() || blade.leaves && blade.gathers()) && !rips;
+                let free = (blade.strike.is_none() && blade.weight.parries == 0 || blade.leaves && blade.gathers()) && !rips;
                 if free && blade.heat == Fp::ONE && !endless {
                     self.stow_blade(index, tuning.blade_vent, true);
                 } else if free && (blade.leaves && !staggered || needs_hand) {
@@ -287,8 +289,10 @@ impl World {
         }
         let gates = mech.gates_open();
         mech.chest = Mount { wait: mech.chest.wait, ..Mount::default() };
-        (mech.beam, mech.sights, mech.wards) = (None, Default::default(), Default::default());
+        // What a shield has taken stays with it: a worn one isn't mended by the blade.
+        (mech.beam, mech.sights) = (None, Default::default());
         (mech.blade.stance, mech.blade.shift) = (Stance::Drawing, ticks(tuning.blade_draw).max(1));
+        mech.blade.weight.stale = [tuning.parries(); 2];
         if gates {
             self.tell(index, EventKind::Gates { open: false });
         }
@@ -306,13 +310,7 @@ impl World {
     /// Begins a strike if a trigger is down, and carries on with one that has begun.
     fn strike_out(&mut self, index: usize, input: Input, before: &[Vec3Fp]) {
         let tuning = self.rigs[index].body;
-        let wants = if input.buttons.has(Buttons::RIGHT_HAND) {
-            Some(Strike::Lunge)
-        } else if input.buttons.has(Buttons::SHOULDERS) {
-            Some(Strike::Sweep)
-        } else {
-            None
-        };
+        let wants = self.asked_for(index, input);
         let raised = &self.mechs[index].blade;
         let lunges = raised.strike == Some(Strike::Lunge) && raised.windup > 0;
         if tuning.parries() && lunges && wants == Some(Strike::Sweep) && self.blade_after(index).is_some() {
@@ -328,7 +326,7 @@ impl World {
         let wants = self.ask_early(index, wants);
         let blade = &self.mechs[index].blade;
         if let (None, 0, Some(strike)) = (blade.strike, blade.wait, wants)
-            && !(self.nobody_near(index, strike) && self.begin_to_rip(index))
+            && !(self.nobody_near(index, strike) && !self.has_to_parry(index, strike) && self.begin_to_rip(index))
         {
             self.wind_up(index, strike);
         }
@@ -859,7 +857,10 @@ impl World {
         let own = &self.rigs.get(index)?.body;
         let target = self.prey(index, own.lunge_reach)?;
         let (mech, unit) = (&self.mechs[index], self.unit(target));
-        let gathers = if mech.blade.lunging() { Fp::ZERO } else { own.lunge_windup };
+        let gathers = match mech.blade.strike {
+            Some(Strike::Lunge) => Fp::from_num(mech.blade.windup) / 60,
+            _ => self.warning(index, Strike::Lunge, Some(target), own.lunge_windup),
+        };
         let from = mech.middle() + mech.velocity.scaled(gathers);
         let to = unit.middle() + unit.velocity.scaled(gathers);
         // As far as it gets in all that time, and the blade beyond it.

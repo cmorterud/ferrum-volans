@@ -746,6 +746,10 @@ impl Pilot {
                             && buttons.has(hand.button()))
                 }
                 Weapon::Coil => buttons.has(hand.button()) && !climbs,
+                // This one goes off when it is let go too, and it charges until it is time for that.
+                Weapon::Swell => !(buttons.has(hand.button()) && mech.swelling(&world.rig(0)) == Some(Fp::ONE)),
+                // That would keep it from going anywhere.
+                Weapon::Brace => false,
                 // One pull for each slug.
                 Weapon::Slug => buttons.has(hand.button()) && !mech.held.has(hand.button()),
                 Weapon::Guard => {

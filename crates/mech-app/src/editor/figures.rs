@@ -398,7 +398,26 @@ impl Volley {
                 )
             }
             // The most it can throw back. It goes when the trigger is let go.
-            Weapon::Bare | Weapon::Guard => (0.0, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO),
+            Weapon::Rifle => (
+                1.0,
+                own.rifle_damage,
+                own.rifle_impact,
+                own.rifle_windup + own.rifle_reload,
+                Fp::ZERO,
+                own.rifle_windup,
+                own.rifle_recoil,
+            ),
+            // Charged all the way, by a mech that doesn't brace.
+            Weapon::Swell => (
+                1.0,
+                own.swell_damage,
+                own.swell_impact,
+                own.swell_charge + own.swell_fuse + own.swell_reload,
+                own.swell_speed,
+                own.swell_charge,
+                own.swell_recoil,
+            ),
+            Weapon::Bare | Weapon::Guard | Weapon::Brace => (0.0, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO, Fp::ZERO),
             Weapon::Ward => (
                 1.0,
                 own.ward_least + own.ward_most,
@@ -682,7 +701,8 @@ mod tests {
                 for _ in 0..ticks {
                     // A coil and a hammer only go off once they are let go.
                     let wound = loadout.weapon(slot) == Weapon::Coil && world.charge(0) == Some(Fp::ONE)
-                        || world.mechs[0].drawn(&world.rig(0)) == Some(Fp::ONE);
+                        || world.mechs[0].drawn(&world.rig(0)) == Some(Fp::ONE)
+                        || world.mechs[0].swelling(&world.rig(0)) == Some(Fp::ONE);
                     let buttons = if wound { Buttons::default() } else { button };
                     world.step(&[Input { buttons, ..Default::default() }, Input::default()]);
                     // Each bite of a beam counts as one.
@@ -701,6 +721,7 @@ mod tests {
                                     | EventKind::Lobbed { .. }
                                     | EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil, .. }
                                     | EventKind::Pierced { .. }
+                                    | EventKind::Needled { .. }
                                     | EventKind::Arced { .. }
                                     | EventKind::Released { .. }
                                     | EventKind::Hammered { .. }

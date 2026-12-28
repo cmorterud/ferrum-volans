@@ -227,6 +227,46 @@ pub fn look(name: &str) -> Option<Look> {
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
+        "marlin" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.018, 0.038, 0.088),
+                accent: Vec3::new(0.0052, 0.0091, 0.0185),
+                bone: Vec3::new(0.474, 0.485, 0.491),
+                sensor: Vec3::new(6.0, 6.9, 8.5),
+                wear: 0.35,
+                ..LIONFISH
+            },
+            Kit {
+                head: "marlin_head",
+                torso: "marlin_torso",
+                arms: "marlin_arms",
+                legs: "marlin_legs",
+                engines: "marlin_engines",
+                right_hand: "marlin_gun",
+                left_hand: "marlin_gun",
+                shoulders: "bare",
+            },
+        )),
+        "groundswell" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.078, 0.047, 0.032),
+                accent: Vec3::new(0.21, 0.058, 0.018),
+                bone: Vec3::new(0.33, 0.27, 0.19),
+                sensor: Vec3::new(8.5, 1.3, 0.1),
+                wear: 0.6,
+                ..LIONFISH
+            },
+            Kit {
+                head: "groundswell_head",
+                torso: "groundswell_torso",
+                arms: "groundswell_arms",
+                legs: "groundswell_legs",
+                engines: "groundswell_engines",
+                right_hand: "groundswell_gun",
+                left_hand: "groundswell_gun",
+                shoulders: "bare",
+            },
+        )),
         "cloudburst" => Some(ready_made(
             Livery {
                 armor: Vec3::new(0.402, 0.337, 0.222),
@@ -349,6 +389,21 @@ pub fn pose(name: &str, m: &mut Mech) {
         m.drive.vow = if is("-draws") { 1.0 - part } else { f32::from(is("-sealed") || is("-hook") || is("-slam")) };
         if is("-walks") {
             (m.drive.walk, m.drive.stride) = (1.0, part);
+        }
+        if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
+        }
+    }
+    if let Some(does) = name.strip_prefix("marlin").or(name.strip_prefix("groundswell")) {
+        let is = |what: &str| does.contains(what);
+        let aims = f32::from(!is("-carried") && !is("-flying"));
+        m.drive = Drive { heat: 0.25, aim: aims, great: Some(Vec3::NEG_Z), ..default() };
+        if is("-steady") {
+            (m.drive.steady, m.drive.open, m.drive.wound, m.drive.land) = (1.0, 1.0, 1.0, 0.4);
+        }
+        if is("-walks") {
+            (m.drive.walk, m.drive.stride) = (1.0, 0.3);
         }
         if is("-flying") {
             (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);

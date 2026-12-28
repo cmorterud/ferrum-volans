@@ -549,7 +549,7 @@ impl World {
         let edge = Vec3Fp::up(fp_int(DECKS[0] + 45)).with_flat(me.position.flat().normalized().scaled(fp_int(150)));
         let way = (edge - me.position).normalized();
         // In hundreds of metres a second, so that their squares are numbers that fit.
-        let (rises, fast) = ((launch.speed + fp_int(30)) / 100, self.tuning.burn_speed / 100);
+        let (rises, fast) = ((launch.speed + fp_int(30)) / 100, self.tuning_of(0).burn_speed / 100);
         let along = mul(rises, way.y);
         let closes = (mul(along, along) + mul(fast, fast) - mul(rises, rises)).max(Fp::ZERO).sqrt() - along;
         Some((way.scaled(closes) + Vec3Fp::up(rises)).normalized())

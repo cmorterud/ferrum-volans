@@ -68,6 +68,7 @@ mod rearguard;
 
 mod cuts;
 mod loading;
+mod long_guns;
 mod look;
 mod maw;
 mod menu;

@@ -175,6 +175,22 @@ impl Hand<'_> {
         }
     }
 
+    /// Smoke out of all that is broken, and then every fire in them is lit again at once.
+    fn rises(&mut self, since: u32, ticks: u32, hot: Vec3) {
+        const LIT: u32 = 62;
+        if since < LIT - 20 && since / 7 != since.saturating_sub(ticks) / 7 {
+            self.cloud(10.0, 5.0, Vec3::Y * 8.0, Vec2::new(3.0, 9.0), 0.9, (SOOT, 0.55));
+            let at = self.feet + Vec3::Y * 9.0 + self.dust.dice.ball() * 5.0;
+            self.sparks(at, 5, Vec3::Y * 6.0, 26.0);
+        }
+        // Without the dust: the camera is close by.
+        if since >= LIT && since < LIT + ticks {
+            let middle = self.feet + Vec3::Y * 11.0;
+            self.combat.surge(middle, Vec3::ZERO, 60.0, hot, 6.0e8);
+            self.sparks(middle, 40, Vec3::Y * 14.0, 62.0);
+        }
+    }
+
     /// Plates let go, steam comes out from under them, and then whatever was held back is awake.
     fn turns(&mut self, hot: Vec3) {
         let middle = self.feet + Vec3::Y * 11.0;
@@ -225,8 +241,20 @@ fn flourish(
             EventKind::Landed { .. } if ace == Ace::Penitent && world.comes_in(mech).is_some() => hand.slam(),
             EventKind::Turned => hand.turns(sides.right_hand(mech).hot),
             EventKind::TakesOff => hand.takes_off(ace),
+            // They are gone from there, and this is why nobody saw it.
+            EventKind::LampLit { from, .. } => {
+                let feet = std::mem::replace(&mut hand.feet, vec3(from));
+                for _ in 0..34 {
+                    let velocity = hand.dust.dice.ball() * 15.0 + Vec3::Y * 4.0;
+                    hand.cloud(9.0, 7.0, velocity, Vec2::new(12.0, 27.0), 2.1, (SOOT, 0.9));
+                }
+                hand.feet = feet;
+            }
             _ => {}
         }
+    }
+    if let Some(since) = world.rises(mech) {
+        hand.rises(since, ticks, sides.right_hand(mech).hot);
     }
     for back in (0..ticks).rev() {
         if let Some(left) = world.comes_in(mech) {

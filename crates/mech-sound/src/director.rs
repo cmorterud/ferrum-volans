@@ -408,6 +408,8 @@ impl Director {
             EventKind::LineGone { at, torn: true } => vec![there(Sound::Rend, at).level(1.1), there(Sound::Crash, at).pitch(0.8)],
             EventKind::LineGone { at, torn: false } => vec![there(Sound::Whip, at).level(1.2).pitch(0.7)],
             EventKind::LampSent { at } => vec![there(Sound::Release, at).pitch(0.7), there(Sound::Ignite, at).level(0.7)],
+            EventKind::LampLit { at, from } => vec![there(Sound::Ignite, at), there(Sound::Release, from).pitch(0.6)],
+            EventKind::LampOut { at, .. } => vec![there(Sound::Shock, at), there(Sound::Release, at).pitch(0.5)],
             EventKind::LampBurst { at } => vec![there(Sound::BigBlast, at).pitch(1.25), there(Sound::Shock, at).level(0.8)],
             // The hammers, the clap of the air, and iron that rings on.
             EventKind::Hammered { reach, .. } => {
@@ -664,6 +666,10 @@ impl Director {
                 place(Sound::Vent).level(1.2).pitch(0.7),
                 place(Sound::CoreReady).pitch(0.7),
             ],
+            // It goes down, and then everything in it starts once more.
+            EventKind::Rises => {
+                vec![place(Sound::BigBlast), place(Sound::Crumple).pitch(0.6), place(Sound::PowerUp).level(1.2).pitch(0.6)]
+            }
             // What a storm has of its own is thunder.
             EventKind::TakesOff if world.rival(event.mech).is_some_and(|rival| rival.ace == Ace::Merrin) => {
                 vec![place(Sound::Launch).level(1.2), place(Sound::Thunder).level(1.2).pitch(0.8)]

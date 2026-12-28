@@ -230,7 +230,9 @@ fn enemy(sim: &Sim) -> Option<usize> {
     if let Some(target) = sim.world.lunge_connects(PLAYER).filter(|_| me.blade.lit()) {
         return Some(target);
     }
-    let nearest = sim.foes().min_by_key(|(_, unit)| (unit.position - me.position).length_squared()).map(|(index, _)| index);
+    // Whoever lies in wait is nowhere, until they are looked at.
+    let known = sim.foes().filter(|(index, _)| !sim.world.lies_low(*index));
+    let nearest = known.min_by_key(|(_, unit)| (unit.position - me.position).length_squared()).map(|(index, _)| index);
     me.lock_target.map(usize::from).or(nearest)
 }
 

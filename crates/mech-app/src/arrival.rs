@@ -3,7 +3,7 @@
 //! another for when half of their armor is gone, and one for when they get away.
 
 use crate::Draw;
-use crate::aces::{billing, spoils};
+use crate::aces::{billing, hunted, spoils};
 use crate::design::Designs;
 use crate::entrance;
 use crate::sim::{Fight, Happened, Sim};
@@ -29,6 +29,9 @@ const LOW: Val = Val::Percent(76.0);
 /// The same between the bars of what a mission shows by itself.
 const FRAMED: Val = Val::Percent(68.0);
 
+/// What somebody has to know who has walked up to a lamp of Hush's once.
+const FOLLOW: &str = "Follow the line, not the lamp";
+
 /// The line for a side's first mech.
 #[derive(Component)]
 pub struct Line(usize);
@@ -43,7 +46,8 @@ struct Arrived {
     at: [Option<u32>; 2],
     last: u32,
     /// And that an ace changed at, and got away at.
-    turned: Option<u32>,
+    /// The newest thing that whoever is known has said in the middle of the fight, and when.
+    says: Option<(u32, &'static str)>,
     left: Option<u32>,
     /// It was the first time, and it left something behind that can be worn.
     won: bool,
@@ -94,15 +98,22 @@ fn announce(
     names.iter_mut().filter(|node| node.top != top).for_each(|mut node| node.top = top);
     if now < arrived.last || arrived.last == 0 {
         arrived.at = if now == 0 { [None; 2] } else { [Some(now); 2] };
-        (arrived.turned, arrived.left) = (None, None);
+        (arrived.says, arrived.left) = (None, None);
         arrived.who = None;
     }
     arrived.last = now;
     for Happened(event) in happened.read() {
         // Penitent changes in its own way.
         if matches!(event.kind, EventKind::Turned) || matches!(event.kind, EventKind::SealsBroke) && sim.world.comes_and_goes() {
-            arrived.turned = Some(now);
+            arrived.says = sim.ace().map(|rival| (now, billing(rival.ace).turns));
         }
+        // And in a hunt there is more to say.
+        let says = match event.kind {
+            EventKind::Rises | EventKind::LampOut { found: true, .. } => sim.ace().map(|rival| hunted(rival.ace)[1]),
+            EventKind::LampLit { .. } => Some(FOLLOW),
+            _ => None,
+        };
+        arrived.says = says.map(|words| (now, words)).or(arrived.says);
         if matches!(event.kind, EventKind::Withdrew { .. }) {
             arrived.left = Some(now);
             arrived.won = sim.ace().is_some_and(|rival| rival.beaten == 1 && !spoils(rival.ace).is_empty());
@@ -145,8 +156,13 @@ fn announce(
             Some((left, words))
         }
         // No name over that, since the fight goes on.
-        (Some(ace), at, _) if speaks && arrived.turned > at => arrived.turned.map(|at| (at, [String::new(), ace.turns.into()])),
-        (Some(ace), Some(at), _) => Some((at, [ace.name.to_uppercase(), ace.line.into()])),
+        (Some(_), at, _) if speaks && arrived.says.map(|(at, _)| at) > at => {
+            arrived.says.map(|(at, words)| (at, [String::new(), words.into()]))
+        }
+        (Some(ace), Some(at), _) => {
+            let line = if let Fight::Hunt(ace) = sim.fight() { hunted(ace)[0] } else { ace.line };
+            Some((at, [ace.name.to_uppercase(), line.into()]))
+        }
         _ => None,
     };
     let left_of = |at: u32| (at + STAYS).saturating_sub(now);

@@ -5,12 +5,13 @@
 //! ground never breaks, and neither do low steps, nor ice. What nothing holds up any more comes down: see collapse.rs.
 
 use crate::arena::{Arena, Solid, Stuff};
+use crate::burst::{Burst, Passage};
 use crate::collapse::Falling;
 use crate::combat::Weapon;
 use crate::math::{Fp, Vec3Fp, fp_int, wide_mul};
 use crate::mech::HEIGHT;
 use crate::rip::Rip;
-use crate::topple::{Toppling, Wear};
+use crate::topple::{Left, Toppling, Wear};
 use crate::world::{Checksum, EventKind, World};
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ const LOW: Fp = fp_int(5);
 /// What is thinner than this goes along with the hole.
 const SLIVER: Fp = fp_int(3);
 /// After so many the rest of the buildings hold. It bounds how many boxes there can ever be.
-const MOST: usize = 60;
+pub(crate) const MOST: usize = 60;
 
 /// Shots that land no further apart than this wear out the same place.
 const SAME: Fp = fp_int(9);
@@ -41,6 +42,13 @@ pub struct Ruins {
     pub toppling: Vec<Toppling>,
     /// Mechs with their blades in one of them.
     pub rips: Vec<Rip>,
+    /// Mechs on their way through a wall, and the ways that those before them left.
+    pub bursts: Vec<Burst>,
+    pub passages: Vec<Passage>,
+    /// And through tilted wrecks.
+    pub bores: Vec<crate::burst::Bore>,
+    /// What is left of landmarks that came down.
+    pub pieces: Vec<Left>,
     /// Places that have been hit, but not enough yet, and the damage there.
     worn: Vec<(Vec3Fp, Fp)>,
     /// The solids as they were when all was whole. Empty until something breaks.
@@ -61,6 +69,9 @@ impl Ruins {
         self.wear.iter().for_each(|wear| wear.add_to(sum));
         self.toppling.iter().for_each(|one| one.add_to(sum));
         self.rips.iter().for_each(|rip| rip.add_to(sum));
+        self.bursts.iter().for_each(|burst| burst.add_to(sum));
+        self.passages.iter().for_each(|passage| passage.add_to(sum));
+        self.bores.iter().for_each(|bore| bore.add_to(sum));
     }
 }
 
@@ -80,7 +91,7 @@ impl Weapon {
 }
 
 /// What is left of a box around a hole in it.
-fn around(solid: Solid, hole: &Solid) -> Vec<Solid> {
+pub(crate) fn around(solid: Solid, hole: &Solid) -> Vec<Solid> {
     let mut left = Vec::new();
     let mut rest = solid;
     let mut keep = |piece: Solid| {
@@ -115,7 +126,7 @@ fn around(solid: Solid, hole: &Solid) -> Vec<Solid> {
     left
 }
 
-fn meet(a: &Solid, b: &Solid) -> bool {
+pub(crate) fn meet(a: &Solid, b: &Solid) -> bool {
     a.overlaps_from_above(b) && a.min.y < b.max.y && b.min.y < a.max.y
 }
 
@@ -201,7 +212,7 @@ impl World {
     }
 
     /// Takes a hole out of this block, half so wide and so deep, and lets whatever stood on that come down.
-    fn open_wall(&mut self, by: usize, struck: usize, at: Vec3Fp, way: Vec3Fp, (wide, deep): (i32, i32)) {
+    pub(crate) fn open_wall(&mut self, by: usize, struck: usize, at: Vec3Fp, way: Vec3Fp, (wide, deep): (i32, i32)) {
         let block = self.arena.solids[struck];
         // Along the axis that it went in by, more or less.
         let along = way.x.abs() > way.z.abs();

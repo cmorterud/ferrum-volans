@@ -10,9 +10,10 @@ use crate::combat::Weapon;
 use crate::fixtures::FixtureKind;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, wide_mul};
 use crate::mech::forward;
-use crate::mission::{Mission, Outcome};
-use crate::places::bulkhead::{GAPS, MOUTH, PIECES, Piece, THICK, WALL, parts};
+use crate::mission::{Mission, Objective, Outcome};
+use crate::places::bulkhead::{GAPS, INSIDE, MOUTH, PIECES, Piece, THICK, TOWER_TOP, WALL, parts};
 use crate::props::{Ground, PropKind, PropState};
+use crate::tower::{Course, PUSHES, Tower};
 use crate::troops::roll;
 use crate::tuning::Tuning;
 use crate::units::Unit;
@@ -20,15 +21,31 @@ use crate::vents::{Beat, Blow};
 use crate::world::{Checksum, EventKind, World};
 
 /// The tick the wall breaks open in.
-pub const WALL_BREAKS: u32 = 150;
+/// Until then it is a street like any other.
+pub const WALL_BREAKS: u32 = 720;
 const GUST: Beat = Beat { every: 1_020, warning: 120, lasts: 210 };
 const FIRST_GUST: u32 = WALL_BREAKS + 1_020;
 /// The doors fall shut so many ticks after the last ram broke, and then the air comes to rest.
 pub const SHUTS: u32 = 84;
 /// How strong it blows for each goal.
-const STRENGTH: [Fp; 4] = [Fp::ONE, Fp::lit("0.85"), Fp::ONE, Fp::lit("1.1")];
-/// When each top of a building goes: the goal, and so many ticks into it.
-const TEARS: [(usize, u32); 7] = [(0, 350), (0, 205), (1, 420), (2, 260), (3, 220), (3, 1_100), (2, 1_000)];
+const STRENGTH: [Fp; 7] = [Fp::ONE, Fp::ONE, Fp::lit("0.85"), Fp::ONE, Fp::lit("0.8"), Fp::ONE, Fp::lit("1.15")];
+/// When each top of a building goes: the goal, and so many ticks into it. The last of them doesn't fly off by itself:
+/// see `tower.rs`.
+const TEARS: [(usize, u32); TOWER_TOP] = [(1, 350), (1, 205), (2, 420), (3, 640), (3, 260), (4, 420), (3, 1_000)];
+/// How long after the wall broke the air takes until it blows as hard as it can, in ticks.
+const GATHERS: u32 = 130;
+/// Ticks in which a cable that was cut whips back to where it came from.
+pub const LASHES: u32 = 78;
+/// Where the cables come out of the machine in the hole, on its right side.
+const CABLE: Vec3Fp = Vec3Fp::ints(40, 212, WALL + 10);
+/// And how high over its foot an anchor holds one.
+const HOLDS: i32 = 27;
+/// How long the rival gets to stand in the way before the tower falls all the same.
+const FACED: u32 = 60 * 70;
+/// The doors get so far within so many ticks of the tower's striking home.
+const CLOSES: [u32; 2] = [90, 190];
+/// How much of the wind reaches the rival, who walks against it.
+const WALKS: Fp = Fp::lit("0.3");
 /// Nothing is left of whoever gets this far out, but the player, who has a moment to come back.
 const GONE: Fp = fp_int(WALL - THICK - 120);
 /// How much of the air a mech feels behind a building.
@@ -71,6 +88,54 @@ pub struct Wreck {
     pub rests: bool,
 }
 
+/// What has to happen in a colony whose air is on its way out, where that is no matter of what is destroyed.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Stretch {
+    /// Nothing is wrong yet.
+    Quiet,
+    /// The rival stands in the way.
+    Face,
+    /// The tower sails into what holds the doors.
+    Ride,
+    /// Away from the doors before they shut.
+    Back,
+}
+
+/// A cable that was cut, on its way back to the machine in the hole. Its loose end sweeps across the street.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Lash {
+    /// Which of the anchors held it.
+    pub anchor: usize,
+    /// Where that is.
+    foot: Vec3Fp,
+    /// Ticks since it was cut.
+    pub age: u32,
+    /// Whom it has struck, a bit for each unit.
+    struck: u64,
+}
+
+impl Lash {
+    /// Where the end of a cable is that still hangs on the machine, and where its loose end is after so many ticks.
+    pub fn ends(foot: Vec3Fp, age: u32) -> [Vec3Fp; 2] {
+        let side = if foot.x < 0 { Fp::NEG_ONE } else { Fp::ONE };
+        let from = Vec3Fp { x: mul(CABLE.x, side), ..CABLE };
+        let share = (Fp::from_num(age.min(LASHES)) / LASHES as i32).min(Fp::ONE);
+        let left = Fp::ONE - share;
+        let square = mul(share, share);
+        // Down onto the street first, over to the other side of it, and up and away at last.
+        let (_, swing) = cos_sin((share * 0x7FFF).to_num::<i32>() as u16);
+        let x = mul(foot.x, left) + mul(from.x, share) - mul(side, swing * 150);
+        let y = foot.y + mul(left, left) * HOLDS + mul(mul(square, square), from.y);
+        let z = foot.z + mul(from.z - foot.z, square);
+        [from, Vec3Fp::new(x, y.max(fp_int(5)), z)]
+    }
+
+    /// The same for this one now.
+    pub fn now(&self) -> [Vec3Fp; 2] {
+        Self::ends(self.foot, self.age)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Gale {
     /// How hard it blows. 1 is the usual.
@@ -78,6 +143,10 @@ pub struct Gale {
     /// How far the doors have closed, by the place they stand in. In the last one they are shut.
     pub doors: usize,
     pub wrecks: Vec<Wreck>,
+    pub tower: Tower,
+    pub lashes: Vec<Lash>,
+    /// Which of the cables have been cut, a bit for each.
+    cut: u8,
     /// How the air carries each unit, in metres a second.
     carried: Vec<Vec3Fp>,
     /// Ticks that the player has been out in space.
@@ -204,6 +273,9 @@ impl Gale {
             strength: Fp::ZERO,
             doors: 0,
             wrecks: Vec::new(),
+            tower: Tower::new(),
+            lashes: Vec::new(),
+            cut: 0,
             carried: vec![Vec3Fp::ZERO; units],
             outside: 0,
             spared: 0,
@@ -261,6 +333,12 @@ impl Gale {
         const LETS_GO: Fp = fp_int(150);
         let mut wants = self.flow(tuning, *at).scaled(share);
         let middle = *at + Vec3Fp::up(ground.size.middle);
+        if self.tower.is_near(*at) {
+            // It goes with the wind, and so does whoever is on it.
+            wants = Vec3Fp::ZERO;
+        } else if unit == 1 {
+            wants = wants.scaled(WALKS);
+        }
         if wants != Vec3Fp::ZERO && sheltered(ground.arena, ground.props, middle, wants) {
             wants = wants.scaled(LEE);
         }
@@ -278,7 +356,7 @@ impl Gale {
     /// Adds everything that can change a later step. Taken apart by name, so that a new field does not
     /// compile until it is added here.
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { strength, doors, wrecks, carried, outside, spared, wait, next, dice } = self;
+        let Self { strength, doors, wrecks, tower, lashes, cut, carried, outside, spared, wait, next, dice } = self;
         sum.fp(*strength);
         sum.add(*doors as i64);
         for Wreck { id, kind, at, velocity, tilt, yaw, spin, armor, age, drift, until, struck, rests } in wrecks {
@@ -297,6 +375,13 @@ impl Gale {
             sum.add(i64::from(*age) << 1 | i64::from(*rests));
             sum.add(*struck as i64);
         }
+        tower.add_to(sum);
+        for Lash { anchor, foot, age, struck } in lashes {
+            sum.add((*anchor as i64) << 32 | i64::from(*age));
+            sum.vec3(*foot);
+            sum.add(*struck as i64);
+        }
+        sum.add(i64::from(*cut));
         carried.iter().for_each(|value| sum.vec3(*value));
         for value in [u32::from(*outside), u32::from(*spared), u32::from(*wait), *next, *dice] {
             sum.add(i64::from(value));
@@ -407,7 +492,9 @@ impl World {
             self.mission = Some(mission);
             return;
         };
-        self.stand_or_go(&mission, &mut gale);
+        self.let_the_tower_go(&mut mission, &mut gale);
+        self.stand_or_go(&mut mission, &mut gale);
+        self.lash_out(&mission, &mut gale);
         self.freshen(&mission, &mut gale);
         self.carry_wrecks(&mut gale);
         self.lose_who_is_out(&mission, &mut gale);
@@ -422,12 +509,20 @@ impl World {
     }
 
     /// The wall, the doors, the crowbar and the tops of buildings: which of them stand.
-    fn stand_or_go(&mut self, mission: &Mission, gale: &mut Gale) {
+    fn stand_or_go(&mut self, mission: &mut Mission, gale: &mut Gale) {
         let tick = self.tick;
         let gone = |kind| mission.fixtures.iter().filter(|fixture| fixture.kind == kind && !fixture.standing()).count();
         let shut = self.won_for(mission).is_some_and(|ago| ago >= SHUTS);
         let last = GAPS.len() - 1;
-        let doors = if shut { last } else { (gone(FixtureKind::Anchor) + gone(FixtureKind::Ram)).min(last - 1) };
+        let struck = match gale.tower.course {
+            Course::Struck(since) => tick - since,
+            Course::Gone => u32::MAX,
+            _ => 0,
+        };
+        let closer = CLOSES.iter().filter(|wait| struck >= **wait).count();
+        let doors = if shut { last } else { (gone(FixtureKind::Anchor) + closer).min(last - 1) };
+        // Its guns come with it.
+        mission.fixtures.iter_mut().filter(|fixture| fixture.kind.is_gun()).for_each(|gun| gun.shut = tick < WALL_BREAKS);
         if doors != gale.doors {
             gale.doors = doors;
             self.tell(0, EventKind::DoorsClose { place: doors });
@@ -441,7 +536,8 @@ impl World {
             let stands = match part {
                 Piece::Plug => !open,
                 Piece::Door(place) => place == doors,
-                Piece::Crowbar => open && !shut,
+                Piece::Crowbar => open && struck < PUSHES,
+                Piece::Top(TOWER_TOP) => gale.tower.course == Course::Stands,
                 Piece::Top(top) => {
                     let (goal, wait) = TEARS[top];
                     let due = mission.goal > goal || mission.goal == goal && tick.saturating_sub(mission.since) >= wait;
@@ -459,6 +555,122 @@ impl World {
             };
             self.props[index].broken = !stands;
         }
+    }
+
+    /// Drops the tower once its time has come, and moves it. What it strikes gives way.
+    fn let_the_tower_go(&mut self, mission: &mut Mission, gale: &mut Gale) {
+        let rides = mission.goal().is_some_and(|goal| goal.objective == Objective::Breach(Stretch::Ride));
+        if rides && gale.tower.course == Course::Stands {
+            gale.tower.course = Course::Falls(self.tick);
+            self.tell(0, EventKind::TowerFalls);
+        }
+        // Once beaten after that, the rival doesn't come again.
+        if gale.tower.course != Course::Stands
+            && let Some(rival) = self.mechs.get_mut(1).filter(|rival| !rival.alive() && rival.down_ticks < 300)
+        {
+            rival.down_ticks = 300;
+        }
+        if self.sail(&mut gale.tower) {
+            self.tell(0, EventKind::TowerStrikes { at: gale.tower.frame.at });
+            let first = self.first_fixture();
+            for (index, fixture) in mission.fixtures.iter_mut().enumerate() {
+                if fixture.standing() {
+                    fixture.armor = Fp::ZERO;
+                    self.events.push(crate::Event { mech: first + index, kind: EventKind::Destroyed { by: 0 } });
+                }
+            }
+        }
+    }
+
+    /// Whether a stretch of the mission is behind the player.
+    pub(crate) fn is_past(&self, stretch: Stretch) -> bool {
+        let Some((mission, gale)) = self.mission.as_ref().and_then(|mission| Some((mission, mission.gale.as_ref()?))) else {
+            return false;
+        };
+        match stretch {
+            Stretch::Quiet => self.tick >= WALL_BREAKS,
+            Stretch::Face => {
+                let since = self.tick.saturating_sub(mission.since);
+                let half = self.mechs.get(1).is_none_or(|rival| {
+                    let came = rival.down_ticks == 0;
+                    (came || since > 600) && rival.armor * 2 <= self.tuning_of(1).armor_max
+                });
+                half && since > 60 || since > FACED
+            }
+            Stretch::Ride => matches!(gale.tower.course, Course::Struck(_) | Course::Gone),
+            Stretch::Back => {
+                let closed = match gale.tower.course {
+                    Course::Struck(since) => self.tick - since > CLOSES[1] + 20,
+                    course => course == Course::Gone,
+                };
+                closed && self.mechs[0].position.z >= fp_int(INSIDE)
+            }
+        }
+    }
+
+    /// How far it still is until it is, in metres.
+    pub(crate) fn way_past(&self, stretch: Stretch) -> Option<Fp> {
+        match stretch {
+            Stretch::Quiet | Stretch::Face => None,
+            Stretch::Ride => self.tower().filter(|tower| tower.floats()).map(Tower::left_to_go),
+            Stretch::Back => Some((fp_int(INSIDE) - self.mechs[0].position.z).max(Fp::ZERO)),
+        }
+    }
+
+    /// What is left of a hit in here, and the armor that it can't go below. The rival doesn't fall before the tower does.
+    pub(crate) fn in_the_breach(&self, victim: usize, damage: Fp) -> Option<(Fp, Fp)> {
+        let gale = self.gale()?;
+        // What is meant to end it does.
+        if damage > fp_int(15_000) {
+            return Some((damage, Fp::ZERO));
+        }
+        if victim == 0 {
+            return Some((self.counted(mul(damage, self.tuning.breach_player / 100)), Fp::ZERO));
+        }
+        let spared = if gale.tower.course == Course::Stands { self.tuning_of(victim).armor_max * 2 / 5 } else { Fp::ZERO };
+        Some((mul(damage, self.tuning.breach_rival / 100), spared.min(self.mechs[victim].armor)))
+    }
+
+    /// A cable that was cut whips across the street, and takes along whoever stands there.
+    fn lash_out(&mut self, mission: &Mission, gale: &mut Gale) {
+        /// How long the end of it is that does harm, and how thick.
+        const END: Fp = fp_int(70);
+        const THICK: Fp = fp_int(6);
+        let anchors = mission.fixtures.iter().filter(|fixture| fixture.kind == FixtureKind::Anchor);
+        for (anchor, fixture) in anchors.enumerate() {
+            if !fixture.standing() && gale.cut >> anchor & 1 == 0 {
+                gale.cut |= 1 << anchor;
+                gale.lashes.push(Lash { anchor, foot: fixture.position, age: 0, struck: 0 });
+            }
+        }
+        for lash in &mut gale.lashes {
+            let before = lash.now()[1];
+            lash.age += 1;
+            let [from, end] = lash.now();
+            let rest = (from - end).normalized().scaled(END);
+            for index in 0..self.first_fixture().min(64) {
+                let unit = self.unit(index);
+                let touches = crate::combat::touch(end - unit.position, rest, unit.size, THICK).is_some();
+                if !unit.alive || lash.struck >> index & 1 == 1 || !touches {
+                    continue;
+                }
+                lash.struck |= 1 << index;
+                let damage = if self.is_mech(index) { self.tuning.lash_damage } else { fp_int(30_000) };
+                self.tell(index, EventKind::Slammed { damage, at: unit.middle() });
+                let way = (end - before).flat().normalized();
+                self.hurt(index, index, damage, self.tuning.gun_impact, way.scaled(fp_int(55)));
+            }
+            for index in 0..self.props.len() {
+                let solid = self.arena.props()[index].solid;
+                let near = (solid.middle() - end).flat();
+                let near = near.x.abs().max(near.z.abs()) < 90;
+                let breaks = near && !self.props[index].broken && !self.arena.props()[index].kind.holds();
+                if breaks && solid.first_touch(end, rest).is_some() {
+                    self.break_prop(index, (end - before).scaled(fp_int(20)), 0);
+                }
+            }
+        }
+        gale.lashes.retain(|lash| lash.age < LASHES);
     }
 
     /// Pieces of the wall fly in, before the air takes them back out.
@@ -489,10 +701,10 @@ impl World {
         if gust {
             wants += mul(wants, tuning.gust_adds / 100);
         }
-        // At first all of it wants out at once.
+        // It takes a moment until all of it is on its way, and then it wants out at once.
         let since = self.tick - WALL_BREAKS;
-        wants += (Fp::lit("0.7") - Fp::from_num(since) / 300).max(Fp::ZERO);
-        gale.strength = approach(gale.strength, wants, Fp::lit("0.02"));
+        wants += (Fp::lit("1.1") - Fp::from_num(since.saturating_sub(GATHERS)) / 300).max(Fp::ZERO);
+        gale.strength = approach(gale.strength, wants, if since < GATHERS { Fp::lit("0.004") } else { Fp::lit("0.02") });
         if gust && matches!(Gale::gust(self.tick.saturating_sub(1)), Blow::Rumbles(_)) {
             self.tear_crates(gale);
         }
@@ -628,6 +840,21 @@ impl World {
         self.mission.as_ref().is_some_and(|mission| mission.gale.is_some() && mission.outcome == Some(Outcome::Won))
     }
 
+    /// Where whoever is to be at `to` comes from: in through the hole, on whichever side of the machine nothing is in the way.
+    pub(crate) fn through_the_hole(&self, to: Vec3Fp) -> Option<Vec3Fp> {
+        self.gale().filter(|_| self.tick > WALL_BREAKS)?;
+        let mut sides = [-540, -150, 150, 540].map(|x| Vec3Fp::ints(x, 190, WALL - 900));
+        sides.sort_by_key(|from| (from.x - to.x).abs());
+        // Wide of what they pass by a little more than they are.
+        let clear = |from: &Vec3Fp| {
+            [-12, 12].into_iter().all(|wide| {
+                let off = Vec3Fp::new(fp_int(wide), fp_int(10), Fp::ZERO);
+                self.first_touch(to + off, *from - to).is_none()
+            })
+        };
+        sides.into_iter().find(clear)
+    }
+
     /// Whoever is blown out into space is gone. The player has a few seconds to come back in.
     fn lose_who_is_out(&mut self, mission: &Mission, gale: &mut Gale) {
         for index in 0..self.first_fixture() {
@@ -643,7 +870,7 @@ impl World {
                 if gale.outside >= ticks(self.tuning.air_out) {
                     self.hurt(0, 0, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
                 }
-            } else if unit.position.z < GONE || unit.position.y < fp_int(-120) {
+            } else if !self.arrives(index) && (unit.position.z < GONE || unit.position.y < fp_int(-120)) {
                 self.hurt(index, index, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
             }
         }

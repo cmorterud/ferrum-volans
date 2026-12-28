@@ -420,6 +420,70 @@ def tram():
     return p
 
 
+# What lives here -----------------------------------------------------------------------------------
+def car(name, paint, van=False):
+    """One of the cars in the streets. It drives toward +y and stands on z = 0."""
+    p = Part(name, (0, 0, 0), None, 21)
+    p.uv_size = 4.0
+    long, high = (8.4, 3.6) if van else (7.4, 1.5)
+    p.box((0, 0, 0.55 + high / 2), (3.1, long, high), paint, 0.22)
+    if van:
+        p.box((0, long / 2 - 0.05, 2.9), (2.7, 0.3, 1.2), "recess", 0.05)
+        for s in (1, -1):
+            p.box((s * 1.56, long / 2 - 1.5, 2.9), (0.1, 1.7, 1.1), "recess", 0.02)
+    else:
+        p.box((0, -0.5, 2.55), (2.7, 4.2, 1.2), "recess", 0.12, taper=(0.82, 0.68))
+        p.box((0, -0.5, 3.2), (2.2, 2.7, 0.18), paint, 0.05)
+    for y in (-long * 0.31, long * 0.31):
+        p.cyl((-1.62, y, 0.62), (1.62, y, 0.62), 0.62, "recess", 8, ch=0)
+    for s in (1, -1):
+        p.box((s * 1.1, long / 2 + 0.02, 1.35), (0.7, 0.12, 0.35), "lamp", 0.02)
+        p.box((s * 1.1, -long / 2 - 0.02, 1.35), (0.7, 0.12, 0.35), "trim", 0.02)
+    return p
+
+
+def whole_tram():
+    """Three cars of it, 66 m long, the same at both ends, on z = 0."""
+    p = Part("street_tram", (0, 0, 0), None, 22)
+    p.uv_size = 6.0
+    for m, d in ((-22, 20.5), (0, 20.5), (22, 20.5)):
+        p.box((0, m, 5.2), (7.4, d, 7.4), "bone", 0.8)
+        p.box((0, m, 2.5), (7.6, d - 1, 1.0), "trim", 0.1)
+        for s in (1, -1):
+            block_box(p, *sorted((s * 3.66, s * 3.78)), m - d / 2 + 1.6, m + d / 2 - 1.6, 5.2, 7.6, "lit", 0.03)
+            for k in range(4):
+                y = m - d / 2 + 3.2 + k * (d - 6.4) / 3
+                block_box(p, *sorted((s * 3.7, s * 3.86)), y - 0.5, y + 0.5, 2.0, 8.0, "hull_dark", 0.04)
+        block_box(p, -2, 2, m - 6, m + 6, 8.8, 9.7, "hull_dark", 0.2)
+        for y in (m - 6, m + 6):
+            p.box((0, y, 0.9), (5, 5, 1.6), "steel", 0.2)
+    for y in (-11, 11):
+        p.box((0, y, 5), (5.6, 2.6, 5.8), "recess", 0.2)
+    for s in (1, -1):
+        p.box((0, s * 32.25, 6.2), (5.6, 0.3, 2.8), "recess", 0.1)
+        for t in (1, -1):
+            p.box((t * 2.5, s * 32.3, 3.2), (1.0, 0.3, 0.7), "lamp", 0.05)
+    return p
+
+
+def lifeboat():
+    """What the people leave in: 54 m of hull with a row of windows, and four engines that burn. It flies toward +y."""
+    p = Part("lifeboat", (0, 0, 0), None, 23)
+    p.uv_size = 12.0
+    p.lathe((0, -24, 0), (0, 30, 0), [(0, 5.0, "hull_dark"), (1.5, 8.0, "hull_dark"), (5, 9.0, "bone"), (15, 9.4, "trim"), (18, 9.4, "bone"), (38, 9.0, "bone"), (47, 6.8, "bone"), (52, 3.6, "bone"), (54, 0.8, "hull_dark")], "bone", 20)
+    for s in (1, -1):
+        for k in range(9):
+            y = -3 + k * 3.1
+            p.box((s * 9.0, y, 1.8), (1.0, 1.7, 1.4), "lamp", 0.1)
+        p.box((s * 12.5, -13, 0), (9, 12, 1.4), "bone", 0.3, taper=(0.9, 0.7))
+        for z in (4.6, -4.6):
+            p.cyl((s * 6.6, -29, z), (s * 6.6, -17, z), 3.0, "hull_dark", 14)
+            p.cyl((s * 6.6, -29.4, z), (s * 6.6, -28.9, z), 2.4, "lamp", 14, ch=0)
+            p.lathe((s * 6.6, -56, z), (s * 6.6, -29.2, z), [(0, 0.05), (12, 0.9), (22, 1.9), (26.8, 2.1)], "lamp", 10)
+    p.box((0, -14, 11), (1.4, 12, 8), "trim", 0.3, taper=(0.8, 0.5), shift=(0, -2.5))
+    return p
+
+
 def slab(name, seed):
     """A piece of a building: three floors and what stood between them, torn off all round. About 20 m."""
     p = Part(name, (0, 0, 0), None, seed)
@@ -603,7 +667,8 @@ def in_its_paint(gun):
 
 def build_parts():
     guns = [cape.gun_base(), cape.head("needle", cape.needle), cape.head("scythe", cape.scythe), cape.head("rake", cape.rake)]
-    return [wall(), plug(), door(), crowbar(), ram(), ram_arm(), ram_foot(), anchor(), cable(), truck(), tram(),
+    return [wall(), plug(), door(), crowbar(), ram(), ram_arm(), ram_foot(), anchor(), cable(), truck(), tram(), car("car_a", "bone"), car("car_b", "accent"), car("car_c", "hull_dark"),
+            car("car_van", "stone", True), whole_tram(), lifeboat(),
             slab("wreck_slab_a", 11), slab("wreck_slab_b", 12), *torn(), streets(), *trees(), *(p for p in drum.suburbs("breach_suburb", 24 - WALL) if p.f),
             *(in_its_paint(gun) for gun in guns)]
 

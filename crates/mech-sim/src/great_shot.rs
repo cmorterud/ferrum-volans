@@ -46,7 +46,7 @@ pub struct GreatShot {
 /// Half as wide as its beam is.
 pub(crate) const RADIUS: Fp = fp_int(20);
 /// Its beam goes this far.
-const REACH: Fp = fp_int(5_000);
+const REACH: Fp = fp_int(7_000);
 /// How far off the heart it may point and still hit it, as the sine of the angle: 4.2 degrees.
 pub const NEAR_ENOUGH: Fp = Fp::lit("0.0732");
 /// Ticks that it is still good for after it has slipped off.
@@ -56,8 +56,8 @@ const LEFT: Fp = Fp::lit("0.5");
 /// How much faster than the falling head a dash astern is.
 const GAINS: Fp = fp_int(26);
 /// This near the face the air burns, and this far off a mech gets no further ahead.
-const TOO_NEAR: Fp = fp_int(560);
-const FAR_ENOUGH: Fp = fp_int(2_300);
+const TOO_NEAR: Fp = fp_int(840);
+const FAR_ENOUGH: Fp = fp_int(4_000);
 /// How far off the shaft's own line a mech may be and still see down it: the cosine of 11 degrees.
 const DOWN_THE_SHAFT: Fp = Fp::lit("0.9816");
 
@@ -121,11 +121,11 @@ pub(crate) fn burn_astern(shot: &mut GreatShot, mech: &mut Mech, heart: Vec3Fp, 
     const LIT_IN: Fp = Fp::lit("0.5");
     const OUT_IN: Fp = Fp::lit("0.35");
     /// How fast the pilot can steer, how soon it does, and how fast the mech drifts back in front of the shaft.
-    const STEERS: Fp = fp_int(74);
+    const STEERS: Fp = fp_int(120);
     const SOON: Fp = Fp::lit("0.09");
-    const DRIFTS: Fp = fp_int(26);
+    const DRIFTS: Fp = fp_int(40);
     /// Further than this from the shaft's own line there is nothing to steer to.
-    const ASIDE: Fp = fp_int(620);
+    const ASIDE: Fp = fp_int(1_300);
     let asks = input.buttons.has(Buttons::QUICK_BOOST) || input.buttons.has(Buttons::AFTERBURNER) && input.move_forward <= 0;
     let eyes = look(input.yaw, 0);
     let burns = asks && eyes.z > Fp::lit("0.5") && (input.move_forward < 0 || input.buttons.has(Buttons::AFTERBURNER));
@@ -272,7 +272,8 @@ impl World {
         /// It isn't all there at once: ticks until it is.
         const BEGINS: u32 = 90;
         let mission = self.mission.as_ref().filter(|_| self.has_great_shot())?;
-        if mission.shot.burning > 0 {
+        // Nor does it while the player can only watch.
+        if mission.shot.burning > 0 || self.spared {
             return Some(Fp::ZERO);
         }
         let lead = self.lead();
@@ -293,6 +294,13 @@ impl World {
         let damage = per_tick(self.tuning.plume_damage * BITE as i32) / 4;
         self.tell(0, EventKind::Burned { damage });
         self.scorch(0, damage);
+    }
+
+    /// Whoever has just taken the cannon looks back at what comes after them.
+    pub(crate) fn turn_round(&mut self) {
+        if self.has_great_shot() {
+            (self.mechs[0].aim_yaw, self.mechs[0].aim_pitch) = (0x8000, 0);
+        }
     }
 
     /// Where the heart is, at the end of the shaft.

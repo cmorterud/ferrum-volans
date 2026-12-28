@@ -40,9 +40,16 @@ pub(crate) struct Habits {
     pub heaves: u16,
     pub sees: u16,
     pub stops: u16,
+    /// Percent of the lunges that it sees coming that it parries.
+    pub parries: u16,
+    /// How well it reads somebody who only keeps clicking, in percent.
+    pub reads: u16,
     /// Percent of its launches that are for grabbing somebody, and of the rings on it that it gets out by.
     pub grabs: u16,
     pub escapes: u16,
+    /// Percent of the launches at it that it answers with its own, and by how many ticks its press is off in a lock.
+    pub jousts: u16,
+    pub off: u16,
     /// Percent of the times when something great would fall on its enemy that it brings it down.
     pub topples: u16,
 }
@@ -84,8 +91,12 @@ impl Level {
                 heaves: tuning.easy_heavy.to_num(),
                 sees: tuning.easy_sees.to_num(),
                 stops: tuning.easy_stops.to_num(),
+                parries: tuning.easy_parry.to_num(),
+                reads: tuning.easy_reads.to_num(),
                 grabs: tuning.easy_grabs.to_num(),
                 escapes: tuning.easy_escapes.to_num(),
+                jousts: tuning.easy_jousts.to_num(),
+                off: ticks(tuning.easy_off),
                 topples: tuning.easy_topples.to_num(),
             },
             Self::Normal => Habits {
@@ -103,8 +114,12 @@ impl Level {
                 heaves: tuning.normal_heavy.to_num(),
                 sees: tuning.normal_sees.to_num(),
                 stops: tuning.normal_stops.to_num(),
+                parries: tuning.normal_parry.to_num(),
+                reads: tuning.normal_reads.to_num(),
                 grabs: tuning.normal_grabs.to_num(),
                 escapes: tuning.normal_escapes.to_num(),
+                jousts: tuning.normal_jousts.to_num(),
+                off: ticks(tuning.normal_off),
                 topples: tuning.normal_topples.to_num(),
             },
             Self::Hard => Habits {
@@ -122,8 +137,12 @@ impl Level {
                 heaves: tuning.heavy_bot.to_num(),
                 sees: tuning.heavy_sees.to_num(),
                 stops: tuning.heavy_stops.to_num(),
+                parries: tuning.parry_bot.to_num(),
+                reads: tuning.parry_reads.to_num(),
                 grabs: tuning.grab_bot.to_num(),
                 escapes: tuning.grab_escapes.to_num(),
+                jousts: tuning.joust_bot.to_num(),
+                off: ticks(tuning.joust_off),
                 topples: tuning.topple_bot.to_num(),
             },
         }

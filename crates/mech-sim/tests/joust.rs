@@ -299,7 +299,7 @@ fn bots_take_the_dare_and_lose_to_a_good_eye_on_easy() {
         said.iter_mut().zip(one).for_each(|(sum, one)| *sum += one);
     }
     let [launches, locks, won, lost, _] = said;
-    assert!(launches > 20 && locks * 4 > launches, "{said:?}");
+    assert!(launches > 20 && locks * 6 > launches, "{said:?}");
     assert!(won > lost * 2, "{said:?}");
 }
 

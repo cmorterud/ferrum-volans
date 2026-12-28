@@ -74,6 +74,10 @@ pub enum Weapon {
     Bare,
     /// A shield that is held up in front, takes most of a hit, and breaks if it takes too much: see [`World::hold_guard`].
     Guard,
+    /// Two rotary cannons on one trigger, faster the hotter they get. Their rounds are [`Weapon::Rotary`]: see [`World::pour`].
+    Downpour,
+    /// One slug for each pull of the trigger, from a magazine that holds a few: see [`crate::slug`].
+    Slug,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,7 +127,9 @@ impl Weapon {
             | Self::Sting
             | Self::Lure
             | Self::Bare
-            | Self::Guard => Fp::ONE,
+            | Self::Guard
+            | Self::Downpour
+            | Self::Slug => Fp::ONE,
             Self::Coil => fp_int(6),
             Self::Greatsword => fp_int(7),
             Self::Ward => fp_int(10),
@@ -157,13 +163,20 @@ impl Weapon {
             Self::Plasma => fp_int(600),
             Self::Ward => fp_int(450),
             Self::Bare => Fp::ZERO,
-            Self::Rotary | Self::Drone => fp_int(600),
+            Self::Rotary | Self::Downpour | Self::Drone => fp_int(600),
             Self::Mortar => fp_int(700),
             Self::Beam => fp_int(800),
             Self::Coil => fp_int(1000),
             // As far as a lunge goes.
             Self::Blade => fp_int(130),
-            Self::Cannon | Self::Missile | Self::Shell | Self::Rail | Self::Cluster | Self::Bomblet | Self::Guard => Fp::MAX,
+            Self::Cannon
+            | Self::Missile
+            | Self::Shell
+            | Self::Slug
+            | Self::Rail
+            | Self::Cluster
+            | Self::Bomblet
+            | Self::Guard => Fp::MAX,
         }
     }
 
@@ -174,7 +187,7 @@ impl Weapon {
             // It burns through them.
             Self::Plasma => own.plasma_melts / 100,
             Self::Cannon | Self::Scatter | Self::Rocket => Fp::lit("0.85"),
-            Self::Shell | Self::Rotary => Fp::lit("0.7"),
+            Self::Shell | Self::Slug | Self::Rotary | Self::Downpour => Fp::lit("0.7"),
             _ => Fp::ONE,
         }
     }
@@ -184,7 +197,7 @@ impl Weapon {
             Self::Cannon => 90,
             Self::Missile => ticks(tuning.missile_life),
             Self::Plasma => 150,
-            Self::Rotary => 120,
+            Self::Rotary | Self::Downpour | Self::Slug => 120,
             Self::Shell => 180,
             Self::Beam
             | Self::Coil
@@ -227,8 +240,8 @@ impl Weapon {
             Self::Cannon => (tuning.cannon_damage, tuning.cannon_impact, tuning.cannon_push, Fp::ZERO),
             Self::Missile => (tuning.missile_damage, tuning.missile_impact, tuning.missile_push, tuning.missile_blast),
             Self::Plasma => (tuning.plasma_damage, tuning.plasma_impact, tuning.plasma_push, tuning.plasma_blast),
-            Self::Rotary => (tuning.rotary_damage, tuning.rotary_impact, tuning.rotary_push, Fp::ZERO),
-            Self::Shell => (tuning.shell_damage, tuning.shell_impact, tuning.shell_push, tuning.shell_blast),
+            Self::Rotary | Self::Downpour => (tuning.rotary_damage, tuning.rotary_impact, tuning.rotary_push, Fp::ZERO),
+            Self::Shell | Self::Slug => (tuning.shell_damage, tuning.shell_impact, tuning.shell_push, tuning.shell_blast),
             Self::Beam => (tuning.beam_damage, tuning.beam_impact, tuning.beam_push, Fp::ZERO),
             Self::Coil => (tuning.coil_damage, tuning.coil_impact, tuning.coil_push, Fp::ZERO),
             Self::Sting => (tuning.sting_damage, tuning.sting_impact, Fp::ZERO, Fp::ZERO),
@@ -541,6 +554,7 @@ impl World {
 
     fn shoot(&mut self, index: usize, input: Input) {
         let input = if index == 0 { self.great_shot(input) } else { input };
+        self.cool(index);
         self.mend_guards(index);
         if self.mechs[index].stagger_ticks > 0 {
             self.drop_blows(index);
@@ -566,6 +580,8 @@ impl World {
                 Weapon::Harpoon => self.throw_harpoon(index, slot, pulled),
                 Weapon::Quill => self.bristle(index, slot, pulled),
                 Weapon::Greatsword => self.wield(index, slot, pulled),
+                Weapon::Downpour => self.pour(index, slot, pulled),
+                Weapon::Slug => self.fire_slugs(index, slot, pulled),
                 Weapon::Lure => {
                     let reload = self.rigs[index].weapons[slot.mount()].lure_reload;
                     self.burst_of(index, slot, pulled, Fp::ONE, reload, Self::send_lamp);
@@ -576,7 +592,9 @@ impl World {
                 Weapon::Missile => {
                     let count = self.rigs[index].weapons[slot.mount()].missile_count;
                     let reload = self.rigs[index].weapons[slot.mount()].missile_reload;
-                    self.burst_of(index, slot, pulled, count, reload, Self::launch_missile);
+                    let racks = self.mechs[index].loadout.weapon(Slot::RightHand) == Weapon::Downpour;
+                    let launch = if racks { Self::launch_from_racks } else { Self::launch_missile };
+                    self.burst_of(index, slot, pulled, count, reload, launch);
                 }
                 Weapon::Plasma => self.fire_plasma(index, slot, pulled),
                 Weapon::Drone => {
@@ -691,7 +709,7 @@ impl World {
     }
 
     /// Fires at what the weapon took aim at, and is shoved the other way for it.
-    fn fire_sighted(&mut self, index: usize, slot: Slot, speed: Fp, recoil: Fp) {
+    pub(crate) fn fire_sighted(&mut self, index: usize, slot: Slot, speed: Fp, recoil: Fp) {
         let from = self.clear_of_walls(index, self.mechs[index].muzzle(slot));
         let way = self.sighted(index, slot, from, speed);
         self.launch(index, slot, from, way.scaled(speed));
@@ -849,8 +867,8 @@ impl World {
             match mech.loadout.weapon(slot) {
                 Weapon::Cannon => Some(own.cannon_speed),
                 Weapon::Plasma => Some(own.plasma_speed),
-                Weapon::Rotary => Some(own.rotary_speed),
-                Weapon::Shell => Some(own.shell_speed),
+                Weapon::Rotary | Weapon::Downpour => Some(own.rotary_speed),
+                Weapon::Shell | Weapon::Slug => Some(own.shell_speed),
                 Weapon::Scatter => Some(own.scatter_speed),
                 Weapon::Cluster => Some(own.cluster_speed),
                 Weapon::Missile
@@ -1224,7 +1242,7 @@ impl World {
         if self.mechs[victim].grab.locked_with().is_some() {
             return;
         }
-        if self.flight_is_over() || (victim == 0 && (self.spared || self.has_shut_them())) {
+        if self.flight_is_over() || (victim == 0 && (self.spared || self.has_shut_them())) || self.rises(victim).is_some() {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
@@ -1259,7 +1277,7 @@ impl World {
         if thrown.length_squared() < wide_mul(FASTEST_THROW, FASTEST_THROW) {
             mech.velocity = mech.velocity.with_flat(thrown);
         }
-        if mech.armor == 0 {
+        if mech.armor == 0 && !self.gets_up(victim) {
             let away = self.beat(victim);
             let mech = &mut self.mechs[victim];
             mech.down_ticks = away.unwrap_or(ticks(tuning.respawn_time).max(1));
@@ -1279,7 +1297,9 @@ impl World {
             self.lose(victim);
             return;
         }
-        if mech.stagger_ticks == 0 {
+        let stands = self.rises(victim).is_none();
+        let mech = &mut self.mechs[victim];
+        if mech.stagger_ticks == 0 && stands {
             mech.impact += impact;
             if mech.impact >= tuning.stagger_limit {
                 mech.stagger(&tuning);

@@ -202,7 +202,7 @@ def forearm(p):
 
 def hand(p):
     wrist = Vector(mech.WRIST)
-    plated_hand(p, wrist + V(0, 0, -0.18), (0.03, 0.1, -1), (-1, 0.0, 0), 1.2, 74, back="armor")
+    plated_hand(p, wrist + V(0, 0, -0.18), (0.03, 0.1, -1), (-1, 0.0, 0), 1.2, 74, back="armor", thumb=-1)
 
 
 # Engines ---------------------------------------------------------------------------------------
@@ -221,7 +221,7 @@ def engine(p):
 # What it carries -------------------------------------------------------------------------------
 def gun(p):
     """The cannon, along +y over the fist: a deep body, coils that light with the charge, and a long thick end."""
-    p.box(GRIP + V(0, 0, -0.05), (0.32, 0.4, 1.5), "recess", 0.05)
+    p.box(GRIP + V(-0.33, 0.35, -0.3), (0.34, 0.46, 1.9), "recess", 0.05)
     ahead, k = V(0, 1, 0), 1.36
     mid = GRIP + V(0, 0, 1.75)
     a, b = mid - ahead * 2.9, mid + ahead * 6.4
@@ -233,7 +233,7 @@ def gun(p):
     p.cyl(mid + V(0.0, 1.04, 1.82), mid + V(0.0, 1.2, 1.82), 0.13, "sensor", 14)
     for i in range(4):
         q = b + ahead * (0.08 + i * 0.42) * k
-        p.lathe(q, q + ahead, [(0, 0.68 * k, "glow"), (0.14 * k, 0.68 * k, "glow"), (0.14 * k, 0.9 * k, "steel"), (0.36 * k, 0.9 * k, "steel"), (0.4 * k, 0.68 * k, "steel")], "steel", 24)
+        p.lathe(q, q + ahead, [(0, 0.8 * k, "glow"), (0.24 * k, 0.8 * k, "glow"), (0.24 * k, 0.9 * k, "steel"), (0.4 * k, 0.9 * k, "steel"), (0.42 * k, 0.8 * k, "steel")], "steel", 24)
     muzzle(p, b + ahead * 1.62 * k, ahead, (0, 0, 1), 1.0 * k, 0.94 * k, 3.5 * k, 0.40 * k, k=k)
     p.beam(b - V(0, 0, 0.85 * k), b + ahead * 1.75 * k - V(0, 0, 0.78 * k), 0.5 * k, 0.4 * k, "dark", 0.06, up=(0, 0, 1))
     for s in (1, -1):

@@ -7,7 +7,7 @@
 //! In a mission it is a [`Shot`] like any other. A mission that shows by itself how its rival arrives calls that shot of its own
 //! [`RIVAL`], and then this one isn't shown.
 
-use crate::art::floor_under;
+use crate::art::{art_of, floor_under};
 use crate::camera::{ChaseCamera, clear_view};
 use crate::cinema::{Frame, Plays, Shot, smooth};
 use crate::menu;
@@ -23,6 +23,8 @@ pub const STAYS: i32 = 58;
 /// seen once.
 pub const RIVAL: &str = "rival";
 const COMES: [&str; 3] = [RIVAL, "rival again", "rival once more"];
+/// And what the look at whoever gets up again is.
+const RISES: &str = "rival gets up";
 const GOES: [&str; 3] = ["rival leaves", "rival leaves again", "rival leaves once more"];
 
 /// How far from where they land the camera stands when there is nothing special about it, how high, and how much it takes in.
@@ -52,6 +54,10 @@ pub fn plugin(app: &mut App) {
 fn hurry(mut sim: ResMut<Sim>, options: Res<Options>, mut since: Local<u32>, mut happened: MessageWriter<Happened>) {
     const CHANGES: u32 = 20;
     const ENDS: u32 = 130;
+    const AGAIN: u32 = 260;
+    /// Ticks after which somebody stands before a lamp of Hush's, and right under it.
+    const SEES: u32 = 40;
+    const WALKS_UP: u32 = 170;
     if !options.acts || options.autotest.is_none() {
         return;
     }
@@ -61,6 +67,15 @@ fn hurry(mut sim: ResMut<Sim>, options: Res<Options>, mut since: Local<u32>, mut
         return;
     };
     let world = &mut sim.world;
+    if let Some((lamp, _)) = world.lamp() {
+        let far = match world.tick.saturating_sub(*since) {
+            SEES => 84,
+            WALKS_UP => 26,
+            _ => return,
+        };
+        world.mechs[PLAYER].position = Vec3Fp::ZERO.with_flat(lamp.flat()) + Vec3Fp::ints(0, 0, far);
+        return;
+    }
     let duels = world.mission.is_none();
     let half = world.tuning_of(mech).armor_max / 2 - Fp::ONE;
     match world.tick.saturating_sub(*since) {
@@ -71,7 +86,8 @@ fn hurry(mut sim: ResMut<Sim>, options: Res<Options>, mut since: Local<u32>, mut
             world.mechs[PLAYER].position = at + Vec3Fp::ZERO.with_flat(way.scaled(fp_int(90)));
         }
         CHANGES.. if world.mechs[mech].armor > half => world.mechs[mech].armor = half,
-        ENDS => {
+        // Whoever is hunted gets up again after the first time.
+        since if since >= ENDS && (since - ENDS).is_multiple_of(AGAIN) => {
             let before = world.events.len();
             world.beat_rival(mech);
             happened.write_batch(world.events[before..].iter().copied().map(Happened));
@@ -87,7 +103,8 @@ pub fn watching(sim: Res<Sim>) -> bool {
 
 /// Whether the camera shows a rival in the middle of a fight.
 pub fn is_on(sim: &Sim) -> bool {
-    sim.stage.has_the_screen() && sim.stage.now().is_some_and(|name| COMES.contains(&name) || GOES.contains(&name))
+    sim.stage.has_the_screen()
+        && sim.stage.now().is_some_and(|name| name == RISES || COMES.contains(&name) || GOES.contains(&name))
 }
 
 /// Where it all is that such a look is about.
@@ -131,6 +148,26 @@ impl Stand {
                 clear_view(sim, self.at + Vec3::Y * CHEST, self.at, eye)
             })
         })
+    }
+
+    /// The same, but not with the player's mech in the way either, and not straight into the sun if that can be helped.
+    fn best(self, sim: &Sim, moments: &[f32], view: impl Fn(&Self, f32) -> Frame) -> Option<Self> {
+        /// Room about the middle of the player's mech, and how near to the sun it looks, as a cosine.
+        const ROOM: f32 = 13.0;
+        const GLARE: f32 = 0.8;
+        let (player, sun) = (self.player + Vec3::Y * CHEST, art_of(sim.place()).sun());
+        let stands = || ELSEWHERE.into_iter().map(|(round, side)| Self { round, side, ..self });
+        let free = |stand: &Self, glare: f32| {
+            moments.iter().all(|moment| {
+                let Frame { eye, at, .. } = view(stand, *moment);
+                let way = at - eye;
+                let along = ((player - eye).dot(way) / way.length_squared().max(1.0)).clamp(0.0, 1.0);
+                (eye + way * along).distance(player) > ROOM
+                    && way.normalize_or_zero().dot(sun) < glare
+                    && clear_view(sim, self.at + Vec3::Y * CHEST, self.at, eye)
+            })
+        };
+        [GLARE, 2.0].into_iter().find_map(|glare| stands().find(|stand| free(stand, glare)))
     }
 }
 
@@ -310,7 +347,7 @@ fn start(sim: &Sim, mech: usize) -> (Vec3, Vec3) {
 /// The look at a rival who is about to be there, or has just been beaten, in the middle of a fight.
 pub fn cue(sim: &Sim) -> Option<Shot> {
     // In a battle there is too much else to see to.
-    if !matches!(sim.fight(), Fight::Duel | Fight::Mission(_)) || sim.watching().is_some() {
+    if !matches!(sim.fight(), Fight::Duel | Fight::Hunt(_) | Fight::Mission(_)) || sim.watching().is_some() {
         return None;
     }
     // Whoever was all that was left to beat is still seen off.
@@ -325,7 +362,7 @@ pub fn cue(sim: &Sim) -> Option<Shot> {
     let nth = |beaten: u32| (beaten.saturating_sub(sim.beaten_before()) as usize).min(COMES.len() - 1);
     if let Some(left) = sim.world.comes_in(mech) {
         // The first one of a duel was looked at before it began.
-        let first = sim.fight() == Fight::Duel && nth(rival.beaten) == 0;
+        let first = matches!(sim.fight(), Fight::Duel | Fight::Hunt(_)) && nth(rival.beaten) == 0;
         if first || left > ticks(ahead_of(ace)) || left < 0 {
             return None;
         }
@@ -340,6 +377,9 @@ pub fn cue(sim: &Sim) -> Option<Shot> {
             view: Box::new(move |scenery, since| own(scenery.shown.0[mech].position, since - before)),
         });
     }
+    if let Some(since) = sim.world.rises(mech) {
+        return gets_up(sim, mech, since);
+    }
     let since = sim.world.leaves_since(mech)? as i32;
     // The blast that beat them is seen from where the player is.
     if !(7..40).contains(&since) {
@@ -348,7 +388,12 @@ pub fn cue(sim: &Sim) -> Option<Shot> {
     let at = vec3(sim.world.mechs[mech].position);
     let ahead = (vec3(sim.player().position) - at).with_y(0.0).normalize_or(Vec3::Z);
     let stand = Stand::new(sim, at, ahead);
-    let stand = stand.clear(sim, &[0.5, 2.0], |stand, t| goes(ace, stand, at, t)).unwrap_or(stand);
+    // Two of them are seen from right beside the player.
+    let clear = match ace {
+        Ace::Marrow | Ace::Odile => stand.clear(sim, &[0.5, 2.0], |stand, t| goes(ace, stand, at, t)),
+        _ => stand.best(sim, &[0.5, 2.0], |stand, t| goes(ace, stand, at, t)),
+    };
+    let stand = clear.unwrap_or(stand);
     let before = seconds(since);
     Some(Shot {
         name: GOES[nth(rival.beaten - 1)],
@@ -357,6 +402,40 @@ pub fn cue(sim: &Sim) -> Option<Shot> {
         plays: Plays::HandsOff,
         view: Box::new(move |scenery, since| goes(ace, &stand, scenery.shown.0[mech].position, since + before)),
     })
+}
+
+/// The look at somebody whom losing all of their armor didn't stop, from low down in front of them.
+fn gets_up(sim: &Sim, mech: usize, since: u32) -> Option<Shot> {
+    if !(4..30).contains(&since) {
+        return None;
+    }
+    let at = vec3(sim.world.mechs[mech].position);
+    let ahead = (vec3(sim.player().position) - at).with_y(0.0).normalize_or(Vec3::Z);
+    let view = |stand: &Stand, now: Vec3, t: f32| {
+        let near = smooth(t / 1.8);
+        let shakes = quake(t - 0.9, 0.9) * 0.6;
+        let eye = stand.place(39.0 - 9.0 * near, 7.0, 2.4);
+        Frame { eye, at: now + Vec3::Y * (8.0 + 3.5 * near), lens: 46.0, shakes }
+    };
+    let stand = Stand::new(sim, at, ahead);
+    let stand = stand.best(sim, &[0.0, 1.8], |stand, t| view(stand, at, t)).unwrap_or(stand);
+    Some(Shot {
+        name: RISES,
+        lasts: (mech_sim::RISES as u32 - since) as f32 / TICKS_PER_SECOND as f32,
+        blends: [0.0, 0.3],
+        plays: Plays::HandsOff,
+        view: Box::new(move |scenery, since| view(&stand, scenery.shown.0[mech].position, since)),
+    })
+}
+
+/// How a hunt for somebody who hides begins: with the lamp, and whoever is to walk up to it far behind.
+fn at_the_lamp(sim: &Sim, lamp: Vec3, t: f32) -> Frame {
+    let to = vec3(sim.player().position) + Vec3::Y * CHEST;
+    let way = (to - lamp).with_y(0.0).normalize_or(Vec3::Z);
+    let side = way.cross(Vec3::Y);
+    let near = smooth((t + 3.0) / 4.0);
+    let eye = lamp - way * (44.0 - 8.0 * near) + side * (13.0 - 3.0 * near) - Vec3::Y * 9.0;
+    Frame { eye, at: lamp.lerp(to, 0.12), lens: 38.0, shakes: 0.0 }
 }
 
 fn look(
@@ -375,7 +454,11 @@ fn look(
         (Some(rival), Some(left)) => {
             let (at, ahead) = start(&sim, mech);
             let t = (fixed.overstep_fraction() - left as f32) / TICKS_PER_SECOND as f32;
-            entrance(&sim, rival.ace, at, ahead)(feet, t)
+            if let Some((lamp, _)) = sim.world.lamp() {
+                at_the_lamp(&sim, vec3(lamp), t)
+            } else {
+                entrance(&sim, rival.ace, at, ahead)(feet, t)
+            }
         }
         _ => {
             let (start, _) = sim.world.arena.spawns[mech];

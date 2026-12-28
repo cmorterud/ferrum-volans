@@ -28,6 +28,46 @@ pub(super) struct Knack {
     by: u8,
 }
 
+/// Who the light mechs of the other side are in a large battle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Army {
+    /// Those that nobody pilots: some of every kind that fits the place.
+    #[default]
+    Mixed,
+    /// Lancers and a squad with rockets, the same as on the first side.
+    Rockets,
+}
+
+/// The mixed army where there is ground, one after another, and in open space. Every five are a squad.
+#[rustfmt::skip]
+const ON_THE_GROUND: [TroopKind; 15] = {
+    use TroopKind::{Drummer, Lancer, Skate, Stoker};
+    [
+        Lancer, Lancer, Drummer, Lancer, Lancer,
+        Stoker, Lancer, Stoker, Drummer, Lancer,
+        Skate, Skate, Stoker, Skate, Lancer,
+    ]
+};
+const IN_SPACE: [TroopKind; 5] = {
+    use TroopKind::{Garfish, Grouper};
+    [Garfish, Garfish, Grouper, Garfish, Garfish]
+};
+
+impl Army {
+    pub const ALL: [Self; 2] = [Self::Mixed, Self::Rockets];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Mixed => "mixed",
+            Self::Rockets => "rockets",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|army| army.name() == name)
+    }
+}
+
 /// A wreck that goes up in this tick.
 pub(super) struct Wrecked {
     unit: usize,
@@ -409,6 +449,20 @@ impl World {
             troop.grounded = false;
         }
         (troop.kind, troop.armor, troop.gun, troop.knack) = (kind, armor, Default::default(), Knack::default());
+    }
+
+    /// Makes the light mechs of the second side these. For the start of a battle.
+    pub fn field(&mut self, army: Army) {
+        let Some(battle) = self.battle.as_mut().filter(|_| army == Army::Mixed) else { return };
+        let count = battle.troops.len();
+        let tuning = &self.tuning;
+        let (kinds, percent): (&[TroopKind], Fp) = match self.arena.space {
+            Some(_) => (&IN_SPACE, fp_int(100) - tuning.fleet_less),
+            None => (&ON_THE_GROUND, fp_int(100) + tuning.army_more),
+        };
+        let brings = (u32::from(battle.full_strength[1]) * percent.to_num::<u32>() / 100) as u16;
+        (battle.full_strength[1], battle.strength[1]) = (brings, brings);
+        (count / 2..count).zip(kinds.iter().cycle()).for_each(|(index, kind)| self.enlist(index, *kind));
     }
 
     /// Whether this light mech is one that flies here.

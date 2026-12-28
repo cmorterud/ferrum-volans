@@ -403,7 +403,7 @@ impl World {
         battle.starts = vec![plan.start, plan.rival];
         // It is the goals that decide this and not how many are left.
         battle.strength = [u16::MAX; 2];
-        battle.full_strength = u16::MAX;
+        battle.full_strength = [u16::MAX; 2];
         for (mech, (at, yaw)) in world.mechs.iter_mut().zip([plan.start, plan.rival]) {
             (mech.position, mech.aim_yaw, mech.body_yaw, mech.burn_yaw) = (at, yaw, yaw, yaw);
         }

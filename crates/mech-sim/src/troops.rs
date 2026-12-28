@@ -32,6 +32,7 @@ use crate::space;
 use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::{Checksum, Event, EventKind, World};
+pub use kinds::Army;
 use kinds::{Knack, Wrecked};
 
 /// What a light mech is, by the one weapon it has. New ones go last.
@@ -102,7 +103,7 @@ pub struct Battle {
     /// What each side has left to lose.
     pub strength: [u16; 2],
     /// What each side began with.
-    pub full_strength: u16,
+    pub full_strength: [u16; 2],
     /// The side that won. The fight goes on, but nobody comes back.
     pub winner: Option<u8>,
     /// How many of the full mechs are the first side's. They come first.
@@ -331,7 +332,7 @@ impl World {
         let full_strength = tuning.battle_strength.to_num();
         world.battle = Some(Battle {
             strength: [full_strength; 2],
-            full_strength,
+            full_strength: [full_strength; 2],
             winner: None,
             first_side: sides[0].len(),
             starts,
@@ -901,7 +902,9 @@ impl Battle {
             sum.add(target.map_or(-1, i64::from));
             sum.add(i64::from(*shift) << 8 | i64::from(*way as u8));
         }
-        for value in strength.iter().chain(hush).chain([full_strength]) {
+        let [full, theirs] = full_strength;
+        // The same for both, unless one side brings more.
+        for value in strength.iter().chain(hush).chain([full]).chain((theirs != full).then_some(theirs)) {
             sum.add(i64::from(*value));
         }
         sum.add(winner.map_or(-1, i64::from));

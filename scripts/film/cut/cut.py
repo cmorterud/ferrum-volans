@@ -10,13 +10,15 @@ FONTS='/home/user/ferrum-volans/crates/mech-app/assets/fonts/'
 only=os.environ.get('ONLY') # "a:b" shot range, picture only
 shots=edl['shots']
 def sh(c,**k): return subprocess.run(c,check=True,**k)
-def start_of(plan,film):
-    """frame of sound.flac where this film's first frame sits, and frames per picture"""
-    log=open(f'{FILM}/{plan}/log.txt').read()
-    m=re.search(rf'REEL film {film} starts at tick (\d+), frame (\d+)',log); return int(m[1]),int(m[2])
+def start_of(plan,film,tape):
+    """The frame of the sound that goes with this film's first picture. The tape also runs while the game loads, so it is lined up from its end: the game stops 12 frames after its last film."""
+    t=open(f'/home/user/ferrum-volans/scripts/film/plans/{plan}.toml').read()
+    films=re.findall(r'name="(\w+)", from=(\d+), to=(\d+)',t)
+    return round(len(tape)/SPF)-max(int(f[2]) for f in films)-12+next(int(f[1]) for f in films if f[0]==film)
 t=0
 for s in shots:
-    s['len']=int(round(s['beats']*BEAT)); s['t0']=t; t+=s['len']
+    s['len']=int(s.get('frames') or round(s['beats']*BEAT)); s['t0']=t; t+=s['len']
+    if s.get('clip') and not os.path.exists(f"{FILM}/{s['clip']}.mp4"): print('missing',s['clip']); s['clip']=None
 total=t
 # --- words
 def font(name,size): return ImageFont.truetype(FONTS+name+'.ttf',max(1,int(size*H/1080)))
@@ -96,7 +98,7 @@ def sound():
         if not s.get('clip') or s.get('gain',1)==0: continue
         plan,film=s['clip'].split('/')
         if plan not in tapes: tapes[plan]=flac(f'{FILM}/{plan}/sound.flac')
-        tape=tapes[plan]; k0=start_of(plan,film)[1]
+        tape=tapes[plan]; k0=start_of(plan,film,tape)
         lead=int(s.get('lead',0)*SPF); tail=int(s.get('tail',12)*SPF)
         a=(k0+s['at'])*SPF-lead; n=s['len']*SPF+lead+tail; a0=max(a,0)
         x=tape[a0:a+n].copy(); p=s['t0']*SPF-lead+(a0-a)

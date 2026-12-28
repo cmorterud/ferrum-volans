@@ -1332,7 +1332,11 @@ next to them in `crates/mech-app/assets/fonts`.
 `.github/workflows/ci.yml` tests the simulation and the app on Linux, macOS and Windows, lints both
 the game and the art viewer, and checks formatting. Its last job, **Merge gate**, passes only when all
 the others did, so it is the one check to require on `main`. Built libraries are cached: a pull request
-starts from what `main` last built, and only a change to `Cargo.lock` compiles any of Bevy again.
+starts from what `main` last built, and only a change to `Cargo.lock` or `vendor` compiles any of Bevy again.
+
+The jobs run side by side. The simulation's longest fights, listed in `.github/long-fights.txt`, are played apart from its
+other tests: before a merge on Linux only, on `main` after it on all three. `.github/test-simulation.sh short` or `long`
+runs the same here, with [cargo-nextest](https://nexte.st) installed. `cargo test` runs everything without it.
 
 ## Builds for somebody else
 

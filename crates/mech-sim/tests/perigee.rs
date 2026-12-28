@@ -2,9 +2,10 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Ace, Bot, Breath, Buttons, EventKind, FixtureKind, Fp, GreatShot, Input, Loadout, MissionKind, Outcome, Pilot, PropKind,
-    Slot, TroopKind, Tuning, Vec3Fp, World, fp_int,
+    Ace, Bot, Breath, Buttons, EventKind, FixtureKind, Fp, GreatShot, Input, Level, Loadout, MissionKind, Outcome, Pilot,
+    PropKind, Slot, TroopKind, Tuning, Vec3Fp, World, fp_int,
     math::{angle_of, yaw_of},
+    parts::BARE,
 };
 
 fn perigee() -> World {
@@ -17,7 +18,14 @@ type Run = (Vec<u32>, World);
 
 /// Every tick in which a goal was reached, and the world at the end.
 fn play(seed: u32, stubborn: bool, mech: Loadout) -> Run {
-    let mut world = World::for_mission(MissionKind::Perigee, Tuning::default(), mech, Loadout::default());
+    play_on(start(mech), seed, stubborn)
+}
+
+fn start(mech: Loadout) -> World {
+    World::for_mission(MissionKind::Perigee, Tuning::default(), mech, Loadout::default())
+}
+
+fn play_on(mut world: World, seed: u32, stubborn: bool) -> Run {
     world.mechs[0].position.x += fp_int(seed as i32 % 9 * 11 - 44);
     let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000));
     pilot.stubborn = stubborn;
@@ -79,6 +87,36 @@ fn it_can_be_won_and_lost_with_any_mech() {
     });
     // The heaviest hardly ever loses.
     assert!(lost >= 5, "{lost} of 140");
+}
+
+/// What Normal takes off a hit is enough for each of the ready-made mechs, the slow ones too.
+#[test]
+fn every_ready_made_mech_can_win_it_on_normal() {
+    std::thread::scope(|scope| {
+        for name in ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"] {
+            scope.spawn(move || {
+                let parts = [
+                    (Slot::Head, "head"),
+                    (Slot::Torso, "torso"),
+                    (Slot::Arms, "arms"),
+                    (Slot::Legs, "legs"),
+                    (Slot::Engines, "engines"),
+                    (Slot::RightHand, "gun"),
+                ];
+                let mut mech = Loadout::default();
+                parts.iter().for_each(|(slot, part)| mech.set(*slot, &format!("{name}_{part}")).unwrap());
+                mech.set(Slot::Shoulders, BARE).unwrap();
+                let won = |seed: &u32| {
+                    let mut world = start(mech);
+                    world.set_mission_level(Level::Normal);
+                    world.set_level(1, Ace::Volans.in_a_mission(Level::Normal));
+                    play_on(world, *seed, false).1.mission.unwrap().outcome == Some(Outcome::Won)
+                };
+                let won = (1..=6).filter(won).count();
+                assert!(won >= 4, "{name}: {won} of 6");
+            });
+        }
+    });
 }
 
 /// Flies through the ship while it breaks up. Says how many seconds that took, and what armor is left.
@@ -292,6 +330,18 @@ fn no_weapon_breaks_the_ship_and_its_fire_burns() {
     world.mechs[0].position = from + Vec3Fp::ints(0, -10, 200);
     (0..13).for_each(|_| world.step(&[Input::default(); 2]));
     assert!(world.mechs[0].armor < armor);
+
+    // Light mechs too, whichever side they are on.
+    let mut world = after(&[]);
+    wait(&mut world, 60 * 6, Input::default(), |_| {});
+    let light = [3, 11];
+    for _ in 0..60 * 8 {
+        let Some((from, ..)) = world.plumes().next() else { break };
+        let troops = &mut world.battle.as_mut().unwrap().troops;
+        light.iter().for_each(|index| troops[*index].position = from + Vec3Fp::ints(0, -10, 200));
+        world.step(&[Input::default(); 2]);
+    }
+    assert!(light.iter().all(|index| !world.battle.as_ref().unwrap().troops[*index].alive()));
 }
 
 /// Both burn, then one at a time stops for some seconds. What hits it then goes in, and what hits it before doesn't.

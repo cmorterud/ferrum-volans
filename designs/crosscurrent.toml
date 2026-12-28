@@ -1,0 +1,20 @@
+# A beam cannon in each hand. Ready-made: every part is its own.
+name = "Crosscurrent"
+
+[parts]
+head = "crosscurrent_head"
+torso = "crosscurrent_torso"
+arms = "crosscurrent_arms"
+legs = "crosscurrent_legs"
+engines = "crosscurrent_engines"
+right_hand = "crosscurrent_gun"
+shoulders = "bare"
+
+[paint]
+armor = "#3d3547"
+accent = "#211c29"
+bone = "#a59fa6"
+sensor = "#d9b0ff"
+flame = "#a45cff"
+shots = "#d9b0ff"
+wear = 0.4

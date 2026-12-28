@@ -11,6 +11,8 @@ use crate::tuning::param;
 
 /// What is in a place for a fitting when nothing is.
 pub const EMPTY: &str = "empty";
+/// What is on the shoulders of a mech that has nothing there.
+pub const BARE: &str = "bare";
 
 /// What the default mech is made of, by [`crate::Slot`].
 pub(crate) const DEFAULT: [&str; SLOTS] =
@@ -32,7 +34,7 @@ const fn part(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    Item { id, name, about, fits, fires: None, also_fires: None, weight, changes, chest: None }
+    Item { id, name, about, fits, fires: None, also_fires: None, weight, changes, chest: None, ready_made: false }
 }
 
 const fn weapon(
@@ -42,12 +44,13 @@ const fn weapon(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    let fits = if matches!(fires, Weapon::Missile | Weapon::Rocket | Weapon::Mortar | Weapon::Drone | Weapon::Lure) {
+    let fits = if matches!(fires, Weapon::Missile | Weapon::Rocket | Weapon::Mortar | Weapon::Drone | Weapon::Lure | Weapon::Bare)
+    {
         Fits::Shoulders
     } else {
         Fits::Hand
     };
-    Item { id, name, about, fits, fires: Some(fires), also_fires: None, weight, changes, chest: None }
+    Item { id, name, about, fits, fires: Some(fires), also_fires: None, weight, changes, chest: None, ready_made: false }
 }
 
 /// One weapon in both hands: `fires` on the right hand's trigger, and `also_fires` on the left's.
@@ -68,7 +71,13 @@ const fn great_weapon(
         weight,
         changes,
         chest: None,
+        ready_made: false,
     }
+}
+
+/// One that comes with a ready-made mech and with no other.
+const fn own(item: Item) -> Item {
+    Item { ready_made: true, ..item }
 }
 
 pub static ITEMS: &[Item] = &[
@@ -988,4 +997,164 @@ pub static ITEMS: &[Item] = &[
         "Throws off its outer armor in all directions, which stops missiles. From then on it is lighter, faster and easier to destroy",
         &[],
     ),
+    //
+    // The ready-made mechs. Each is six items of its own that only go together, one of them a weapon for both hands: one
+    // trigger fires it one way, and the other the other way. Nothing is on their shoulders. The slow ones go about 85% as
+    // fast as an average one, and the fast one 125%, weight included.
+    own(weapon(Weapon::Bare, (BARE, "Bare"), 0, "Nothing on the shoulders", &[])),
+    // Seawall.
+    own(part(Fits::Head, ("seawall_head", "Seawall"), 4, "A visor under a brow like a parapet", &[])),
+    own(part(Fits::Torso, ("seawall_torso", "Seawall"), 34, "Square and thick: it stands where it is put", &[])),
+    own(part(Fits::Arms, ("seawall_arms", "Seawall"), 13, "One for the gun, and one for the wall", &[])),
+    own(part(Fits::Legs, ("seawall_legs", "Seawall"), 27, "Broad feet and heavy knees", &[])),
+    own(part(Fits::Engines, ("seawall_engines", "Seawall"), 16, "Two plain engines that never surprise it", &[])),
+    own(great_weapon(
+        (Weapon::Cannon, Weapon::Guard),
+        ("seawall_gun", "Seawall"),
+        6,
+        "A beam cannon with a short charge on one arm, and a wall on the other. Raise it just before something hits, and it takes all of that",
+        changes![cannon_windup * "1.3", cannon_damage * "1.5", cannon_impact * "1.5", cannon_reload * "1.15"],
+    )),
+    // Groundswell.
+    own(part(Fits::Head, ("groundswell_head", "Groundswell"), 4, "A low turret with a slot", &[])),
+    own(part(
+        Fits::Torso,
+        ("groundswell_torso", "Groundswell"),
+        38,
+        "Three charge cells across a back like a boiler",
+        changes![armor_max * "1.15", stagger_limit * "1.2", heavy_landing * "1.2"],
+    )),
+    own(part(Fits::Arms, ("groundswell_arms", "Groundswell"), 14, "Thick enough to hold what they hold", &[])),
+    own(part(Fits::Legs, ("groundswell_legs", "Groundswell"), 30, "They dig in behind the heel when it fires", &[])),
+    own(part(
+        Fits::Engines,
+        ("groundswell_engines", "Groundswell"),
+        16,
+        "Slow to push it, and never in a hurry",
+        changes![
+            walk_speed * "0.89",
+            boost_speed * "0.89",
+            quick_speed * "0.89",
+            dash_speed * "0.89",
+            burn_speed * "0.89",
+            climb_speed * "0.89"
+        ],
+    )),
+    own(great_weapon(
+        (Weapon::Coil, Weapon::Bare),
+        ("groundswell_gun", "Groundswell"),
+        8,
+        "One cannon, longer than its mech. Hold it to charge, and let go of a blast wider than you are",
+        changes![coil_damage * "1.8", coil_impact * "1.5", coil_wind * "0.8", coil_vent * "0.6"],
+    )),
+    // Carapace.
+    own(part(Fits::Head, ("carapace_head", "Carapace"), 4, "A blunt beak under a heavy brow", &[])),
+    own(part(
+        Fits::Torso,
+        ("carapace_torso", "Carapace"),
+        38,
+        "Belly plates in front, and a shell behind that leaves it",
+        changes![armor_max * "1.15", stagger_limit * "1.2", heavy_landing * "1.2"],
+    )),
+    own(part(Fits::Arms, ("carapace_arms", "Carapace"), 14, "One leads the shell, and one the gun", &[])),
+    own(part(Fits::Legs, ("carapace_legs", "Carapace"), 29, "Short and wide", &[])),
+    own(part(
+        Fits::Engines,
+        ("carapace_engines", "Carapace"),
+        16,
+        "Tucked in under the shell",
+        changes![
+            walk_speed * "0.89",
+            boost_speed * "0.89",
+            quick_speed * "0.89",
+            dash_speed * "0.89",
+            burn_speed * "0.89",
+            climb_speed * "0.89"
+        ],
+    )),
+    own(great_weapon(
+        (Weapon::Scatter, Weapon::Guard),
+        ("carapace_gun", "Carapace"),
+        9,
+        "A short, thick beam gun, and six plates that stand before you and stop everything until they have had enough. You can shoot from behind them",
+        changes![guard_through * "0", guard_fires + "1", guard_most * "0.7", guard_mends * "3", guard_gone * "1.6"],
+    )),
+    // Skipjack.
+    own(part(Fits::Head, ("skipjack_head", "Skipjack"), 3, "A pointed helm, swept back", &[])),
+    own(part(Fits::Torso, ("skipjack_torso", "Skipjack"), 26, "A narrow keel, and little of it", changes![armor_max * "0.85"])),
+    own(part(Fits::Arms, ("skipjack_arms", "Skipjack"), 11, "Thin, and quick to come up", &[])),
+    own(part(Fits::Legs, ("skipjack_legs", "Skipjack"), 24, "Long springs", &[])),
+    own(part(
+        Fits::Engines,
+        ("skipjack_engines", "Skipjack"),
+        20,
+        "Most of what it is",
+        changes![
+            walk_speed * "1.18",
+            boost_speed * "1.18",
+            quick_speed * "1.18",
+            dash_speed * "1.18",
+            burn_speed * "1.18",
+            climb_speed * "1.18"
+        ],
+    )),
+    own(great_weapon(
+        (Weapon::Cannon, Weapon::Guard),
+        ("skipjack_gun", "Skipjack"),
+        6,
+        "A gun that fires once for each pull, and a small shield that is soon up and soon gone",
+        changes![
+            cannon_damage * "0.65",
+            cannon_impact * "0.6",
+            cannon_reload * "0.45",
+            cannon_windup * "0.5",
+            guard_most * "0.6",
+            guard_gone * "0.8"
+        ],
+    )),
+    // Cloudburst.
+    own(part(Fits::Head, ("cloudburst_head", "Cloudburst"), 3, "Two slits between the racks", &[])),
+    own(part(Fits::Torso, ("cloudburst_torso", "Cloudburst"), 31, "Belts of rounds run down both sides of it", &[])),
+    own(part(Fits::Arms, ("cloudburst_arms", "Cloudburst"), 17, "They are guns from the elbow on", &[])),
+    own(part(Fits::Legs, ("cloudburst_legs", "Cloudburst"), 26, "Planted wide against the recoil", &[])),
+    own(part(Fits::Engines, ("cloudburst_engines", "Cloudburst"), 15, "Enough to get it there", &[])),
+    own(great_weapon(
+        (Weapon::Rotary, Weapon::Missile),
+        ("cloudburst_gun", "Cloudburst"),
+        8,
+        "Both arms are gatling guns. The other trigger sends a barrage from both shoulders",
+        &[],
+    )),
+    // Crosscurrent.
+    own(part(
+        Fits::Head,
+        ("crosscurrent_head", "Crosscurrent"),
+        3,
+        "A head far wider than it is deep, with one slit from end to end",
+        &[],
+    )),
+    own(part(Fits::Torso, ("crosscurrent_torso", "Crosscurrent"), 31, "A narrow waist between two reservoirs", &[])),
+    own(part(Fits::Arms, ("crosscurrent_arms", "Crosscurrent"), 13, "A gun in each hand", &[])),
+    own(part(Fits::Legs, ("crosscurrent_legs", "Crosscurrent"), 27, "Set apart, to stand still between two beams", &[])),
+    own(part(Fits::Engines, ("crosscurrent_engines", "Crosscurrent"), 16, "Slim, and close to the back", &[])),
+    own(great_weapon(
+        (Weapon::Cannon, Weapon::Cannon),
+        ("crosscurrent_gun", "Crosscurrent"),
+        10,
+        "A beam cannon in each hand, and a trigger for each",
+        changes![cannon_damage * "1.2", cannon_impact * "1.2", cannon_reload * "1.3"],
+    )),
+    // Marlin.
+    own(part(Fits::Head, ("marlin_head", "Marlin"), 3, "A helm that narrows to an edge", &[])),
+    own(part(Fits::Torso, ("marlin_torso", "Marlin"), 29, "Lean, with a long back", &[])),
+    own(part(Fits::Arms, ("marlin_arms", "Marlin"), 12, "Long, and very steady", &[])),
+    own(part(Fits::Legs, ("marlin_legs", "Marlin"), 28, "As long as legs get", &[])),
+    own(part(Fits::Engines, ("marlin_engines", "Marlin"), 17, "Two long blades of engines", &[])),
+    own(great_weapon(
+        (Weapon::Beam, Weapon::Bare),
+        ("marlin_gun", "Marlin"),
+        11,
+        "One long beam cannon for both hands, and thin light that carries a long way",
+        changes![beam_damage * "1.8", beam_impact * "1.5", beam_charge * "0.8", beam_vent * "0.5"],
+    )),
 ];

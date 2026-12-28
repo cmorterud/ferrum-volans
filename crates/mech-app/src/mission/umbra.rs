@@ -6,8 +6,9 @@ use crate::Draw;
 use crate::background::{Scene, When};
 use crate::bindings::Act;
 use crate::camera::ChaseCamera;
-use crate::radio::{call, script::umbra as lines};
+use crate::radio::{self, call, script::umbra as lines};
 use crate::sim::{Sim, vec3};
+use crate::sound::Wish;
 use crate::umbra;
 use bevy::prelude::*;
 use mech_art::background::{Burns, Group, Lights, Path, Traffic, War, models};
@@ -52,8 +53,31 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(4, 2.0), lines::THE_SEAT),
         call(|now| now.won(3.0), lines::WON).waits(15.0),
     ],
+    music,
     ..SHOWN
 };
+
+/// The cannon is heard coming the first time that it fires, and once more by whoever is in its barrel. In between it fires
+/// too often for that. Then it is the player's own.
+fn music(now: &radio::Scene) -> Wish {
+    /// Seconds in the barrel within which it fires once. By the next time whoever is quick is out of there.
+    const ONCE: f32 = 14.0;
+    let (wish, world) = (Wish::NONE, now.world);
+    let Some(gnomon) = world.gnomon().filter(|_| now.is_won().is_none()) else { return wish };
+    let fires = gnomon.fires_in(&world.tuning).map(i64::from);
+    let first = fires.filter(|left| now.goes_on() + *left as f32 / TICKS_PER_SECOND as f32 <= ONCE);
+    let burns = umbra::burns(world).map(|(since, _)| -i64::from(since));
+    match now.mission.goal {
+        0 if gnomon.shots == 0 => wish.most(1.0).strikes_in(fires),
+        0 | 1 => wish.least(2.0),
+        3 => wish.least(2.6).strikes_in(first),
+        // Alone in the dark behind it, with five ships ahead.
+        4 => wish.most(1.0),
+        5 if burns.is_none() => wish.most(1.0),
+        5 => wish.least(3.0).strikes_in(burns),
+        _ => wish,
+    }
+}
 
 /// Two fleets fight over what is left of a third. Everybody down here is too small for them, until the end.
 fn scenes() -> Vec<Scene> {

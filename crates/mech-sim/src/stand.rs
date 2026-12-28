@@ -773,14 +773,25 @@ impl World {
         // Beside them, not on top of them, and in front of the player.
         let spot = me.flat() + way.scaled((far - fp_int(26)).clamp(fp_int(40), fp_int(150)));
         let inside = self.arena.half - fp_int(60);
-        let spot = Vec2Fp::new(spot.x.clamp(-inside, inside), spot.z.clamp(-inside, inside));
-        let high = self.arena.deck_under(spot, me.y + fp_int(40)).unwrap_or(Fp::ZERO);
-        let (to, yaw) = (Vec3Fp::up(high).with_flat(spot), yaw_of(way));
+        let yaw = yaw_of(way);
+        let aside = |off: i32| {
+            let spot = spot + Vec2Fp::new(-way.z, way.x).scaled(fp_int(off));
+            let spot = Vec2Fp::new(spot.x.clamp(-inside, inside), spot.z.clamp(-inside, inside));
+            let high = self.arena.deck_under(spot, me.y + fp_int(40)).unwrap_or(Fp::ZERO);
+            Vec3Fp::up(high).with_flat(spot)
+        };
+        // Or a little beside that, where something stands over it and there is no way down.
+        let spots = [0, 40, -40, 80, -80, 120, -120, 160, -160].map(aside);
+        let speed = Vec3Fp::up(fp_int(-140));
+        let (to, from) = spots
+            .into_iter()
+            .find_map(|to| self.come_flying(FRIEND, to, yaw, speed).map(|from| (to, Some(from))))
+            .unwrap_or((spots[0], None));
         // Whoever is expected, or else whoever was put there.
         let loadout = self.replacement(FRIEND).map_or(self.mechs[FRIEND].loadout, |(loadout, _)| loadout);
         self.mechs[FRIEND] = Mech::with_loadout(to, yaw, &self.tuning, loadout);
         // Out of the sky behind the player.
-        if let Some(from) = self.come_flying(FRIEND, to, yaw, Vec3Fp::up(fp_int(-140))) {
+        if let Some(from) = from {
             (self.mechs[FRIEND].position, self.mechs[FRIEND].grounded) = (from, false);
         }
         self.tell(FRIEND, EventKind::Respawned);

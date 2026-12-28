@@ -755,10 +755,10 @@ fn muzzle(world: &World, index: usize, slot: Slot, shown: Vec3, look: &look::Loo
 }
 
 /// A weapon that glows because it is about to fire.
-struct Glow {
-    slot: Slot,
+pub(crate) struct Glow {
+    pub(crate) slot: Slot,
     /// From 0 to 1, when it fires.
-    full: f32,
+    pub(crate) full: f32,
     /// Next to a laser cannon's.
     size: f32,
     plasma: bool,
@@ -772,7 +772,7 @@ impl Glow {
     }
 }
 
-fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
+pub(crate) fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
     let mech = &world.mechs[index];
     Slot::MOUNTS.into_iter().filter(|_| mech.alive()).filter_map(move |slot| {
         // Two guns that join gather as one.

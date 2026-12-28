@@ -35,6 +35,8 @@ pub struct Drive {
     pub aims: Aims,
     /// How fast the rotary's barrels turn, 0 to 1.
     pub barrels: f32,
+    /// How bright it is in the gun of each hand, right and left: 1 as it fires. Only guns with a light in them show it.
+    pub loads: [f32; 2],
     /// 0 to 1, what the main engines put out. Above 1 is the afterburner.
     pub thrust: f32,
     /// How much hotter than usual the engines burn, 0 to 1.
@@ -586,6 +588,7 @@ struct Node {
     /// It moves by itself.
     swing: Option<Swing>,
     puffers: Vec<Puffer>,
+    glows: bool,
 }
 
 /// A gun on an arm: the parts from the upper arm down to it, and the way it points and the end of its barrel in its own space.
@@ -716,7 +719,16 @@ pub struct Piece {
     pub swing: Option<Swing>,
     /// The small thrusters on it.
     pub puffers: Vec<Puffer>,
+    /// There is a light in it that shows how far it has charged.
+    pub glows: bool,
 }
+
+/// A shield on the left forearm. The models have its upper end lean ahead by this much with the arm down, in degrees, which
+/// is up once the forearm lies across the chest.
+const BULWARK: &str = "bulwark";
+const LEANS: f32 = 75.0;
+/// How long one is that must not hang like that, in meters.
+const TOWERS: f32 = 8.0;
 
 fn look_up(pose: &[Joint], name: &str, base: &str, left: bool) -> Option<Vec3> {
     if let Some((_, a)) = pose.iter().find(|(n, _)| *n == name) {
@@ -840,6 +852,7 @@ impl Mech {
                         scars: p.scars,
                         swing: p.swing.or_else(|| hangs(&p.name, p.rest, above)),
                         puffers: p.puffers,
+                        glows: p.glows,
                         name: p.name,
                     });
                 } else {
@@ -1116,6 +1129,10 @@ impl Mech {
             "head" => a.x -= 5.0 * d.gates,
             "upper_arm" => a.z += if n.left { -9.0 } else { 9.0 } * d.gates,
             _ => {}
+        }
+        // A shield nearly as tall as the mech hangs upright beside it.
+        if n.base == BULWARK && n.shape.bounds().is_some_and(|(low, high)| (high - low).max_element() > TOWERS) {
+            a.x += LEANS;
         }
         // It is never quite still: slow breathing, and a shudder when the engines strain.
         let t = self.time;
@@ -2404,6 +2421,9 @@ impl Mech {
             GLOWS * d.cells[usize::from(part.ends_with("_L"))]
         } else if self.shelled && (part.starts_with(SCUTE) || part == "torso") {
             GLOWS * d.shell
+        } else if let Some(gun) = self.nodes.iter().find(|n| n.glows && n.name == part && matches!(n.base, "gun" | "barrel")) {
+            // The metal round it glows red from more than half of that.
+            d.loads[usize::from(gun.left)] * 0.55
         } else {
             d.thrust.min(1.0) * 0.7
         };
@@ -2573,6 +2593,7 @@ mod tests {
                 scars: 0,
                 swing: None,
                 puffers: Vec::new(),
+                glows: false,
             });
         };
         add("pelvis", None, [0.0, 8.2, 0.0]);

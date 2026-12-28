@@ -5,7 +5,7 @@ Gray-green plates that are bolted on rather than fitted, a helm like a parapet w
 shoulders. Nothing about it is thin.
 
 The pieces are called by their items in crates/mech-sim/src/parts.rs. Its joints are where the standard mech has them. The
-shield, `guard`, hangs from the left forearm: crates/mech-art/src/raised.rs brings that across in front.
+shield, `bulwark`, hangs from the left forearm.
 """
 
 import math
@@ -250,14 +250,15 @@ def edge(low, high, inner, outer, z):
     return -smooth(*zip(*inner), t), smooth(*zip(*outer), t)
 
 
-def guard(p):
-    """Straight in front, round behind, in three plates with ribs bolted across. It faces +x as it hangs."""
+def bulwark(p):
+    """Straight in front, round behind, in three plates with ribs bolted across. It faces +x, and its upper end leans
+    far ahead: crates/mech-art/src/mech.rs hangs it upright, and it is up once the forearm lies across the chest."""
     low, high, bow, n = -6.0, 5.3, 0.9, 14
     inner = ((0, 1.3), (0.1, 1.95), (0.9, 2.1), (1, 1.85))
     outer = ((0, 0.85), (0.12, 1.95), (0.35, 2.6), (0.7, 2.75), (0.9, 2.2), (1, 1.25))
     wide, long = 2.75, high - low
     face = lambda x, z: -bow * (x / wide) ** 2 - bow * 0.5 * ((z - (high + low) / 2) / (long / 2)) ** 2
-    with p.at(SHIELD, (0, 0, -90)):
+    with p.at(SHIELD, (-75, 0, 0)), p.at((0, 0, 0), (0, 0, -90)):
         for inset, back, front, paint, z0, z1 in (
             (0, -0.4, 0.05, "accent", low, high),
             (0.28, 0, 0.3, "armor", low + 0.35, low + long * 0.34),
@@ -287,7 +288,8 @@ def guard(p):
         p.box((0, -0.7, 0.3), (1.4, 0.8, 3.0), "dark", 0.12)
         for z in (-0.7, 1.2):
             p.beam((0, -0.6, z), (0, -1.7, z), 0.6, 0.5, "frame", 0.08, up=(0, 0, 1))
-    p.mark((12, -0.6, 10.7), (-1, 0, 0), (0, 0, 1), 1.5, 1.0, "number")
+    with p.at(SHIELD, (-75, 0, 0)):
+        p.mark((6.25, -0.85, 2.4), (-1, 0, 0), (0, 0, 1), 1.5, 1.0, "number")
 
 
 # What there is ---------------------------------------------------------------------------------
@@ -321,5 +323,5 @@ def build_parts():
                     above = "seawall_legs/pelvis" if parent == "pelvis" else "torso"
                 parts.append(mirrored(build, f"{item}/{build.__name__}_{letter}", pivot, above, side))
     parts.append(mirrored(gun, "seawall_gun/gun_R", GRIP, "hand_R", 1))
-    parts.append(mirrored(guard, "seawall_gun/guard_L", mech.ELBOW, "forearm_L", -1))
+    parts.append(mirrored(bulwark, "seawall_gun/bulwark_L", SHIELD, "forearm_L", -1))
     return parts

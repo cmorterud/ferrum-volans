@@ -78,7 +78,7 @@ impl Words {
         self.state.words.is_empty() && self.warning.words.is_empty()
     }
 
-    fn pass(&mut self, sim: &Sim, seconds: f32) {
+    pub fn pass(&mut self, sim: &Sim, seconds: f32) {
         // The words about a move that is being decided on, or about who won, are enough.
         let over = sim.world.battle.as_ref().is_some_and(|battle| battle.winner.is_some());
         if over || sim.player().commit.poised || sim.world.tick == 0 {

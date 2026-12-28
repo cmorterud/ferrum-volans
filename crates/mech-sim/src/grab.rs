@@ -194,9 +194,10 @@ fn ruthless(game: &Tuning) -> Tuning {
 }
 
 impl World {
-    /// Whether mechs grab each other here. Not where all of it is about blades, nor where the ground itself takes off.
+    /// Whether mechs grab each other here. Not in a mission that is all about blades, nor where the ground itself takes off. With a
+    /// blade in its hand none does, but two of those can still meet head on.
     pub fn grabs(&self) -> bool {
-        self.tuning.grab_on > 0 && !self.blades_only() && self.rocket().is_none() && self.rend().is_none()
+        self.tuning.grab_on > 0 && !self.is_down_to_blades() && self.rocket().is_none() && self.rend().is_none()
     }
 
     /// Whether this mech gets hold of whoever it hits now.

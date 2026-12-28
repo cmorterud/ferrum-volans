@@ -677,6 +677,8 @@ pub struct World {
     pub mission: Option<Mission>,
     /// What there is to practice on, if this is a range.
     pub practice: Option<Target>,
+    /// Whether this is a duel of nothing but blades: see [`World::only_sabers`].
+    pub sabers: bool,
     /// The fortress that walks, where there is one.
     pub giant: Option<Giant>,
     /// How a last stand goes, in the mission that is one.
@@ -729,6 +731,7 @@ impl World {
             battle: None,
             mission: None,
             practice: None,
+            sabers: false,
             giant: None,
             stand: None,
             spared: false,
@@ -1109,6 +1112,9 @@ impl World {
         }
         if let Some(target) = self.practice {
             sum.add(target as i64);
+        }
+        if self.sabers {
+            sum.add(1);
         }
         for mech in &self.mechs {
             // Taken apart by name, so that a new field does not compile until it is added here.

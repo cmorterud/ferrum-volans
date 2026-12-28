@@ -183,6 +183,11 @@ impl World {
 
     /// Whether there is nothing to fight with here but blades, which never go out.
     pub fn blades_only(&self) -> bool {
+        self.sabers || self.is_down_to_blades()
+    }
+
+    /// The same where a mission has come to that, in a place that was built for it and by its rules.
+    pub fn is_down_to_blades(&self) -> bool {
         self.mission.as_ref().is_some_and(|mission| mission.kind == MissionKind::Flashover)
             || self.plunge().is_some_and(crate::Plunge::is_bare)
     }
@@ -195,7 +200,7 @@ impl World {
                 .and_then(|mission| mission.goal())
                 .is_some_and(|goal| matches!(goal.objective, Objective::Beat(_)))
         };
-        self.blades_only()
+        self.is_down_to_blades()
             || self.is_the_dark_duel()
             || self.plunge().is_some()
             || self.rend().is_some_and(|rend| rend.parted.is_some())
@@ -214,6 +219,16 @@ impl World {
     pub fn next_door(&self) -> Option<Vec3Fp> {
         let blaze = self.blaze().filter(|blaze| blaze.going > 0 && !blaze.is_last())?;
         self.mission.as_ref()?.outcome.is_none().then(|| Vec3Fp::ints(0, 24, HALLS[blaze.hall].to - 10))
+    }
+
+    /// Makes this a duel of nothing but blades, or a duel like any other again. Everybody has theirs in their hand from
+    /// the start, it never goes out, and no other weapon does anything. Unlike the numbers in the tuning it is over with this
+    /// fight.
+    pub fn only_sabers(&mut self, so: bool) {
+        self.sabers = so;
+        if so {
+            self.light_the_blades();
+        }
     }
 
     /// Lights both blades before the first step.

@@ -319,7 +319,12 @@ fn name_key(
     if name.0 != words {
         name.0 = words.into();
     }
-    let words = if sim.world.can_commit(PLAYER) { "TAP: REPRISAL\nHOLD: COMMIT" } else { "REPRISAL" };
+    let words = match (sim.world.can_commit(PLAYER), sim.world.blades_only()) {
+        (true, false) => "TAP: REPRISAL\nHOLD: COMMIT",
+        // Nobody has anything there to let go of.
+        (true, true) => "HOLD: COMMIT",
+        (false, _) => "REPRISAL",
+    };
     if does.0 != words {
         does.0 = words.into();
     }

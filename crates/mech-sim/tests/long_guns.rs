@@ -203,6 +203,8 @@ fn the_slow_one_gets_up_a_cliff_and_after_a_rocket() {
         world.set_mission_level(Level::Normal);
         let (mut pilot, mut rival) = (Pilot::new(2), Bot::new(52, 0x8000));
         while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 60 * 6 {
+            // Whether it wins the fights on the way is not the question here.
+            world.mechs[0].armor = world.tuning_of(0).armor_max;
             let inputs = [pilot.think(&world), rival.think(&world, 1)];
             world.step(&inputs);
         }

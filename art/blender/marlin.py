@@ -280,7 +280,7 @@ def forearm(p):
 
 def hand(p):
     """A fist, with room in it for a handle that stands up through it."""
-    plated_hand(p, WRIST + V(0, 0, -0.2), (0.03, 0.12, -1), (-1, 0.0, 0), 0.98, 66, back="armor")
+    plated_hand(p, WRIST + V(0, 0, -0.2), (0.03, 0.12, -1), (-1, 0.0, 0), 0.98, 66, back="armor", thumb=-1)
 
 
 # Engines ---------------------------------------------------------------------------------------

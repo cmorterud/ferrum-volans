@@ -889,7 +889,8 @@ enough. The numbers are `rifle_*`, `swell_*` and `brace_*` in the tuning panel.
 middle. They bite twelve times a second, so it pays to get out of one, and whoever is behind something solid is safe. Crates, tanks
 and other props go, thin ice breaks, walls that the edge touches melt, and where buildings can break it cuts holes into them. Great
 towers fall sooner. A raised shield holds a beam back until it breaks, and one raised in the last moment stops all of it for as long as
-it burns. The deck melts into a trench that glows for a while: that is only light and marks (`plough.rs`), as the ground never
+it burns. Carapace's wall, whole and turned to it, holds through all of Groundswell's beam and has a sixth of itself left (`guard_bite`):
+a second beam right after breaks it. The deck melts into a trench that glows for a while: that is only light and marks (`plough.rs`), as the ground never
 gives way under anybody. What burns is in `swath.rs`, the light in `river.rs`, and the width in `beam_size` and `swell_size`.
 
 **Skipjack's rifle** remembers a click that comes while the bolt is still back, and fires it as soon as it can. Holding the button does

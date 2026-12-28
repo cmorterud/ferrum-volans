@@ -1101,6 +1101,9 @@ pub static ITEMS: &[Item] = &[
             guard_fires + "1",
             guard_moment * "0",
             guard_most * "0.6",
+            // A whole beam of Groundswell's, which does five times what it can take, leaves a sixth of it. A second one right after
+            // that breaks it.
+            guard_bite * "0.04",
             guard_mends * "3",
             guard_gone * "1.6"
         ],

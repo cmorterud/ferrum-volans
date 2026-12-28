@@ -154,3 +154,46 @@ fn a_shield_raised_at_the_last_moment_stops_all_of_a_beam_and_one_that_was_up_we
         assert!(early > 0.0 && early < 0.7 * open, "{name}: {early} of {open}");
     }
 }
+
+/// A whole beam of the great cannon on a shield that has been up for a while, with this much worn off it in percent, and its
+/// middle so far beside whoever holds that. Gives what the mech lost, how much of the shield is left, and whether it broke.
+fn on_a_shield(name: &str, worn: i32, beside: i32, turned: u16) -> (f64, f64, bool) {
+    let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(beside, 0, -200), 0x8000)];
+    let made = [ready_made("groundswell"), ready_made(name)];
+    // So much that it stands to the end.
+    let tuning = Tuning { armor_max: fp_int(9_000), ..Tuning::default() };
+    let mut world = World::with_loadouts(Arena::new(fp_int(3_000), fp_int(1_000), vec![], spawns), tuning, &made);
+    let own = world.rig(1).weapons[Slot::LeftHand.mount()];
+    world.mechs[1].wards[1] = own.guard_most * worn / 100;
+    let behind = Input { yaw: 0x8000_u16.wrapping_add(turned), buttons: SHIELD, ..Input::default() };
+    let mut broke = false;
+    for tick in 0..350 {
+        world.step(&[press(if tick < 200 { FIRE } else { NONE }), behind]);
+        broke |= world.events.iter().any(|event| matches!(event.kind, EventKind::ShieldBroken { .. }));
+        if let Some(way) = &mut world.mechs[0].beam {
+            *way = Vec3Fp::ints(0, 0, -1);
+        }
+    }
+    let mech = &world.mechs[1];
+    ((world.tuning_of(1).armor_max - mech.armor).to_num(), mech.guard_left(&own).to_num(), broke)
+}
+
+#[test]
+fn carapaces_wall_holds_through_a_whole_beam_of_the_great_cannon() {
+    // Also where only the edge of the beam gets there: its middle passes beside the wall then.
+    for beside in [0, 6, 12, -15, 16] {
+        let (lost, left, broke) = on_a_shield("carapace", 0, beside, 0);
+        assert!(!broke && lost == 0.0, "{beside}: it lost {lost}");
+        assert!(left > 0.1 && left < 0.25, "{beside}: {left} is left, so it doesn't stand a second one");
+    }
+    // It turned a little to the side meanwhile.
+    assert_eq!(on_a_shield("carapace", 0, 0, 0x2000).0, 0.0);
+}
+
+#[test]
+fn a_worn_wall_a_turned_one_and_other_shields_do_not() {
+    let (lost, _, broke) = on_a_shield("carapace", 40, 0, 0);
+    assert!(broke && lost > 0.0, "it lost {lost}");
+    assert!(on_a_shield("carapace", 0, 0, 0x8000).0 > 2_000.0, "nothing covers its back");
+    assert!(on_a_shield("seawall", 0, 0, 0).2);
+}

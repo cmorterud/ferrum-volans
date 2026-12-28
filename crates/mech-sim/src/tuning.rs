@@ -379,6 +379,7 @@ tuning! {
         guard_gone = "5", "0.5" ..= "60" by "0.5" "s", "GUARD: how long it is gone once it broke";
         guard_moment = "0.22", "0" ..= "1" by "0.02" "s", "GUARD: how long after it is raised it takes everything for nothing";
         guard_again = "0.9", "0" ..= "5" by "0.05" "s", "GUARD: how long it has to be down before there is such a moment again";
+        guard_bite = "100", "0.5" ..= "100" by "0.5" "% of guard_most", "GUARD: the most that one bite of a beam wider than 8 m wears away, 12 times a second. 100: all that it does";
         guard_fires = "0", "0" ..= "1" by "1" "", "GUARD: 1 lets the other hand fire from behind it";
     }
     rifle {

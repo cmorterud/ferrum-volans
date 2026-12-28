@@ -150,7 +150,7 @@ pub fn build(kind: TroopKind) -> Build {
             (joint.with_z(-0.4), -end.z - 0.4, if kind == TroopKind::Stoker { end.x } else { 0.0 }, scale)
         }
     };
-    Build { kind, joint, reach, apart, scale, boxes, corners: outer }
+    Build { kind, shape: None, joint, reach, apart, scale, boxes, corners: outer }
 }
 
 /// How much larger one is than its blocks.
@@ -167,9 +167,9 @@ fn muzzle(kind: TroopKind) -> Vec3 {
     match kind {
         TroopKind::Drummer => Vec3::new(1.8, 6.6, -6.0),
         TroopKind::Stoker => Vec3::new(3.0, 11.6, -5.0),
-        TroopKind::Skate => Vec3::new(1.2, 5.4, -6.0),
-        TroopKind::Garfish => Vec3::new(2.2, 9.0, -8.0),
-        TroopKind::Grouper => Vec3::new(1.4, 7.6, -8.0),
+        TroopKind::Skate => Vec3::new(0.5, 6.0, -6.0),
+        TroopKind::Garfish => Vec3::new(1.8, 8.6, -10.0),
+        TroopKind::Grouper => Vec3::new(1.1, 8.4, -10.0),
         TroopKind::Lancer | TroopKind::Rocketeer => LANCE.with_z(-REACH),
     }
 }

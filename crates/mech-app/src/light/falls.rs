@@ -4,6 +4,7 @@
 //!
 //! The simulation knows nothing of this: for that it is gone the moment it is destroyed.
 
+use super::flyers::Wreck;
 use super::{Build, HIPS, PIECES, Pose, Stance, slot};
 use bevy::prelude::*;
 use mech_art::fx::Dice;
@@ -73,6 +74,8 @@ pub enum Fall {
     Topple(Topple),
     Runaway(Runaway),
     Burst(Box<Burst>),
+    /// One that flies, see flyers.rs.
+    Wreck(Box<Wreck>),
 }
 
 /// The whole mech goes over like a tree, away from the blow.
@@ -281,9 +284,20 @@ impl Fall {
                 }
                 (stance, wild.at, wild.velocity * if struck { 0.1 } else { 0.4 })
             }
+            Self::Wreck(wreck) => {
+                let stance = wreck.step(seconds, around, cues);
+                if !wreck.is_over(left) {
+                    return stance;
+                }
+                (stance, wreck.burst().0, wreck.velocity * 0.4)
+            }
             Self::Burst(burst) => return burst.step(seconds, left, around, cues),
         };
-        let strong = if matches!(self, Self::Topple(_)) { 0.75 } else { 1.05 };
+        let strong = match self {
+            Self::Topple(_) => 0.75,
+            Self::Wreck(wreck) => wreck.burst().1,
+            _ => 1.05,
+        };
         let mut burst = Burst::new(&stance, build, (middle, strong), velocity, dice, cues);
         let stance = burst.step(0.0, left, around, cues);
         *self = Self::Burst(Box::new(burst));
@@ -357,6 +371,11 @@ impl Runaway {
 }
 
 impl Burst {
+    /// Blows up one that flies, and was hit too hard to come down in one piece.
+    pub fn whole(stance: &Stance, build: &Build, velocity: Vec3, dice: &mut Dice, cues: &mut Vec<Cue>) -> Self {
+        Self::new(stance, build, (stance.0[slot::HULL].translation, 1.0), velocity, dice, cues)
+    }
+
     /// Blows it apart from `middle`, `strong` times as hard as usual.
     fn new(
         stance: &Stance,
@@ -381,7 +400,13 @@ impl Burst {
                 off,
                 half: (high - low) / 2.0 * 0.88,
                 turn: place.rotation,
-                velocity: velocity * 0.8 + away * dice.range(11.0, 21.0) * (0.45 + 0.75 * light) * strong,
+                // And what had come off before is out of reach.
+                velocity: velocity * 0.8
+                    + away
+                        * dice.range(11.0, 21.0)
+                        * (0.45 + 0.75 * light)
+                        * strong
+                        * if at.distance(middle) > 18.0 { 0.1 } else { 1.0 },
                 spin: dice.ball() * TAU * (0.35 + 1.1 * light),
                 resting: false,
             };
@@ -502,7 +527,7 @@ mod tests {
             kinds[match fall {
                 Fall::Topple(_) => 0,
                 Fall::Runaway(_) => 1,
-                Fall::Burst(_) => 2,
+                Fall::Burst(_) | Fall::Wreck(_) => 2,
             }] += 1;
             for tick in 0..480 {
                 let age = tick as f32 / 60.0;

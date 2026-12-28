@@ -31,7 +31,7 @@ class Frame:
 FRAMES = {
     "lancer": Frame(0.72, 9.4, 5.5, 1.5, 1.45, 0.4, (2.9, 0.4, 10.2)),
     "drummer": Frame(0.74, 9.0, 5.3, 1.6, 1.9, 0.8, (1.9, 1.6, 9.3), (0, -2.6, 13.6)),
-    "stoker": Frame(0.84, 8.4, 5.0, 1.9, 2.3, 0.8, (0, -0.4, 13.7)),
+    "stoker": Frame(0.84, 8.4, 5.0, 1.9, 2.3, 0.8, (0, -0.4, 15.3)),
 }
 
 
@@ -133,7 +133,7 @@ def thruster(p, at, way, r, long):
     p.lathe(at, at + way * long, [(0, r * 0.85, "frame"), (long * 0.3, r, "steel"), (long * 0.4, r * 0.95, "burnt"), (long * 0.95, r * 0.82, "burnt"), (long, r * 0.74, "burnt"), (long * 0.6, r * 0.6, "recess"), (long * 0.5, r * 0.2, "recess")], "burnt", 14)
 
 
-def cannon(p, start, long, r, steps=3):
+def cannon(p, start, long, r, steps):
     """A heavy barrel straight ahead in armored sleeves, each narrower than the last, with a small dark bore. It never widens."""
     start = Vector(start)
     profile = [(0, r * 0.8, "steel"), (0.02, r, "armor")]
@@ -145,6 +145,13 @@ def cannon(p, start, long, r, steps=3):
     # The end is a thick ring of steel round the bore.
     profile += [(long, tip, "steel"), (long + 0.55, tip * 0.95, "steel"), (long + 0.65, tip * 0.82, "steel"), (long + 0.65, tip * 0.42, "recess"), (long + 0.05, tip * 0.36, "recess"), (long + 0.02, 0.02, "recess")]
     p.lathe(start, start + V(0, 1, 0) * long, profile, "steel", 16)
+
+
+def charge(p, start, long, r, steps):
+    """What lights up down in the bore of such a cannon as it is about to fire."""
+    x, y, z = start
+    tip = r * (1 - 0.13 * (steps - 1)) * 0.82
+    p.lathe((x, y + long + 0.12, z), (x, y + long + 0.3, z), [(0, tip * 0.36, "sensor"), (0.18, tip * 0.34, "sensor"), (0.18, 0.02, "sensor")], "sensor", 12)
 
 
 # The lancer ------------------------------------------------------------------------------------
@@ -166,12 +173,15 @@ def lancer(p, eyes=False):
     arm(p, (-2.45, 0.75, 14.5), (-2.3, 2.6, 11.6), (1.4, 3.4, 10.3))
 
 
+LANCE = ((2.9, 4.2, 10.2), 5.1, 0.58, 4)
+
+
 def lancer_gun(p):
     x, _, z = FRAMES["lancer"].gun
     # The housing that balances it, a lighter one round its middle, and then the barrel.
     slab(p, (x, -4.4, z), (x, 1.5, z), [(0, 1.0, 0.6, 0.6, 0.3), (0.2, 1.75, 0.98, 0.9, 0.45), (0.85, 1.75, 0.98, 0.9, 0.45), (1, 1.2, 0.7, 0.7, 0.3)], "armor", up=(0, 0, 1))
     slab(p, (x, 1.3, z), (x, 4.4, z), [(0, 1.55, 0.98, 0.78, 0.35), (0.35, 1.55, 0.98, 0.78, 0.35), (1, 1.15, 0.65, 0.6, 0.25)], "bone", up=(0, 0, 1))
-    cannon(p, (x, 4.2, z), 5.1, 0.58, steps=4)
+    cannon(p, *LANCE)
     for y in (-3.2, -2.5, -1.8):
         p.box((x, y, z + 0.98), (1.0, 0.34, 0.26), "dark", 0.06)
     p.beam((x, -0.6, z + 1.05), (x, 1.2, z + 1.05), 0.5, 0.4, "accent", 0.08, up=(0, 0, 1))
@@ -241,19 +251,23 @@ def stoker(p, eyes=False):
         p.box((0, -2.2, 12.0), (3.6, 1.4, 3.0), "dark", 0.3)
         for s in (1, -1):
             arm(p, (s * 3.5, 0.1, 12.3), (s * 5.0, 0.2, 9.6), (s * 4.7, 2.2, 7.4), 1.42)
+            # What a gun turns in.
+            p.box((s * 3.75, -0.5, 13.95), (2.0, 3.0, 1.3), "dark", 0.2)
             for z in (11.2, 12.0, 12.8):
                 p.box((s * 0.85, -2.95, z), (1.2, 0.3, 0.4), "steel", 0.08)
     pelvis(p, 7.9, 1.45)
+
+
+CANNON = ((2.5, 15.3), 3.9, 1.0, 3)
 
 
 def stoker_guns(p):
     """Two square cannons, closed all round, that turn on the yoke together."""
     for s in (1, -1):
         x, z = s * 3.75, 15.3
-        bearing(p, (x - 1.2, -0.4, 13.7), (x + 1.2, -0.4, 13.7), 0.95)
-        p.box((x, -0.5, 14.0), (2.0, 3.0, 1.6), "dark", 0.2)
+        bearing(p, (x - 1.65, -0.4, z), (x + 1.65, -0.4, z), 0.95)
         slab(p, (x, -5.2, z), (x, 2.8, z), [(0, 1.9, 1.2, 1.1, 0.5), (0.12, 2.75, 1.6, 1.4, 0.5), (0.62, 2.75, 1.6, 1.4, 0.5), (1, 2.15, 1.15, 1.15, 0.45)], "armor", up=(0, 0, 1))
-        cannon(p, (x, 2.5, z), 3.9, 1.0)
+        cannon(p, (x, *CANNON[0]), *CANNON[1:])
         for y in (-3.6, -2.7, -1.8):
             p.box((x, y, z + 1.58), (1.9, 0.44, 0.36), "dark", 0.08)
             p.box((x + s * 1.4, y, z + 0.1), (0.32, 0.44, 1.6), "dark", 0.08)
@@ -261,6 +275,16 @@ def stoker_guns(p):
         p.box((x, -5.3, z), (1.3, 0.5, 1.4), "steel", 0.12)
 
 
+def lancer_charge(p):
+    charge(p, *LANCE)
+
+
+def stoker_charge(p):
+    for s in (1, -1):
+        charge(p, (s * 3.75, *CANNON[0]), *CANNON[1:])
+
+
+CHARGES = {"lancer": lancer_charge, "stoker": stoker_charge}
 BODIES = {"lancer": (lancer, lancer_gun, 1.0, 1.0), "drummer": (drummer, drummer_gun, 1.12, 1.0), "stoker": (stoker, stoker_guns, 1.42, 1.12)}
 
 
@@ -281,6 +305,8 @@ def build_parts():
         one("hull", waist, body)
         one("eyes", waist, lambda part: body(part, eyes=True))
         one("gun", frame.above(frame.gun), gun)
+        if kind in CHARGES:
+            one("charge", frame.above(frame.gun), CHARGES[kind])
         if frame.extra:
             one("extra", frame.above(frame.extra), drum)
         for side, letter in ((1, "R"), (-1, "L")):

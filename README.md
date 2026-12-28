@@ -600,11 +600,12 @@ refinery and Penitent in the star forge. Nobody has to. Each is a duel against t
 once its mission is won, and has the same three marks. Whoever goes down in one comes back, but not unbeaten. `--hunt hush` (or
 `patience`, `merrin`, `penitent`) starts one right away.
 
-**Hush has to be found.** Three lamps stand on the ice, and one of them burns. Walk up to it and it goes out: that is when Hush, who
-waits behind something close by, steps out and spends everything at once. A dark line runs over the ice from each lamp to where
-they are, with a light running along it. Follow that instead, come up to them before the lamp goes out, and they stand there for a
-moment without a shot. Then they fight as they always do, until there is smoke and the next lamp burns somewhere else. No mark and
-no arrow shows where they are while they wait. After the third lamp, or with half of their armor gone, there is nowhere left to hide.
+**Hush has to be found.** Three lamps stand on the ice, and one of them burns, with a shaft of light over it that can be seen from
+anywhere. Walk up to it and it goes out: that is when Hush, who waits behind something close by, steps out and spends everything at
+once. A dark line runs over the ice from each lamp to where they are, with a light running along it. Follow that instead, come up to
+them before the lamp goes out, and they stand there for a moment without a shot. Then they fight as they always do, until there is
+smoke and the next lamp burns somewhere else. No mark and no arrow shows where they are while they wait. After the third lamp, or
+with half of their armor gone, there is nowhere left to hide.
 
 **The other three don't take the first no for an answer.** Beat them, and they get up once more with nearly half of their armor.
 Nothing hurts them while they do.

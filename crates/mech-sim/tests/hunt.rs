@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::forms;
+use common::{design, forms};
 use mech_sim::{Ace, Bot, EventKind, Fp, Input, Level, Loadout, Place, RISES, Tuning, Vec3Fp, World};
 
 const HUNTS: [(Ace, Place); 4] = [
@@ -14,7 +14,12 @@ const HUNTS: [(Ace, Place); 4] = [
 ];
 
 fn hunt(ace: Ace, place: Place) -> World {
-    let mut world = World::new(place.arena(), Tuning { acts_on: Fp::ONE, ..Tuning::default() }, 2);
+    hunt_in(Loadout::default(), ace, place)
+}
+
+fn hunt_in(own: Loadout, ace: Ace, place: Place) -> World {
+    let tuning = Tuning { acts_on: Fp::ONE, ..Tuning::default() };
+    let mut world = World::with_loadouts(place.arena(), tuning, &[own, Loadout::default()]);
     let forms = forms(ace);
     world.cast(1, ace, &forms, forms.len() as u32 - 1);
     world.hunt(1);
@@ -110,16 +115,25 @@ fn everybody_else_gets_up_once() {
     }
 }
 
-/// COUNT=8 for fewer runs, SET=nerve_on=1 to change the tuning, PLAIN=1 for the same rivals in a common duel.
+/// COUNT=8 for fewer runs, SET=nerve_on=1 to change the tuning, PLAIN=1 for the same rivals in a common duel, and
+/// MECHS=seawall,marlin for those designs on normal instead of the usual mech on each level.
 #[test]
 #[ignore = "prints how long each hunt takes a bot, and how often it goes down, to tune by"]
 fn hunts_table() {
     let count = std::env::var("COUNT").map_or(16, |count| count.parse().unwrap());
     let set = std::env::var("SET").unwrap_or_default();
+    let mechs = std::env::var("MECHS").unwrap_or_default();
+    let named: Vec<_> = mechs.split(',').filter(|name| !name.is_empty()).collect();
+    let rows: Vec<_> = if named.is_empty() {
+        Level::ALL.map(|level| ("standard", level)).to_vec()
+    } else {
+        named.into_iter().map(|name| (name, Level::Normal)).collect()
+    };
     for (ace, place) in HUNTS {
-        for level in Level::ALL {
+        for &(own, level) in &rows {
+            let made = if own == "standard" { Loadout::default() } else { design(own).expect("a design") };
             let run = |seed: u32| {
-                let mut world = hunt(ace, place);
+                let mut world = hunt_in(made, ace, place);
                 for (name, value) in set.split(',').filter_map(|pair| pair.split_once('=')) {
                     let param = Tuning::PARAMS.iter().find(|param| param.name == name).expect("a setting");
                     param.set(&mut world.tuning, value.parse().unwrap());
@@ -162,7 +176,7 @@ fn hunts_table() {
             let unbeaten = runs.iter().filter(|run| run.1 == 0).count();
             let lamps: [i32; 3] = [0, 1, 2].map(|which| runs.iter().map(|run| run.2[which]).sum());
             println!(
-                "{:9} {:7} seconds {:4} {:4} {:4}   goes down {downs:.1} times, never in {unbeaten} of {count}   lamps walked up to, seen through, and followed by a strike {lamps:?}",
+                "{:9} {own:11} {:7} seconds {:4} {:4} {:4}   goes down {downs:.1} times, never in {unbeaten} of {count}   lamps walked up to, seen through, and followed by a strike {lamps:?}",
                 ace.id(),
                 level.name(),
                 runs[0].0,

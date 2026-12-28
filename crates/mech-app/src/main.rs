@@ -567,6 +567,8 @@ fn main() -> AppExit {
         .add_plugins(sound::plugin);
     #[cfg(target_os = "macos")]
     app.add_plugins(shut_out::plugin);
+    // Last, when everything has put its steps in.
+    offscreen::one_after_another(&mut app);
     let exit = app.run();
     report::end(exit.is_success());
     exit

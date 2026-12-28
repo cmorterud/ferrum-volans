@@ -21,6 +21,7 @@ use bevy::log::tracing::{Event, Subscriber};
 use bevy::log::tracing_subscriber::Layer;
 use bevy::log::tracing_subscriber::layer::Context;
 use bevy::prelude::*;
+use bevy::render::error_handler::{RenderError, RenderErrorHandler, RenderErrorPolicy};
 use bevy::render::renderer::RenderAdapterInfo;
 use std::backtrace::Backtrace;
 use std::collections::VecDeque;
@@ -418,7 +419,7 @@ impl Visit for Words {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, look_around).add_systems(Last, close);
+    app.add_systems(Update, look_around).add_systems(Last, close).insert_resource(RenderErrorHandler(give_up));
     if let Some(seconds) = app.world().resource::<Options>().crash {
         app.add_systems(Update, move |time: Res<Time<Real>>| {
             assert!(time.elapsed_secs() < seconds, "crashed on purpose, because --crash asked for it");
@@ -457,6 +458,18 @@ fn close(mut exit: MessageReader<AppExit>, offscreen: Option<Res<Offscreen>>) {
             leave_anyway(exit);
         }
     }
+}
+
+/// Quits when the graphics card gives up, as Bevy does by itself. After that no system runs any more, [`close`] neither.
+fn give_up(error: &RenderError, game: &mut World, _: &mut World) -> RenderErrorPolicy {
+    error!("Quitting, the graphics card gave up: {:?} {} {:?}", error.ty, error.description, error.source);
+    let exit = AppExit::error();
+    end(false);
+    if !game.contains_resource::<Offscreen>() {
+        leave_anyway(&exit);
+    }
+    game.write_message(exit);
+    RenderErrorPolicy::StopRendering
 }
 
 /// Ends the program if it is still there after [`CLOSING`]. On Windows, wgpu waits without limit for the last pictures to

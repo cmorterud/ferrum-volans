@@ -75,6 +75,8 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Drone => ("DRONES", "pack of drones", Color::srgb(0.8, 0.95, 0.6)),
         Weapon::Spear => ("REPRISAL", "reprisal", Color::srgb(1.0, 0.38, 0.8)),
         Weapon::Ward => ("SHIELD", "shield, hold", Color::srgb(0.6, 0.85, 1.0)),
+        Weapon::Guard => ("SHIELD", "shield, hold, or raise it just before a hit", Color::srgb(0.6, 0.85, 1.0)),
+        Weapon::Bare => ("", "", PALE),
         Weapon::Fan => ("FAN", "fan of beams", Color::srgb(0.5, 0.95, 1.0)),
         Weapon::Coil => ("COIL", "coil, hold and let go", Color::srgb(1.0, 0.8, 0.5)),
         Weapon::Hammer => ("HAMMERS", "hammers, hold and let go", Color::srgb(1.0, 0.62, 0.35)),
@@ -172,6 +174,9 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
         }
         Spot::Arm(slot) => {
             let (state, weapon) = (mech.weapons[slot.mount()], mech.loadout.weapon(slot));
+            if weapon == Weapon::Bare {
+                return None;
+            }
             let (own, name, color) = (&rig.weapons[slot.mount()], named(weapon, slot), label(weapon).2);
             let up = || sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
             // White is for what fills up while its trigger is held.
@@ -251,10 +256,13 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                     (share(store, own.ward_most).max(0.03), Color::WHITE)
                 }
                 Weapon::Ward => (loaded(state.wait, own.ward_reload), color),
+                // What is left of it, white while it is up. Once broken it fills until it is back.
+                Weapon::Guard if state.wait > 0 => (loaded(state.wait, own.guard_gone), color),
+                Weapon::Guard => (mech.guard_left(own).to_num(), if state.left > 0 { Color::WHITE } else { color }),
                 Weapon::Beam if mech.beam.is_some() => (share(seconds(state.left), own.beam_burn), color),
                 Weapon::Beam => (loaded(state.wait, own.beam_vent), color),
                 // It is no gun, and has a place of its own.
-                Weapon::Blade => (0.0, color),
+                Weapon::Blade | Weapon::Bare => (0.0, color),
             };
             // The two ways that a great gun fires share its barrel.
             let ready = state.wait == 0 && state.left == 0 && mech.beam.is_none();

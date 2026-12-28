@@ -13,7 +13,7 @@ use crate::look::{Look, Style};
 use crate::sim::{Fight, PLAYER, Shown, Sim};
 use crate::words::{self, BOOST_OFF, Words};
 use bevy::prelude::*;
-use mech_sim::{Loadout, Slot, TICKS_PER_SECOND};
+use mech_sim::{Loadout, Slot, TICKS_PER_SECOND, Weapon};
 
 /// Seconds into a fight for which it says how to see the keys.
 const HINTS: u32 = 10;
@@ -132,7 +132,7 @@ fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -
     line("Mouse / right stick", "look and aim");
     let arms =
         [(Act::RightHand, Slot::RightHand, "RT"), (Act::LeftHand, Slot::LeftHand, "Y"), (Act::Shoulders, Slot::Shoulders, "X")];
-    for (act, slot, pad) in arms {
+    for (act, slot, pad) in arms.into_iter().filter(|(_, slot, _)| loadout.weapon(*slot) != Weapon::Bare) {
         line(&of(act, pad), label(loadout.weapon(slot)).1);
     }
     line(&of(Act::Follow, "R3"), "view follows the target");

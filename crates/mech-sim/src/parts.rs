@@ -1071,7 +1071,9 @@ pub static ITEMS: &[Item] = &[
             quick_speed * "0.89",
             dash_speed * "0.89",
             burn_speed * "0.89",
-            climb_speed * "0.89"
+            climb_speed * "0.89",
+            // A full tank still gets it as high as the others.
+            climb_drain * "0.84"
         ],
     )),
     own(great_weapon(
@@ -1079,7 +1081,15 @@ pub static ITEMS: &[Item] = &[
         ("carapace_gun", "Carapace"),
         9,
         "A short, thick beam gun, and six plates that stand before you and stop everything until they have had enough. You can shoot from behind them",
-        changes![guard_through * "0", guard_fires + "1", guard_most * "0.7", guard_mends * "3", guard_gone * "1.6"],
+        changes![
+            scatter_light + "1",
+            guard_through * "0",
+            guard_fires + "1",
+            guard_moment * "0",
+            guard_most * "0.6",
+            guard_mends * "3",
+            guard_gone * "1.6"
+        ],
     )),
     // Skipjack.
     own(part(Fits::Head, ("skipjack_head", "Skipjack"), 3, "A pointed helm, swept back", &[])),
@@ -1170,11 +1180,11 @@ pub static ITEMS: &[Item] = &[
     own(part(Fits::Legs, ("crosscurrent_legs", "Crosscurrent"), 27, "Set apart, to stand still between two beams", &[])),
     own(part(Fits::Engines, ("crosscurrent_engines", "Crosscurrent"), 16, "Slim, and close to the back", &[])),
     own(great_weapon(
-        (Weapon::Cannon, Weapon::Cannon),
+        (Weapon::Twin, Weapon::Twin),
         ("crosscurrent_gun", "Crosscurrent"),
         10,
-        "A beam cannon in each hand, and a trigger for each",
-        changes![cannon_damage * "1.2", cannon_impact * "1.2", cannon_reload * "1.3"],
+        "A beam cannon in each hand, and a trigger for each. Pull both, and their beams join into one as wide as a mech. Then both are empty for a while",
+        &[],
     )),
     // Marlin.
     own(part(Fits::Head, ("marlin_head", "Marlin"), 3, "A helm that narrows to an edge", &[])),

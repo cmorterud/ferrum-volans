@@ -196,6 +196,7 @@ impl World {
                 .is_some_and(|goal| matches!(goal.objective, Objective::Beat(_)))
         };
         self.blades_only()
+            || self.is_the_dark_duel()
             || self.plunge().is_some()
             || self.rend().is_some_and(|rend| rend.parted.is_some())
             || self.duels_on_the_cliff()

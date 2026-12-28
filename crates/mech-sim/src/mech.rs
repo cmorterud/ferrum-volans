@@ -1012,7 +1012,7 @@ impl Mech {
             } else if tuning.dash_holds == 0 {
                 tuning.quick_brake
             } else {
-                tuning.quick_brake.max((speed - fp_int(150)) * 5)
+                tuning.quick_brake.max((speed - fp_int(150)).saturating_mul_int(5))
             }
         } else if self.braced() {
             tuning.burn_brace_brake

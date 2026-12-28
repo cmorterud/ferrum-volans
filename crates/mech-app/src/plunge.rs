@@ -161,10 +161,15 @@ pub fn stands_open(world: &World) -> bool {
 
 /// Seconds from the end until the words about it, if this is what ends.
 pub fn ends(world: &World) -> Option<f32> {
-    world.answered().map(|(choice, _)| match choice {
+    world.answered().map(|(choice, _)| title(choice))
+}
+
+/// The same from the answer to the last words of all.
+pub fn title(choice: Choice) -> f32 {
+    match choice {
         Choice::PowerDown => LANDS,
         Choice::FlyOn => LEAVES,
-    })
+    }
 }
 
 /// Whether this was the answer, so many seconds ago.

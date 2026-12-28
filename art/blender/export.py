@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [seawall] [cloudburst] [skipjack] [marlin] [groundswell] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [keep] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [cantonment] [bolt_ons] [light]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [seawall] [cloudburst] [skipjack] [marlin] [groundswell] [crosscurrent] [carapace] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [keep] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [umbra] [cantonment] [moorings] [bolt_ons] [light] [land] [flyers]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -27,6 +27,7 @@ PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_
                                 "warden", "warden_dark", "warden_band",
                                 "tread", "tread_dark", "tread_pale", "tread_trim",
                                 "yard", "yard_dark", "yard_pale", "yard_trim",
+                                "gnomon", "gnomon_dark", "gnomon_brass",
                                 "camp", "camp_dark", "camp_trim", "haul", "haul_dark", "haul_band", "shell", "shell_dark")}
 PAINT |= {i for name, i in kit.SLOT.items() if "@" in name}
 BASE = 0.62  # the brightness of a clean plate, which leaves room above it for bare edges
@@ -146,8 +147,8 @@ if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
-        "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "volans", "penitent", "seawall", "cloudburst", "skipjack", "marlin", "groundswell", "moving", "shipfall", "drum", "refinery", "forge",
-        "tether", "headlong", "drift", "cape", "keep", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "cantonment", "bolt_ons", "light",
+        "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "volans", "penitent", "seawall", "cloudburst", "skipjack", "marlin", "groundswell", "crosscurrent", "carapace", "moving", "shipfall", "drum", "refinery", "forge",
+        "tether", "headlong", "drift", "cape", "keep", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "umbra", "cantonment", "moorings", "bolt_ons", "light", "land", "flyers",
     ]
     if "mech" in what:
         import mech
@@ -248,6 +249,16 @@ if __name__ == "__main__":
         import seawall
         reset()
         export(seawall.build_parts(), out / "seawall.glb", 1.6, 24, 1.1, mech=mech.build_parts())
+    if "crosscurrent" in what:
+        import mech
+        import crosscurrent
+        reset()
+        export(crosscurrent.build_parts(), out / "crosscurrent.glb", 1.6, 24, 1.1, mech=mech.build_parts())
+    if "carapace" in what:
+        import mech
+        import carapace
+        reset()
+        export(carapace.build_parts(), out / "carapace.glb", 1.6, 24, 1.1, mech=mech.build_parts())
     if "cloudburst" in what:
         import cloudburst
         import mech
@@ -298,6 +309,17 @@ if __name__ == "__main__":
         reset()
         made = light_mechs.build_parts()
         export(made, out / "light.glb", 1.6, 24, 1.1, groups=light_mechs.seen_together(made))
+    if "land" in what:
+        import land
+        reset()
+        made = land.build_parts()
+        land.joints()
+        export(made, out / "land.glb", 1.6, 24, 1.1, groups=land.seen_together(made))
+    if "flyers" in what:
+        import flyers
+        reset()
+        made = flyers.build_parts()
+        export(made, out / "flyers.glb", 1.6, 24, 1.1, groups=flyers.seen_together(made))
     if "cape" in what:
         import cape
         reset()
@@ -335,6 +357,14 @@ if __name__ == "__main__":
         import halyard
         reset()
         export(halyard.build_parts(), out / "halyard.glb", 16.0, 12, 0.08, apart=True)
+    if "umbra" in what:
+        import umbra
+        reset()
+        export(umbra.build_parts(), out / "umbra.glb", 24.0, 12, 0.06, apart=True)
+    if "moorings" in what:
+        import moorings
+        reset()
+        export(moorings.build_parts(), out / "moorings.glb", 14.0, 12, 0.1, apart=True)
     if "ideas" in sys.argv[2:]:
         import ideas
         reset()

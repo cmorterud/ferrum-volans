@@ -11,6 +11,7 @@ use crate::background;
 use crate::beacon;
 use crate::camera::ChaseCamera;
 use crate::candlemas;
+use crate::carapace;
 use crate::combat::{Sides, glowing};
 use crate::cuts;
 use crate::descent;
@@ -32,6 +33,7 @@ use crate::look::{Look, Style, art_shows};
 use crate::menu;
 use crate::outrush;
 use crate::props_art;
+use crate::rearguard;
 use crate::rip;
 use crate::sever::Severed;
 use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
@@ -139,8 +141,10 @@ pub fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Spaceport => Place::Spaceport,
         mech_sim::Place::Outskirts => Place::Outskirts,
         mech_sim::Place::Halyard => Place::Halyard,
+        mech_sim::Place::Umbra => Place::Umbra,
         mech_sim::Place::Cantonment => Place::Cantonment,
         mech_sim::Place::Karman => Place::Karman,
+        mech_sim::Place::Moorings => Place::Moorings,
     }
 }
 
@@ -264,6 +268,7 @@ fn build(
     commands.run_system_cached(fortress::dress);
     commands.run_system_cached(light::dress);
     commands.run_system_cached(beacon::dress);
+    commands.run_system_cached(rearguard::dress);
     commands.run_system_cached(background::dress);
     scenery.workshop.rehearse(&mut commands, root);
     scenery.workshop.foresee(&needed(&designs, &sim));
@@ -712,6 +717,12 @@ impl Act {
                 d.land = d.land.max(0.4 * d.steady);
             }
             toward(&mut d.kick, if burns { 0.55 } else { 0.0 }, 30.0, 5.0, seconds);
+            // A gun in each hand of it, which come together for one stream, and their doors after that.
+            if let Some(cells) = mech.cells(rig) {
+                d.cells = cells.map(|cell| cell.to_num());
+                toward(&mut d.joined, f32::from(u8::from(mech.joins())), 11.0, 5.0, seconds);
+                toward(&mut d.doors, f32::from(u8::from(mech.is_emptied())), 16.0, 3.0, seconds);
+            }
         } else {
             (d.open, d.kick, d.wound, d.steady) = (0.0, 0.0, 0.0, 0.0);
         }
@@ -1046,7 +1057,7 @@ impl Act {
 
 /// Whether this is a weapon whose beam has a way of its own.
 fn holds_beam(weapon: Weapon) -> bool {
-    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Rail)
+    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Rail | Weapon::Twin)
 }
 
 impl Act {
@@ -1354,12 +1365,21 @@ fn pose(
                         (act.aiming, act.drive.kick) = (1.6, 2.4);
                     }
                 }
+                EventKind::BeamFired if mech.has_twins() => {
+                    (act.aiming, act.drive.recoil) = (1.2, [1.0; 2]);
+                    [false, true].into_iter().for_each(|left| body.recoil(left, 1.1));
+                }
                 EventKind::BeamFired => (act.aiming, act.drive.kick) = (1.2, 1.5),
+                EventKind::TwinFired { mount } => {
+                    let left = usize::from(mount) == Slot::LeftHand.mount();
+                    (act.aiming, act.drive.recoil[usize::from(left)]) = (1.2, 1.0);
+                    body.recoil(left, 0.9);
+                }
                 EventKind::Shocked { .. } => body.flash = 0.5,
                 EventKind::Hit { damage, at, weapon, by, .. } => {
                     let damage = damage.to_num::<f32>();
                     // A beam pushes, and everything else strikes.
-                    if !matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Fan) {
+                    if !matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan) {
                         let way = vec3(mech.middle()) - vec3(sim.world.unit(by).middle());
                         body.jolt(way.normalize_or(Vec3::NEG_Y), (damage / 260.0).min(1.3));
                     }
@@ -1440,7 +1460,14 @@ fn pose(
             // A quarter of all it can take, in one place, wrecks that place.
             *hurt = (taken.to_num::<f32>() / armor * 4.0).min(1.0);
         }
-        fly(&mut act.drive.drones, &sim, *index, shown.position, 1.0 - fixed.overstep_fraction(), seconds);
+        if carapace::has_one(mech) {
+            let drive = &mut act.drive;
+            carapace::send(&mut drive.drones, &mut drive.plates, mech, &body, shown.position, seconds);
+            let own = &sim.world.rig(*index).weapons[Slot::LeftHand.mount()];
+            toward(&mut drive.shell, mech.guard_left(own).to_num(), 9.0, 9.0, seconds);
+        } else {
+            fly(&mut act.drive.drones, &sim, *index, shown.position, 1.0 - fixed.overstep_fraction(), seconds);
+        }
         send(&mut act.drive, &sim, everybody, *index, 1.0 - fixed.overstep_fraction(), seconds);
         if *index == PLAYER
             && let Some((way, kick)) = great_cannon::held(&sim, fixed.overstep_fraction())
@@ -1936,6 +1963,12 @@ mod tests {
         for name in descent::sections(&world).iter().map(|section| section.name).chain(hulks).chain(["buoy"]) {
             let name = name.trim_end_matches("_left");
             assert!(station.contains(&format!("\"{name}\"")), "art/blender/halyard.py has to make {name}");
+        }
+        // The wrecks in front of the cannon are those of the drift.
+        let cannon = names("umbra.glb");
+        for hulk in &mech_sim::Place::Umbra.arena().hulks {
+            let there = [&cannon, &drift].iter().any(|made| made.contains(&format!("\"{}\"", hulk.name)));
+            assert!(there, "art/blender/umbra.py has to make {}", hulk.name);
         }
         // Its rocks, cliffs and ground are made when it is put up. What is built of steel has a model.
         let cape = names("cape.glb");

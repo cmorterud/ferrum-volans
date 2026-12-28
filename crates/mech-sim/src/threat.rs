@@ -92,7 +92,7 @@ impl crate::Mech {
     fn winds_up_heavy(&self) -> bool {
         Slot::MOUNTS.into_iter().any(|slot| match self.loadout.weapon(slot) {
             Weapon::Cannon | Weapon::Plasma | Weapon::Shell | Weapon::Scatter => self.weapons[slot.mount()].windup > 0,
-            Weapon::Rocket | Weapon::Beam | Weapon::Rail | Weapon::Fan | Weapon::Rifle | Weapon::Swell => {
+            Weapon::Rocket | Weapon::Beam | Weapon::Rail | Weapon::Fan | Weapon::Twin | Weapon::Rifle | Weapon::Swell => {
                 self.weapons[slot.mount()].windup > 0
             }
             // It may stay wound for as long as it likes, and only what comes after that counts.
@@ -155,7 +155,7 @@ impl World {
         let full = (0..self.mechs.len()).filter(after_me).filter(|foe| self.mechs[*foe].winds_up_heavy());
         let first = self.mechs.len();
         let light = self.battle.iter().flat_map(|battle| battle.troops.iter().enumerate());
-        let light = light.filter(|(_, troop)| troop.aims_lance_at(mech)).map(|(index, _)| first + index);
+        let light = light.filter(|(_, troop)| troop.aims_bolt_at(mech)).map(|(index, _)| first + index);
         let winding = full.chain(light).filter(|by| self.side(*by) != self.side(mech));
         let winding = winding.map(|by| Heavy { by, way: self.unit(by).middle() - middle, flies: false });
         let mut all: Vec<Heavy> = flying.chain(winding).collect();

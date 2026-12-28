@@ -4,15 +4,16 @@
 use crate::Draw;
 use crate::aces::billing;
 use crate::camera::ChaseCamera;
-use crate::hud::small;
+use crate::hud::{self, loud, small};
+use crate::letters::BONE;
 use crate::sim::{PLAYER, Shown, Sim, Team};
 use crate::targeting::on_screen;
 use bevy::prelude::*;
 
-const OURS: Color = Color::srgb(0.42, 0.82, 1.0);
+pub const OURS: Color = Color::srgb(0.42, 0.82, 1.0);
 const THEIRS: Color = Color::srgb(1.0, 0.33, 0.22);
 /// Each side's bar, in pixels.
-const BAR: Vec2 = Vec2::new(250.0, 9.0);
+const BAR: Vec2 = Vec2::new(250.0, 8.0);
 /// The mark over a full mech, and over a light one.
 const MARKS: [f32; 2] = [11.0, 6.0];
 /// The one over an ace, and how far over it their name is.
@@ -56,7 +57,7 @@ fn build(mut commands: Commands) {
     commands.spawn((Readouts, whole, Visibility::Hidden)).with_children(|all| {
         let top = Node {
             position_type: PositionType::Absolute,
-            top: px(66),
+            top: px(hud::TOP + 30.0),
             width: percent(100),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
@@ -91,8 +92,8 @@ fn build(mut commands: Commands) {
             row_gap: px(4),
             ..default()
         };
-        let pale = TextColor(Color::srgba(0.85, 0.9, 0.95, 0.9));
-        let verdict = (Piece::Verdict, Text::default(), small(76.0), TextColor(OURS));
+        let pale = TextColor(BONE);
+        let verdict = (Piece::Verdict, Text::default(), loud(92.0), TextColor(OURS));
         all.spawn((middle, children![verdict, (Piece::After, Text::default(), small(20.0), pale)]));
     });
 }
@@ -108,7 +109,7 @@ fn tell(
     let Some(battle) = battle else { return };
     for (piece, mut node) in &mut bars {
         if let Piece::Strength(side) = piece {
-            let left = percent(f32::from(battle.strength[*side]) / f32::from(battle.full_strength.max(1)) * 100.0);
+            let left = percent(f32::from(battle.strength[*side]) / f32::from(battle.full_strength[*side].max(1)) * 100.0);
             if node.width != left {
                 node.width = left;
             }
@@ -137,7 +138,7 @@ fn place_marks(
     camera: Single<(&Camera, &Transform), With<ChaseCamera>>,
     readouts: Single<Entity, With<Readouts>>,
     mut marks: Query<(&Mark, &mut Node, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
-    name: Single<(&mut Text, &ComputedNode, &mut UiTransform, &mut Visibility), (With<Name>, Without<Mark>)>,
+    name: Single<(&mut Text, &mut TextColor, &ComputedNode, &mut UiTransform, &mut Visibility), (With<Name>, Without<Mark>)>,
 ) {
     let count = if sim.world.battle.is_some() { sim.world.first_fixture() } else { 0 };
     // As many as were ever needed, so that going from match to match makes no more of them.
@@ -183,11 +184,12 @@ fn place_marks(
         };
         color.set_if_neq(BackgroundColor(if friend { OURS } else { THEIRS }.with_alpha(solid)));
     }
-    let (mut text, size, mut transform, mut visibility) = name.into_inner();
+    let (mut text, mut color, size, mut transform, mut visibility) = name.into_inner();
     if let Some((at, ace)) = named.zip(ace) {
         let wide = size.size.x * size.inverse_scale_factor;
         transform.translation = Val2::px(at.x - wide / 2.0, at.y - OVER);
         text.set_if_neq(Text(billing(ace.ace).name.into()));
+        color.set_if_neq(TextColor(if sim.team(ace.mech) == Team::Foe { THEIRS } else { OURS }));
     }
     visibility.set_if_neq(if named.is_some() { Visibility::Inherited } else { Visibility::Hidden });
 }

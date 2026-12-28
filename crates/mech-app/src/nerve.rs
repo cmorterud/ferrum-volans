@@ -1,12 +1,12 @@
 //! What a pilot sees of their nerve and their speed (`mech_sim::nerve`): two brackets round the middle, the right
 //! one for what near misses have filled, the left one for what speed adds to every shot. That one is only there in a
-//! launch, when it is much: every boost adds a little, and what is always there tells nobody anything. And the switch
-//! for it all.
+//! launch, when it is much: every boost adds a little, and what is always there tells nobody anything. For the same reason
+//! the right one steps back while nothing passes close by. And the switch for it all.
 
 use crate::Draw;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
-use crate::hud::small;
+use crate::hud::{shadow, small};
 use crate::panel;
 use crate::sim::{Happened, PLAYER, Sim};
 use bevy::prelude::*;
@@ -26,6 +26,10 @@ const MUCH: [f32; 2] = [0.45, 0.6];
 /// Seconds that a full nerve calls for attention, and that it then takes to settle.
 const CALLS: f32 = 2.5;
 const SETTLES: f32 = 0.8;
+/// Seconds that it is there in full after a near miss, and that it then takes to step back to how it rests.
+const WAKES: f32 = 1.6;
+const DOZES: f32 = 0.8;
+const RESTS: f32 = 0.42;
 
 /// No other readout has this color.
 const NERVE: Color = Color::srgb(1.0, 0.38, 0.8);
@@ -68,6 +72,16 @@ struct Feedback {
     close: f32,
     /// Seconds left to say what the switch did.
     says: f32,
+    /// Seconds since the last near miss.
+    since: f32,
+}
+
+impl Feedback {
+    /// How much of it there is to see, from [`RESTS`] to 1.
+    fn wakes(&self, ready: bool) -> f32 {
+        let awake = if ready { 1.0 } else { 1.0 - ((self.since - WAKES) / DOZES).clamp(0.0, 1.0) };
+        RESTS + (1.0 - RESTS) * awake
+    }
 }
 
 /// Turns the rewards for near misses and speed on or off, in the middle of a fight too.
@@ -191,12 +205,13 @@ fn flip(keys: Res<ButtonInput<KeyCode>>, controls: Res<Controls>, mut sim: ResMu
 fn listen(time: Res<Time>, mut happened: MessageReader<Happened>, mut feedback: ResMut<Feedback>) {
     feedback.flash = (feedback.flash - time.delta_secs()).max(0.0);
     feedback.says = (feedback.says - time.delta_secs()).max(0.0);
+    feedback.since += time.delta_secs();
     for Happened(event) in happened.read().filter(|Happened(event)| event.mech == PLAYER) {
         if let EventKind::NearMiss { close, .. } = event.kind {
             // The nearest of those that come together counts.
             let close = close.to_num();
             feedback.close = if feedback.flash > FLASH / 2.0 { feedback.close.max(close) } else { close };
-            feedback.flash = FLASH;
+            (feedback.flash, feedback.since) = (FLASH, 0.0);
         }
     }
 }
@@ -211,7 +226,7 @@ fn show(
         &mut UiTransform,
         Option<&mut BackgroundColor>,
         Option<&mut Outline>,
-        Option<&mut Text>,
+        Option<(&mut Text, &mut TextColor, &mut TextShadow)>,
         &mut Visibility,
     )>,
     mut full: Local<f32>,
@@ -236,6 +251,7 @@ fn show(
     // A blade gets nothing for its speed.
     let much = if mech.blade.open() { 0.0 } else { ((momentum - MUCH[0]) / (MUCH[1] - MUCH[0])).clamp(0.0, 1.0) };
     let flash = feedback.flash / FLASH * (0.45 + 0.55 * feedback.close);
+    let wakes = feedback.wakes(ready);
     let lit = |piece: usize, share: f32| ((share * PIECES as f32) - piece as f32).clamp(0.0, 1.0);
     for (piece, mut transform, color, edge, text, mut visibility) in &mut pieces {
         match *piece {
@@ -245,8 +261,12 @@ fn show(
                 // All of it flashes, or a flash would be too small to see while it is nearly empty. What is filled
                 // flashes more, so that it can be told even in a storm of them.
                 let shown = EMPTY.mix(&bright, part).mix(&Color::WHITE, flash.min(1.0) * (0.3 + 0.6 * part));
-                if let Some(mut color) = color {
-                    color.set_if_neq(BackgroundColor(shown));
+                if let (Some(mut color), Some(mut edge)) = (color, edge) {
+                    color.set_if_neq(BackgroundColor(shown.with_alpha(shown.alpha() * wakes)));
+                    let faded = EDGE.with_alpha(EDGE.alpha() * wakes);
+                    if edge.color != faded {
+                        edge.color = faded;
+                    }
                 }
                 transform.set_if_neq(on_bracket(index, 1.0, 14.0 * flash + if ready { 5.0 * beat } else { 0.0 }));
             }
@@ -270,8 +290,14 @@ fn show(
                     // In tens, so that it can be read and isn't laid out again each frame.
                     _ => format!("+{:.0}% DAMAGE", (momentum * tuning.momentum_most.to_num::<f32>() / 10.0).round() * 10.0),
                 };
-                if let Some(mut text) = text {
+                if let Some((mut text, mut ink, mut under)) = text {
                     text.set_if_neq(Text(words));
+                    // The name goes altogether: it is only there to be learned.
+                    let solid = if *piece == Piece::NerveName { (wakes - RESTS) / (1.0 - RESTS) } else { 1.0 };
+                    let faded = ink.0.with_alpha(solid);
+                    ink.set_if_neq(TextColor(faded));
+                    let own = shadow();
+                    under.set_if_neq(TextShadow { color: own.color.with_alpha(own.color.alpha() * solid), ..own });
                 }
             }
             Piece::Key => {

@@ -20,7 +20,7 @@ const FILE: &str = "campaign.toml";
 pub const ACTS: [&[MissionKind]; 3] = [
     &[MissionKind::Freefall, MissionKind::Landfall, MissionKind::Aftershock],
     &[MissionKind::Liftoff, MissionKind::Blowout, MissionKind::Flashover, MissionKind::Breakaway],
-    &[MissionKind::Perigee, MissionKind::LastLight],
+    &[MissionKind::Umbra, MissionKind::Perigee, MissionKind::Rearguard, MissionKind::LastLight],
 ];
 
 /// What each act is about, in the order of [`ACTS`].
@@ -315,6 +315,11 @@ impl Campaign {
         let mut campaign = Self::default();
         campaign.win(Fight::Mission(kind), Best { level: Level::Normal, seconds: 100, unbeaten: true });
         campaign
+    }
+
+    #[cfg(test)]
+    pub fn all_won() -> Self {
+        Self::up_to(Fight::Hunt(HUNTS[0].ace))
     }
 
     /// As if this had just been won.

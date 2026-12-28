@@ -13,10 +13,11 @@ pub const WAKE: f32 = 0.3;
 
 /// How large the shots of the gun at this mount are, next to a plain one, by how far they burst.
 pub fn size(world: &World, unit: usize, mount: usize) -> f32 {
-    if !world.is_mech(unit) {
-        return 1.0;
-    }
-    let own = &world.rig(unit).weapons[mount.min(Slot::MOUNTS.len() - 1)];
+    let own = match world.light_arms(unit) {
+        Some(arms) => arms,
+        None if !world.is_mech(unit) => return 1.0,
+        None => &world.rig(unit).weapons[mount.min(Slot::MOUNTS.len() - 1)],
+    };
     (own.plasma_blast.to_num::<f32>() / PLAIN).clamp(0.5, 4.0)
 }
 

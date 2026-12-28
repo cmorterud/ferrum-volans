@@ -1,28 +1,39 @@
-//! The row of weapons over the bars: what each is called, which key fires it, how near it is to ready, and
-//! whether it would tell if it were fired now. What is ready and forgotten gets a word.
+//! The weapons: what each is called, which key fires it, how near it is to ready, and whether it would tell if it were
+//! fired now. What is ready and forgotten gets a word.
+//!
+//! The two in the hands stand to the left and right of the bars, as the two buttons do on a mouse, and that is all there is
+//! to a ready-made mech but its blade. Whatever else a mech has is in a smaller row over the bars.
 
 use crate::Draw;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
-use crate::hud::small;
+use crate::hud::{self, small};
+use crate::letters::{BONE, DARK};
 use crate::sim::{PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
 use crate::words::{self, Words};
 use bevy::prelude::*;
-use mech_sim::{CHEST, CoreKind, Slot, Stance, TICKS_PER_SECOND, Weapon};
+use mech_sim::{CHEST, CoreKind, Fp, Slot, Stance, TICKS_PER_SECOND, Weapon};
 
 /// Seconds that a word about a forgotten weapon stays, and that it is quiet after one.
 const STAYS: f32 = 3.5;
 const QUIET: f32 = 14.0;
 /// Seconds that a weapon flashes for when it has just loaded.
 const FLASH: f32 = 0.45;
-const WIDE: f32 = 134.0;
+/// How wide the bars are, of the two hands and of all else, and the gap from those of the hands to the armor.
+const WIDE: [f32; 2] = [148.0, 104.0];
+const GAP: f32 = 26.0;
+/// How many of the places are beside the bars.
+const HANDS: usize = 2;
+/// A mouse, in pixels, and the size of each of its buttons.
+const MOUSE: Vec2 = Vec2::new(28.0, 40.0);
+const BUTTON: Vec2 = Vec2::new(11.0, 16.0);
 
-const PALE: Color = Color::srgba(0.85, 0.9, 0.95, 0.9);
-const DARK: Color = Color::srgb(0.02, 0.025, 0.035);
+const PALE: Color = BONE;
+const BROKEN: Color = Color::srgb(1.0, 0.3, 0.18);
 const BEHIND: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
 
-/// A place in the row, from the left. What only some mechs have comes last.
+/// A place among them: the two hands, and then the row over the bars, from the left. What only some mechs have comes last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Spot {
     Arm(Slot),
@@ -92,6 +103,7 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
         Weapon::Quill => ("NEEDLES", "fan of needles", Color::srgb(1.0, 0.62, 0.35)),
         Weapon::Lure => ("LAMP", "false light", Color::srgb(0.8, 1.0, 0.7)),
         Weapon::Blade => ("FIREBRAND", "firebrand", Color::srgb(1.0, 0.8, 0.5)),
+        Weapon::Twin => ("BEAM", "beam cannon. Both together join", Color::srgb(0.78, 0.62, 1.0)),
         Weapon::Beam => ("BEAM", "beam cannon, hold", Color::srgb(0.7, 0.9, 1.0)),
     }
 }
@@ -132,8 +144,8 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
     // Whoever has fallen in a duel of blades holds none, but no guns either.
     let blade = mech.blade.open() || sim.world.blades_only();
     let seconds = |ticks: u16| f32::from(ticks) / TICKS_PER_SECOND as f32;
-    let share = |part: f32, whole: mech_sim::Fp| part / whole.to_num::<f32>().max(0.02);
-    let loaded = |wait: u16, reload: mech_sim::Fp| 1.0 - share(seconds(wait), reload);
+    let share = |part: f32, whole: Fp| part / whole.to_num::<f32>().max(0.02);
+    let loaded = |wait: u16, reload: Fp| 1.0 - share(seconds(wait), reload);
     let (name, color, full, ready, tells) = match spot {
         Spot::Arm(slot) if blade => {
             let (own, color) = (&rig.body, label(Weapon::Blade).2);
@@ -183,7 +195,11 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             if weapon == Weapon::Bare {
                 return None;
             }
-            let (own, name, color) = (&rig.weapons[slot.mount()], named(weapon, slot), label(weapon).2);
+            let own = &rig.weapons[slot.mount()];
+            let (name, color) = match (weapon, sim.world.looks_like(PLAYER, weapon)) {
+                (Weapon::Scatter, Weapon::Cannon) => ("BOLTS", label(Weapon::Cannon).2),
+                _ => (named(weapon, slot), label(weapon).2),
+            };
             let up = || sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
             // White is for what fills up while its trigger is held.
             let (full, color) = match weapon {
@@ -261,6 +277,12 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                     (share(seconds(state.windup), own.sword_windup), Color::WHITE)
                 }
                 Weapon::Greatsword => (loaded(state.wait, own.sword_reload), color),
+                // White as it gathers, and then what is left in its tank.
+                Weapon::Twin => {
+                    let cells = mech.cells(&rig).map_or([1.0; 2], |cells| cells.map(|cell| cell.to_num::<f32>()));
+                    let gathers = state.windup > 0 || mech.joins();
+                    (cells[usize::from(slot == Slot::LeftHand)], if gathers { Color::WHITE } else { color })
+                }
                 Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
                 Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
                 Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),
@@ -275,7 +297,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 }
                 Weapon::Ward => (loaded(state.wait, own.ward_reload), color),
                 // What is left of it, white while it is up. Once broken it fills until it is back.
-                Weapon::Guard if state.wait > 0 => (loaded(state.wait, own.guard_gone), color),
+                Weapon::Guard if state.wait > 0 => (loaded(state.wait, own.guard_gone), BROKEN),
                 Weapon::Guard => (mech.guard_left(own).to_num(), if state.left > 0 { Color::WHITE } else { color }),
                 Weapon::Beam if mech.beam.is_some() => (share(seconds(state.left), own.beam_burn), color),
                 Weapon::Beam => (loaded(state.wait, own.beam_vent), color),
@@ -301,7 +323,14 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let fills = weapon == Weapon::Hammer && state.windup > 0
                 || matches!(weapon, Weapon::Swell | Weapon::Brace) && state.left > 0 && state.windup == 0;
             let ready = if fills { full >= 1.0 } else { ready };
-            (name, color, full, ready, sim.world.in_reach(PLAYER, slot))
+            // A shield is of use once there is something to stop.
+            let (ready, tells) = if weapon == Weapon::Guard {
+                (state.wait == 0, state.left == 0 && is_shot_at(sim))
+            } else {
+                (ready, sim.world.in_reach(PLAYER, slot))
+            };
+            let name = if weapon == Weapon::Guard && state.wait > 0 { "SHIELD BROKEN" } else { name };
+            (name, color, full, ready, tells)
         }
         Spot::Core => {
             let kind = mech.loadout.core()?;
@@ -340,6 +369,15 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
     };
     let able = mech.alive() && mech.stagger_ticks == 0;
     Some(Entry { name, key: key(spot, bindings, blade), color, full: full.clamp(0.0, 1.0), ready, tells: tells && able })
+}
+
+/// Whether something is about to hit the player, or a gun glows for them.
+fn is_shot_at(sim: &Sim) -> bool {
+    /// Seconds before it does.
+    const SOON: Fp = Fp::lit("0.8");
+    let world = &sim.world;
+    world.alarm(PLAYER).is_some()
+        || world.projectiles.iter().any(|shot| world.on_course(shot, PLAYER).is_some_and(|after| after < SOON))
 }
 
 /// How long each weapon has been of use and not used, in seconds, and what is being said about it.
@@ -382,6 +420,9 @@ enum Piece {
     Column(usize),
     Key(usize),
     KeyWord(usize),
+    /// In place of its key, if that is the left or the right button of a mouse: a mouse, and the buttons of that.
+    Mouse(usize),
+    Button(usize, &'static str),
     Name(usize),
     Frame(usize),
     Bar(usize),
@@ -396,7 +437,6 @@ pub fn plugin(app: &mut App) {
 }
 
 fn build(mut commands: Commands) {
-    let chip = || Node { padding: UiRect::axes(px(5), px(0)), border: UiRect::all(px(1)), ..default() };
     let line = |bottom: f32, gap: f32| Node {
         position_type: PositionType::Absolute,
         bottom: px(bottom),
@@ -406,54 +446,105 @@ fn build(mut commands: Commands) {
         column_gap: px(gap),
         ..default()
     };
-    commands.spawn(line(90.0, 8.0)).with_children(|row| {
-        for at in 0..SPOTS.len() {
+    // Each hand on its side of the bars, with the mouse at the outer end.
+    commands.spawn(line(hud::FOOT, hud::WIDE + 2.0 * GAP)).with_children(|row| {
+        for at in 0..HANDS {
+            let (flex_direction, align_items) =
+                if at == 0 { (FlexDirection::Row, AlignItems::Start) } else { (FlexDirection::RowReverse, AlignItems::End) };
+            let whole = Node {
+                width: px(WIDE[0] + MOUSE.x + 12.0),
+                height: px(hud::TALL),
+                flex_direction,
+                align_items: AlignItems::End,
+                column_gap: px(12),
+                ..default()
+            };
+            // It keeps its place even with nothing in it, so that the bars stay in the middle.
+            row.spawn((Piece::Column(at), whole, Visibility::Hidden)).with_children(|whole| {
+                mouse(whole, at);
+                chip(whole, Piece::Key(at), Piece::KeyWord(at), 17.0);
+                let column = Node { flex_direction: FlexDirection::Column, align_items, row_gap: px(4), ..default() };
+                whole.spawn(column).with_children(|column| {
+                    column.spawn((Piece::Name(at), Text::default(), small(17.0), TextColor(PALE), TextLayout::no_wrap()));
+                    bar(column, at, Vec2::new(WIDE[0], 9.0));
+                });
+            });
+        }
+    });
+    commands.spawn(line(hud::FOOT + hud::TALL + 14.0, 18.0)).with_children(|row| {
+        for at in HANDS..SPOTS.len() {
             let column = Node {
                 display: Display::None,
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
-                row_gap: px(3),
-                padding: UiRect::axes(px(3), px(2)),
+                row_gap: px(4),
                 ..default()
             };
-            // Dark enough behind the letters to read them over snow.
-            row.spawn((Piece::Column(at), column, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)))).with_children(|column| {
-                let top = Node { column_gap: px(6), align_items: AlignItems::Center, ..default() };
-                column.spawn(top).with_children(|top| {
-                    let (key, border) = ((Piece::Key(at), BackgroundColor(BEHIND)), BorderColor::all(PALE));
-                    top.spawn((key, border, chip())).with_child((
-                        Piece::KeyWord(at),
-                        Text::default(),
-                        TextFont { font_size: FontSize::Px(12.0), ..default() },
-                        TextColor(PALE),
-                    ));
-                    top.spawn((Piece::Name(at), Text::default(), small(13.0), TextColor(PALE)));
+            row.spawn((Piece::Column(at), column)).with_children(|column| {
+                column.spawn(Node { column_gap: px(7), align_items: AlignItems::Center, ..default() }).with_children(|top| {
+                    chip(top, Piece::Key(at), Piece::KeyWord(at), 12.0);
+                    top.spawn((Piece::Name(at), Text::default(), small(13.0), TextColor(PALE), TextLayout::no_wrap()));
                 });
-                let frame = Node { width: px(WIDE), height: px(8), padding: UiRect::all(px(1)), ..default() };
-                column.spawn((Piece::Frame(at), frame, BackgroundColor(BEHIND))).with_child((
-                    Piece::Bar(at),
-                    Node { width: percent(0), height: percent(100), ..default() },
-                    BackgroundColor(PALE),
-                ));
+                bar(column, at, Vec2::new(WIDE[1], 5.0));
             });
         }
     });
     // In a line of its own, because that is what gets put away with everything else, whatever this one does.
     let word = Node { display: Display::None, column_gap: px(9), align_items: AlignItems::Center, ..default() };
-    let mut row = commands.spawn(line(142.0, 9.0));
-    row.with_children(|row| {
-        let mut word = row.spawn((Piece::Word, word));
-        word.with_children(|word| {
-            word.spawn((Piece::WordKey, BackgroundColor(PALE), BorderColor::all(PALE), chip())).with_child((
-                Piece::WordKey,
-                Text::default(),
-                TextFont { font_size: FontSize::Px(17.0), ..default() },
-                TextColor(DARK),
-            ));
+    commands.spawn(line(hud::FOOT + hud::TALL + 45.0, 0.0)).with_children(|row| {
+        row.spawn((Piece::Word, word)).with_children(|word| {
+            chip(word, Piece::WordKey, Piece::WordKey, 17.0);
             word.spawn((Piece::WordText, Text::default(), small(17.0), TextColor(PALE)));
         });
     });
 }
+
+/// A key as it is on a keyboard, with its name on it.
+fn chip(into: &mut ChildSpawnerCommands, key: Piece, name: Piece, size: f32) {
+    let node = Node {
+        min_width: px(size * 1.7),
+        padding: UiRect::axes(px(size * 0.4), px(0)),
+        border: UiRect::all(px(1.5)),
+        justify_content: JustifyContent::Center,
+        flex_shrink: 0.0,
+        ..default()
+    };
+    let word = (name, Text::default(), small(size).0, TextColor(PALE), TextLayout::no_wrap());
+    into.spawn((key, node, BackgroundColor(BEHIND), BorderColor::all(PALE))).with_child(word);
+}
+
+/// A mouse with its two buttons, one of which lights up.
+fn mouse(into: &mut ChildSpawnerCommands, at: usize) {
+    let body = Node {
+        display: Display::None,
+        width: px(MOUSE.x),
+        height: px(MOUSE.y),
+        padding: UiRect::all(px(1.5)),
+        border: UiRect::all(px(1.5)),
+        border_radius: BorderRadius::all(px(MOUSE.x / 2.0)),
+        justify_content: JustifyContent::SpaceBetween,
+        flex_shrink: 0.0,
+        ..default()
+    };
+    into.spawn((Piece::Mouse(at), body, BackgroundColor(BEHIND), BorderColor::all(PALE))).with_children(|body| {
+        for key in MOUSE_KEYS {
+            let mut round = BorderRadius::all(px(2));
+            *if key == MOUSE_KEYS[0] { &mut round.top_left } else { &mut round.top_right } = px(BUTTON.x).into();
+            let button = Node { width: px(BUTTON.x), height: px(BUTTON.y), border_radius: round, ..default() };
+            body.spawn((Piece::Button(at, key), button, BackgroundColor(Color::NONE)));
+        }
+    });
+}
+
+/// How near it is to ready, or how much is left.
+fn bar(into: &mut ChildSpawnerCommands, at: usize, size: Vec2) {
+    let frame = Node { width: px(size.x), height: px(size.y), ..default() };
+    let fill = Node { width: percent(0), height: percent(100), ..default() };
+    into.spawn((Piece::Frame(at), frame, BackgroundColor(BEHIND))).with_child((Piece::Bar(at), fill, BackgroundColor(PALE)));
+}
+
+/// What [`Bindings::label`] calls the two buttons that are drawn and not written.
+const MOUSE_KEYS: [&str; 2] = ["L-CLICK", "R-CLICK"];
 
 fn show(
     time: Res<Time>,
@@ -468,6 +559,7 @@ fn show(
         Option<&mut TextColor>,
         Option<&mut BackgroundColor>,
         Option<&mut BorderColor>,
+        &mut Visibility,
     )>,
     mut forgotten: Local<Forgotten>,
     mut flash: Local<[f32; SPOTS.len()]>,
@@ -480,17 +572,18 @@ fn show(
         flash[at] = if ready && !before[at] { FLASH } else { (flash[at] - seconds).max(0.0) };
         before[at] = ready;
     }
-    if sim.world.tick == 0 || sim.alone() || !sim.player().alive() || sim.stage.has_the_screen() {
+    let over = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some());
+    if sim.world.tick == 0 || sim.alone() || !sim.player().alive() || over || sim.stage.has_the_screen() {
         *forgotten = default();
     }
     // One thing at a time: a reprisal that waits to be let go is worth more than any of these, and so is a warning.
     let patience = if sim.player().nerve_ready() || !words.quiet() { 0.0 } else { view.weapon_hints };
     forgotten.pass(&entries, seconds, patience);
     let word = forgotten.word.and_then(|(at, _)| entries[at]);
-    for (piece, node, text, ink, fill, edge) in &mut pieces {
+    for (piece, node, text, ink, fill, edge, mut visibility) in &mut pieces {
         let of = |at: usize| (entries[at], flash[at] / FLASH, forgotten.word.is_some_and(|(which, _)| which == at));
         let (entry, flash, forgotten) = match *piece {
-            Piece::Column(at) | Piece::Key(at) | Piece::KeyWord(at) => of(at),
+            Piece::Column(at) | Piece::Key(at) | Piece::KeyWord(at) | Piece::Mouse(at) | Piece::Button(at, _) => of(at),
             Piece::Name(at) | Piece::Frame(at) | Piece::Bar(at) => of(at),
             Piece::Word | Piece::WordKey | Piece::WordText => (word, 0.0, false),
         };
@@ -500,6 +593,13 @@ fn show(
                 node.display = display;
             }
         };
+        // What stands beside the bars keeps its room.
+        if let Piece::Column(at) = *piece
+            && at < HANDS
+        {
+            visibility.set_if_neq(if entry.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+            continue;
+        }
         let Some(entry) = entry else {
             if matches!(piece, Piece::Column(_) | Piece::Word) {
                 shown(node, false);
@@ -525,10 +625,21 @@ fn show(
                 ink.set_if_neq(TextColor(color));
             }
         };
-        match piece {
+        let drawn = |at: usize| at < HANDS && entry.key.is_some_and(|key| MOUSE_KEYS.contains(&key));
+        match *piece {
             Piece::Column(_) | Piece::Word => shown(node, true),
-            Piece::Key(_) => {
-                shown(node, entry.key.is_some());
+            Piece::Mouse(at) => {
+                shown(node, drawn(at));
+                if let Some(mut edge) = edge {
+                    edge.set_if_neq(BorderColor::all(PALE.with_alpha(if entry.ready { 0.9 } else { 0.45 })));
+                }
+            }
+            Piece::Button(_, key) => {
+                let paint_of = |ready| if ready { bright } else { PALE.with_alpha(0.3) };
+                paint(fill, if Some(key) == entry.key { paint_of(entry.ready) } else { PALE.with_alpha(0.1) });
+            }
+            Piece::Key(at) => {
+                shown(node, entry.key.is_some() && !drawn(at));
                 paint(fill, if lit { bright } else { BEHIND });
                 if let Some(mut edge) = edge {
                     edge.set_if_neq(BorderColor::all(if entry.ready { bright } else { PALE.with_alpha(0.35) }));
@@ -576,7 +687,7 @@ mod tests {
     fn facing(design: &str) -> Sim {
         let own = Design::find(design).unwrap().loadout;
         let mut sim = Sim::new(default(), Fight::Duel, default(), &[own, default()]);
-        sim.world.tuning.bot_fights = mech_sim::Fp::ZERO;
+        sim.world.tuning.bot_fights = Fp::ZERO;
         sim.world.mechs[1].position = sim.world.mechs[0].position - mech_sim::Vec3Fp::ints(0, 0, 150);
         sim
     }
@@ -647,12 +758,41 @@ mod tests {
     }
 
     #[test]
+    fn a_ready_made_mech_has_its_two_buttons_and_its_blade_and_nothing_else() {
+        for (design, left) in [("seawall", "SHIELD"), ("carapace", "SHIELD"), ("cloudburst", "MISSILES"), ("marlin", "BRACE")] {
+            let sim = facing(design);
+            let row = SPOTS.map(|spot| entry(&sim, spot, keys()).map_or("", |entry| entry.name));
+            assert_eq!(row[1..], [left, "", "FIREBRAND", "", "", ""], "{design}");
+            assert!(!row[0].is_empty(), "{design}");
+        }
+    }
+
+    #[test]
+    fn a_shield_calls_for_its_button_once_something_comes_and_says_when_it_is_gone() {
+        let mut sim = facing("seawall");
+        let shield = |sim: &Sim| entry(sim, Spot::Arm(Slot::LeftHand), keys()).unwrap();
+        hold(&mut sim, Buttons::default(), 60);
+        assert!(sim.player().locked && shield(&sim).ready && !shield(&sim).tells, "nobody shoots");
+        let mut called = false;
+        for tick in 0..240 {
+            let theirs = Input { buttons: if tick < 5 { Buttons::RIGHT_HAND } else { default() }, yaw: 0x8000, ..default() };
+            sim.world.step(&[Input::default(), theirs]);
+            called |= shield(&sim).tells;
+        }
+        assert!(called, "a shot was on its way");
+        hold(&mut sim, Buttons::LEFT_HAND, 5);
+        assert!(shield(&sim).ready && !shield(&sim).tells && shield(&sim).color == Color::WHITE, "it is up");
+        sim.world.mechs[PLAYER].weapons[Slot::LeftHand.mount()].wait = 100;
+        assert!(!shield(&sim).ready && shield(&sim).name == "SHIELD BROKEN" && shield(&sim).full < 1.0);
+    }
+
+    #[test]
     fn a_duel_of_blades_shows_the_guard() {
         let fight = Fight::Mission(mech_sim::MissionKind::Flashover);
         let mut sim = Sim::new(default(), fight, default(), &[default(); 2]);
         let row = |sim: &Sim| SPOTS.map(|spot| entry(sim, spot, keys()).map_or("", |entry| entry.name));
         assert_eq!(row(&sim), ["LUNGE", "SWEEP", "", "GUARD", "", "", ""]);
-        sim.world.mechs[PLAYER].blade.heat = mech_sim::Fp::lit("0.75");
+        sim.world.mechs[PLAYER].blade.heat = Fp::lit("0.75");
         assert_eq!(entry(&sim, Spot::Blade, keys()).unwrap().full, 0.25);
     }
 

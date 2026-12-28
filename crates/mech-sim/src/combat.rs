@@ -74,6 +74,8 @@ pub enum Weapon {
     Bare,
     /// A shield that is held up in front, takes most of a hit, and breaks if it takes too much: see [`World::hold_guard`].
     Guard,
+    /// One of two guns that burn in short bursts, and as one when both are pulled: see [`World::fire_twins`].
+    Twin,
     /// A thin beam that is there at once and goes through everybody on its line: see [`World::fire_rifle`].
     Rifle,
     /// A blast wider than a mech is tall, let go once it has charged: see [`World::fire_swell`].
@@ -153,6 +155,8 @@ impl Weapon {
             | Self::Quill => fp_int(2),
             // Plasma has a number of its own: see [`World::half_width`].
             Self::Plasma | Self::Beam | Self::Mortar | Self::Blade => fp_int(3),
+            // Both together are wider: see [`crate::JOINED`].
+            Self::Twin => fp_int(2),
         }
     }
 
@@ -177,7 +181,7 @@ impl Weapon {
             Self::Swell => fp_int(650),
             Self::Rotary | Self::Downpour | Self::Drone => fp_int(600),
             Self::Mortar => fp_int(700),
-            Self::Beam => fp_int(800),
+            Self::Beam | Self::Twin => fp_int(800),
             Self::Coil => fp_int(1000),
             // As far as a lunge goes.
             Self::Blade => fp_int(130),
@@ -219,6 +223,7 @@ impl Weapon {
             | Self::Hammer
             | Self::Blade
             | Self::Sting
+            | Self::Twin
             | Self::Lure
             | Self::Bare
             | Self::Guard
@@ -259,6 +264,7 @@ impl Weapon {
             Self::Shell | Self::Slug => (tuning.shell_damage, tuning.shell_impact, tuning.shell_push, tuning.shell_blast),
             Self::Beam => (tuning.beam_damage, tuning.beam_impact, tuning.beam_push, Fp::ZERO),
             Self::Coil => (tuning.coil_damage, tuning.coil_impact, tuning.coil_push, Fp::ZERO),
+            Self::Twin => (tuning.twin_damage, tuning.twin_impact, tuning.twin_push, Fp::ZERO),
             Self::Sting => (tuning.sting_damage, tuning.sting_impact, Fp::ZERO, Fp::ZERO),
             Self::Crescent => (tuning.crescent_damage, tuning.crescent_impact, tuning.crescent_push, Fp::ZERO),
             Self::Harpoon => (tuning.harpoon_damage, tuning.harpoon_impact, Fp::ZERO, Fp::ZERO),
@@ -344,6 +350,7 @@ impl World {
                 self.run_blade(index, presses.blades[index], *input, before);
                 if self.mechs[index].blade.open() {
                     self.mechs[index].line = None;
+                    self.mend_guards(index);
                     continue;
                 }
                 let buttons = input.buttons.with(self.all_triggers(index));
@@ -365,7 +372,7 @@ impl World {
     /// The numbers of the weapon this came from.
     pub(crate) fn maker(&self, projectile: &Projectile) -> &Tuning {
         match (self.rigs.get(usize::from(projectile.owner)), &self.battle) {
-            (None, Some(battle)) => &battle.arms,
+            (None, Some(battle)) => battle.arms_of(usize::from(projectile.owner) - self.mechs.len()),
             _ => &self.rigs[usize::from(projectile.owner)].weapons[usize::from(projectile.mount)],
         }
     }
@@ -576,6 +583,7 @@ impl World {
 
     fn shoot(&mut self, index: usize, input: Input) {
         let input = if index == 0 { self.great_shot(input) } else { input };
+        let input = if index == 0 { self.at_the_cannon(input) } else { input };
         self.cool(index);
         self.mend_guards(index);
         if self.mechs[index].stagger_ticks > 0 {
@@ -602,6 +610,11 @@ impl World {
                 Weapon::Harpoon => self.throw_harpoon(index, slot, pulled),
                 Weapon::Quill => self.bristle(index, slot, pulled),
                 Weapon::Greatsword => self.wield(index, slot, pulled),
+                // One speaks for both.
+                Weapon::Twin if slot == self.mechs[index].first_twin() => {
+                    self.fire_twins(index, [Slot::RightHand, Slot::LeftHand].map(|hand| input.buttons.has(hand.button())));
+                }
+                Weapon::Twin => {}
                 Weapon::Downpour => self.pour(index, slot, pulled),
                 Weapon::Slug => self.fire_slugs(index, slot, pulled),
                 Weapon::Lure => {
@@ -915,6 +928,7 @@ impl World {
                 | Weapon::Greatsword
                 | Weapon::Bare
                 | Weapon::Guard
+                | Weapon::Twin
                 | Weapon::Rifle
                 | Weapon::Brace
                 | Weapon::Blade => None,
@@ -1162,6 +1176,7 @@ impl World {
         let Blow { damage, impact, push, .. } = self.blow_of(projectile);
         let built = victim >= self.first_fixture();
         let damage = if built { mul(damage, projectile.weapon.on_what_is_built(self.maker(projectile))) } else { damage };
+        let damage = mul(damage, self.cracks(victim, projectile.weapon));
         let at = if projectile.weapon == Weapon::Crescent { self.carved_at(projectile, at, victim) } else { at };
         if self.shot_parried(victim, projectile, at) {
             return;
@@ -1270,7 +1285,8 @@ impl World {
         if self.mechs[victim].grab.locked_with().is_some() {
             return;
         }
-        if self.flight_is_over() || (victim == 0 && (self.spared || self.has_shut_them())) || self.rises(victim).is_some() {
+        let spared = victim == 0 && (self.spared || self.has_shut_them() || self.rides_the_lift());
+        if self.flight_is_over() || spared || self.rises(victim).is_some() {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
@@ -1282,6 +1298,7 @@ impl World {
             self.on_the_station(victim, damage)
         };
         let duel = duel.or_else(|| self.in_the_breach(victim, damage));
+        let duel = duel.or_else(|| self.holds_on(victim, damage));
         let only_blades = self.blades_only();
         let through = self.past_the_sword(victim, push);
         let damage = if victim == 0 { self.counted(damage) } else { damage };

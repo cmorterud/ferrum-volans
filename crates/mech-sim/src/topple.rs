@@ -179,7 +179,7 @@ impl Weapon {
     fn fells(self) -> Fp {
         match self {
             Self::Shell | Self::Mortar | Self::Beam | Self::Coil | Self::Rail | Self::Greatsword | Self::Hammer => fp_int(3),
-            Self::Cannon | Self::Plasma | Self::Rocket => fp_int(2),
+            Self::Twin | Self::Cannon | Self::Plasma | Self::Rocket => fp_int(2),
             Self::Missile | Self::Slug => Fp::ONE,
             _ => Fp::ONE / 2,
         }
@@ -346,7 +346,8 @@ impl Arena {
 impl World {
     /// Whether great things can be brought down here.
     pub fn topples(&self) -> bool {
-        self.tuning.topple_on > 0 && !self.arena.landmarks.is_empty()
+        // In the last stand nothing else stops a siege gun.
+        (self.tuning.topple_on > 0 || self.stand.is_some()) && !self.arena.landmarks.is_empty()
     }
 
     /// What has become of a landmark.

@@ -23,8 +23,8 @@ use mech_art::{
     places::cape::{Beam, Fed, LIGHT, Tower},
 };
 use mech_sim::{
-    DYNAMOS, Dynamo, EventKind, Fixture, FixtureKind, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS, LIGHT_SPLASHES, TICKS_PER_SECOND,
-    World, quarter,
+    BRACE_LANDS, DYNAMOS, Dynamo, EventKind, Fixture, FixtureKind, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS, LIGHT_SPLASHES,
+    TICKS_PER_SECOND, World, quarter,
 };
 use std::f32::consts::TAU;
 
@@ -40,9 +40,9 @@ const FLAT: f32 = 1.52;
 const PIN: f32 = 23.0;
 const TOP: Vec3 = Vec3::new(40.0, 330.0, -6_630.0);
 /// How long the model of one is.
-const BRACE: f32 = 392.0;
+const BRACE: f32 = mech_sim::BRACE as f32;
 /// Seconds that one takes to come down.
-const COMES_DOWN: f32 = 2.7;
+const COMES_DOWN: f32 = BRACE_LANDS as f32 / TICKS_PER_SECOND as f32;
 
 /// Where the gate's leaf runs, how high its lower edge hangs while nobody is near, and how low it is by the time that somebody
 /// goes by under it.

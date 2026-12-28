@@ -33,7 +33,7 @@ const ROCKET: Vec3 = Vec3::new(0.0, 430.0, 0.0);
 /// Seconds after the ship's end that are worth a look before the words about it.
 const ENDS: f32 = 10.0;
 /// Seconds after its end until it is seen from far off, once the fire has gone over everybody.
-const CUTS: f32 = 2.2;
+pub const CUTS: f32 = 2.2;
 /// What the camera takes in out there.
 const FOV: f32 = 46.0;
 /// The same once it follows the rocket, and in how many seconds it gets there, from the moment that the engines burn.
@@ -145,7 +145,10 @@ pub fn shot(world: &World) -> Option<Shot> {
         let view = move |scenery: &Scenery, since: f32| a_spark(scenery, since, out, beside);
         return Some(Shot { name: "a spark", lasts: 2.0, blends: [0.0; 2], plays: Plays::On, view: Box::new(view) });
     }
-    if new(launch.caught) && world.arrives(PLAYER) {
+    if new(launch.caught)
+        && let Some(lands) = world.arrivals().iter().find(|arrival| arrival.unit == PLAYER)
+    {
+        let (out, beside) = beside_whoever_lands(vec3(lands.place(lands.takes.into())));
         return still("aboard", 2.1, Box::new(move |scenery, since| aboard(scenery, since, out, beside)));
     }
     if new(launch.staged) {
@@ -239,11 +242,30 @@ fn a_spark(scenery: &Scenery, since: f32, out: Vec3, beside: Vec3) -> Frame {
     Frame { eye, at, lens: 46.0, shakes: 0.16 }
 }
 
-/// From the edge of the deck, where no strut is in the way, over whoever comes down on it.
+/// Straight out from the hull over the side of the deck that they come down on, and along that to the corner further
+/// from there. The boosters at the corners are in the way of everything else.
+fn beside_whoever_lands(at: Vec3) -> (Vec3, Vec3) {
+    if at.y > 480.0 {
+        let out = at.with_y(0.0).normalize_or(Vec3::NEG_Z);
+        return (out, Vec3::new(-out.z, 0.0, out.x));
+    }
+    let away = |part: f32| if part > 0.0 { -1.0 } else { 1.0 };
+    if at.x.abs() > at.z.abs() {
+        (Vec3::X * -away(at.x), Vec3::Z * away(at.z))
+    } else {
+        (Vec3::Z * -away(at.z), Vec3::X * away(at.x))
+    }
+}
+
+fn from_the_edge(deck: f32, since: f32, out: Vec3, beside: Vec3) -> Vec3 {
+    out * 124.0 + beside * (46.0 + 2.0 * since) + Vec3::Y * (deck + 16.0 + since)
+}
+
+/// From the edge of the deck, where no strut is in the way, and over what stands there, at whoever comes down on it.
 fn aboard(scenery: &Scenery, since: f32, out: Vec3, beside: Vec3) -> Frame {
     let me = scenery.shown.player().position;
     let deck = if me.y > 480.0 { 496.0 } else { 150.0 };
-    let eye = out * 124.0 + beside * (46.0 + 2.0 * since) + Vec3::Y * (deck + 6.0 + since);
+    let eye = from_the_edge(deck, since, out, beside);
     let landed = (since - 1.0).max(0.0);
     let shakes = if landed > 0.0 { 0.15 + 0.5 * (-landed * 5.0).exp() } else { 0.15 };
     Frame { eye, at: me + Vec3::Y * 10.0, lens: 62.0, shakes }
@@ -558,6 +580,36 @@ mod tests {
             let far = far_off(&world, out);
             let sees = world.sees_the_pad(Vec3Fp::ints(far.x as i32, far.y as i32, far.z as i32));
             assert!(sees, "nothing is clear at {degrees} degrees: {far}");
+        }
+    }
+
+    /// Wherever they caught it, they come down on its deck and not in a booster, and the picture shows it.
+    #[test]
+    fn nothing_hides_whoever_lands_on_it() {
+        for degrees in (0..360).step_by(15) {
+            let mut world = World::for_mission(MissionKind::Liftoff, default(), default(), default());
+            world.tuning.siege_time = mech_sim::fp_int(1);
+            world.tuning.raid_time = mech_sim::fp_int(1);
+            while world.rocket().unwrap().lifted.is_none() {
+                world.step(&[Input::default(); 2]);
+            }
+            let out = Quat::from_rotation_y((degrees as f32).to_radians()) * Vec3::NEG_Z * 190.0;
+            world.mechs[PLAYER].position = Vec3Fp::ints(out.x as i32, 215, out.z as i32);
+            while !world.arrives(PLAYER) {
+                world.step(&[Input::default(); 2]);
+            }
+            let lands = world.arrivals().iter().find(|arrival| arrival.unit == PLAYER).unwrap().clone();
+            let at = vec3(lands.place(lands.takes.into()));
+            let (out, beside) = beside_whoever_lands(at);
+            let (eye, to) = (from_the_edge(150.0, 0.0, out, beside), at + Vec3::Y * 10.0);
+            for step in 0..=100 {
+                let point = eye.lerp(to, step as f32 / 100.0);
+                let inside = |solid: &mech_sim::Solid| {
+                    let (min, max) = (vec3(solid.min), vec3(solid.max));
+                    point.cmpgt(min).all() && point.cmplt(max).all()
+                };
+                assert!(!world.solids().any(inside), "{degrees} degrees: {point} is in something, from {eye} to {to}");
+            }
         }
     }
 

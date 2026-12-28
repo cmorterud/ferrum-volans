@@ -21,6 +21,7 @@ mod refinery;
 mod shipfall;
 pub(crate) mod spaceport;
 mod tether;
+pub(crate) mod umbra;
 
 pub(crate) use bulkhead::bulkhead;
 pub(crate) use candlemas::candlemas;
@@ -36,4 +37,4 @@ pub(crate) use headlong::headlong;
 pub(crate) use outskirts::outskirts;
 pub(crate) use refinery::refinery;
 pub(crate) use shipfall::shipfall;
-pub(crate) use tether::tether;
+pub(crate) use tether::{moorings, tether};

@@ -12,6 +12,7 @@
 
 use crate::Options;
 use crate::graphics::{Graphics, Preset};
+use crate::offscreen::Offscreen;
 use crate::resolution::Resolution;
 use crate::sim::Sim;
 use bevy::log::BoxedLayer;
@@ -20,6 +21,7 @@ use bevy::log::tracing::{Event, Subscriber};
 use bevy::log::tracing_subscriber::Layer;
 use bevy::log::tracing_subscriber::layer::Context;
 use bevy::prelude::*;
+use bevy::render::error_handler::{RenderError, RenderErrorHandler, RenderErrorPolicy};
 use bevy::render::renderer::RenderAdapterInfo;
 use std::backtrace::Backtrace;
 use std::collections::VecDeque;
@@ -39,6 +41,8 @@ const LINES: usize = 250;
 const LONGEST: u64 = 4 << 20;
 /// How long to wait for another game to be gone.
 const GOING: Duration = Duration::from_secs(1);
+/// How long a game that is told to close may take to put everything away.
+const CLOSING: Duration = Duration::from_secs(5);
 
 /// All that is known about this run, for whoever has to write about its end.
 struct Watch {
@@ -415,7 +419,7 @@ impl Visit for Words {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, look_around).add_systems(Last, close);
+    app.add_systems(Update, look_around).add_systems(Last, close).insert_resource(RenderErrorHandler(give_up));
     if let Some(seconds) = app.world().resource::<Options>().crash {
         app.add_systems(Update, move |time: Res<Time<Real>>| {
             assert!(time.elapsed_secs() < seconds, "crashed on purpose, because --crash asked for it");
@@ -447,10 +451,39 @@ fn look_around(
 }
 
 /// Quitting may take the program down with it (some drivers do), and that is nothing to report.
-fn close(mut exit: MessageReader<AppExit>) {
+fn close(mut exit: MessageReader<AppExit>, offscreen: Option<Res<Offscreen>>) {
     for exit in exit.read() {
         end(exit.is_success());
+        if offscreen.is_none() {
+            leave_anyway(exit);
+        }
     }
+}
+
+/// Quits when the graphics card gives up, as Bevy does by itself. After that no system runs any more, [`close`] neither.
+fn give_up(error: &RenderError, game: &mut World, _: &mut World) -> RenderErrorPolicy {
+    error!("Quitting, the graphics card gave up: {:?} {} {:?}", error.ty, error.description, error.source);
+    let exit = AppExit::error();
+    end(false);
+    if !game.contains_resource::<Offscreen>() {
+        leave_anyway(&exit);
+    }
+    game.write_message(exit);
+    RenderErrorPolicy::StopRendering
+}
+
+/// Ends the program if it is still there after [`CLOSING`]. On Windows, wgpu waits without limit for the last pictures to
+/// be shown before it lets go of the window, and with some drivers that never comes: the game stood there for good.
+/// Settings, garage and logs are saved by then, in the frame that said to quit.
+fn leave_anyway(exit: &AppExit) {
+    let code = match exit {
+        AppExit::Success => 0,
+        AppExit::Error(code) => code.get().into(),
+    };
+    std::thread::spawn(move || {
+        std::thread::sleep(CLOSING);
+        std::process::exit(code);
+    });
 }
 
 #[cfg(test)]

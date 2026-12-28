@@ -32,7 +32,9 @@ fn facing(mut tuning: Tuning, mech: Loadout) -> World {
     let mut world = World::for_mission(MissionKind::Blowout, tuning, mech, Loadout::default());
     world.cast(1, Ace::Penitent, &[penitent()], 0);
     let named = |level: &Level| std::env::var("LEVEL").is_ok_and(|name| name == format!("{level:?}"));
-    world.set_level(1, Level::ALL.into_iter().find(named).unwrap_or(Level::Normal));
+    let level = Level::ALL.into_iter().find(named).unwrap_or(Level::Normal);
+    world.set_mission_level(level);
+    world.set_level(1, Ace::Penitent.in_a_mission(level));
     world.set_rewards(1, Level::Normal);
     world
 }

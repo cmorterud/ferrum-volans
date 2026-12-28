@@ -8,6 +8,7 @@
 use crate::Draw;
 use crate::grab;
 use crate::joust;
+use crate::mission;
 use crate::sim::{PLAYER, Sim};
 use crate::topple;
 use bevy::prelude::*;
@@ -178,7 +179,9 @@ fn warning(sim: &Sim) -> (&'static str, bool) {
     let sweeps = alarm.is_some_and(|alarm| alarm.now && alarm.weapon == Weapon::Fan);
     // A blow is told by what gets one out of its way.
     let reaped = sim.world.reaped_at(PLAYER);
-    if let Some(grabbed) = joust::warning(&sim.world).or_else(|| grab::warning(&sim.world)) {
+    if let Some(cry) = mission::cries(&sim.world) {
+        (cry, true)
+    } else if let Some(grabbed) = joust::warning(&sim.world).or_else(|| grab::warning(&sim.world)) {
         grabbed
     } else if sim.world.reprisal_at(PLAYER) {
         ("REPRISAL: DODGE", true)

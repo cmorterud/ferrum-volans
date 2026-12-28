@@ -170,7 +170,10 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
                 }
             }
             EventKind::Hit {
-                id, weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Fan, by, ..
+                id,
+                weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin | mech_sim::Weapon::Fan,
+                by,
+                ..
             } => {
                 let guns = world.mission.iter().flat_map(|mission| &mission.rays).filter(|ray| ray.gun == by);
                 let guns = guns.map(|ray| (vec3(ray.to) - vec3(ray.from)).normalize_or(Vec3::NEG_Z));
@@ -198,9 +201,10 @@ fn weapon(of: mech_sim::Weapon, colors: &Side) -> Weapon {
         mech_sim::Weapon::Plasma => Weapon::Plasma { warm: colors.plasma.x > colors.plasma.y.max(colors.plasma.z) },
         mech_sim::Weapon::Rotary | mech_sim::Weapon::Downpour => Weapon::Rotary,
         mech_sim::Weapon::Shell => Weapon::Shell,
+        mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin => Weapon::Ray,
+        mech_sim::Weapon::Fan | mech_sim::Weapon::Sting => Weapon::Ray,
         // A flash as long as its barrel, but no crater.
         mech_sim::Weapon::Slug => Weapon::Rotary,
-        mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Fan | mech_sim::Weapon::Sting => Weapon::Ray,
         // A slug that goes on through throws up as much as a shell.
         mech_sim::Weapon::Rail | mech_sim::Weapon::Ward => Weapon::Shell,
         mech_sim::Weapon::Drone | mech_sim::Weapon::Harpoon | mech_sim::Weapon::Quill => Weapon::Rotary,
@@ -480,7 +484,7 @@ fn strike(
                 flashed.push((event.mech, mount));
                 let body = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech && sim.world.is_mech(event.mech));
                 let colors = sides.of(event.mech, usize::from(mount));
-                let weapon = leaves(fired, &colors);
+                let weapon = leaves(sim.world.looks_like(event.mech, fired), &colors);
                 let carried = shown.0[event.mech].velocity;
                 // From the drawn gun. A light mech is drawn as the simulation has it, and missiles leave the rack one by one, from where the simulation says.
                 let from = vec3(at) - vec3(sim.world.unit(event.mech).position) + shown.0[event.mech].position;
@@ -510,9 +514,24 @@ fn strike(
                 }
                 impacts.fire(&mut fx, &mut loose, &shot);
             }
+            EventKind::TwinFired { mount } => {
+                let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
+                let (at, _) = body.gun(usize::from(mount) == Slot::LeftHand.mount());
+                let way = (vec3(sim.world.points_at(event.mech, mount.into())) - at).normalize_or(Vec3::NEG_Z);
+                let icy = sim.world.arena.ground == Stuff::Ice;
+                let (carried, floor) = (shown.0[event.mech].velocity, art::floor_under(&sim, at));
+                let (weapon, tint) = (Weapon::Ray, tint(Weapon::Ray, &sides.of(event.mech, mount.into())));
+                impacts.fire(
+                    &mut fx,
+                    &mut loose,
+                    &Shot { weapon, at, way, carried, breech: None, floor, icy, tint, power: 0.42 },
+                );
+            }
             EventKind::BeamFired | EventKind::Pierced { .. } | EventKind::Needled { .. } => {
                 let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let (at, _) = body.gun(false);
+                // Two that join go off together.
+                let at = if sim.world.mechs[event.mech].has_twins() { at.midpoint(body.gun(true).0) } else { at };
                 let way = match event.kind {
                     EventKind::Pierced { from, to, .. } | EventKind::Needled { from, to, .. } => {
                         (vec3(to) - vec3(from)).normalize_or(Vec3::NEG_Z)
@@ -552,7 +571,7 @@ fn strike(
             EventKind::Hit { id, weapon: fired, at, by, .. } if !sim.world.is_mech(event.mech) => {
                 // Too plain to keep marks, and it won't be there for long.
                 let colors = colors_of(by, id);
-                let (weapon, way, shown) = (weapon(fired, &colors), way_of(id), &shown.0[event.mech]);
+                let (weapon, way, shown) = (weapon(sim.world.looks_like(by, fired), &colors), way_of(id), &shown.0[event.mech]);
                 let at = vec3(at) - vec3(sim.world.unit(event.mech).position) + shown.position;
                 let tint = tint(weapon, &colors);
                 let (surface, carried) = (Surface::Armor, shown.velocity);
@@ -572,7 +591,7 @@ fn strike(
             EventKind::Hit { id, weapon: fired, at, by, .. } => {
                 let Some((entity, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };
                 let colors = colors_of(by, id);
-                let weapon = weapon(fired, &colors);
+                let weapon = weapon(sim.world.looks_like(by, fired), &colors);
 
                 let (mech, shown) = (&sim.world.mechs[event.mech], &shown.0[event.mech]);
                 let way = way_of(id);
@@ -618,7 +637,7 @@ fn strike(
             }
             EventKind::Burst { id, weapon: fired, at } => {
                 let colors = colors_of(event.mech, id);
-                let (weapon, at, way) = (weapon(fired, &colors), vec3(at), way_of(id));
+                let (weapon, at, way) = (weapon(sim.world.looks_like(event.mech, fired), &colors), vec3(at), way_of(id));
                 let (surface, at, out, there) = landing(at, way, &loose);
                 if fired == mech_sim::Weapon::Crescent && !there {
                     // It has only faded.

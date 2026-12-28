@@ -4,10 +4,11 @@ use super::{Bar, GOLD, LOST, Now, PALE, SHOWN, Said, Show, goals};
 use crate::background::{Scene, When};
 use crate::bindings::Act;
 use crate::freefall;
-use crate::radio::{call, script::freefall as lines};
+use crate::radio::{self, call, script::freefall as lines};
+use crate::sound::Wish;
 use bevy::prelude::*;
 use mech_art::background::{Group, Path, Traffic, models};
-use mech_sim::{Objective, TICKS_PER_SECOND, World};
+use mech_sim::{FLIES, Objective, TICKS_PER_SECOND, World};
 
 /// Seconds into the mission until which it says how a shell is steered.
 const TEACHES: i32 = 17;
@@ -32,13 +33,31 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(2, 0.0), lines::DOWN),
         call(|now| now.world.drop().is_some_and(|drop| drop.alarm.is_some()), lines::ALARM).waits(14.0),
         call(|now| now.rival(1.0), lines::MARROW_LANDS),
+        call(|now| now.rival(0.5), lines::MARROW_TURNS),
         call(|now| now.beaten, lines::MARROW_LEAVES).waits(15.0),
         call(|now| now.won(2.0), lines::WON).waits(20.0),
     ],
     moment: freefall::shot,
     ends: |sim| freefall::ends(&sim.world),
+    music,
     ..SHOWN
 };
+
+/// The fall begins with a blow and the garrison sleeps in silence. It is over for both at once when somebody wakes.
+fn music(now: &radio::Scene) -> Wish {
+    /// Seconds until whoever falls has the shell in their own hands.
+    const DROPS: f32 = 5.4;
+    let (wish, since) = (Wish::NONE, now.goes_on());
+    let Some(drop) = now.world.drop().filter(|_| now.is_won().is_none()) else { return wish };
+    match now.mission.goal {
+        0 if since < DROPS => wish.most(0.6).strikes(DROPS - since),
+        0 => wish.least(2.0),
+        1 => wish.least(2.4).strikes_at(now.world, drop.struck),
+        2 | 3 if drop.alarm.is_none() => wish.least(0.6).most(1.0).strikes_at(now.world, drop.struck),
+        2 | 3 => wish.least(2.0).strikes_at(now.world, drop.alarm),
+        _ => wish.strikes_at(now.world, drop.lifts.map(|lifts| lifts + FLIES)),
+    }
+}
 
 /// How much the rival's armor can still lose before they have seen enough, once they are there.
 fn patience(world: &World) -> Option<Bar> {

@@ -335,6 +335,7 @@ fn stand(place: Place) -> Arena {
         Place::Headlong => mech_sim::Place::Headlong.arena(),
         Place::Forge => mech_sim::Place::Forge.arena(),
         Place::Tether => mech_sim::Place::Tether.arena(),
+        Place::Moorings => mech_sim::Place::Moorings.arena(),
         Place::FrozenSea => mech_sim::Place::FrozenSea.arena(),
         Place::Drift => mech_sim::Place::Drift.arena(),
         Place::Cape => mech_sim::Place::Cape.arena(),
@@ -347,6 +348,8 @@ fn stand(place: Place) -> Arena {
         // Without the fortress, which only the game moves.
         Place::Outskirts => mech_sim::Place::Outskirts.arena(),
         Place::Halyard => mech_sim::Place::Halyard.arena(),
+        // The wrecks burn away only in the game.
+        Place::Umbra => mech_sim::Place::Umbra.arena(),
         Place::Cantonment => mech_sim::Place::Cantonment.arena(),
         Place::Karman => mech_sim::Place::Karman.arena(),
     };

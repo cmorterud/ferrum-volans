@@ -20,7 +20,7 @@ use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use crate::wrecks::{self, Wreck};
-use crate::{candlemas, ostinato, ruins, topple};
+use crate::{candlemas, ostinato, rearguard, ruins, topple, umbra};
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -61,8 +61,12 @@ const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
 /// How much further off than usual it is when the mech hangs head down under what its blade is in.
 const OFF_A_WALL: f32 = 13.0;
-/// `CLOSE_UP` in a duel of blades between walls, where the wind makes everybody take cover, on a rocket and under a fortress: whoever has their back to one looks out over their own head.
+/// `CLOSE_UP` wherever nothing hangs low over the mech: whoever has their back to a wall looks out over their own head,
+/// and not out of their own shoulders.
 const OVER_HEAD: f32 = 27.0;
+/// How far around the mech and how far up from its feet it takes up room itself, where the camera would come to be as it looks
+/// up from close by.
+const BODY: Vec2 = Vec2::new(10.0, 24.0);
 /// How fast a kick from the player's own gun swings back, in radians a second, and how much each swing loses.
 const KICK_SWING: f32 = 15.0;
 const KICK_SETTLES: f32 = 0.42;
@@ -222,6 +226,8 @@ pub fn follow(
         chase.trauma += ruins::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += topple::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += ostinato::shakes(&sim.world, &event.kind, shown.position);
+        chase.trauma += rearguard::shakes(&event.kind, shown.position);
+        chase.trauma += umbra::shakes(&sim.world, &event.kind, shown.position);
         match event.kind {
             // The player's own shots tell, from further off the less.
             EventKind::Hit { weapon, damage, by: PLAYER, .. } if !steady(weapon) => {
@@ -280,6 +286,7 @@ pub fn follow(
             EventKind::Launched { weapon: Weapon::Shell, .. } => chase.trauma += 0.6,
             EventKind::Launched { weapon: Weapon::Slug, .. } => chase.trauma += 0.22,
             EventKind::BeamFired => chase.trauma += 0.9,
+            EventKind::TwinFired { .. } => chase.trauma += 0.35,
             EventKind::Launched { weapon: Weapon::Ward, .. } => chase.trauma += 0.8,
             EventKind::Swallowed { .. } => chase.trauma += 0.08,
             EventKind::Stopped { .. } => chase.trauma += 0.3,
@@ -303,7 +310,7 @@ pub fn follow(
             EventKind::Stung { foe, .. } => chase.trauma += if foe { 0.09 } else { 0.05 },
             EventKind::Hit { weapon: Weapon::Fan, .. } => chase.trauma += 0.06,
             // Twelve a second.
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil, .. } => chase.trauma += 0.09,
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin, .. } => chase.trauma += 0.09,
             EventKind::Hit { damage, .. } => chase.trauma += 0.2 + damage.to_num::<f32>() / 500.0,
             // A shot that goes by is felt, the nearer the more.
             EventKind::NearMiss { close, .. } => chase.trauma += 0.08 + 0.2 * close.to_num::<f32>(),
@@ -469,14 +476,13 @@ pub fn follow(
     let floor = sim.world.arena.floor.to_num::<f32>();
     let dome = mech.loadout.get(Slot::Torso).id == "canopy";
     // Not under something low.
-    let head = shown.position + Vec3::Y * OVER_HEAD;
+    if chase.off == Vec3::ZERO {
+        chase.off = Vec3::Y;
+    }
+    let head = shown.position + chase.off * OVER_HEAD;
     let wrecks = wrecks::about(&sim.world, shown.position, 90.0);
     let chest = shown.position + Vec3::Y * 11.0;
-    // Out of the wind is right in front of a wall, for whoever looks down it, on a rocket there is always one near, and
-    // under a fortress one looks up from between houses.
-    let world = &sim.world;
-    let tight = world.blades_only() || world.gale().is_some() || world.rocket().is_some() || world.giant.is_some();
-    let over = tight && !blocked(&sim, &wrecks, chest, head);
+    let over = !blocked(&sim, &wrecks, chest, head);
     chase.over += (f32::from(u8::from(over)) - chase.over) * ease(8.0);
     let (close_up, past) = match (coil, dome) {
         (true, _) => (OVER_COIL, PAST_COIL),
@@ -493,9 +499,6 @@ pub fn follow(
     let camera_side = view.camera_side + GRAPPLE_SIDE * grapple;
     // Whoever flies close under something would have the camera in it, or right in their neck.
     let wall = halyard::out_of_the_wall(&sim.world, PLAYER);
-    if chase.off == Vec3::ZERO {
-        chase.off = Vec3::Y;
-    }
     chase.off = chase.off.lerp(wall.unwrap_or(Vec3::Y), ease(if wall.is_some() { 7.0 } else { 4.0 }));
     let off = chase.off;
     // As high over its middle as it is over its feet otherwise, and out of the fire.
@@ -505,6 +508,7 @@ pub fn follow(
     let lower = |up: f32| up + (UNDER - up).min(0.0) * chase.under;
     let (close_up, camera_up) = (lower(close_up), lower(camera_up));
     let past = past * chase.aside;
+    let over = chase.over;
     let place = |share: f32| {
         let up = close_up + (camera_up - close_up) * share;
         let mut at = shown.position - behind * share
@@ -512,6 +516,7 @@ pub fn follow(
             + look * Vec3::new(camera_side + past.x, past.y, camera_back + kick) * share;
         // Up and back, to look down on a move that is being decided on.
         at += (Vec3::Y * LIFTS.y + look * Vec3::Z * LIFTS.x) * plan.lifts() * share;
+        at += off * out_of_the_body(at - shown.position, off) * over;
         at.y = at.y.max(floor + CLEAR);
         at
     };
@@ -546,7 +551,7 @@ const RIFLE_ZOOM: f32 = 13.0;
 
 /// Whether a weapon burns on and on, instead of striking. The camera has its own way to feel those.
 fn steady(weapon: Weapon) -> bool {
-    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Fan | Weapon::Sting | Weapon::Blade)
+    matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan | Weapon::Sting | Weapon::Blade)
 }
 
 /// How hard a gun throws the camera back, in m/s, and how many degrees wider the view is for a moment. For each of
@@ -586,6 +591,16 @@ fn blast_felt(weapon: Weapon) -> (f32, f32) {
 /// The same way, but never as far as `most`, and ever harder to pull the closer it gets.
 fn reined_in(lag: Vec3, most: f32) -> Vec3 {
     lag / (1.0 + (lag.length() / most.max(0.001)).powi(2)).sqrt()
+}
+
+/// How much further up a camera has to be that is this far from the mech's feet, so as not to be in the mech: over a dome, so
+/// that it never jumps.
+fn out_of_the_body(from: Vec3, up: Vec3) -> f32 {
+    let height = from.dot(up);
+    let aside = (from - up * height).length() / BODY.x;
+    let top = BODY.y * (1.0 - aside * aside).max(0.0).sqrt();
+    // From under its feet it may look up at the mech.
+    (top - height).max(0.0) * (1.0 + height / UNDER).clamp(0.0, 1.0)
 }
 
 /// Every block, grown by the room kept around the camera.
@@ -650,6 +665,16 @@ mod tests {
         assert!((lag(4.0) - 4.0).abs() < 0.1, "a little lag is left as it is");
         assert!(lag(30.0) < lag(80.0) && lag(10_000.0) <= 48.0);
         assert_eq!(reined_in(Vec3::X * 9.0, 0.0).length().round(), 0.0, "none at all when none is allowed");
+    }
+
+    #[test]
+    fn whoever_looks_up_from_close_by_is_over_the_mech_and_not_in_it() {
+        assert_eq!(out_of_the_body(Vec3::new(0.0, 10.0, 0.0), Vec3::Y), 14.0);
+        assert_eq!(out_of_the_body(Vec3::new(11.0, 10.0, 0.0), Vec3::Y), 0.0);
+        assert_eq!(out_of_the_body(Vec3::new(0.0, 27.0, 0.0), Vec3::Y), 0.0);
+        assert_eq!(out_of_the_body(Vec3::new(0.0, -7.0, 0.0), Vec3::Y), 0.0);
+        // Hardly anything right at the edge of it.
+        assert!(out_of_the_body(Vec3::new(0.0, 0.5, 9.99), Vec3::Y) < 1.0);
     }
 
     #[test]

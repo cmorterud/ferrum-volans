@@ -95,9 +95,10 @@ impl World {
         self.tuning.acts_on > 0
     }
 
-    /// Whether they have them here. A mission that is the duel with a rival and nothing else tells its own story of it.
+    /// Whether they have them here. A mission that is the duel with a rival and nothing else tells its own story of it, and
+    /// so does one that they come to as a friend.
     pub fn comes_and_goes(&self) -> bool {
-        self.acts() && !self.mission.as_ref().is_some_and(|mission| mission.kind.is_a_duel())
+        self.acts() && !self.mission.as_ref().is_some_and(|mission| mission.kind.is_a_duel() || mission.kind.brings_a_friend())
     }
 
     /// How far this rival has changed. See [`Turn`].

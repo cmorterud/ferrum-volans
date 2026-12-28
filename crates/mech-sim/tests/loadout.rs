@@ -259,6 +259,7 @@ fn every_item_is_sound() {
                     Weapon::Quill => "quill_",
                     Weapon::Greatsword => "sword_",
                     Weapon::Guard => "guard_",
+                    Weapon::Twin => "twin_",
                     Weapon::Bare => "nothing",
                     Weapon::Rifle => "rifle_",
                     Weapon::Swell => "swell_",

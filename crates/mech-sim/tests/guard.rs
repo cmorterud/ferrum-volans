@@ -118,7 +118,8 @@ fn it_mends_while_it_is_down() {
     play(&mut world, 60, |_, _| [Input::default(), holds(SHIELD)]);
     assert!(missing(&world) >= had, "not while it is up");
     let mends = (own(&world).guard_mends * 60).to_num::<u32>();
-    play(&mut world, mends, |_, _| [Input::default(), holds(Buttons(0))]);
+    // It is let go in the first tick, and mends from the next one on.
+    play(&mut world, mends + 1, |_, _| [Input::default(), holds(Buttons(0))]);
     assert_eq!(missing(&world), 0.0);
 }
 
@@ -152,6 +153,18 @@ fn tapping_it_all_the_time_makes_no_wall() {
     let stopped = seen.iter().filter(|(_, kind)| matches!(kind, EventKind::Stopped { .. })).count();
     let took = seen.iter().filter(|(_, kind)| matches!(kind, EventKind::Hit { by: 0, .. })).count();
     assert!(took > stopped * 3 && lost(&world) > 100.0, "{stopped} {took} {}", lost(&world));
+}
+
+#[test]
+fn it_goes_with_the_arm_that_raises_it() {
+    for name in ["seawall", "carapace"] {
+        let mut world = range(name, |_| {});
+        world.take_arm(1, Slot::LeftHand, mech_sim::Vec3Fp::ZERO);
+        play(&mut world, 90, |_, _| [Input::default(), holds(Buttons::LEFT_HAND)]);
+        let mech = &world.mechs[1];
+        assert!(mech.guarding().is_none() && mech.guard_left(&own(&world)) == 0, "{name}");
+        assert!(!mech.has_lost(Slot::RightHand), "{name} keeps its gun");
+    }
 }
 
 #[test]

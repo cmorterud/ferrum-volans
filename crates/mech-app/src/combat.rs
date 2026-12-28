@@ -9,6 +9,7 @@ use crate::barrage::{self, Barrage};
 use crate::beacon;
 use crate::bulwark;
 use crate::camera::ChaseCamera;
+use crate::carapace;
 use crate::commit::{self, Plan};
 use crate::cuts::{self, Cut};
 use crate::design::Designs;
@@ -34,6 +35,7 @@ use crate::shots::{self, Flying};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
 use crate::tempest::{self, Tempest};
 use crate::topple::{self, Lanes};
+use crate::twin;
 use crate::view_tuning::ViewTuning;
 use crate::{pack, plasma};
 use bevy::asset::RenderAssetUsages;
@@ -43,7 +45,7 @@ use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use mech_art::mech::Mech as Body;
-use mech_sim::{CoreKind, EventKind, PropKind, Slot, TICKS_PER_SECOND, Weapon, World};
+use mech_sim::{CoreKind, EventKind, JOINED, PropKind, Slot, TICKS_PER_SECOND, TroopKind, Weapon, World};
 use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
@@ -76,6 +78,10 @@ pub struct Sides<'w> {
 impl Sides<'_> {
     /// Those of one of a unit's weapons, by [`Slot::mount`], or of what is built into its torso.
     pub fn of(&self, unit: usize, mount: usize) -> Side {
+        // Where the ship burns, the rival's blade is as red as no fire is, and no blade that the player could have brought.
+        if unit == 1 && self.sim.world.blaze().is_some() {
+            return Side::of_color(Vec3::new(1.0, 0.03, 0.035));
+        }
         let paint = self.sim.world.is_mech(unit).then(|| self.designs.paint(self.sim.fight().role(unit))).flatten();
         let picked = paint.and_then(|paint| paint.shots(Slot::MOUNTS.get(mount).copied().unwrap_or(Slot::Torso)));
         picked.map_or_else(|| side(self.sim.team(unit)), Side::of_color)
@@ -591,7 +597,7 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
             let might = shots::might(world, event.mech, usize::from(mount), weapon) * long_guns::share(world, id);
             combat.trails.push(Trail {
                 id,
-                weapon,
+                weapon: world.looks_like(event.mech, weapon),
                 owner: event.mech,
                 mount: usize::from(mount),
                 might,
@@ -643,7 +649,12 @@ fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
             (ray.to, ray.lands, ray.seen) = (to, beam.lands, now);
         } else {
             let thin = world.mechs[owner].loadout.weapon(slot) == Weapon::Fan;
-            let size = if world.mechs[owner].loadout.weapon(slot) == Weapon::Coil { 2.1 } else { 1.0 };
+            let size = match world.mechs[owner].loadout.weapon(slot) {
+                Weapon::Coil => 2.1,
+                Weapon::Twin if strand == JOINED => twin::WIDE,
+                Weapon::Twin => twin::THIN,
+                _ => 1.0,
+            };
             combat.rays.push(Ray { owner, slot, strand, thin, size, before: to, to, lands: beam.lands, since: now, seen: now });
         }
     }
@@ -792,7 +803,9 @@ impl Glow {
 pub(crate) fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow> {
     let mech = &world.mechs[index];
     Slot::MOUNTS.into_iter().filter(|_| mech.alive()).filter_map(move |slot| {
-        let windup = mech.weapons[slot.mount()].windup;
+        // Two guns that join gather as one.
+        let joins = mech.joins() && slot != Slot::Shoulders;
+        let windup = mech.weapons[if joins { Slot::RightHand } else { slot }.mount()].windup;
         if mech.loadout.weapon(slot) == Weapon::Swell {
             let (_, full) = long_guns::gathers(mech, &world.rig(index))?;
             return Some(Glow { slot, full, size: 2.4, plasma: false, flash: world.flashes(index, slot) });
@@ -813,6 +826,8 @@ pub(crate) fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow>
             Weapon::Scatter => (own.scatter_windup, 1.2),
             Weapon::Rocket => (own.volley_windup, 1.5),
             Weapon::Beam => (own.beam_charge, 1.9),
+            Weapon::Twin if joins => (own.twin_join_charge, 1.7),
+            Weapon::Twin => (own.twin_windup, 1.0),
             Weapon::Rail => (own.rail_charge, 1.5),
             Weapon::Arc => (own.arc_windup, 1.1),
             Weapon::Rifle => (own.rifle_windup, 1.0),
@@ -826,7 +841,8 @@ pub(crate) fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow>
             full: 1.0 - (f32::from(windup) / whole).min(1.0),
             size,
             plasma: mech.loadout.weapon(slot) == Weapon::Plasma,
-            flash: world.flashes(index, slot),
+            flash: world.flashes(index, slot)
+                || joins && windup <= (own.twin_flash.to_num::<f32>() * TICKS_PER_SECOND as f32) as u16,
         })
     })
 }
@@ -885,6 +901,7 @@ fn react(
                     Weapon::Quill => combat.muzzle(at, way, 0.7, colors.hot),
                     Weapon::Beam
                     | Weapon::Coil
+                    | Weapon::Twin
                     | Weapon::Rail
                     | Weapon::Arc
                     | Weapon::Fan
@@ -912,6 +929,12 @@ fn react(
                 let mount = combat.mount_of(id);
                 let colors = sides.of(event.mech, mount);
                 blast(&mut combat, weapon, vec3(at), &colors, plain(&sim.world, weapon, event.mech, mount, 0.75));
+            }
+            EventKind::TwinFired { mount } if !detailed => {
+                let mech = &sim.world.mechs[event.mech];
+                let from = vec3(mech.muzzle(Slot::MOUNTS[usize::from(mount)]));
+                let way = (vec3(sim.world.points_at(event.mech, mount.into())) - from).normalize_or(Vec3::NEG_Z);
+                combat.muzzle(from, way, 2.4, sides.of(event.mech, mount.into()).hot);
             }
             EventKind::BeamFired if !detailed && sim.world.is_mech(event.mech) => {
                 let mech = &sim.world.mechs[event.mech];
@@ -964,6 +987,10 @@ fn react(
                 combat.muzzle(at, -up, 0.6, Vec3::new(3.0, 1.4, 0.5));
             }
             EventKind::DroneDown { at } if !detailed => combat.explode(vec3(at), 1.0, POWDER),
+            // Its wall takes a whole barrage, and shows each hit itself.
+            EventKind::Swallowed { at, .. } if sim.world.mechs.get(event.mech).is_some_and(carapace::has_one) => {
+                combat.flash(vec3(at), sides.of(event.mech, Slot::LeftHand.mount()).hot * 0.2, 1.2e7, 0.12);
+            }
             EventKind::Swallowed { at, .. } => {
                 combat.flash(
                     vec3(at),
@@ -1001,6 +1028,9 @@ fn react(
                     let at = shown.0[event.mech].position + Vec3::Y * 6.0;
                     combat.explode(at, 2.6, Vec3::new(2.8, 1.4, 0.6));
                 }
+            }
+            EventKind::WreckBurst { at, reach } if !detailed => {
+                combat.explode(vec3(at), reach.to_num::<f32>() / 9.0, Vec3::new(3.0, 1.5, 0.6));
             }
             EventKind::Withdrew { .. } => {
                 let at = shown.0[event.mech].position + Vec3::Y * 12.0;
@@ -1059,7 +1089,7 @@ fn blast(combat: &mut Combat, weapon: Weapon, at: Vec3, colors: &Side, size: f32
         Weapon::Quill => combat.explode(at, 0.6 * size, colors.hot),
         // A bite of many.
         Weapon::Fan => combat.explode(at, 0.35 * size, colors.hot),
-        Weapon::Beam => combat.explode(at, 0.7 * size, colors.hot),
+        Weapon::Beam | Weapon::Twin => combat.explode(at, 0.7 * size, colors.hot),
         Weapon::Hammer => combat.explode(at, 2.4 * size, POWDER),
         Weapon::Greatsword => combat.explode(at, 1.2 * size, colors.hot),
         Weapon::Coil => combat.explode(at, 1.1 * size, colors.hot),
@@ -1384,6 +1414,14 @@ impl Quads {
         self.colors.extend([colors.0, colors.0, colors.1, colors.1].map(|color| (color * bright).to_array()));
     }
 
+    /// A flat piece with hard edges. Corners go round, and each has a color of its own.
+    pub fn panel(&mut self, corners: [Vec3; 4], colors: [Paint; 4]) {
+        self.positions.extend(corners.map(|corner| corner.to_array()));
+        self.uvs.extend([[0.5, 0.5]; 4]);
+        let bright = 1.0 + self.brighter;
+        self.colors.extend(colors.map(|color| (color * bright).to_array()));
+    }
+
     /// A round spot facing the camera.
     pub fn spot(&mut self, at: Vec3, half: f32, view: &Transform, color: Paint) {
         let color = color * clear_of(view, at, half);
@@ -1550,9 +1588,10 @@ pub(crate) fn draw(
                 let might = trail.map_or(1.0, |trail| trail.might);
                 let committed = trail.and_then(|trail| trail.committed).map(|when| (now - when).max(0.0));
                 let for_you = shot.target.map(usize::from) == Some(PLAYER);
-                let flying = Flying { shot, at, way, long, might, now, committed, for_you };
+                let weapon = sim.world.looks_like(shot.owner.into(), shot.weapon);
+                let flying = Flying { shot, weapon, at, way, long, might, now, committed, for_you };
                 shots::draw(&flying, &colors, view, &mut glow, &mut smoke);
-                let (color, strength) = shots::lights(shot.weapon, &colors, might);
+                let (color, strength) = shots::lights(weapon, &colors, might);
                 passing.shot(at, color, strength * set.blast_light);
             }
         }
@@ -1600,7 +1639,22 @@ pub(crate) fn draw(
     }
     for (index, shown) in shown.0.iter().enumerate().take(sim.world.mechs.len()) {
         let mech = &sim.world.mechs[index];
-        if let Some(slot) = mech.guarding().filter(|_| mech.alive()) {
+        let shell = guns.iter().find(|(drawn, _)| drawn.mech == index && look.shown == Style::Art && carapace::has_one(mech));
+        if let Some((slot, (_, body))) = mech.guard().filter(|_| mech.alive()).zip(shell) {
+            // While its plates go home again the light has gone out.
+            let up = carapace::lit(body.drive.plates) * if mech.guarding().is_some() { 1.0 } else { 0.0 };
+            if up > 0.0 {
+                let hits: Vec<_> = combat
+                    .ripples
+                    .iter()
+                    .filter(|ripple| ripple.owner == index)
+                    .map(|ripple| (ripple.way, now - ripple.born))
+                    .collect();
+                let worn = 1.0 - mech.guard_left(&sim.world.rig(index).weapons[slot.mount()]).to_num::<f32>();
+                let wall = carapace::Wall { up, worn, hits: &hits };
+                carapace::draw(&wall, mech, shown.position, sides.of(index, slot.mount()).hot, now, view, &mut glow, &mut smoke);
+            }
+        } else if let Some(slot) = mech.guarding().filter(|_| mech.alive()) {
             let ripples = combat.ripples.iter().filter(|ripple| ripple.owner == index);
             let ripples: Vec<_> = ripples.map(|ripple| (ripple.way, now - ripple.born)).collect();
             let plate = guns
@@ -1720,6 +1774,13 @@ pub(crate) fn draw(
         let from = muzzle(&sim.world, ray.owner, ray.slot, shown.0[ray.owner].position, &look, &guns);
         let draws = if ray.thin { draw_strand } else { draw_ray };
         let hot = sides.of(ray.owner, ray.slot.mount()).hot;
+        let from = if ray.strand == JOINED && sim.world.mechs[ray.owner].has_twins() {
+            let left = muzzle(&sim.world, ray.owner, Slot::LeftHand, shown.0[ray.owner].position, &look, &guns);
+            let strong = ((now - ray.since) / OPENS + 0.2).clamp(0.0, 1.0) * (1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0));
+            twin::feed([from, left], ray.to, hot, strong, now, view, &mut glow)
+        } else {
+            from
+        };
         draws(ray, hot, from, 1.0 - fixed.overstep_fraction(), now, view, &mut glow);
         let left = 1.0 - ((now - ray.seen) / CLOSES).clamp(0.0, 1.0);
         let strength = if ray.thin { 1.2e7 } else { 6.0e7 } * ray.size;
@@ -1748,18 +1809,41 @@ pub(crate) fn draw(
         let unit = sim.world.mechs.len() + index;
         let (at, hot) = (shown.0[unit].position, side(sim.team(unit)).hot.extend(1.0));
         if troop.gun.windup > 0 {
-            // Its lance fills for as long as there is to get out of the way.
-            let whole = sim.world.tuning.lance_windup.to_num::<f32>() * TICKS_PER_SECOND as f32;
+            // Its gun fills for as long as there is to get out of the way.
+            let whole = troop.kind.windup(&sim.world.tuning).to_num::<f32>() * TICKS_PER_SECOND as f32;
             let full = 1.0 - (f32::from(troop.gun.windup) / whole.max(1.0)).min(1.0);
-            let end = gaits.lance_end(index).unwrap_or(at + Vec3::Y * 6.4);
-            glow.spot(end, 1.4 + 5.0 * full, view, hot * (0.4 + 0.9 * full));
-            glow.spot(end, 0.7 + 1.8 * full, view, Vec4::splat(4.0));
+            // A heavy one is seen from far off, flashes once its aim stands still, and a machine gun only gets hot.
+            let large = match troop.kind {
+                TroopKind::Stoker | TroopKind::Grouper => {
+                    if troop.flashes() {
+                        3.4
+                    } else {
+                        2.1
+                    }
+                }
+                kind if kind.streams() => 0.45,
+                _ => 1.0,
+            };
+            for end in gaits.gun_ends(index).unwrap_or_else(|| vec![at + Vec3::Y * 6.4]) {
+                glow.spot(end, large * (1.4 + 5.0 * full), view, hot * (0.4 + 0.9 * full));
+                glow.spot(end, large * (0.7 + 1.8 * full), view, Vec4::splat(4.0));
+            }
         }
-        if sim.in_space() {
+        let engines = gaits.engines(index);
+        if !engines.is_empty() {
+            for (seed, (from, way, push)) in engines.iter().enumerate() {
+                let flicker = 1.0 + 0.2 * ((seed as u32 * 17 + unit as u32 * 31 + sim.world.tick * 7) as f32).sin();
+                let to = *from + *way * (1.0 + 8.5 * push) * flicker;
+                glow.stripe(to, *from, (0.15, 0.85), (0.1, 0.8), view, (hot * 0.1, hot));
+                glow.spot(*from, 0.8 + 0.9 * push, view, hot * 0.7);
+            }
+        } else if troop.kind == TroopKind::Skate {
+            // Its fans carry it.
+        } else if sim.world.is_flier(troop) {
             // Its thrusters push it along.
             let flicker = 1.0 + 0.2 * ((unit as u32 * 31 + sim.world.tick * 7) as f32).sin();
             let going = shown.0[unit].velocity;
-            let speed = (going.length() / sim.world.tuning.space_troop_speed.to_num::<f32>().max(1.0)).min(1.5);
+            let speed = (going.length() / troop.top_speed(&sim.world.tuning, true).to_num::<f32>().max(1.0)).min(1.5);
             let from = at + Vec3::Y * 7.0 + Quat::from_rotation_y(shown.0[unit].body_yaw) * Vec3::Z * 2.6;
             let to = from - going.normalize_or(Vec3::Y) * (2.0 + 9.0 * speed) * flicker;
             glow.stripe(to, from, (0.3, 1.5), (0.1, 0.8), view, (hot * 0.1, hot));

@@ -164,6 +164,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/halyard.jpg"),
             card: include_bytes!("../../assets/places/halyard-card.jpg"),
         },
+        Place::Umbra => Showing {
+            name: "The Gnomon",
+            about: "A dead fleet on the night side of a planet, and the cannon that killed it.",
+            from: Vec3::new(-620.0, 1_330.0, 3_900.0),
+            to: Vec3::new(60.0, 860.0, -700.0),
+            picture: include_bytes!("../../assets/places/umbra.jpg"),
+            card: include_bytes!("../../assets/places/umbra-card.jpg"),
+        },
         Place::Cantonment => Showing {
             name: "The Cantonment",
             about: "A garrison on a plain in winter, asleep an hour before sunrise, and a carrier on its pad.",
@@ -179,6 +187,14 @@ pub fn showing(place: Place) -> Showing {
             to: Vec3::new(0.0, 1_165.0, 90.0),
             picture: include_bytes!("../../assets/places/karman.jpg"),
             card: include_bytes!("../../assets/places/karman-card.jpg"),
+        },
+        Place::Moorings => Showing {
+            name: "The Moorings",
+            about: "The foot of the cable to orbit, on the last evening that anybody holds it.",
+            from: Vec3::new(-150.0, 20.0, 460.0),
+            to: Vec3::new(-34.0, 236.0, 0.0),
+            picture: include_bytes!("../../assets/places/moorings.jpg"),
+            card: include_bytes!("../../assets/places/moorings-card.jpg"),
         },
     }
 }
@@ -245,9 +261,17 @@ fn mission(kind: MissionKind) -> Briefing {
             name: "Aftershock",
             about: "The Ostinato marches on a city, on six legs as long as skyscrapers are tall. Break three of them, and hide behind the towers when its main gun looks for you. Climb it while it tries to shake you off, throw Old Patience off the hatch, and drop in through the top. Put out its furnace, and get far away.",
         },
+        MissionKind::Rearguard => Briefing {
+            name: "Rearguard",
+            about: "The last lifts are going up the cable, and an army comes over the water to cut it. Run at them with everybody who is left. Jump when the water lights up, blow up their crawlers with their own masts, bring towers down on their guns. Hold until everybody is up there. Then get on.",
+        },
         MissionKind::Breakaway => Briefing {
             name: "Breakaway",
             about: "Anneke Twice holds a space station, and you have a blade. Drag it through the hull of its arm, flat out: down its back, along its side, under its belly and on to the neck. Cut the four supports of its neck, and all of the arm breaks away with both of you on it. End it there, before the last of it goes.",
+        },
+        MissionKind::Umbra => Briefing {
+            name: "Umbra",
+            about: "A cannon more than a kilometre long keeps watch over the fleet it killed, and it still fires. Hide behind what is left of a ship, let the light go by, and run for the next one, because no wreck takes that twice. Then fly down its barrel, sit down at it, and see to it that it fires once more.",
         },
         MissionKind::LastLight => Briefing {
             name: "Last Light",

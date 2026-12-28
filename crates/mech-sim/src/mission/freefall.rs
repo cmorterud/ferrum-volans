@@ -9,6 +9,7 @@ use crate::drop::FLIES;
 use crate::fixtures::FixtureKind;
 use crate::math::Fp;
 use crate::places::cantonment;
+use crate::troops::TroopKind;
 use crate::world::World;
 
 pub(super) const PLAN: Plan = Plan {
@@ -17,6 +18,8 @@ pub(super) const PLAN: Plan = Plan {
     goals: GOALS,
     start: (cantonment::TARGET, 0),
     light: cantonment::PARKED,
+    // In each row of five, so that a drum that goes up takes a Lancer along on either side.
+    foes: &[TroopKind::Lancer, TroopKind::Drummer, TroopKind::Lancer, TroopKind::Drummer, TroopKind::Lancer],
     rival: (cantonment::RIVAL, 0x8000),
     ace: Ace::Marrow,
     fixtures: cantonment::fixtures,
@@ -32,7 +35,7 @@ pub(super) const PLAN: Plan = Plan {
 const GOALS: &[Goal] = &[
     Goal { objective: Objective::Fall, order: "STEER THROUGH THE FLAK", lands: true, mends: false, ..PLAIN },
     Goal { objective: Objective::Land, order: "BREAK OUT OF THE SHELL", ..PLAIN },
-    Goal { objective: Objective::Wreck(22), order: "WRECK THEM BEFORE THEY WAKE", gap: Some(130), ..PLAIN },
+    Goal { objective: Objective::Wreck(40), order: "WRECK THEM BEFORE THEY WAKE", gap: Some(130), ..PLAIN },
     Goal {
         objective: Objective::Destroy(FixtureKind::Lifter),
         order: "KEEP THE CARRIER ON THE GROUND",
@@ -49,6 +52,6 @@ const GOALS: &[Goal] = &[
         mends: false,
         ..PLAIN
     },
-    // Out of the fire of it.
-    Goal { objective: Objective::Beat(50), order: "DRIVE MARROW OFF", gap: Some(130), rival: Some(50), ..PLAIN },
+    // Out of the fire of it. At half of their armor Marrow stops playing, and a while after that they have seen enough.
+    Goal { objective: Objective::Beat(35), order: "DRIVE MARROW OFF", gap: Some(130), rival: Some(50), ..PLAIN },
 ];

@@ -39,6 +39,7 @@ impl Weapon {
             | Self::Rocket
             | Self::Crescent
             | Self::Harpoon
+            | Self::Twin
             | Self::Rifle
             | Self::Swell => true,
             Self::Missile

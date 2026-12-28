@@ -140,6 +140,15 @@ pub struct Drive {
     pub vow: f32,
     pub bout: Bout,
     pub glow: f32,
+    /// For a mech with a tank for each of its guns: how full the right one and the left one are, how far both guns are brought
+    /// together for the one stream they join into, and how far their doors stand open after it, all 0 to 1.
+    pub cells: [f32; 2],
+    pub joined: f32,
+    pub doors: f32,
+    /// How much its shell of plates can still take, 0 to 1.
+    pub shell: f32,
+    /// How far the plates of a shell have come from its back to where they stand before it.
+    pub plates: f32,
     /// How many of the missiles in its racks are gone, and how hot the barrels of guns that it wears over its arms have become,
     /// both 0 to 1.
     pub spent: f32,
@@ -357,6 +366,22 @@ const LAND: &[Joint] = &[
 /// Laid over whatever else it is doing: both guns level and forward.
 const AIM: &[Joint] =
     &[("upper_arm", [26.0, 0.0, 10.0]), ("forearm", [56.0, 6.0, 0.0]), ("hand", [-80.0, 0.0, -6.0]), ("torso", [-2.0, 0.0, 0.0])];
+
+/// Two guns side by side in front of the chest, and all its weight behind them.
+const JOINED: &[Joint] = &[
+    ("torso", [-8.0, 0.0, 0.0]),
+    ("head", [6.0, 0.0, 0.0]),
+    ("shoulder", [6.0, 0.0, -4.0]),
+    ("upper_arm", [38.0, 0.0, -10.0]),
+    ("forearm", [52.0, 20.0, 0.0]),
+    ("hand", [-88.0, 0.0, 0.0]),
+];
+/// The doors in the flanks of a gun, and how far they open, in radians.
+const DOOR: &str = "door";
+const DOORS_OPEN: f32 = 1.25;
+
+/// One of six plates that float behind a back, or stand before their mech and hold up a shield.
+const SCUTE: &str = "scute";
 
 /// Laid over a launch: the arms wide open, and as wide as they are ahead.
 const REACH: &[Joint] = &[
@@ -676,6 +701,10 @@ pub struct Mech {
     swears: bool,
     grasp: Grasp,
     clear: f32,
+    /// It has a tank on each hip for the gun on that side.
+    tanked: bool,
+    /// It has a shell of plates that hold up a shield.
+    shelled: bool,
     /// It has a hammer on each arm.
     hammers: bool,
     /// Its right arm is a sword, blade or no blade.
@@ -804,7 +833,7 @@ impl Node {
 
     /// Which drone this is, if it is one.
     fn seat(&self) -> Option<usize> {
-        let high: usize = self.base.strip_prefix("drone")?.parse().ok()?;
+        let high: usize = self.base.strip_prefix("drone").or_else(|| self.base.strip_prefix(SCUTE))?.parse().ok()?;
         Some(high * 2 + usize::from(self.left)).filter(|seat| *seat < 6)
     }
 
@@ -892,6 +921,8 @@ impl Mech {
             swears,
             grasp: Grasp::default(),
             clear: if swears && high_engines { 1.6 } else { 0.0 },
+            tanked: nodes.iter().any(|n| n.base.starts_with(DOOR)),
+            shelled: nodes.iter().any(|n| n.base.starts_with(SCUTE)),
             hammers: nodes.iter().any(|n| n.base == MAUL),
             sworded: nodes.iter().any(|n| n.base == CUP),
             shielded: nodes.iter().any(|n| n.base == BULWARK),
@@ -1035,7 +1066,7 @@ impl Mech {
         // These don't swing: `local` and `slid` move them.
         if [
             "gate", "bore", "barrel", "drum", "tubes", "bolt", "rotor", "fan", "leaf", "drone", "emitter", "gill", MAUL, HUB,
-            SCALES,
+            SCALES, DOOR, SCUTE,
         ]
         .iter()
         .any(|part| n.base.starts_with(part))
@@ -1122,7 +1153,9 @@ impl Mech {
         {
             a = a.lerp(b, raised);
         }
-        for (pose, w) in [(REACH, d.reaches), (GRIP, d.grips), (HURL, d.hurls), (LIMP, d.limp), (STRAIN, d.locks)] {
+        for (pose, w) in
+            [(JOINED, d.joined), (REACH, d.reaches), (GRIP, d.grips), (HURL, d.hurls), (LIMP, d.limp), (STRAIN, d.locks)]
+        {
             if w > 0.0
                 && let Some(b) = look_up(pose, &n.name, &n.base, n.left)
             {
@@ -2162,6 +2195,11 @@ impl Mech {
             }
             // Two bundles that turn against each other.
             "chestgun" => Quat::from_rotation_z(if n.left { -self.chest_turned } else { self.chest_turned }),
+            // Each hangs from its upper edge, on the outer flank and on the inner one.
+            "door0" | "door1" => {
+                let side = if (n.base == "door0") == n.left { -1.0 } else { 1.0 };
+                Quat::from_rotation_z(side * DOORS_OPEN * swung(self.drive.doors))
+            }
             "gate_upper" => Quat::from_rotation_x(UPPER_GATE * swung(self.drive.gates)),
             "gate_lower" => Quat::from_rotation_x(-LOWER_GATE * swung(self.drive.gates)),
             "hand" => self.wrist(n.angle),
@@ -2411,7 +2449,9 @@ impl Mech {
             "great",
         ];
         let any = |names: &[&str]| names.iter().any(|name| n.base.starts_with(name));
-        if self.yoked { any(&FANNED) } else { any(&GUNS) }
+        // All that comes with the gun of a ready-made mech goes with it: a second gun, a shield.
+        let comes_with_a_gun = n.name.split_once('/').is_some_and(|(item, _)| item.ends_with("_gun"));
+        comes_with_a_gun || if self.yoked { any(&FANNED) } else { any(&GUNS) }
     }
 
     fn is_away(&self, n: &Node) -> bool {
@@ -2539,6 +2579,28 @@ impl Mech {
         }
     }
 
+    /// Takes the left arm off for good, with all that is in its hand: whoever wears this lost it in another fight.
+    pub fn lose_an_arm(&mut self) {
+        // As small as what is thrown off, see `shed`.
+        const GONE: Vec3 = Vec3::splat(0.004);
+        let mut gone = vec![false; self.nodes.len()];
+        // Parents come first.
+        for index in 0..self.nodes.len() {
+            let node = &self.nodes[index];
+            gone[index] = node.base == "upper_arm" && node.left || node.parent.is_some_and(|parent| gone[parent]);
+            if gone[index] {
+                let node = &mut self.nodes[index];
+                (node.whole, node.bulk) = (GONE, GONE);
+            }
+        }
+    }
+
+    /// Where that arm was, if it is gone.
+    pub fn stump(&self) -> Option<Vec3> {
+        let arm = self.nodes.iter().find(|n| n.base == "upper_arm" && n.left && n.whole.x < 0.01)?;
+        Some(arm.world.translation.into())
+    }
+
     /// The middles of the plates that it throws off, and the way out from each.
     pub fn plates(&self) -> Vec<(Vec3, Vec3)> {
         let worn = ["skirt_front", "skirt_side", "skirt_rear", "shoulder", "forearm", "shin", "thigh"];
@@ -2585,10 +2647,18 @@ impl Mech {
             d.heat.max((d.primed * 1.7 - 0.1 * spine as f32).clamp(0.0, 1.0) * 0.8)
         } else if hot {
             d.heat
+        } else if self.tanked && part.starts_with(DOOR) {
+            d.doors
+        } else if self.tanked && ["gun", "barrel", "skirt_side"].iter().any(|of| part.starts_with(of)) {
+            GLOWS * d.cells[usize::from(part.ends_with("_L"))]
+        } else if self.shelled && (part.starts_with(SCUTE) || part == "torso") {
+            GLOWS * d.shell
         } else if self.links > 0 && part.starts_with("barrels") {
             // Never so hot that it is white all over: then nothing would be left of its shape.
             d.seared * 0.5
-        } else if let Some(gun) = self.nodes.iter().find(|n| n.glows && n.name == part && n.base == "gun") {
+        } else if let Some(gun) =
+            self.nodes.iter().find(|n| n.glows && n.name == part && matches!(n.base.as_str(), "gun" | "barrel"))
+        {
             // The metal round it glows red from more than half of that.
             d.loads[usize::from(gun.left)] * 0.55
         } else {
@@ -2600,6 +2670,8 @@ impl Mech {
     }
 }
 
+/// The heat at which what glows is as bright as it gets. From there on the metal round it would.
+const GLOWS: f32 = 0.55;
 /// What a cloak is called among the parts.
 const CLOAK: &str = "cloak";
 /// How strongly whatever hangs from a mech falls. It is more than on Earth, or something this large would seem to

@@ -67,6 +67,8 @@ pub struct Designs {
     pub lent: Option<Design>,
     /// The ace who is there in place of the bot's mech, and which of theirs they have.
     pub guest: Option<Guest>,
+    /// Those that a mission brings of its own, whatever was picked.
+    pub known: Vec<(Role, Design)>,
     /// The fights the player's mech has a mark for. See [`crate::record`].
     pub wins: u32,
     /// Where they are kept. A scripted run keeps nothing.
@@ -100,6 +102,9 @@ impl Designs {
     /// What a full mech was built from, unless it is one of the hired ones, which wear nothing but the colors of their
     /// side: to be told apart from the other's, and so that a large battle draws no more than it has to.
     fn design(&self, role: Role) -> Option<&Design> {
+        if let Some((_, design)) = self.known.iter().find(|(known, _)| *known == role) {
+            return Some(design);
+        }
         let guest = self.guest.as_ref().filter(|guest| guest.role == role && role.place > 0).map(Guest::design);
         guest.or_else(|| (role.place == 0).then(|| self.shown(role.side)))
     }
@@ -137,7 +142,7 @@ impl Designs {
     /// The same as if no ace were there.
     pub fn without_guest(&self) -> Self {
         let (chosen, tried, lent) = (self.chosen.clone(), self.tried.clone(), self.lent.clone());
-        Self { chosen, tried, lent, guest: None, wins: self.wins, folder: None }
+        Self { chosen, tried, lent, guest: None, known: self.known.clone(), wins: self.wins, folder: None }
     }
 
     /// Those named to the program, or else those of the last fight, or else the default.
@@ -154,13 +159,13 @@ impl Designs {
             }
         };
         let chosen = [0, 1].map(|mech| named[mech].clone().unwrap_or_else(|| last(mech)));
-        Self { chosen, tried: None, lent: None, guest: None, wins: 0, folder: Some(folder) }
+        Self { chosen, tried: None, lent: None, guest: None, known: Vec::new(), wins: 0, folder: Some(folder) }
     }
 
     /// Only those named, and otherwise the default, so that scripted runs can be compared.
     pub fn named(named: &[Option<Design>; 2]) -> Self {
         let chosen = named.each_ref().map(|design| design.clone().unwrap_or_default());
-        Self { chosen, tried: None, lent: None, guest: None, wins: 0, folder: None }
+        Self { chosen, tried: None, lent: None, guest: None, known: Vec::new(), wins: 0, folder: None }
     }
 
     /// So that the next start goes on with them.

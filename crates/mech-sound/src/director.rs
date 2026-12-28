@@ -2,9 +2,9 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Ace, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS,
-    LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke, TICKS_PER_SECOND,
-    Troop, TroopKind, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
+    Ace, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, GnomonPhase, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS,
+    LIGHT_LANDS, LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke,
+    TICKS_PER_SECOND, Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -68,7 +68,7 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         // As short as the shell of a cannon is long.
         Weapon::Slug => (Sound::Scatter, Sound::Round),
         Weapon::Shell => (Sound::Shell, Sound::BigBlast),
-        Weapon::Beam | Weapon::Coil => (Sound::Ray, Sound::Sear),
+        Weapon::Beam | Weapon::Coil | Weapon::Twin => (Sound::Ray, Sound::Sear),
         Weapon::Rail => (Sound::Rail, Sound::BigBlast),
         // It is heard as it goes off, whether it strikes anything or not.
         Weapon::Hammer => (Sound::Shell, Sound::Crumple),
@@ -112,6 +112,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Shell | Weapon::Slug => tuning.shell_damage,
             Weapon::Beam => tuning.beam_damage,
             Weapon::Coil => tuning.coil_damage,
+            Weapon::Twin => tuning.twin_damage,
             Weapon::Hammer => tuning.hammer_damage,
             Weapon::Rail => tuning.rail_damage,
             Weapon::Arc => tuning.arc_damage,
@@ -137,8 +138,7 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
     };
     let own = match world.battle.as_ref().filter(|_| !world.is_mech(unit)).map(|battle| &battle.troops[unit - world.mechs.len()])
     {
-        Some(Troop { kind: TroopKind::Lancer, .. }) => float(world.tuning.lance_damage),
-        Some(Troop { kind: TroopKind::Rocketeer, .. }) => float(world.tuning.rocket_damage),
+        Some(Troop { kind, .. }) => float(kind.damage(&world.tuning)),
         None => damage(&world.rig(unit).weapons[mount]),
     };
     let ratio = own / damage(&world.tuning).max(1.0);
@@ -260,8 +260,15 @@ impl Director {
             EventKind::CannonWindup => {
                 // Drawn out to end as the shot leaves, however long this one takes.
                 let Some(mech) = world.mechs.get(event.mech) else {
-                    let lance = float(world.tuning.lance_windup).max(0.05);
-                    return vec![place(Sound::CannonCharge).pitch((0.27 / lance).clamp(0.3, 2.0)).level(0.6)];
+                    let troop =
+                        &world.battle.as_ref().expect("only a battle has light mechs").troops[event.mech - world.mechs.len()];
+                    let whole = float(troop.kind.windup(&world.tuning)).max(0.05);
+                    if troop.kind.streams() {
+                        // It spins up.
+                        return vec![place(Sound::SpinUp).pitch(1.3).level(0.7)];
+                    }
+                    let level = if whole > 1.0 { 1.1 } else { 0.6 };
+                    return vec![place(Sound::CannonCharge).pitch((0.27 / whole).clamp(0.18, 2.0)).level(level)];
                 };
                 let cannon = (mech.weapons.iter().enumerate())
                     .filter(|(mount, _)| mech.loadout.weapon(Slot::MOUNTS[*mount]) == Weapon::Cannon)
@@ -341,6 +348,47 @@ impl Director {
                 vec![there(sound, at).pitch(0.75)]
             }
             EventKind::Slammed { .. } => vec![place(Sound::Crash), place(Sound::Crumple)],
+            // Kilometres off, and loud all the same: everybody holds their breath, and then it has gone by.
+            EventKind::GnomonGathers => {
+                vec![Play::here(Sound::Gather).level(0.8).pitch(0.55), Play::here(Sound::CannonCharge).level(0.7).pitch(0.2)]
+            }
+            EventKind::GnomonFires => vec![
+                Play::here(Sound::Ray).level(1.4).pitch(0.42),
+                Play::here(Sound::BigBlast).level(1.2).pitch(0.36),
+                Play::here(Sound::Passing).level(0.9).pitch(0.7),
+            ],
+            EventKind::GnomonRests => vec![Play::here(Sound::Vent).level(0.7).pitch(0.4)],
+            // It breaks on what the player hides behind.
+            EventKind::Shaded { wreck } if mine => {
+                let at = world.arena.hulks[wreck].middle;
+                vec![huge(ears, at, Sound::Sear).level(1.4).pitch(0.5), huge(ears, at, Sound::Crumple).level(1.1).pitch(0.4)]
+            }
+            EventKind::Shaded { .. } => Vec::new(),
+            EventKind::BurnedUp { at } => vec![there(Sound::Destroyed, at).level(0.7).pitch(1.2)],
+            EventKind::WreckGone { wreck } => {
+                let at = world.arena.hulks[wreck].middle;
+                vec![
+                    huge(ears, at, Sound::FuelTank).level(1.2).pitch(0.42),
+                    huge(ears, at, Sound::Crumple).level(1.3).pitch(0.32),
+                    huge(ears, at, Sound::Snap).level(1.0).pitch(0.4),
+                ]
+            }
+            EventKind::SeatGathers => {
+                vec![Play::here(Sound::CannonCharge).level(1.0).pitch(0.2), Play::here(Sound::Gather).level(0.9).pitch(0.5)]
+            }
+            EventKind::SeatFires => vec![
+                Play::here(Sound::Ray).level(1.5).pitch(0.36),
+                Play::here(Sound::Destroyed).level(1.2).pitch(0.4),
+                Play::here(Sound::BigBlast).level(1.4).pitch(0.33),
+            ],
+            // Very far off, and very large.
+            EventKind::ShipCut { ship, .. } => {
+                let level = if ship == 0 { 1.4 } else { 0.8 };
+                vec![
+                    Play::here(Sound::FuelTank).level(level).pitch(0.3),
+                    Play::here(Sound::Crumple).level(level * 0.8).pitch(0.26),
+                ]
+            }
             // The hum that goes with it is in `levels`.
             EventKind::BeamCharging => match along(world, event.mech, ears) {
                 Some((near, heavy)) => {
@@ -353,6 +401,11 @@ impl Director {
                 Some((near, heavy)) => vec![Play::at(Sound::Ray, near).level(0.8 + 0.5 * heavy).pitch(1.25 - 0.55 * heavy)],
                 None => vec![place(Sound::Ray)],
             },
+            // Short and hard. The two guns are a little apart, so that one can hear which it was.
+            EventKind::TwinFired { mount } => {
+                let pitch = if usize::from(mount) == Slot::LeftHand.mount() { 1.3 } else { 1.45 };
+                vec![place(Sound::Ray).level(0.75).pitch(pitch), place(Sound::Cannon).level(0.5).pitch(0.8)]
+            }
             EventKind::Flares => vec![place(Sound::Flares)],
             EventKind::Gates { open: true } => vec![place(Sound::GatesOpen)],
             EventKind::Gates { open: false } => vec![place(Sound::GatesClose)],
@@ -401,6 +454,7 @@ impl Director {
                     // The slug rams home, the shutters snap open, the tubes are uncovered, and all of them hum before they go off.
                     Weapon::Shell => return vec![place(Sound::GatesOpen).pitch(0.75), place(Sound::CannonCharge).pitch(0.55)],
                     Weapon::Scatter => return vec![place(Sound::GatesOpen).pitch(1.5), place(Sound::CannonCharge).pitch(0.9)],
+                    Weapon::Twin => return vec![place(Sound::CannonCharge).level(0.8).pitch(1.15)],
                     // Whoever hears that has as long as the flash lasts.
                     Weapon::Swell => {
                         return vec![place(Sound::GatesOpen).pitch(0.5), place(Sound::Crackle).level(1.3).pitch(0.6)];
@@ -462,7 +516,7 @@ impl Director {
             // A chain of them is one stroke.
             EventKind::Arced { lands, .. } => vec![place(Sound::Bolt).level(if lands { 1.0 } else { 0.6 })],
             // Twelve of these a second. It hisses through armor rather than ringing it.
-            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Fan, at, .. } => {
+            EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan, at, .. } => {
                 vec![if mine { place(Sound::Sear).level(1.4) } else { there(Sound::Sear, at).level(1.2) }]
             }
             EventKind::Lobbed { at, .. } => {
@@ -538,11 +592,13 @@ impl Director {
                 vec![there(Sound::BigBlast, at).level(1.4).pitch(0.6), there(Sound::Discharge, at).pitch(0.7)]
             }
             EventKind::Launched { weapon, mount, at, .. } => {
-                let (fired, heavy) = (sounds_of(weapon).0, heaviness(world, event.mech, usize::from(mount), weapon));
+                let (fired, heavy) =
+                    (sounds_of(world.looks_like(event.mech, weapon)).0, heaviness(world, event.mech, usize::from(mount), weapon));
                 let play = if mine { Play::here(fired) } else { there(fired, at) };
                 vec![play.level(heavy.sqrt()).pitch(1.0 / heavy.sqrt())]
             }
-            EventKind::Hit { weapon, at, damage, .. } => {
+            EventKind::Hit { weapon, at, damage, by, .. } => {
+                let weapon = world.looks_like(by, weapon);
                 // Struck armor is heard through the frame when it is your own.
                 let hard = (0.7 + float(damage) / 300.0).min(1.4);
                 vec![place(Sound::Armor).level(if mine { 1.25 * hard } else { hard }), there(sounds_of(weapon).1, at)]
@@ -668,6 +724,10 @@ impl Director {
                     ],
                     _ => vec![place(Sound::BigBlast)],
                 }
+            }
+            EventKind::WreckBurst { at, reach } => {
+                let large = float(reach) / 40.0;
+                vec![there(Sound::FuelTank, at).level((0.6 + 0.4 * large).min(1.3)).pitch(1.0 / (0.6 + 0.4 * large))]
             }
             EventKind::Destroyed { .. } if !world.is_mech(event.mech) => vec![place(Sound::BigBlast).pitch(0.8)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
@@ -837,6 +897,16 @@ impl Director {
                 Play::here(Sound::Destroyed).level(1.4).pitch(0.42),
                 Play::here(Sound::FuelTank).level(1.4).pitch(0.27),
                 Play::here(Sound::Discharge).pitch(0.5),
+            ],
+            EventKind::CrawlerBlew { at, .. } => vec![
+                huge(ears, at, Sound::Discharge).level(1.2).pitch(0.6),
+                huge(ears, at, Sound::FuelTank).level(1.4).pitch(0.3),
+                huge(ears, at, Sound::Destroyed).level(1.3).pitch(0.45),
+            ],
+            EventKind::Slams { at } => vec![
+                huge(ears, at, Sound::Crash).level(1.4).pitch(0.4),
+                huge(ears, at, Sound::FuelTank).level(1.2).pitch(0.42),
+                huge(ears, at, Sound::Rubble).level(1.0).pitch(0.5),
             ],
             // The hum that goes with it is in `levels`.
             EventKind::GreatShotGathers => vec![Play::here(Sound::CannonCharge).level(0.9).pitch(0.3)],
@@ -1268,6 +1338,13 @@ impl Director {
         if let Some((level, at)) = going.min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))) {
             (levels.rays[1], levels.ray_at) = (level, at);
         }
+        // The cannon at the end of the dead fleet is louder than any of those, wherever that is.
+        if let Some(gnomon) = world.gnomon().filter(|gnomon| gnomon.gathered() > 0) {
+            let burns = gnomon.phase == GnomonPhase::Burns;
+            let charge = if burns { 0.0 } else { float(gnomon.gathered()) };
+            levels.rays[1] = RayLevel { charge, burn: f32::from(u8::from(burns)) };
+            levels.ray_at = ears.offset(world.mechs[self.me].middle() - gnomon.way.scaled(Fp::from_num(40)));
+        }
         if let Some((level, at)) = maw(world, ears) {
             (levels.rays[1], levels.ray_at) = (level, at);
         }
@@ -1329,6 +1406,10 @@ fn ray(world: &World, index: usize) -> RayLevel {
         } else {
             RayLevel { charge: float(shot.charge).clamp(0.05, 1.0), burn: 0.0 }
         };
+    }
+    if let Some(seat) = world.gnomon().and_then(|gnomon| gnomon.seat).filter(|_| index == 0) {
+        let burns = seat.burning > 0;
+        return RayLevel { charge: if burns { 0.0 } else { float(seat.charge) }, burn: f32::from(u8::from(burns)) };
     }
     let (mech, hand) = (&world.mechs[index], Slot::RightHand.mount());
     let mount = &mech.weapons[hand];

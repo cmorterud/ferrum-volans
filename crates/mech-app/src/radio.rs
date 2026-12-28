@@ -149,7 +149,21 @@ pub struct Scene<'a> {
     pub beaten: bool,
 }
 
-impl Scene<'_> {
+impl<'a> Scene<'a> {
+    /// All that can be told from this moment alone, which is not whether a rival has got away.
+    pub fn of(world: &'a SimWorld) -> Option<Self> {
+        world.mission.as_ref().map(|mission| Self { world, mission, beaten: false })
+    }
+
+    /// Seconds since the goal to do now became that, and since it was won.
+    pub fn goes_on(&self) -> f32 {
+        self.since(self.mission.since)
+    }
+
+    pub fn is_won(&self) -> Option<f32> {
+        (self.mission.outcome == Some(Outcome::Won)).then(|| self.since(self.mission.ended))
+    }
+
     /// Whether this goal, counted from 0, is the one to do and has been for so many seconds.
     pub fn at(&self, goal: usize, seconds: f32) -> bool {
         self.mission.outcome.is_none() && self.mission.goal == goal && self.since(self.mission.since) >= seconds
@@ -393,11 +407,11 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (talk.after(words::decide), draw).chain().in_set(Draw::Hud));
 }
 
-/// Over the weapons and under the mech, where it takes one glance.
+/// Over the weapons and under the mech, where it takes one glance. Two rows of it still fit under the brackets.
 fn build(mut commands: Commands) {
     let line = Node {
         position_type: PositionType::Absolute,
-        bottom: px(172),
+        bottom: px(153),
         width: percent(100),
         justify_content: JustifyContent::Center,
         ..default()
@@ -525,8 +539,7 @@ fn draw(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::script::{rearguard, umbra};
+pub mod tests {
     use super::*;
     use crate::sim::Fight;
     use mech_sim::{Bot, Level, Pilot};
@@ -534,8 +547,9 @@ mod tests {
 
     const TICK: f32 = 1.0 / SECOND;
 
-    /// Everybody whom each mission is about. The ones that aren't built yet are looked over by their words alone.
-    const CAST: [(MissionKind, Ace); 9] = [
+    /// Everybody whom each mission is about.
+    pub const CAST: [(MissionKind, Ace); 11] = [
+        (MissionKind::Umbra, Ace::Odile),
         (MissionKind::Freefall, Ace::Marrow),
         (MissionKind::Landfall, Ace::Odile),
         (MissionKind::Perigee, Ace::Volans),
@@ -544,6 +558,7 @@ mod tests {
         (MissionKind::Liftoff, Ace::Merrin),
         (MissionKind::Aftershock, Ace::Patience),
         (MissionKind::Breakaway, Ace::Anneke),
+        (MissionKind::Rearguard, Ace::Marrow),
         (MissionKind::LastLight, Ace::Volans),
     ];
 
@@ -559,16 +574,17 @@ mod tests {
         ticks: u32,
     }
 
-    fn fly(kind: MissionKind, ace: Ace, seed: u32) -> Flown {
+    /// The same, for whoever wants to look at it after each tick. Also goes on for a while once it is over.
+    pub fn watch(kind: MissionKind, ace: Ace, seed: u32, mut each: impl FnMut(&Sim)) {
         let mut tuning = crate::nerve::tuning(true);
         tuning.grab_on = mech_sim::Fp::ONE;
+        tuning.acts_on = mech_sim::Fp::ONE;
         let mut sim =
             Sim::new(kind.place(), Fight::Mission(kind), tuning, &[default(); 2]).at(Level::Normal).against(Some(ace), 0);
         sim.bots = (1..sim.world.mechs.len()).map(|index| Bot::new(seed * 7 + index as u32, 0x8000)).collect();
-        let (mut pilot, mut words, mut radio) = (Pilot::new(seed), Words::default(), Radio::default());
-        let mut flown = Flown { won: false, said: Vec::new(), calls: 0, read: 0, bad: 0, ticks: 0 };
+        let mut pilot = Pilot::new(seed);
         let mut over = 0;
-        while over < 20 * TICKS_PER_SECOND && sim.world.tick < 420 * TICKS_PER_SECOND as u32 {
+        while over < 22 * TICKS_PER_SECOND && sim.world.tick < 420 * TICKS_PER_SECOND as u32 {
             sim.stage.direct(&sim.world, None, true);
             let still = sim.stage.has_hands_off() || sim.watching().is_some();
             sim.world.spared = sim.stage.now().is_some();
@@ -578,25 +594,33 @@ mod tests {
                 inputs = sim.world.mechs.iter().map(|mech| mech_sim::Input { yaw: mech.aim_yaw, ..default() }).collect();
             }
             sim.world.step(&inputs);
-            words.pass(&sim, TICK);
-            let way = way(&sim, &words, false);
+            over += i32::from(sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some()));
+            each(&sim);
+        }
+    }
+
+    fn fly(kind: MissionKind, ace: Ace, seed: u32) -> Flown {
+        let (mut words, mut radio) = (Words::default(), Radio::default());
+        let mut flown = Flown { won: false, said: Vec::new(), calls: 0, read: 0, bad: 0, ticks: 0 };
+        watch(kind, ace, seed, |sim| {
+            words.pass(sim, TICK);
+            let way = way(sim, &words, false);
             radio.pass(&sim.world, way);
             let mission = sim.world.mission.as_ref().unwrap();
             if mission.outcome.is_some() {
-                over += 1;
                 flown.won = mission.outcome == Some(Outcome::Won);
             } else {
                 flown.ticks += 1;
             }
             if let Some(line) = radio.now() {
-                flown.read += u32::from(over == 0);
+                flown.read += u32::from(mission.outcome.is_none());
                 flown.bad += u32::from(way == Way::Danger);
                 match flown.said.last_mut().filter(|(last, ..)| *last == line) {
                     Some((.., long)) => *long += 1,
                     None => flown.said.push((line, sim.world.tick, 1)),
                 }
             }
-        }
+        });
         flown.calls = radio.done.iter().filter(|done| **done).count();
         flown
     }
@@ -649,10 +673,8 @@ mod tests {
 
     #[test]
     fn a_line_can_be_read_in_one_glance() {
-        let unbuilt: [&[Line]; 6] =
-            [umbra::FIRST_SHOT, umbra::CROSSFIRE, umbra::BARREL, umbra::THE_SEAT, rearguard::BEGINS, rearguard::LAST_LIFT];
         let built = MissionKind::ALL.into_iter().flat_map(mission::calls).map(|call| call.lines);
-        for Line { says, .. } in built.chain(unbuilt).flatten() {
+        for Line { says, .. } in built.flatten() {
             assert!(says.chars().count() <= 88, "{says}");
             let sentences = says.split_inclusive(['.', '?', '!']).filter(|part| part.trim().len() > 1).count();
             assert!((1..=3).contains(&sentences), "{says}");

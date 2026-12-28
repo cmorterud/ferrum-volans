@@ -16,7 +16,7 @@ use crate::sim::Fight;
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use bevy::ui::UiTransform;
-use mech_sim::{Ace, Level, MissionKind, Place, Target};
+use mech_sim::{Ace, Army, Level, MissionKind, Place, Target};
 use settings::{Knobs, Reading};
 
 const NOTHING: Color = Color::srgba(0.0, 0.0, 0.0, 0.0);
@@ -37,6 +37,7 @@ const LINE: f32 = 39.0;
 const COLUMN: f32 = 600.0;
 /// The plate of a kind of fight.
 const FIGHT: f32 = 200.0;
+const ARMY: f32 = 260.0;
 /// Seconds the picture of a place takes to cover the last one, and to give way to the place itself.
 const COVERS: f32 = 0.22;
 const GIVES_WAY: f32 = 0.7;
@@ -236,6 +237,14 @@ fn target(target: Target) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// The same for the light mechs on the other side of a battle.
+fn army(army: Army) -> (&'static str, &'static str) {
+    match army {
+        Army::Mixed => ("Mixed army", "A few kinds that nobody pilots"),
+        Army::Rockets => ("Lances and rockets", "The same as on your side"),
+    }
+}
+
 fn draw(
     mut commands: Commands,
     menu: Res<Menu>,
@@ -417,6 +426,9 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Deploy => ("Deploy", "Pick a place, and whether an enemy waits there".into()),
         Row::Campaign => ("Campaign", where_it_stands(shows)),
         Row::Next => match shows.board.as_ref().and_then(|board| board.next) {
+            Some(next) if shows.board.as_ref().is_some_and(|board| board.over) => {
+                ("Fly on", format!("{}, on hard. {}", view::briefing(next).name, campaign::heading(next)))
+            }
             Some(next) => ("Next mission", format!("{}. {}", view::briefing(next).name, campaign::heading(next))),
             None => ("Campaign", "Every mission is won on hard. Fly any of them again".into()),
         },
@@ -447,7 +459,9 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
             (name, format!("{about}. Enter or A changes it"))
         }
         Row::Mech(_) => ("", String::new()),
-        Row::Place | Row::Mission | Row::Enemy | Row::Rival | Row::Go | Row::Setting(_) | Row::Key(_) => ("", String::new()),
+        Row::Place | Row::Mission | Row::Enemy | Row::Rival | Row::Army | Row::Go | Row::Setting(_) | Row::Key(_) => {
+            ("", String::new())
+        }
     }
 }
 
@@ -569,6 +583,8 @@ fn deploy(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pic
         if shows.fight == Fight::Duel {
             let line = Node { width: percent(100), ..line() };
             low.spawn(line).with_children(|plates| against(plates, letters, shows));
+        } else if matches!(shows.fight, Fight::Battle { .. }) {
+            low.spawn(line()).with_children(|plates| against_whom(plates, letters, shows));
         } else if shows.fight.has_levels() {
             low.spawn(line()).with_children(|plates| how_well(plates, letters, shows));
         } else if shows.fight == Fight::Practice {
@@ -1017,6 +1033,17 @@ fn against(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) 
     how_well(plates, letters, shows);
 }
 
+/// Which army a battle is against, and how well everybody plays.
+fn against_whom(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let row = shows.rows().iter().position(|row| *row == Row::Army).expect("a battle has one");
+    for (choice, (name, about)) in Army::ALL.map(army).into_iter().enumerate() {
+        let part = Part::new(On::Choice(row, choice), 0.24 + choice as f32 * NEXT).fill(PLATE, PLATE_LIT);
+        plate(plates, letters, Press::Choice(row, choice), part, [name, about], [FAINT, BONE], ARMY);
+    }
+    plates.spawn(Node { width: px(8), ..default() });
+    how_well(plates, letters, shows);
+}
+
 fn how_well(plates: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let row = shows.rows().iter().position(|row| *row == Row::Level).expect("it has levels");
     let part = Part::new(On::Row(row), 0.3).fill(PLATE, PLATE_LIT);
@@ -1286,6 +1313,8 @@ fn light(
             Some(Row::Place) => menu.place.index() == choice,
             Some(Row::Mission) => menu.fight == campaign::numbered(choice),
             Some(Row::Rival) => menu.rival == RIVALS[choice],
+            // Of a duel more are left over than there are armies.
+            Some(Row::Army) => Army::ALL.get(choice) == Some(&menu.army),
             Some(Row::Key(_)) => menu.row == row && menu.slot == choice,
             Some(Row::Enemy) => menu.fight == Fight::ALL[choice],
             // What was there a moment ago, before another fight was picked, or another page.

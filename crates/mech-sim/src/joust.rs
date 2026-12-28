@@ -79,7 +79,8 @@ impl World {
             && !mech.grab.busy()
             && mech.stagger_ticks == 0
             && (mech.quick_ticks, mech.quick_windup) == (0, 0)
-            && (mech.blade.strike.is_none() && mech.blade.still == 0)
+            // A click at the last moment gets nobody out of it.
+            && (!mech.blade.lunging() && mech.blade.still == 0)
             && !mech.commit.runs()
             && !self.is_harmless(index)
             && !self.needs_its_hand(index)

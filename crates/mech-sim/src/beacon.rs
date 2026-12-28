@@ -18,6 +18,10 @@ use crate::units::Unit;
 use crate::world::{Checksum, EventKind, World};
 use std::sync::Arc;
 
+mod watch;
+
+pub(crate) use watch::LIGHT;
+
 /// How many dynamos there are. Each feeds a part of the fortress, see [`quarter`].
 pub const DYNAMOS: usize = 3;
 
@@ -28,6 +32,10 @@ pub const LIGHT_FINDS: u32 = 264;
 pub const LIGHT_BREAKS: u32 = 264;
 pub const LIGHT_LANDS: u32 = 378;
 pub const LIGHT_SPLASHES: u32 = 504;
+
+/// Ticks that a brace takes to come down once its foot is broken, and how far out it reaches when it lies there.
+pub const BRACE_LANDS: u16 = 162;
+pub const BRACE: i32 = 392;
 
 /// The great leaf that comes down once somebody is through.
 const LEAF: Solid = block(0, -5_028, 160, 10, 0, 104);
@@ -53,6 +61,10 @@ pub struct Keep {
     /// The other side's full mech has come, and has been driven off.
     pub(crate) met: bool,
     pub(crate) routed: bool,
+    /// Ticks since each of the two braces broke, up to when it lies there.
+    fallen: [u16; 2],
+    /// How many pairs have come at the player out at sea.
+    pairs: u8,
 }
 
 /// Which of the dynamos feeds a place: the two yards have one each, and the terrace and the hill the third.
@@ -66,7 +78,7 @@ pub fn quarter(at: Vec3Fp) -> usize {
 
 impl Keep {
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { dynamos, gate, met, routed } = self;
+        let Self { dynamos, gate, met, routed, fallen, pairs } = self;
         for dynamo in dynamos {
             let (kind, left) = match *dynamo {
                 Dynamo::Ready => (0, 0),
@@ -77,7 +89,8 @@ impl Keep {
             sum.add(kind << 16 | i64::from(left));
         }
         sum.add(gate.map_or(-1, i64::from));
-        sum.add(i64::from(*met) << 1 | i64::from(*routed));
+        sum.add(i64::from(fallen[0]) << 16 | i64::from(fallen[1]));
+        sum.add(i64::from(*pairs) << 2 | i64::from(*met) << 1 | i64::from(*routed));
     }
 }
 
@@ -97,6 +110,12 @@ impl World {
     /// Whether it is about the one who holds the cliff now.
     pub(crate) fn duels_on_the_cliff(&self) -> bool {
         self.keep().is_some_and(|keep| keep.met && !keep.routed)
+    }
+
+    /// Whether the light mechs only look on: they leave a duel to the one who guards the lighthouse, and nobody fights on once
+    /// that falls.
+    pub(crate) fn light_ones_hold_fire(&self) -> bool {
+        self.duels_on_the_cliff() || self.light_falls().is_some()
     }
 
     /// Ticks since the lighthouse came loose.
@@ -197,6 +216,7 @@ impl World {
             let gone = battle.troops.iter_mut().filter(|troop| troop.down_ticks > 0);
             gone.for_each(|troop| troop.down_ticks = AWAY);
         }
+        self.keep_watch(inside);
         for (unit, from) in strikes {
             self.strike_round(unit, from);
         }

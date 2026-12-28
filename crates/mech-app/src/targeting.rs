@@ -4,7 +4,7 @@
 use crate::Draw;
 use crate::camera::ChaseCamera;
 use crate::controls::Controls;
-use crate::hud::small;
+use crate::hud::{loud, small};
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::words::{self, Words};
 use bevy::prelude::*;
@@ -36,7 +36,7 @@ const STEEP_WIDE: f32 = 420.0;
 
 const AMBER: Color = Color::srgb(1.0, 0.72, 0.25);
 const RED: Color = Color::srgb(1.0, 0.16, 0.08);
-const PALE: Color = Color::srgba(0.85, 0.95, 1.0, 0.75);
+const PALE: Color = Color::srgba(0.94, 0.915, 0.86, 0.8);
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Mark {
@@ -179,7 +179,7 @@ fn build(mut commands: Commands) {
         justify_content: JustifyContent::Center,
         ..default()
     };
-    commands.spawn((words, children![(Mark::Warning, Text::default(), small(26.0), TextColor(RED))]));
+    commands.spawn((words, children![(Mark::Warning, Text::default(), loud(33.0), TextColor(RED))]));
     for turn in [-FRAC_PI_4, FRAC_PI_4] {
         let transform = UiTransform::from_rotation(Rot2::radians(turn));
         commands.spawn((Mark::Hit(turn), centred(3.0, 34.0), BackgroundColor(Color::WHITE), transform, Visibility::Hidden));
@@ -410,7 +410,7 @@ fn left_of(sim: &Sim, unit: usize) -> f32 {
         return fixture.armor.to_num::<f32>() / fixture.kind.armor(&sim.world.tuning).to_num::<f32>().max(1.0);
     }
     let (left, full) = match unit.checked_sub(sim.world.mechs.len()) {
-        Some(light) => (sim.light()[light].armor, sim.world.tuning.troop_armor),
+        Some(light) => (sim.light()[light].armor, sim.light()[light].kind.armor(&sim.world.tuning)),
         None => (sim.world.mechs[unit].armor, sim.world.tuning_of(unit).armor_max),
     };
     left.to_num::<f32>() / full.to_num::<f32>().max(1.0)

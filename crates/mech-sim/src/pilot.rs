@@ -2,7 +2,7 @@
 //! sees, and then from one goal to the next. For tests and for scripted runs.
 
 use crate::blade::Stance;
-use crate::bot::Bot;
+use crate::bot::{Bot, threatened};
 use crate::combat::Weapon;
 use crate::fall::Breath;
 use crate::fixtures::FixtureKind;
@@ -17,6 +17,7 @@ use crate::places::spaceport::DECKS;
 use crate::places::{bulkhead, gravamen, halyard};
 use crate::props::PropKind;
 use crate::rend::{Drag, next_leg};
+use crate::stand::{CRAWLERS, FIRST_GUN, FIRST_STAY, Part, SWEPT};
 use crate::storm::steer;
 use crate::tell::tell_of;
 use crate::world::World;
@@ -24,18 +25,20 @@ use crate::world::World;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pilot {
     bot: Bot,
-    yaw: u16,
-    pitch: i16,
+    pub(crate) yaw: u16,
+    pub(crate) pitch: i16,
     /// The course it is on, off the straight way: left and up, in degrees.
     course: (i32, i32),
     /// Ticks until it looks again, which is how slow a person is.
-    looks_in: u16,
+    pub(crate) looks_in: u16,
     /// The side it holds a dash to, right or left, until it looks again. 0 is none.
     slides: i8,
     /// It is on its way up to something. It fills up first, or it would never get there.
-    climbs: bool,
+    pub(crate) climbs: bool,
     /// Never gets out of the way, to see what comes of that.
     pub stubborn: bool,
+    /// Where it is on its way to, if that is something it picked.
+    pub(crate) to: Option<Vec3Fp>,
     /// What it starts from. Not everybody begins at the same side of something.
     seed: u32,
 }
@@ -58,6 +61,7 @@ impl Pilot {
             slides: 0,
             climbs: false,
             stubborn: false,
+            to: None,
             seed,
         }
     }
@@ -87,10 +91,19 @@ impl Pilot {
         if world.has_great_shot() {
             return self.end_it(world);
         }
-        match mission.kind.goals()[mission.goal].objective {
+        let objective = mission.kind.goals()[mission.goal].objective;
+        if world.gnomon().is_some() && !matches!(objective, Objective::Beat(_)) {
+            return self.prowl(world, objective);
+        }
+        match objective {
+            Objective::Bore | Objective::Seat | Objective::Fire => Input::default(),
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
+            Objective::Beat(_) if world.giant.is_some() => self.guns_down(world),
+            // The light ones only look on, and so there is one to go for.
+            Objective::Beat(_) if world.duels_on_the_cliff() => self.bot.fight(world, 0, 1),
             Objective::Beat(_) => self.bot.think(world, 0),
+            Objective::Stand(part) => self.stand_fast(world, part),
             Objective::Hold if world.drop().is_some() => self.bot.think(world, 0),
             // Straight up the avenue, low, and out of the way of what comes down it.
             Objective::Upwind(z) => self.burn_to(world, Vec3Fp::ints(0, 24, z + 90), true),
@@ -108,7 +121,8 @@ impl Pilot {
                 let near = mission.fixtures.iter().enumerate().filter(|(_, fixture)| fixture.kind == kind && fixture.standing());
                 let near = near.min_by_key(|(_, fixture)| (fixture.position - mech.position).length());
                 match near {
-                    Some((index, fixture)) if kind == FixtureKind::Hinge && mech.position.y < fixture.position.y => {
+                    // The rock beside it is as good a place to stand as its own ledge, which is a little higher.
+                    Some((index, fixture)) if kind == FixtureKind::Hinge && mech.position.y < fixture.position.y - fp_int(16) => {
                         self.get_onto_the_cliff(world, first + index)
                     }
                     Some((index, fixture)) => {
@@ -127,6 +141,9 @@ impl Pilot {
                         }
                         if world.rocket().is_some() {
                             return self.stay_aboard(world, input);
+                        }
+                        if kind == FixtureKind::Hinge {
+                            return stay_beside(fixture.position, mech.position, input);
                         }
                         // Up to where it stands, and a little over it to see it. From the ground a jump takes a new
                         // press.
@@ -187,7 +204,10 @@ impl Pilot {
         let near = |unit: &(usize, crate::Unit)| {
             let troop = world.battle.as_ref().map(|battle| &battle.troops[unit.0 - world.mechs.len()]);
             let up = troop.is_some_and(|troop| troop.rises_in() == 0);
-            (unit.1.position - mech.position).flat().length() + if up { fp_int(60) } else { Fp::ZERO }
+            // What is behind a wall or under a roof can wait.
+            let hidden = world.first_touch(mech.middle(), unit.1.middle() - mech.middle()).is_some();
+            let waits = if up { fp_int(60) } else { Fp::ZERO } + if hidden { fp_int(250) } else { Fp::ZERO };
+            (unit.1.position - mech.position).flat().length() + waits
         };
         let foes = world.units().take(world.first_fixture()).skip(world.mechs.len());
         match foes.filter(|(_, unit)| unit.alive && unit.side == 1).min_by_key(near) {
@@ -341,8 +361,9 @@ impl Pilot {
         if way.length() > 12 {
             input = steer(input, way);
         }
-        // Over the bastion that it stands on, as well.
-        if self.climbs && (near || mech.position.y < 160) && !(mech.grounded && world.tick.is_multiple_of(4)) {
+        // Over the bastion that it stands on, as well, and back over the hinge's own from behind.
+        let behind = mech.position.z < hinge.z;
+        if self.climbs && (near || behind || mech.position.y < 160) && !(mech.grounded && world.tick.is_multiple_of(4)) {
             input.buttons = input.buttons.with(Buttons::JUMP);
         }
         input
@@ -358,6 +379,119 @@ impl Pilot {
         }
         let heading = world.way_to_the_rocket().unwrap_or(Vec3Fp::ZERO);
         self.burn_to(world, mech.position + heading.scaled(fp_int(240)), false)
+    }
+
+    /// Through their ranks, off the water when the ring comes, at the masts, at what stands over the guns, and in the end
+    /// back to the lift.
+    fn stand_fast(&mut self, world: &World, part: Part) -> Input {
+        let mech = &world.mechs[0];
+        let feet = mech.position;
+        let stand = world.last_stand().expect("only a last stand has these goals");
+        match part {
+            // Along with everybody else at first.
+            Part::Charge if world.tick < SWEPT => Input { yaw: self.yaw, ..Input::default() },
+            Part::Charge => self.burn_to(world, Vec3Fp::ints(0, 6, -1_000), false),
+            Part::Tide | Part::Line | Part::Friend => self.bot.think(world, 0),
+            Part::Crawlers => {
+                let first = world.first_fixture();
+                let masts = world.fixtures().iter().enumerate().take(CRAWLERS).filter(|(_, mast)| mast.standing());
+                match masts.min_by_key(|(_, mast)| (mast.position - feet).length()) {
+                    Some((mast, _)) => {
+                        let mut input = self.bot.fight(world, 0, first + mast);
+                        let far = (world.unit(first + mast).position - feet).flat().length();
+                        if far > 420 {
+                            input.move_forward = 127;
+                        }
+                        input
+                    }
+                    None => self.bot.think(world, 0),
+                }
+            }
+            Part::Guns => {
+                let guns = world.fixtures()[FIRST_GUN..FIRST_GUN + 2].iter().enumerate();
+                // Whatever is open to be shot at, and until then to where that will be.
+                let first = world.first_fixture();
+                let open = (FIRST_GUN..FIRST_GUN + 4).filter(|index| world.unit(first + index).alive);
+                let near = |index: &usize| (world.unit(first + index).position - feet).length();
+                if let Some(index) = open.min_by_key(near) {
+                    // From where it has what is to come down in front of it, and the gun behind that.
+                    let unit = world.unit(first + index);
+                    let gun = world.unit(first + if index < FIRST_STAY { index } else { index - 2 }).position;
+                    let way = (unit.position - gun).flat();
+                    let way = if way.length() < 20 { Vec2Fp::new(Fp::ZERO, Fp::ONE) } else { way.normalized() };
+                    let post = unit.position.flat() + way.scaled(fp_int(190));
+                    let gap = post - feet.flat();
+                    if gap.length() > 420 {
+                        return self.burn_to(world, Vec3Fp::up(fp_int(150)).with_flat(post), false);
+                    }
+                    let look_at = unit.middle() - mech.middle();
+                    self.yaw = turn_toward(self.yaw, yaw_of(look_at.flat()), turn_per_tick(fp_int(240)));
+                    self.pitch = angle_of(look_at.flat().length(), look_at.y) as i16;
+                    // Never still.
+                    let (cos, sin) = cos_sin((world.tick * 90) as u16);
+                    let round = Vec2Fp::new(cos, sin).scaled(fp_int(45));
+                    let mut input = steer(Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() }, gap + round);
+                    // Most guns want to be let go now and then, and what has to charge first a good deal later.
+                    let held = |slot: Slot| match mech.loadout.weapon(slot) {
+                        Weapon::Beam => true,
+                        Weapon::Coil => {
+                            let wound = u32::from(ticks(world.rig(0).weapons[slot.mount()].coil_wind)) + 6;
+                            world.tick % (wound + 12) < wound
+                        }
+                        Weapon::Swell => mech.swelling(&world.rig(0)) != Some(Fp::ONE),
+                        // That would keep it from going anywhere.
+                        Weapon::Brace => false,
+                        _ => world.tick % 40 < 30,
+                    };
+                    for slot in Slot::MOUNTS.into_iter().filter(|slot| mech.locked && held(*slot)) {
+                        input.buttons = input.buttons.with(slot.button());
+                    }
+                    // Something is in between: it can see over that from higher up.
+                    let whole = world.tuning_of(0).energy_max;
+                    self.climbs = !mech.locked && if self.climbs { mech.energy > 4 } else { mech.energy > whole * 9 / 10 };
+                    if self.climbs && !(mech.grounded && world.tick.is_multiple_of(4)) {
+                        input.buttons = input.buttons.with(Buttons::JUMP);
+                    }
+                    let comes =
+                        |surge: crate::Surge| surge.arrives(world.tick, feet, mech.velocity).is_some_and(|ticks| ticks < 22);
+                    if world.arena.surge.is_some_and(comes) && !world.tick.is_multiple_of(4) {
+                        input.buttons = input.buttons.with(Buttons::JUMP);
+                    }
+                    return input;
+                }
+                let Some((index, _)) = guns.min_by_key(|(_, gun)| (!gun.standing(), gun.velocity.length())) else {
+                    return self.bot.think(world, 0);
+                };
+                let post = world.over_the_gun(index).map_or(feet, |(mark, _)| mark) + Vec3Fp::ints(0, 0, 170);
+                if (post - feet).flat().length() > 300 {
+                    return self.burn_to(world, Vec3Fp { y: fp_int(150), ..post }, false);
+                }
+                self.bot.think(world, 0)
+            }
+            Part::Lift => {
+                let gap = stand.lift - feet;
+                let behind = feet.z > 150 || gap.flat().length() < 60;
+                if gap.flat().length() > 260 && feet.z < 60 {
+                    // Past the foot on one side of it.
+                    let side = if feet.x < 0 { -190 } else { 190 };
+                    return self.burn_to(world, Vec3Fp::ints(side, 20, 190), false);
+                }
+                let out = Vec2Fp::new(stand.lift.x, stand.lift.z + fp_int(70));
+                let over = feet.y > stand.lift.y + fp_int(4);
+                let to = if over { stand.lift.flat() } else { out };
+                let gap = to - feet.flat();
+                self.yaw = turn_toward(self.yaw, yaw_of(-out), turn_per_tick(fp_int(240)));
+                let input = Input { yaw: self.yaw, ..Input::default() };
+                let mut input = if gap.length() > 4 { steer(input, gap) } else { input };
+                let whole = world.tuning_of(0).energy_max;
+                let near = behind && gap.length() < 60 && !over;
+                self.climbs = near && if self.climbs { mech.energy > 4 } else { mech.energy > whole * 9 / 10 };
+                if self.climbs && !(mech.grounded && world.tick.is_multiple_of(4)) {
+                    input.buttons = input.buttons.with(Buttons::JUMP);
+                }
+                input
+            }
+        }
     }
 
     /// Up beside the rocket, and in over the deck at this height.
@@ -435,8 +569,21 @@ impl Pilot {
                 let off =
                     if own.y > 10 { Vec3Fp::new(own.x.signum() * 55, fp_int(16), Fp::ZERO) } else { Vec3Fp::ints(40, 14, 40) };
                 let here = giant.frame.own(feet);
+                let coil = mech.loadout.weapon(Slot::RightHand) == Weapon::Coil;
                 let to = if let Some(out) = from_under(here) {
                     out
+                } else if coil && here.y < 0 && !giant.carries(0) {
+                    // Whoever kicks that hard needs something to stand on: the deck first.
+                    Vec3Fp::new(here.x.signum() * 98, fp_int(10), fp_int(45))
+                } else if coil
+                    && giant.carries(0)
+                    && here.y < own.y - fp_int(6)
+                    && mech.energy < world.tuning_of(0).energy_max * 3 / 4
+                {
+                    here
+                } else if coil {
+                    // And then the step that the lock is on.
+                    own + if own.y > 10 { Vec3Fp::ints(0, 1, 52) } else { Vec3Fp::ints(48, 1, 12) }
                 } else if own.y > 10 && (here.x < 0) != (own.x < 0) && here.x.abs() < 100 {
                     // On the other side of the keep: over its top.
                     let to = if here.y < 138 { here } else { own + off };
@@ -522,19 +669,13 @@ impl Pilot {
                 buttons = buttons.with(hand.button());
             }
         }
-        if mech.loadout.weapon(Slot::LeftHand) == Weapon::Brace {
-            // That would keep it from going anywhere.
-            buttons = buttons.without(Buttons::LEFT_HAND);
-        }
-        if mech.loadout.weapon(Slot::RightHand) == Weapon::Swell {
-            // This one goes off when it is let go, and it charges until it is time for that.
-            let goes = buttons.has(Buttons::RIGHT_HAND) && mech.swelling(&rig) == Some(Fp::ONE);
-            let held = buttons.without(Buttons::RIGHT_HAND);
-            buttons = if goes { held } else { held.with(Buttons::RIGHT_HAND) };
-        }
+        let kind = [FixtureKind::Ankle, FixtureKind::Lock].get(mission.goal).copied().unwrap_or(FixtureKind::Furnace);
+        let nearest_armor = nearest(kind).map_or(Fp::ZERO, |fixture| fixture.armor);
         // Up, with a rest on whatever there is when it runs low.
         let whole = world.tuning_of(0).energy_max;
         let below = feet.y < to.y - fp_int(3);
+        let climbs = feet.y < to.y - fp_int(25) && to.y > 20;
+        buttons = self.holds(world, buttons, climbs, nearest_armor);
         self.climbs = below && if self.climbs { mech.energy > whole / 10 } else { mech.energy > whole * 3 / 4 };
         let mut up = self.climbs;
         if !self.stubborn {
@@ -558,6 +699,79 @@ impl Pilot {
             buttons = buttons.with(Buttons::JUMP);
         }
         Input { move_right, move_forward, yaw: self.yaw, pitch: self.pitch, buttons }
+    }
+
+    /// Fights whoever guards the hatch. A gun that has to charge first waits while there may be a shield in front of them, and
+    /// for the moment when the hull heaves, since then there is none.
+    fn guns_down(&mut self, world: &World) -> Input {
+        let mech = &world.mechs[0];
+        let mut input = self.bot.think(world, 0);
+        let Some(left) = world.giant.as_ref().and_then(|giant| giant.heave).filter(|_| !self.stubborn) else { return input };
+        let own = &world.rig(0).weapons[Slot::RightHand.mount()];
+        let guard = &world.mechs[1];
+        let shield = Slot::MOUNTS.into_iter().find(|slot| guard.loadout.weapon(*slot) == Weapon::Ward);
+        let shielded = |ticks: u16| shield.is_some_and(|slot| guard.weapons[slot.mount()].wait < ticks);
+        let aims = mech.lock_target == Some(1);
+        let pulls = match mech.loadout.weapon(Slot::RightHand) {
+            Weapon::Beam if mech.beam.is_none() => {
+                let charges = ticks(own.beam_charge);
+                (left <= charges + 6 && aims).then_some(true).or(shielded(charges).then_some(false))
+            }
+            // That one goes off when it is let go.
+            Weapon::Coil if mech.winds() => {
+                let fuse = ticks(own.coil_fuse);
+                (left <= fuse && aims).then_some(false).or((guard.stagger_ticks == 0 && shielded(fuse + 20)).then_some(true))
+            }
+            // And so does that one.
+            Weapon::Swell if mech.swells() => {
+                let fuse = ticks(own.swell_fuse);
+                (left <= fuse && aims).then_some(false).or((guard.stagger_ticks == 0 && shielded(fuse + 20)).then_some(true))
+            }
+            Weapon::Rifle => {
+                let glows = ticks(own.rifle_windup);
+                (left <= glows && aims).then_some(true).or(shielded(glows).then_some(false))
+            }
+            _ => None,
+        };
+        input.buttons = match pulls {
+            Some(true) => input.buttons.with(Buttons::RIGHT_HAND),
+            Some(false) => input.buttons.without(Buttons::RIGHT_HAND),
+            None => input.buttons,
+        };
+        input
+    }
+
+    /// The same triggers for what isn't fired by holding them down: a coil goes off when it is let go, and a shield is only
+    /// up while something comes, as most mechs can't shoot from behind it. Nobody gets up anything with a coil that is wound,
+    /// and it only has to hold enough for what has this much `armor`.
+    fn holds(&self, world: &World, buttons: Buttons, climbs: bool, armor: Fp) -> Buttons {
+        let mech = &world.mechs[0];
+        [Slot::RightHand, Slot::LeftHand].into_iter().fold(buttons, |buttons, hand| {
+            let down = match mech.loadout.weapon(hand) {
+                Weapon::Coil if mech.winds() => {
+                    let rig = world.rig(0);
+                    let own = &rig.weapons[hand.mount()];
+                    // All of it bites 12 times a second. Some of that misses.
+                    let all = mul(own.coil_damage, own.coil_burn * 12);
+                    !climbs
+                        && !(mech.wound(&rig) > (armor / all + Fp::lit("0.15")).clamp(Fp::lit("0.25"), Fp::lit("0.95"))
+                            && buttons.has(hand.button()))
+                }
+                Weapon::Coil => buttons.has(hand.button()) && !climbs,
+                // This one goes off when it is let go too, and it charges until it is time for that.
+                Weapon::Swell => !(buttons.has(hand.button()) && mech.swelling(&world.rig(0)) == Some(Fp::ONE)),
+                // That would keep it from going anywhere.
+                Weapon::Brace => false,
+                // One pull for each slug.
+                Weapon::Slug => buttons.has(hand.button()) && !mech.held.has(hand.button()),
+                Weapon::Guard => {
+                    let gathers = hand.other_hand().is_some_and(|other| mech.weapons[other.mount()].windup > 0);
+                    !self.stubborn && !gathers && threatened(world, 0)
+                }
+                _ => return buttons,
+            };
+            if down { buttons.with(hand.button()) } else { buttons.without(hand.button()) }
+        })
     }
 
     /// Where to go while the main gun of the fortress is out.
@@ -701,14 +915,28 @@ impl Pilot {
         let standing = drives.enumerate().filter(|(_, (_, fixture))| fixture.standing());
         let Some((drive, (index, engine))) = standing.min_by_key(|(drive, _)| opens(*drive)) else { return Input::default() };
         let mut input = self.bot.fight(world, 0, world.first_fixture() + index);
+        let arms = [Slot::RightHand, Slot::LeftHand].map(|hand| mech.loadout.weapon(hand));
         if opens(drive) == 2 {
             for button in [Buttons::RIGHT_HAND, Buttons::LEFT_HAND, Buttons::SHOULDERS] {
                 input.buttons = input.buttons.without(button);
             }
+            // The time to wind up what has to be, for when it opens.
+            if arms[0] == Weapon::Coil {
+                input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
+            }
         }
         // Back and forth, but never into a fire. A dash is for getting out of the way.
         let (cos, sin) = cos_sin((world.tick * 170) as u16);
-        let post = Vec3Fp::new(cos * 130, engine.muzzle().y + sin * 70, fp_int(gravamen::BETWEEN - 120));
+        let mut post = Vec3Fp::new(cos * 130, engine.muzzle().y + sin * 70, fp_int(gravamen::BETWEEN - 120));
+        if arms.contains(&Weapon::Scatter) {
+            // Right up to it, beside where its fire comes out.
+            let side = engine.muzzle().x.signum();
+            post = Vec3Fp { x: side * 215 + cos * 20, z: engine.muzzle().z + fp_int(50), ..post };
+            let near = (engine.muzzle() - mech.position).length() < 230;
+            if near && mech.locked && opens(drive) < 2 && mech.weapons[0].wait == 0 {
+                input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
+            }
+        }
         let way = post - mech.position;
         input.buttons = input.buttons.without(Buttons::AFTERBURNER).without(Buttons::JUMP).without(Buttons::HOVER);
         if mech.position.x.abs() > 170 || (way.length() < 200 && self.looks_in > 0) {
@@ -802,7 +1030,7 @@ impl Pilot {
     }
 
     /// Burns toward a place on its afterburner, and gets out of the way of what it sees if it `dodges`.
-    fn burn_to(&mut self, world: &World, goal: Vec3Fp, dodges: bool) -> Input {
+    pub(crate) fn burn_to(&mut self, world: &World, goal: Vec3Fp, dodges: bool) -> Input {
         let mech = &world.mechs[0];
         let way = goal - mech.position;
         let straight = (yaw_of(way.flat()), i32::from(angle_of(way.flat().length(), way.y) as i16));
@@ -886,6 +1114,16 @@ impl Pilot {
         }
         cost
     }
+}
+
+/// Stands on the ledge beside the hinge, rather than back away from it and off the cliff.
+fn stay_beside(hinge: Vec3Fp, at: Vec3Fp, mut input: Input) -> Input {
+    let side = if at.x < hinge.x { Fp::NEG_ONE } else { Fp::ONE };
+    let way = hinge.flat() + Vec2Fp::new(side * 70, fp_int(-34)) - at.flat();
+    (input.move_forward, input.move_right) = (0, 0);
+    let moves = [Buttons::JUMP, Buttons::QUICK_BOOST, Buttons::AFTERBURNER];
+    input.buttons = moves.into_iter().fold(input.buttons, Buttons::without);
+    if way.length() > 12 { steer(input, way) } else { input }
 }
 
 /// The way out from under the hoops over the line on the arm's back: on through them to the neck.

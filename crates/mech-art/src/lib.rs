@@ -68,7 +68,7 @@ impl Plugin for ArtPlugin {
     fn build(&self, app: &mut App) {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
-            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/ammonite.glb" "models/hermit.glb" "models/thumbsplitter.glb" "models/man_o_war.glb" "models/fiddler.glb" "models/wrecklight.glb" "models/volans.glb" "models/penitent.glb" "models/seawall.glb" "models/cloudburst.glb" "models/skipjack.glb" "models/marlin.glb" "models/groundswell.glb" "models/moving.glb" "models/blade.glb" "models/bolt_ons.glb" "models/light.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
+            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/ammonite.glb" "models/hermit.glb" "models/thumbsplitter.glb" "models/man_o_war.glb" "models/fiddler.glb" "models/wrecklight.glb" "models/volans.glb" "models/penitent.glb" "models/seawall.glb" "models/cloudburst.glb" "models/skipjack.glb" "models/marlin.glb" "models/groundswell.glb" "models/crosscurrent.glb" "models/carapace.glb" "models/moving.glb" "models/blade.glb" "models/bolt_ons.glb" "models/light.glb" "models/land.glb" "models/flyers.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
             "models/shipfall.glb" "models/drum.glb" "models/refinery.glb" "models/forge.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/cut.wesl" "shaders/coats.wesl" "shaders/cloth.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"
@@ -96,6 +96,8 @@ impl Plugin for ArtPlugin {
             "models/spaceport.glb" "shaders/ascent.wesl"
             "models/outskirts.glb" "textures/dawn.jpg"
             "models/halyard.glb" "shaders/halyard.wesl" "shaders/rend.wesl" "textures/night.jpg"
+            "models/moorings.glb"
+            "models/umbra.glb" "shaders/umbra.wesl" "shaders/flood.wesl"
             "models/cantonment.glb" "shaders/karman.wesl" "shaders/plunge.wesl"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
             "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"
@@ -135,6 +137,7 @@ impl Plugin for ArtPlugin {
             places::outskirts::plugin,
             places::fireball::materials,
             places::halyard::materials,
+            places::umbra::materials,
             places::cantonment::materials,
             places::karman::materials,
         ))

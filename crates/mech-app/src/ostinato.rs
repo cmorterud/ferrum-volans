@@ -53,7 +53,10 @@ const SEEN_COMING: f32 = 0.24;
 /// whoever didn't.
 pub const ENDS: (f32, f32) = (10.5, 5.5);
 /// Seconds that fire breaks out of its hull for before all of it goes: enough to turn round.
-const BREAKS: f32 = 0.95;
+pub const BREAKS: f32 = 0.95;
+/// Ticks from when a leg breaks until it lies there, and from the last of them until the hull does.
+pub const LIES_AFTER: u32 = 432;
+pub const HULL_LIES_AFTER: u32 = 288;
 /// How long the player's view is turned back to it, and how fast.
 const LOOKS_BACK: (f32, f32) = (9.0, 5.0);
 /// How often something bursts on its hull while its fuse burns: at first, and in the end, in seconds.
@@ -425,6 +428,14 @@ fn first_foot(scenery: &Scenery, index: usize, to: Vec3, since: f32, lands: f32)
     let past = since - lands - 0.12;
     let shakes = if past < 0.0 { 0.12 } else { (-past * 1.5).exp() };
     cinema::Frame { eye, at, lens: 64.0, shakes }
+}
+
+/// Whoever guards the hatch has been thrown off balance, and has no shield up.
+pub fn guard_reels(world: &World) -> bool {
+    let duel = world.mission.as_ref().and_then(|mission| mission.goal());
+    duel.is_some_and(|goal| matches!(goal.objective, Objective::Beat(_)))
+        && world.mechs[1].alive()
+        && world.mechs[1].stagger_ticks > 12
 }
 
 /// It is about to heave, and the player stands on it.

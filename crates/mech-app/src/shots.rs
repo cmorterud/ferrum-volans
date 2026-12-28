@@ -7,7 +7,7 @@ use crate::combat::{POWDER, Paint, Quads, Side, Trail};
 use crate::long_guns;
 use crate::plasma;
 use bevy::prelude::*;
-use mech_sim::{Projectile, Weapon, World};
+use mech_sim::{Projectile, Slot, Weapon, World};
 
 /// Iron that has just left a barrel.
 const WHITE_HOT: Vec3 = Vec3::new(9.0, 6.8, 4.2);
@@ -19,6 +19,8 @@ const ALARM: Vec3 = Vec3::new(7.0, 0.7, 0.35);
 /// A shot as this frame shows it.
 pub struct Flying<'a> {
     pub shot: &'a Projectile,
+    /// What it looks like, which is not always what it is.
+    pub weapon: Weapon,
     pub at: Vec3,
     pub way: Vec3,
     /// How far it has come.
@@ -50,6 +52,7 @@ pub fn trail_life(weapon: Weapon) -> f32 {
         // Nothing of it flies.
         Weapon::Beam
         | Weapon::Coil
+        | Weapon::Twin
         | Weapon::Rail
         | Weapon::Arc
         | Weapon::Fan
@@ -71,11 +74,14 @@ pub fn trail_life(weapon: Weapon) -> f32 {
 /// How much larger a shot is than the usual one of its kind, by the damage that it does: one of six great missiles
 /// is no match for one of thirty-two small ones, and has to look it.
 pub fn might(world: &World, owner: usize, mount: usize, weapon: Weapon) -> f32 {
-    if !world.is_mech(owner) {
-        return 1.0;
-    }
-    let (rig, usual) = (world.rig(owner), &world.tuning);
-    let own = &rig.weapons[mount.min(rig.weapons.len() - 1)];
+    let usual = &world.tuning;
+    let own = match world.light_arms(owner) {
+        // Rockets are what they are.
+        Some(_) if weapon == Weapon::Missile => return 1.0,
+        Some(arms) => arms,
+        None if !world.is_mech(owner) => return 1.0,
+        None => &world.rig(owner).weapons[mount.min(Slot::MOUNTS.len() - 1)],
+    };
     let (own, usual) = match weapon {
         Weapon::Missile => (own.missile_damage, usual.missile_damage),
         Weapon::Rocket => (own.volley_damage, usual.volley_damage),
@@ -110,7 +116,14 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
     // However far away, it never gets thinner than about a pixel.
     let seen = view.translation.distance(at) * 0.0011;
     let paint = |color: Vec3, bright: f32| (color * bright).extend(1.0);
-    match shot.weapon {
+    match one.weapon {
+        // One of many.
+        Weapon::Cannon if shot.weapon == Weapon::Scatter => {
+            let (hot, white) = (colors.hot.extend(1.0), Vec3::splat(5.0).extend(1.0));
+            glow.stripe(tail(26.0), at + way * 2.5, (0.5, 2.9), (0.2, 0.8), view, (hot * 0.3, hot));
+            glow.stripe(tail(20.0), at + way * 1.4, (0.2, 1.1), (0.3, 0.8), view, (white * 0.3, white));
+            glow.spot(at, 3.6, view, hot * 0.8);
+        }
         Weapon::Cannon => {
             let (hot, white) = (colors.hot.extend(1.0), Vec3::splat(5.0).extend(1.0));
             glow.stripe(tail(46.0), at + way * 4.0, (1.2, 5.0), (0.2, 0.8), view, (hot * 0.4, hot));
@@ -235,6 +248,7 @@ pub fn draw(one: &Flying, colors: &Side, view: &Transform, glow: &mut Quads, smo
         | Weapon::Harpoon
         | Weapon::Beam
         | Weapon::Coil
+        | Weapon::Twin
         | Weapon::Rail
         | Weapon::Arc
         | Weapon::Fan
@@ -316,6 +330,7 @@ fn cloud(trail: &Trail, colors: &Side, age: f32, rough: f32) -> (f32, Paint) {
         Weapon::Quill => (0.9 * left, (colors.hot * 0.35).extend(1.0) * left * left),
         Weapon::Beam
         | Weapon::Coil
+        | Weapon::Twin
         | Weapon::Rail
         | Weapon::Arc
         | Weapon::Fan

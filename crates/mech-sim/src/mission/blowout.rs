@@ -8,6 +8,7 @@ use crate::arena::Place;
 use crate::fixtures::FixtureKind;
 use crate::gale::{Gale, Stretch};
 use crate::places::bulkhead;
+use crate::troops::TroopKind;
 
 pub(super) const PLAN: Plan = Plan {
     name: "blowout",
@@ -15,7 +16,9 @@ pub(super) const PLAN: Plan = Plan {
     goals: GOALS,
     line: bulkhead::WALL,
     start: (bulkhead::START, 0),
-    light: 6,
+    light: 10,
+    // Drummers among Lancers: cut off a cable or a drum beside them, and the whole squad goes.
+    foes: &[TroopKind::Lancer, TroopKind::Drummer, TroopKind::Lancer, TroopKind::Drummer, TroopKind::Lancer],
     rival: (bulkhead::RIVAL, 0x8000),
     ace: Ace::Penitent,
     fixtures: bulkhead::fixtures,

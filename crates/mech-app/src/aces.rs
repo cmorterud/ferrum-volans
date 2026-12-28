@@ -55,6 +55,14 @@ pub fn billing(ace: Ace) -> Billing {
     Billing { name, fights, line, turns, leaves }
 }
 
+/// What is on the screen as they arrive on the player's side.
+pub fn for_us(ace: Ace) -> &'static str {
+    match ace {
+        Ace::Marrow => "The shortest way is through them",
+        _ => billing(ace).line,
+    }
+}
+
 /// What an ace comes in, one after another. They are files like any other design's.
 pub fn mechs(ace: Ace) -> &'static [Design] {
     macro_rules! read {

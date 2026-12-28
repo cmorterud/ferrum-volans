@@ -248,7 +248,8 @@ impl Bot {
         }
         if world.arena.space.is_some() && moves {
             let input = space::pilot(world, me, target, sight, input);
-            return world.keeps_to_the_wreck(me, world.keeps_in_the_fall(me, foe, input));
+            let input = world.keeps_in_the_fall(me, foe, input);
+            return world.keeps_to_the_dark(me, world.keeps_to_the_wreck(me, input));
         }
         let input = if moves { world.keeps_to_the_deck(me, input) } else { input };
         storm::mind_the_edge(world, mech, tuning.energy_max, input)
@@ -670,6 +671,12 @@ impl Bot {
                 self.cover(world, me, slot, input);
                 continue;
             }
+            if weapon == Weapon::Twin {
+                if slot == Slot::RightHand && mech.locked && !shut && !steep && far < weapon.range() {
+                    self.pull_twins(mech, other.is_some_and(|(other, _)| other.stagger_ticks > 20), habits, input);
+                }
+                continue;
+            }
             let slow = match weapon {
                 Weapon::Missile | Weapon::Rocket | Weapon::Mortar => 3,
                 Weapon::Plasma | Weapon::Rotary | Weapon::Fan | Weapon::Drone => 2,
@@ -783,6 +790,32 @@ impl Bot {
 }
 
 impl Bot {
+    /// One twin beam after the other, and now and then both. Somebody who staggers gets both.
+    fn pull_twins(&mut self, mech: &Mech, caught: bool, habits: &Habits, input: &mut Input) {
+        /// How many times in a hundred it pulls both without that.
+        const BOTH: u16 = 22;
+        let hands = [Slot::RightHand, Slot::LeftHand];
+        let ready = hands.map(|slot| mech.weapons[slot.mount()].wait == 0);
+        let first = hands[0].mount();
+        if mech.beam.is_some() || ready == [false; 2] {
+            return;
+        }
+        if self.patience[first] > 0 {
+            self.patience[first] -= 1;
+            return;
+        }
+        if self.gap > 0 || self.lull > 0 {
+            return;
+        }
+        let both = ready == [true; 2] && (caught || self.roll(100) < BOTH);
+        let one = if ready[0] { hands[0] } else { hands[1] };
+        for slot in hands.into_iter().filter(|slot| both || *slot == one) {
+            input.buttons = input.buttons.with(slot.button());
+        }
+        self.gap = habits.gap;
+        self.patience[first] = self.roll(habits.wait.saturating_add(1));
+    }
+
     /// Braces for its gun while nothing comes for it: for a rifle in time for its next shot, and for a cannon while that
     /// charges.
     fn brace(world: &World, me: usize, slot: Slot, far: Fp, input: &mut Input) {

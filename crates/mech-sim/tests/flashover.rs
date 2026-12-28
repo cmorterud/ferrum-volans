@@ -110,6 +110,39 @@ fn play(mut world: World, seed: u32) -> Run {
 }
 
 /// The stand-in is no great player, so it doesn't win every time. Whatever somebody has built has to be able to.
+/// Each comes with guns, shields or drones on its triggers, and those are the blade's here.
+#[test]
+fn a_ready_made_mech_wins_with_nothing_but_its_blade() {
+    const TYPES: [&str; 7] = ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"];
+    const HAS: [(Slot, &str); 6] = [
+        (Slot::Head, "head"),
+        (Slot::Torso, "torso"),
+        (Slot::Arms, "arms"),
+        (Slot::Legs, "legs"),
+        (Slot::Engines, "engines"),
+        (Slot::RightHand, "gun"),
+    ];
+    let try_out = |name: &str| {
+        let items = HAS.map(|(slot, part)| (slot, format!("{name}_{part}")));
+        let items = items.each_ref().map(|(slot, id)| (*slot, id.as_str()));
+        let mut world = made_of(&items);
+        let mut rival = Bot::new(5, 0x8000);
+        let all = Buttons::RIGHT_HAND.with(Buttons::LEFT_HAND).with(Buttons::SHOULDERS);
+        while world.mission.as_ref().unwrap().outcome.is_none() {
+            // Held for a while, and let go.
+            let buttons = if world.tick % 120 < 80 { all } else { Buttons::default() };
+            let inputs = [Input { buttons, yaw: world.mechs[0].aim_yaw, ..Input::default() }, rival.think(&world, 1)];
+            world.step(&inputs);
+            let me = &world.mechs[0];
+            assert!(world.projectiles.is_empty() && world.drones.is_empty(), "{name} fires at tick {}", world.tick);
+            assert!(me.beam.is_none() && me.guarding().is_none(), "{name} has more than a blade at tick {}", world.tick);
+        }
+        (1..=12).filter(|seed| play(made_of(&items), *seed).won).count()
+    };
+    let won = std::thread::scope(|scope| TYPES.map(|name| scope.spawn(move || try_out(name))).map(|mech| mech.join().unwrap()));
+    assert!(won.iter().all(|won| *won >= 5), "won {won:?} of 12 each");
+}
+
 #[test]
 fn it_can_be_won_with_any_mech_and_lost() {
     let heavy = [(Slot::Torso, "rampart"), (Slot::Arms, "stonemason"), (Slot::Legs, "buttress"), (Slot::Engines, "thunderhead")];

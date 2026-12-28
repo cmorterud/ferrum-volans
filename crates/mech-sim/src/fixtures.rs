@@ -636,8 +636,8 @@ impl World {
     pub(crate) fn cracks(&self, victim: usize, weapon: Weapon) -> Fp {
         let struck = victim.checked_sub(self.first_fixture()).and_then(|index| self.fixtures().get(index));
         match struck.map(|one| one.kind) {
-            Some(FixtureKind::Ankle | FixtureKind::Lock | FixtureKind::Furnace) if weapon == Weapon::Slug => Fp::lit("3.4"),
-            Some(FixtureKind::Gunship | FixtureKind::Generator) if weapon == Weapon::Slug => fp_int(2),
+            Some(FixtureKind::Ankle | FixtureKind::Lock | FixtureKind::Furnace) if weapon == Weapon::Slug => fp_int(4),
+            Some(FixtureKind::Gunship | FixtureKind::Generator) if weapon == Weapon::Slug => Fp::lit("2.4"),
             _ => Fp::ONE,
         }
     }

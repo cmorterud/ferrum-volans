@@ -808,7 +808,8 @@ pub(crate) fn glowing(world: &World, index: usize) -> impl Iterator<Item = Glow>
             full: 1.0 - (f32::from(windup) / whole).min(1.0),
             size,
             plasma: mech.loadout.weapon(slot) == Weapon::Plasma,
-            flash: world.flashes(index, slot) || joins && windup <= (own.twin_flash.to_num::<f32>() * TICKS_PER_SECOND as f32) as u16,
+            flash: world.flashes(index, slot)
+                || joins && windup <= (own.twin_flash.to_num::<f32>() * TICKS_PER_SECOND as f32) as u16,
         })
     })
 }
@@ -1578,7 +1579,12 @@ pub(crate) fn draw(
             // While its plates go home again the light has gone out.
             let up = carapace::lit(body.drive.plates) * if mech.guarding().is_some() { 1.0 } else { 0.0 };
             if up > 0.0 {
-                let hits: Vec<_> = combat.ripples.iter().filter(|ripple| ripple.owner == index).map(|ripple| (ripple.way, now - ripple.born)).collect();
+                let hits: Vec<_> = combat
+                    .ripples
+                    .iter()
+                    .filter(|ripple| ripple.owner == index)
+                    .map(|ripple| (ripple.way, now - ripple.born))
+                    .collect();
                 let worn = 1.0 - mech.guard_left(&sim.world.rig(index).weapons[slot.mount()]).to_num::<f32>();
                 let wall = carapace::Wall { up, worn, hits: &hits };
                 carapace::draw(&wall, mech, shown.position, sides.of(index, slot.mount()).hot, now, view, &mut glow, &mut smoke);

@@ -32,7 +32,10 @@ impl Mech {
 
     /// Whether both have nothing left after that.
     pub fn is_emptied(&self) -> bool {
-        self.has_twins() && self.beam.is_none() && self.weapons[Slot::RightHand.mount()].next > 0 && !self.streams(Slot::RightHand)
+        self.has_twins()
+            && self.beam.is_none()
+            && self.weapons[Slot::RightHand.mount()].next > 0
+            && !self.streams(Slot::RightHand)
     }
 
     /// Whether the gun in this hand burns by itself.

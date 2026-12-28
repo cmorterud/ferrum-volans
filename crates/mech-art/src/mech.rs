@@ -642,6 +642,8 @@ pub struct Mech {
     bow: Bow,
     steady: [Steady; 2],
     barrels: [Option<Barrel>; 2],
+    /// Its guns are too big for bent wrists.
+    pub(crate) grips: bool,
     /// Which part is a weapon that both hands hold.
     great: Option<usize>,
     /// The way that points now.
@@ -729,6 +731,8 @@ const BULWARK: &str = "bulwark";
 const LEANS: f32 = 75.0;
 /// How long one is that must not hang like that, in meters.
 const TOWERS: f32 = 8.0;
+/// How much of the bend is taken out of a wrist that holds a big gun.
+const STRAIGHT: f32 = 0.9;
 
 fn look_up(pose: &[Joint], name: &str, base: &str, left: bool) -> Option<Vec3> {
     if let Some((_, a)) = pose.iter().find(|(n, _)| *n == name) {
@@ -886,6 +890,7 @@ impl Mech {
             bow: Bow::default(),
             steady: default(),
             barrels: [false, true].map(|left| barrel_of(&nodes, left)),
+            grips: false,
             great: nodes.iter().position(|n| n.name == GREAT),
             points: Quat::IDENTITY,
             armed: 0.0,
@@ -1638,7 +1643,11 @@ impl Mech {
     /// The way a joint is turned once its springs have come to rest.
     fn at_rest(&self, n: &Node) -> Quat {
         match n.base.as_str() {
-            "upper_arm" | "forearm" | "hand" => quat(self.want(n)),
+            "upper_arm" | "forearm" => quat(self.want(n)),
+            "hand" => self.wrist(self.want(n)),
+            _ if self.is_gun(n) => {
+                self.level(n.parent.map_or(Vec3::ZERO, |hand| self.want(&self.nodes[hand]))) * quat(self.want(n))
+            }
             _ => self.local(n),
         }
     }
@@ -2051,8 +2060,23 @@ impl Mech {
             }
             "gate_upper" => Quat::from_rotation_x(UPPER_GATE * swung(self.drive.gates)),
             "gate_lower" => Quat::from_rotation_x(-LOWER_GATE * swung(self.drive.gates)),
+            "hand" => self.wrist(n.angle),
+            // It stays as level as it would be in a bent hand.
+            _ if self.is_gun(n) => self.level(n.parent.map_or(Vec3::ZERO, |hand| self.nodes[hand].angle)) * quat(n.angle),
             _ => quat(n.angle),
         }
+    }
+
+    /// A hand at these angles. The stances bend it down until the gun in it is level. A big gun shows that, so there the wrist
+    /// stays nearly straight, and the grip turns in the fist instead.
+    fn wrist(&self, angle: Vec3) -> Quat {
+        let straight = if self.grips { STRAIGHT * (1.0 - self.away()) } else { 0.0 };
+        quat(angle * Vec3::new(1.0 - straight, 1.0, 1.0))
+    }
+
+    /// How a gun is turned in a hand at these angles.
+    fn level(&self, angle: Vec3) -> Quat {
+        self.wrist(angle).inverse() * quat(angle)
     }
 
     /// How far a piece has moved from its place on whatever carries it.
@@ -2421,7 +2445,9 @@ impl Mech {
             GLOWS * d.cells[usize::from(part.ends_with("_L"))]
         } else if self.shelled && (part.starts_with(SCUTE) || part == "torso") {
             GLOWS * d.shell
-        } else if let Some(gun) = self.nodes.iter().find(|n| n.glows && n.name == part && matches!(n.base.as_str(), "gun" | "barrel")) {
+        } else if let Some(gun) =
+            self.nodes.iter().find(|n| n.glows && n.name == part && matches!(n.base.as_str(), "gun" | "barrel"))
+        {
             // The metal round it glows red from more than half of that.
             d.loads[usize::from(gun.left)] * 0.55
         } else {

@@ -283,7 +283,7 @@ pub fn look(name: &str) -> Option<Look> {
 pub fn pose(name: &str, m: &mut Mech) {
     let drive = &mut m.drive;
     (drive.aim, drive.open, drive.wound) = match name.split_once('-') {
-        Some((_, "carried")) => (0.0, 0.0, 0.0),
+        Some((_, "carried" | "grip-carried")) => (0.0, 0.0, 0.0),
         Some((_, "half")) => (1.0, 0.12, 0.5),
         _ => (1.0, 1.0, 1.0),
     };
@@ -371,7 +371,11 @@ pub fn pose(name: &str, m: &mut Mech) {
             for (i, jet) in m.drive.drones.iter_mut().enumerate() {
                 let side = if i % 2 == 0 { 1.0 } else { -1.0 };
                 let (x, y) = [(4.4, 16.0), (8.0, 9.5), (4.4, 3.0)][i / 2];
-                *jet = mech_art::mech::Jet::Away(m.at + Vec3::new(x * side, y, -11.0 + 0.05 * x * x), Quat::from_rotation_y(-0.07 * x * side) * turned, 1.0);
+                *jet = mech_art::mech::Jet::Away(
+                    m.at + Vec3::new(x * side, y, -11.0 + 0.05 * x * x),
+                    Quat::from_rotation_y(-0.07 * x * side) * turned,
+                    1.0,
+                );
             }
         }
         if name.contains("-flying") {
@@ -412,6 +416,10 @@ pub fn view(name: &str, at: Vec3) -> (Vec3, Vec3, f32) {
         "behind" | "half" | "storm-behind" => (Vec3::new(9.0, 14.0, 31.0), Vec3::new(0.5, 10.5, 0.0)),
         "drawn" | "leap" | "struck" => (Vec3::new(30.0, 11.0, -22.0), Vec3::new(0.0, 10.0, -3.0)),
         "left" => (Vec3::new(-31.0, 13.0, -14.0), Vec3::new(0.0, 10.5, -3.0)),
+        // The hand that holds the gun, up close, from both sides.
+        "grip" => (Vec3::new(16.0, 9.0, -15.0), Vec3::new(4.6, 9.6, -5.0)),
+        "grip-inside" => (Vec3::new(-7.0, 7.5, -15.0), Vec3::new(4.6, 9.6, -4.5)),
+        "grip-carried" => (Vec3::new(16.0, 8.0, -14.0), Vec3::new(4.8, 8.5, -2.5)),
         "above" => (Vec3::new(10.0, 36.0, -12.0), Vec3::new(0.5, 11.0, -2.0)),
         side if side.ends_with("behind") => (Vec3::new(13.0, 13.0, 34.0), Vec3::new(0.5, 10.5, 0.0)),
         side if side.ends_with("left") => (Vec3::new(-36.0, 11.0, -3.0), Vec3::new(0.0, 10.0, 0.0)),

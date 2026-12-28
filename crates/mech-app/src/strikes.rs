@@ -166,7 +166,10 @@ fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {
                 }
             }
             EventKind::Hit {
-                id, weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin | mech_sim::Weapon::Fan, by, ..
+                id,
+                weapon: mech_sim::Weapon::Beam | mech_sim::Weapon::Coil | mech_sim::Weapon::Twin | mech_sim::Weapon::Fan,
+                by,
+                ..
             } => {
                 let guns = world.mission.iter().flat_map(|mission| &mission.rays).filter(|ray| ray.gun == by);
                 let guns = guns.map(|ray| (vec3(ray.to) - vec3(ray.from)).normalize_or(Vec3::NEG_Z));
@@ -508,7 +511,11 @@ fn strike(
                 let icy = sim.world.arena.ground == Stuff::Ice;
                 let (carried, floor) = (shown.0[event.mech].velocity, art::floor_under(&sim, at));
                 let (weapon, tint) = (Weapon::Ray, tint(Weapon::Ray, &sides.of(event.mech, mount.into())));
-                impacts.fire(&mut fx, &mut loose, &Shot { weapon, at, way, carried, breech: None, floor, icy, tint, power: 0.42 });
+                impacts.fire(
+                    &mut fx,
+                    &mut loose,
+                    &Shot { weapon, at, way, carried, breech: None, floor, icy, tint, power: 0.42 },
+                );
             }
             EventKind::BeamFired | EventKind::Pierced { .. } => {
                 let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == event.mech) else { continue };

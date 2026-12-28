@@ -11,8 +11,8 @@ use mech_sim::{EventKind, Mech, Slot};
 use std::f32::consts::{PI, TAU};
 
 /// How far from its mech the wall stands, and how high the middle of it is.
-const REACH: f32 = 9.8;
-const MIDDLE: f32 = 9.3;
+const REACH: f32 = 11.0;
+const MIDDLE: f32 = 10.3;
 /// What the wall bends round is this far behind its mech.
 const BEHIND: f32 = 1.4;
 /// Seconds that the plates take to get there, and to get back.
@@ -23,7 +23,7 @@ const LIGHTS: f32 = 0.7;
 /// Where the plates float behind its back, on its right side: upper, middle and lower. As in art/blender/carapace.py.
 const SEATS: [Vec3; 3] = [Vec3::new(2.0, 18.0, 5.6), Vec3::new(4.1, 14.5, 5.6), Vec3::new(2.0, 11.0, 5.6)];
 /// And where they stand in front: how far round, in degrees, and how high.
-const STANDS: [(f32, f32); 3] = [(25.0, 6.6), (50.0, 0.0), (25.0, -6.6)];
+const STANDS: [(f32, f32); 3] = [(27.0, 8.4), (55.0, 0.0), (27.0, -8.4)];
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, shatter.in_set(Draw::Effects).before(combat::draw));
@@ -107,14 +107,14 @@ struct Plate {
 }
 
 const PLATES: [Plate; 7] = [
-    Plate { round: -34.0, high: 0.0, wide: 18.5, tall: 3.1, out: 0.0 },
-    Plate { round: 34.0, high: 0.0, wide: 18.5, tall: 3.1, out: 0.0 },
-    Plate { round: -17.0, high: 4.5, wide: 18.5, tall: 3.1, out: 0.35 },
-    Plate { round: 17.0, high: 4.5, wide: 18.5, tall: 3.1, out: 0.35 },
-    Plate { round: -17.0, high: -4.5, wide: 18.5, tall: 3.1, out: 0.35 },
-    Plate { round: 17.0, high: -4.5, wide: 18.5, tall: 3.1, out: 0.35 },
+    Plate { round: -37.0, high: 0.0, wide: 20.0, tall: 3.9, out: 0.0 },
+    Plate { round: 37.0, high: 0.0, wide: 20.0, tall: 3.9, out: 0.0 },
+    Plate { round: -18.5, high: 5.7, wide: 20.0, tall: 3.9, out: 0.35 },
+    Plate { round: 18.5, high: 5.7, wide: 20.0, tall: 3.9, out: 0.35 },
+    Plate { round: -18.5, high: -5.7, wide: 20.0, tall: 3.9, out: 0.35 },
+    Plate { round: 18.5, high: -5.7, wide: 20.0, tall: 3.9, out: 0.35 },
     // The one in the middle lies on top.
-    Plate { round: 0.0, high: 0.0, wide: 19.5, tall: 3.5, out: 0.8 },
+    Plate { round: 0.0, high: 0.0, wide: 21.0, tall: 4.4, out: 0.8 },
 ];
 /// Its outline, across and up, from -1 to 1.
 const EDGE: [Vec2; 8] = [
@@ -153,14 +153,23 @@ pub(crate) fn lit(out: f32) -> f32 {
     ((out - LIGHTS) / (1.0 - LIGHTS)).clamp(0.0, 1.0)
 }
 
-pub(crate) fn draw(wall: &Wall, mech: &Mech, at: Vec3, hot: Vec3, now: f32, view: &Transform, glow: &mut Quads, smoke: &mut Quads) {
+pub(crate) fn draw(
+    wall: &Wall,
+    mech: &Mech,
+    at: Vec3,
+    hot: Vec3,
+    now: f32,
+    view: &Transform,
+    glow: &mut Quads,
+    smoke: &mut Quads,
+) {
     /// Seconds that a plate stays white, and that a wave runs on from there.
     const WHITE: f32 = 0.22;
     const WAVE: f32 = 0.5;
     let frame = Frame::of(mech, at);
     let color = hot / hot.max_element().max(0.01);
     // The light is paler where it is dense, and deep in between.
-    let deep = color.powf(2.6);
+    let (rim_color, deep) = (color.powf(1.7), color.powf(3.0));
     // Which plate each shot has met, and where on it.
     let struck: Vec<_> = wall
         .hits
@@ -184,14 +193,21 @@ pub(crate) fn draw(wall: &Wall, mech: &Mech, at: Vec3, hot: Vec3, now: f32, view
         }
         let seed = index as f32 * 2.7;
         let gutters = 1.0 - fails * 0.55 * (0.5 + 0.5 * ((now * 31.0 + seed).sin() * (now * 17.3 + seed * 3.0).sin()));
-        let flash = struck.iter().filter(|(met, ..)| *met == index).map(|(_, _, age, _)| (1.0 - age / WHITE).max(0.0)).fold(0.0, f32::max);
+        let flash = struck
+            .iter()
+            .filter(|(met, ..)| *met == index)
+            .map(|(_, _, age, _)| (1.0 - age / WHITE).max(0.0))
+            .fold(0.0, f32::max);
         let light = |place: Vec3| {
             let waves = struck.iter().map(|(_, _, age, from)| {
                 let front = (place.distance(*from) - 34.0 * age) / 1.7;
                 (-front * front).exp() * (1.0 - age / WAVE).max(0.0)
             });
             // Slow streaks run up through it.
-            let streak = 0.5 + 0.5 * (place.y * 1.1 - now * 3.1 + (place.x + place.z) * 0.6 + seed).sin() * (place.y * 0.37 + now * 1.3 + seed).cos();
+            let streak = 0.5
+                + 0.5
+                    * (place.y * 1.1 - now * 3.1 + (place.x + place.z) * 0.6 + seed).sin()
+                    * (place.y * 0.37 + now * 1.3 + seed).cos();
             // A whole barrage must not turn all of it white.
             (streak, waves.sum::<f32>().min(0.8))
         };
@@ -208,7 +224,7 @@ pub(crate) fn draw(wall: &Wall, mech: &Mech, at: Vec3, hot: Vec3, now: f32, view
                         // Seen along the light there is more of it to look through.
                         let along = 1.0 - normal.dot(toward).abs();
                         let (streak, wave) = light(place);
-                        let rim_light = color * rim * (0.45 + 0.55 * streak + 0.9 * along * along);
+                        let rim_light = rim_color * rim * (0.45 + 0.55 * streak + 0.9 * along * along);
                         let body_light = deep * body * (0.6 + 1.3 * streak * streak + 1.5 * along * along);
                         let white = 0.8 * wave * (body * 2.0 + rim).min(1.0) + 0.8 * flash * (body + rim);
                         ((rim_light + body_light) * gutters + (color * 0.7 + 0.3) * white) * up
@@ -216,7 +232,7 @@ pub(crate) fn draw(wall: &Wall, mech: &Mech, at: Vec3, hot: Vec3, now: f32, view
                     glow.panel(corners, corners.map(|place| paint(place).extend(1.0)));
                     if solid > 0.0 {
                         // Under the light it is dark glass, so that it stands out before a bright sky as well.
-                        smoke.panel(corners, [(color * 0.035).extend(solid * up); 4]);
+                        smoke.panel(corners, [(deep * 0.16).extend(solid * up); 4]);
                     }
                 }
             }
@@ -227,9 +243,9 @@ pub(crate) fn draw(wall: &Wall, mech: &Mech, at: Vec3, hot: Vec3, now: f32, view
         face((0.95, 0.42), (0.84, 0.5), 1.7, 0.0, 0.3);
         face((0.84, 0.5), (0.79, 0.3), 2.6, 0.0, 0.0);
         // Then the slope up to the boss, and that.
-        face((0.79, 0.3), (0.45, 0.94), 0.0, 0.62, 0.4);
+        face((0.79, 0.3), (0.45, 0.94), 0.0, 0.8, 0.52);
         face((0.45, 0.94), (0.4, 1.16), 1.3, 0.0, 0.2);
-        face((0.4, 1.16), (0.01, 1.35), 0.0, 0.75, 0.4);
+        face((0.4, 1.16), (0.01, 1.35), 0.0, 1.0, 0.52);
         crack(plate, index, &frame, wall.worn, color, flash, view, glow, up);
         // The newest are enough of a barrage, and each is fainter for the others.
         let newest = struck.iter().rev().filter(|(met, _, age, _)| *met == index && *age < WHITE);
@@ -246,11 +262,18 @@ pub(crate) fn draw(wall: &Wall, mech: &Mech, at: Vec3, hot: Vec3, now: f32, view
     for (round, above) in STANDS {
         for side in [1.0, -1.0] {
             let from = frame.at((round * side).to_radians(), REACH + 0.9, MIDDLE + above);
-            let ends = if above == 0.0 { [(50.0, 1.0), (50.0, -1.0)] } else { [(30.0, above * 0.94), (20.0, above * 1.09)] };
+            let ends = if above == 0.0 { [(55.0, 1.2), (55.0, -1.2)] } else { [(33.0, above * 0.94), (22.0, above * 1.05)] };
             for (round, above) in ends {
                 let to = frame.at((round * side * 0.93_f32).to_radians(), REACH + 0.5, MIDDLE + above * 0.86);
                 let strong = wall.up * pulse * gutter(fails, now, round);
-                glow.stripe(from, to, (0.55, 0.3), (0.5, 0.5), view, ((color * 2.6).extend(1.0) * strong, (color * 1.6).extend(1.0) * strong));
+                glow.stripe(
+                    from,
+                    to,
+                    (0.55, 0.3),
+                    (0.5, 0.5),
+                    view,
+                    ((color * 2.6).extend(1.0) * strong, (color * 1.6).extend(1.0) * strong),
+                );
             }
         }
     }
@@ -267,7 +290,17 @@ fn roll(seed: u32) -> f32 {
 
 /// Cracks from the middle of where it was struck most, each longer and with more branches as the wall wears out.
 #[allow(clippy::too_many_arguments)]
-fn crack(plate: &Plate, index: usize, frame: &Frame, worn: f32, color: Vec3, flash: f32, view: &Transform, glow: &mut Quads, up: f32) {
+fn crack(
+    plate: &Plate,
+    index: usize,
+    frame: &Frame,
+    worn: f32,
+    color: Vec3,
+    flash: f32,
+    view: &Transform,
+    glow: &mut Quads,
+    up: f32,
+) {
     /// Of one plate at the end.
     const MOST: u32 = 9;
     const STEPS: u32 = 5;

@@ -118,7 +118,8 @@ fn it_mends_while_it_is_down() {
     play(&mut world, 60, |_, _| [Input::default(), holds(SHIELD)]);
     assert!(missing(&world) >= had, "not while it is up");
     let mends = (own(&world).guard_mends * 60).to_num::<u32>();
-    play(&mut world, mends, |_, _| [Input::default(), holds(Buttons(0))]);
+    // It is let go in the first tick, and mends from the next one on.
+    play(&mut world, mends + 1, |_, _| [Input::default(), holds(Buttons(0))]);
     assert_eq!(missing(&world), 0.0);
 }
 

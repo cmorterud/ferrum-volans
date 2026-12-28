@@ -1077,7 +1077,15 @@ pub static ITEMS: &[Item] = &[
         ("carapace_gun", "Carapace"),
         9,
         "A short, thick beam gun, and six plates that stand before you and stop everything until they have had enough. You can shoot from behind them",
-        changes![scatter_light + "1", guard_through * "0", guard_fires + "1", guard_moment * "0", guard_most * "0.6", guard_mends * "3", guard_gone * "1.6"],
+        changes![
+            scatter_light + "1",
+            guard_through * "0",
+            guard_fires + "1",
+            guard_moment * "0",
+            guard_most * "0.6",
+            guard_mends * "3",
+            guard_gone * "1.6"
+        ],
     )),
     // Skipjack.
     own(part(Fits::Head, ("skipjack_head", "Skipjack"), 3, "A pointed helm, swept back", &[])),

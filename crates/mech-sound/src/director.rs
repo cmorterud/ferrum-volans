@@ -468,7 +468,8 @@ impl Director {
                 vec![play.level(0.45).pitch(1.5 - 0.05 * f32::from(left.min(14)))]
             }
             EventKind::Launched { weapon, mount, at, .. } => {
-                let (fired, heavy) = (sounds_of(world.looks_like(event.mech, weapon)).0, heaviness(world, event.mech, usize::from(mount), weapon));
+                let (fired, heavy) =
+                    (sounds_of(world.looks_like(event.mech, weapon)).0, heaviness(world, event.mech, usize::from(mount), weapon));
                 let play = if mine { Play::here(fired) } else { there(fired, at) };
                 vec![play.level(heavy.sqrt()).pitch(1.0 / heavy.sqrt())]
             }

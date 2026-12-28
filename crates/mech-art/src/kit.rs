@@ -67,7 +67,17 @@ pub(crate) const APART: &[(&str, &[&str])] = &[
     ("volans", &["diadem", "corselet", "openhand", "procession", "regalia", "entourage", "vestment"]),
     ("penitent", &["cowl", "sackcloth", "penance", "pilgrim", "censer", "vow", "litany"]),
     ("seawall", &["seawall_head", "seawall_torso", "seawall_arms", "seawall_legs", "seawall_engines", "seawall_gun"]),
-    ("crosscurrent", &["crosscurrent_head", "crosscurrent_torso", "crosscurrent_arms", "crosscurrent_legs", "crosscurrent_engines", "crosscurrent_gun"]),
+    (
+        "crosscurrent",
+        &[
+            "crosscurrent_head",
+            "crosscurrent_torso",
+            "crosscurrent_arms",
+            "crosscurrent_legs",
+            "crosscurrent_engines",
+            "crosscurrent_gun",
+        ],
+    ),
     ("carapace", &["carapace_head", "carapace_torso", "carapace_arms", "carapace_legs", "carapace_engines", "carapace_gun"]),
     ("moving", &["lookout", "crucible", "stonemason", "buttress", "thunderhead"]),
 ];
@@ -120,6 +130,11 @@ impl Kit {
         let worn = [self.head, self.torso, self.arms, self.legs, self.engines, self.right_hand, self.shoulders, self.left_hand];
         let any = move |(_, items): &(&str, &[&str])| worn.iter().any(|item| items.contains(item));
         APART.iter().enumerate().filter(move |(_, file)| any(file)).map(|(index, _)| index)
+    }
+
+    /// Whether it holds one of the big guns of the ready-made mechs, which all are called that way.
+    pub(crate) fn grips(&self) -> bool {
+        self.right_hand.ends_with("_gun")
     }
 
     /// Whether every part of it has been modelled. The others show the default part where theirs is missing.

@@ -38,7 +38,11 @@ pub(crate) fn feed(guns: [Vec3; 2], to: Vec3, hot: Vec3, strong: f32, now: f32, 
                 // Straight out of the gun at first, and into the other one at a slant.
                 let turned = Quat::from_axis_angle(way, TURNS * TAU * done * done) * off * (1.0 - done * done);
                 let wave = 1.0 + 0.16 * (done * 19.0 - now * 60.0).sin();
-                (middle + way * far * done + turned, half * strong * wave * (0.7 + 0.5 * done), (color * wave).extend(1.0) * strong)
+                (
+                    middle + way * far * done + turned,
+                    half * strong * wave * (0.7 + 0.5 * done),
+                    (color * wave).extend(1.0) * strong,
+                )
             };
             (0..=STEPS).map(point).collect::<Vec<_>>()
         };

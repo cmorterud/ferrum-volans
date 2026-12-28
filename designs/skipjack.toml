@@ -1,0 +1,20 @@
+# The fast one: a gun that fires once for each pull, and a small shield. Ready-made: every part is its own.
+name = "Skipjack"
+
+[parts]
+head = "skipjack_head"
+torso = "skipjack_torso"
+arms = "skipjack_arms"
+legs = "skipjack_legs"
+engines = "skipjack_engines"
+right_hand = "skipjack_gun"
+shoulders = "bare"
+
+[paint]
+armor = "#30363d"
+accent = "#6d6a3a"
+bone = "#b9bcb8"
+sensor = "#f2ff8a"
+flame = "#d8f03c"
+shots = "#f2ff8a"
+wear = 0.4

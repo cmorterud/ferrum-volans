@@ -112,9 +112,9 @@ impl Slot {
         }
     }
 
-    /// Everything that could go here.
+    /// Everything that somebody who builds a mech could put here.
     pub fn choices(self) -> impl Iterator<Item = &'static Item> {
-        ITEMS.iter().filter(move |item| self.takes(item.fits))
+        ITEMS.iter().filter(move |item| self.takes(item.fits) && !item.ready_made)
     }
 
     /// Its place among the weapons, in [`crate::Mech::weapons`] and [`Rig::weapons`].
@@ -150,6 +150,8 @@ pub struct Item {
     pub changes: &'static [Change],
     /// What makes a rotary cannon into the guns inside this torso, if it has some behind its gates.
     pub chest: Option<&'static [Change]>,
+    /// Belongs to one of the ready-made mechs and comes with it. Nobody can pick it for a mech of their own.
+    pub ready_made: bool,
 }
 
 /// One number that an item changes.
@@ -243,6 +245,11 @@ impl Loadout {
         let item = self.get(slot);
         let fires = if slot == Slot::LeftHand { item.also_fires.or(item.fires) } else { item.fires };
         fires.expect("a slot for a weapon")
+    }
+
+    /// Whether it is one of the ready-made mechs, which are what they are.
+    pub fn is_ready_made(&self) -> bool {
+        self.get(Slot::Torso).ready_made
     }
 
     /// Whether there are guns in its torso.

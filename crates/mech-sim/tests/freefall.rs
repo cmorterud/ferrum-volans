@@ -1,10 +1,13 @@
 //! The drop from orbit, played headless.
 #![allow(clippy::float_arithmetic)]
 
+use mech_sim::parts::BARE;
 use mech_sim::{
     Ace, Bot, Buttons, EventKind, FixtureKind, Input, Level, Loadout, MissionKind, Moment, Outcome, Pilot, Ride, Slot, Tuning,
     World, fp_int,
 };
+
+const READY_MADE: [&str; 7] = ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"];
 
 /// The game's numbers, but for those to try in the table: `SET="wake_gap=9 flak_damage=300"`.
 fn numbers() -> Tuning {
@@ -48,9 +51,23 @@ fn made_of(items: &[(Slot, &str)]) -> Loadout {
     loadout
 }
 
-/// The default mech, the heaviest, the lightest, one with guns that shoot straight and one with a cannon for
-/// both hands.
-fn mechs() -> [(&'static str, Loadout); 5] {
+fn ready_made(name: &str) -> Loadout {
+    let parts = [
+        (Slot::Head, "head"),
+        (Slot::Torso, "torso"),
+        (Slot::Arms, "arms"),
+        (Slot::Legs, "legs"),
+        (Slot::Engines, "engines"),
+        (Slot::RightHand, "gun"),
+    ];
+    let mut made = made_of(&[(Slot::Shoulders, BARE)]);
+    parts.iter().for_each(|(slot, part)| made.set(*slot, &format!("{name}_{part}")).unwrap());
+    made
+}
+
+/// The default mech, the heaviest, the lightest, one with guns that shoot straight, one with a cannon for
+/// both hands, and all that come ready-made.
+fn mechs() -> Vec<(&'static str, Loadout)> {
     let heavy = [
         (Slot::Torso, "rampart"),
         (Slot::Arms, "stonemason"),
@@ -61,13 +78,14 @@ fn mechs() -> [(&'static str, Loadout); 5] {
         (Slot::LeftHand, "landslide"),
     ];
     let light = [(Slot::Torso, "crucible"), (Slot::Legs, "heron"), (Slot::Engines, "dragonfly")];
-    [
+    let built = [
         ("default", Loadout::default()),
         ("heavy", made_of(&heavy)),
         ("light", made_of(&light)),
         ("guns", made_of(&[(Slot::RightHand, "bellringer"), (Slot::LeftHand, "millstone")])),
         ("both hands", made_of(&[(Slot::RightHand, "daybreaker")])),
-    ]
+    ];
+    built.into_iter().chain(READY_MADE.map(|name| (name, ready_made(name)))).collect()
 }
 
 fn outcome(world: &World) -> Option<Outcome> {
@@ -97,7 +115,7 @@ fn how_it_goes() {
                 runs.iter().filter(|(_, world)| outcome(world) == Some(Outcome::Won)).map(|run| run.1.tick / 60).collect();
             ends.sort();
             println!("{name} {}: {won} of 60 won, middle {:?} s", level.name(), ends.get(ends.len() / 2));
-            for goal in 0..5 {
+            for goal in 0..MissionKind::Freefall.goals().len() {
                 let took: Vec<u32> = runs
                     .iter()
                     .filter_map(|(goals, _)| Some(goals.get(goal)?.0 - if goal > 0 { goals[goal - 1].0 } else { 0 }))

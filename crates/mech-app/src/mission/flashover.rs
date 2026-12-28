@@ -2,6 +2,7 @@
 
 use super::{LOST, Now, PALE, SHOWN, Said, Show, clock, goals, rival};
 use crate::candlemas;
+use crate::radio::{call, script::flashover as lines};
 use crate::sim::vec3;
 use bevy::prelude::*;
 use mech_sim::TICKS_PER_SECOND;
@@ -16,6 +17,16 @@ pub(super) const SHOW: Show = Show {
     },
     ends: |sim| sim.world.ship_goes().map(|_| candlemas::ENDS),
     is_outside: candlemas::is_outside,
+    radio: &[
+        call(|now| now.at(0, 0.0), lines::BEGINS),
+        call(|now| now.at(0, 10.0), lines::WHY),
+        call(|now| now.at(1, 0.0), lines::COME_ON),
+        call(|now| now.at(2, 6.0), lines::SLEEPLESS),
+        call(|now| now.at(3, 0.0), lines::SECOND_HALL_GOES),
+        call(|now| now.at(4, 6.0), lines::YOU_TOO),
+        call(|now| now.at(6, 0.0), lines::LAST_HALL),
+        call(|now| now.won(1.0), lines::WON).waits(15.0),
+    ],
     ..SHOWN
 };
 

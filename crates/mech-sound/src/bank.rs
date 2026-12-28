@@ -132,6 +132,11 @@ pub enum Sound {
     Reprisal,
     /// One mech running down another.
     Ram,
+    /// Somebody on the radio: the button going down, one syllable of what they say, of which nothing can be made out, and
+    /// the button coming up.
+    RadioOn,
+    Murmur,
+    RadioOff,
 }
 
 /// When whatever makes [`Sound::Passing`] is overhead, in seconds from the start of it.
@@ -252,6 +257,9 @@ impl Sound {
         Self::Nerve,
         Self::Reprisal,
         Self::Ram,
+        Self::RadioOn,
+        Self::Murmur,
+        Self::RadioOff,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -310,6 +318,10 @@ impl Sound {
             Self::Nerve => cue(0.5, 0.5),
             Self::Reprisal => great(1.35, 2, (0.35, 0.6)),
             Self::Ram => great(1.35, 2, (0.4, 0.4)),
+            Self::RadioOn => cue(0.2, 0.2),
+            // It gives way to every other cue.
+            Self::Murmur => Manner { weight: 2.0, ..cue(0.3, 0.05) },
+            Self::RadioOff => cue(0.15, 0.2),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -340,6 +352,7 @@ impl Sound {
     /// How many versions of it there are.
     fn versions(self) -> u32 {
         match self {
+            Self::Murmur => 12,
             Self::Missile
             | Self::Gun
             | Self::Round
@@ -411,6 +424,9 @@ impl Sound {
             Self::Nerve => 1.0,
             Self::Reprisal => 2.2,
             Self::Ram => 1.8,
+            Self::RadioOn => 0.3,
+            Self::Murmur => 0.24,
+            Self::RadioOff => 0.26,
             Self::Wave => 2.4,
             Self::Bared => 1.2,
             Self::Ignite => 2.0,
@@ -930,6 +946,22 @@ impl Sound {
                 sheet.drive(2.4);
                 sheet.echo(0.19, 0.25);
             }
+            Self::RadioOn => {
+                // A knock, the band opening, and a short tone that says somebody is there.
+                sheet.crack(0.5, 0.003);
+                sheet.rush(0.5, (3_000.0, 1_600.0, 0.1), (0.004, 0.06));
+                sheet.note(0.32, 0.05, 1_060.0, 0.035);
+                sheet.over_the_air();
+            }
+            Self::Murmur => {
+                sheet.syllable(version);
+                sheet.over_the_air();
+            }
+            Self::RadioOff => {
+                sheet.rush(0.8, (2_600.0, 1_400.0, 0.08), (0.003, 0.045));
+                sheet.layer(|age, noise| 0.3 * noise.next() * hit(age - 0.07, 0.001, 0.01));
+                sheet.over_the_air();
+            }
             Self::GatesOpen => {
                 // Two bolts knock back, the plates groan out and thud against their stops, and the drums are up.
                 sheet.crack(0.9, 0.005);
@@ -1288,6 +1320,61 @@ impl Sheet {
         self.rumble(0.9, 0.6 * size);
         self.drive(2.6);
         self.echo(0.17 * long, 0.28);
+    }
+
+    /// Something that a mouth might have said: a consonant, and a voice that goes from one vowel to another.
+    fn syllable(&mut self, version: u32) {
+        /// Where a throat rings, for one vowel each.
+        const VOWELS: [[f32; 3]; 6] = [
+            [730.0, 1_090.0, 2_440.0],
+            [530.0, 1_840.0, 2_480.0],
+            [390.0, 1_990.0, 2_550.0],
+            [570.0, 840.0, 2_410.0],
+            [640.0, 1_190.0, 2_390.0],
+            [440.0, 1_020.0, 2_240.0],
+        ];
+        /// How loud each of the three is, and how long it rings on.
+        const RINGS: [(f32, f32); 3] = [(1.0, 80.0), (0.7, 110.0), (0.35, 170.0)];
+        let at = version as usize;
+        let (from, to) = (VOWELS[at % 6], VOWELS[(at * 5 + 2) % 6]);
+        // Seconds of a consonant, and how sharp that is.
+        let (first, sharp) = [(0.012, 0.9), (0.05, 0.3), (0.02, 0.0), (0.035, 0.5)][at % 4];
+        let voiced = 0.12 + 0.012 * (at % 5) as f32;
+        let mut rings = [(0.0_f32, 0.0_f32); 3];
+        let (mut turn, mut cut) = (0.0_f32, Cut::default());
+        self.layer(|age, noise| {
+            let hiss = cut.run(noise.next(), share(1_500.0, RATE)) * sharp * hit(age, 0.002, first);
+            let pitch = 122.0 * (1.0 - 0.4 * age) * (1.0 + 0.012 * noise.next());
+            turn = (turn + pitch / RATE).fract();
+            // The cords snap shut and open slowly.
+            let cords = (1.0 - turn).powi(3) - 0.25 + 0.05 * noise.next();
+            let aloud = ((age - 0.6 * first) / 0.018).clamp(0.0, 1.0) * ((voiced + 0.07 - age) / 0.07).clamp(0.0, 1.0);
+            let part = (age / (voiced + 0.05)).min(1.0);
+            let mut said = 0.7 * hiss;
+            for (index, ((loud, wide), ring)) in RINGS.into_iter().zip(&mut rings).enumerate() {
+                let pitch = from[index] + (to[index] - from[index]) * part;
+                let holds = (-std::f32::consts::PI * wide / RATE).exp();
+                let next = (1.0 - holds) * cords * aloud * 6.0 + 2.0 * holds * (TAU * pitch / RATE).cos() * ring.0
+                    - holds * holds * ring.1;
+                *ring = (next, ring.0);
+                said += loud * next;
+            }
+            said
+        });
+    }
+
+    /// Leaves of it what a bad radio does: the middle, too loud for it, with some of the noise between stations.
+    fn over_the_air(&mut self) {
+        let (mut low, mut lower, mut high) = (Cut::default(), Cut::default(), Soft::default());
+        for sample in &mut self.samples {
+            *sample = high.run(lower.run(low.run(*sample, share(420.0, RATE)), share(420.0, RATE)), share(3_600.0, RATE));
+        }
+        self.drive(2.6);
+        let (mut cut, mut soft, long) = (Cut::default(), Soft::default(), self.samples.len() as f32 / RATE);
+        self.layer(|age, noise| {
+            let air = soft.run(cut.run(noise.next(), share(900.0, RATE)), share(3_000.0, RATE));
+            0.16 * air * (1.0 - age / long)
+        });
     }
 
     /// Pushes it into a soft limit, which thickens it.

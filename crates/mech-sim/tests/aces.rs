@@ -6,7 +6,8 @@ mod common;
 
 use common::forms;
 use mech_sim::{
-    Ace, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, MissionKind, Outcome, Pilot, Place, Tuning, Vec3Fp, World, fp_int,
+    Ace, Bot, Buttons, EventKind, Fp, Input, Level, Loadout, MissionKind, Outcome, Pilot, Place, Slot, Tuning, Vec3Fp, World,
+    fp_int,
 };
 use std::f64::consts::{PI, TAU};
 
@@ -619,10 +620,28 @@ fn mission_table() {
     }
 }
 
+/// One of the ready-made mechs.
+fn ready_made(name: &str) -> Loadout {
+    let mut made = Loadout::default();
+    for (slot, part) in [
+        (Slot::Head, "head"),
+        (Slot::Torso, "torso"),
+        (Slot::Arms, "arms"),
+        (Slot::Legs, "legs"),
+        (Slot::Engines, "engines"),
+        (Slot::RightHand, "gun"),
+    ] {
+        made.set(slot, &format!("{name}_{part}")).unwrap_or_else(|why| panic!("{name}_{part}: {why:?}"));
+    }
+    made.set(Slot::Shoulders, mech_sim::parts::BARE).unwrap();
+    made
+}
+
 /// One go at a mission by the simple pilot, as the game has it: with its own rival, near misses and grabs on.
 fn go_at(kind: MissionKind, level: Level, seed: u32) -> World {
     let on = Tuning { nerve_on: Fp::ONE, grab_on: Fp::ONE, topple_on: Fp::ONE, joust_on: Fp::ONE, ..tuning() };
-    let mut world = World::for_mission(kind, on, Loadout::default(), Loadout::default());
+    let mech = std::env::var("MECH").map_or(Loadout::default(), |name| ready_made(&name));
+    let mut world = World::for_mission(kind, on, mech, Loadout::default());
     let ace = kind.ace();
     world.set_rewards(1, Level::Normal);
     world.set_mission_level(level);
@@ -642,15 +661,16 @@ fn go_at(kind: MissionKind, level: Level, seed: u32) -> World {
     world
 }
 
-/// `cargo test --release -p mech-sim --test aces level_table -- --ignored --nocapture`, with `ONLY=landfall`, `COUNT=120` or
-/// `SET=gun_holds=0.6` in front.
+/// `cargo test --release -p mech-sim --test aces level_table -- --ignored --nocapture`, with `ONLY=landfall`, `COUNT=120`,
+/// `LEVEL=normal`, `MECH=marlin` or `SET=gun_holds=0.6` in front.
 #[test]
 #[ignore = "prints how often a simple pilot wins each mission on each level"]
 fn level_table() {
     let only = std::env::var("ONLY").unwrap_or_default();
     let count: u32 = std::env::var("COUNT").ok().and_then(|count| count.parse().ok()).unwrap_or(60);
     for kind in MissionKind::ALL.into_iter().filter(|kind| kind.name().contains(&only)) {
-        for level in Level::ALL {
+        let wanted = std::env::var("LEVEL").unwrap_or_default();
+        for level in Level::ALL.into_iter().filter(|level| wanted.is_empty() || wanted == level.name()) {
             let part = |part: u32| (0..count).filter(move |seed| seed % 4 == part).map(move |seed| go_at(kind, level, seed));
             let runs: Vec<World> = std::thread::scope(|scope| {
                 let all: Vec<_> = (0..4).map(|at| scope.spawn(move || part(at).collect::<Vec<_>>())).collect();

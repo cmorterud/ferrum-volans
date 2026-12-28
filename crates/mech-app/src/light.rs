@@ -1,5 +1,5 @@
-//! The light mechs of a battle: a hull on two legs, with one weapon and no head. There are many of them, so all of a
-//! kind share the meshes of their few pieces, and the graphics card draws each piece of a side in one go.
+//! The light mechs of a battle: two legs, one weapon and no more detail than shows from far off. There are many of them,
+//! so all of a kind share the meshes of their few pieces, and the graphics card draws each piece of a side in one go.
 //!
 //! The simulation only says where each is and where it aims. How it walks, reels from a hit and goes down is worked
 //! out here, and nothing of that changes a fight. The plain look has the same mechs in blocks (blocks.rs), without
@@ -8,6 +8,7 @@
 mod blocks;
 mod falls;
 mod flyers;
+mod land;
 
 use crate::Draw;
 use crate::art;
@@ -21,29 +22,19 @@ use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::MeshTag;
 use bevy::prelude::*;
-use falls::{Around, Blow, Cue, Fall};
+use falls::{Around, Blow, Cue, Fall, Hold};
+use land::Bones;
 use mech_art::fx::{Burns, Dice, Fx, Kind, Puff, draw};
 use mech_art::light_mechs::{Models, tag};
 use mech_art::loose::{Loose, Thing};
 use mech_art::models::Workshop;
-use mech_art::surfaces::{LIONFISH, RABBLE, RIVAL};
+use mech_art::surfaces::{LIONFISH, RABBLE};
 use mech_sim::{EventKind, TICKS_PER_SECOND, Troop, TroopKind};
 use std::f32::consts::{PI, TAU};
 
-/// The joints of a mech that stands straight, with its feet at the origin. They are those of light_mechs.py.
-const HIPS: Vec3 = Vec3::new(0.0, 5.4, 0.0);
-/// How far a hip is to the side.
-const HIP: f32 = 1.5;
-const LANCE: Vec3 = Vec3::new(2.4, 6.4, -0.2);
-const SHIELD: Vec3 = Vec3::new(-2.2, 7.2, -0.3);
+/// The joint of a Rocketeer's fan as it stands straight, with its feet at the origin. It is that of light_mechs.py.
 const FAN: Vec3 = Vec3::new(0.0, 7.9, 1.5);
-/// Hip to knee, knee to ankle, and the ankle's height.
-const THIGH: f32 = 2.7;
-const SHIN: f32 = 1.95;
-const ANKLE: f32 = 0.75;
-/// From the lance's joint to its end, where the simulation lets its shots begin.
-const REACH: f32 = 5.8;
-/// Meters that a pair of steps covers at full speed.
+/// Meters that a pair of steps covers at full speed, on legs of the usual length.
 const PACE: f32 = 15.0;
 /// Seconds that one takes to get up.
 const WAKES: f32 = 1.6;
@@ -52,12 +43,13 @@ const WAKES: f32 = 1.6;
 mod slot {
     pub const HULL: usize = 0;
     pub const GUN: usize = 1;
-    pub const SHIELD: usize = 2;
+    /// What it has on its back, or whatever else hangs from its hull.
+    pub const EXTRA: usize = 2;
     pub const THIGHS: usize = 3;
     pub const SHINS: usize = 5;
     pub const FEET: usize = 7;
-    /// Those that fly have no feet, and a head in place of a shield. Some have fans.
-    pub const HEAD: usize = SHIELD;
+    /// Those that fly have no feet, and a head of its own. Some have fans.
+    pub const HEAD: usize = EXTRA;
     pub const FANS: usize = 9;
     pub const ROTORS: usize = 11;
 }
@@ -87,7 +79,7 @@ impl Piece {
         let from = match self.slot {
             on if self.lit => on,
             slot::HULL => return false,
-            slot::GUN | slot::SHIELD => slot::HULL,
+            slot::GUN | slot::EXTRA => slot::HULL,
             leg if leg < slot::SHINS => slot::HULL,
             slot::FANS..slot::ROTORS => slot::HULL,
             leg => leg - 2,
@@ -107,13 +99,17 @@ struct Build {
     kind: TroopKind,
     /// How it flies, if it has a model for that.
     shape: Option<&'static flyers::Shape>,
+    /// Its legs, if it walks.
+    bones: Bones,
+    /// Whether it is taller than it is long, with a head on top, and holds its gun in its hands.
+    upright: bool,
     /// The joint of its gun, and how far ahead of that and to each side the shots leave it.
     joint: Vec3,
     reach: f32,
     apart: f32,
-    /// It is this much larger than its pieces.
-    scale: f32,
-    /// The box round each piece, by its least and its greatest corner. A rocketeer has no shield.
+    /// The joint of what else hangs from its hull.
+    extra: Vec3,
+    /// The box round each piece, by its least and its greatest corner. Hardly any has all of them.
     boxes: [Option<(Vec3, Vec3)>; PIECES],
     /// What of each piece sticks out farthest.
     corners: [Vec<Vec3>; PIECES],
@@ -124,8 +120,6 @@ struct Build {
 struct Drawn {
     slot: usize,
     lit: bool,
-    /// Whether it is made of blocks, also where the others have models.
-    plain: bool,
     mesh: Handle<Mesh>,
     shadow: Option<Handle<Mesh>>,
 }
@@ -157,16 +151,6 @@ fn index(kind: TroopKind) -> usize {
 }
 
 const KINDS: [TroopKind; TroopKind::ALL.len()] = TroopKind::ALL;
-
-/// Whether there are models of it. The others are blocks in either look for now, and go up in one blast.
-fn has_models(kind: TroopKind) -> bool {
-    matches!(kind, TroopKind::Lancer | TroopKind::Rocketeer)
-}
-
-/// The same for those that fly, which have blocks in the plain look.
-fn is_modelled(build: &Build) -> bool {
-    has_models(build.kind) || build.shape.is_some()
-}
 
 /// How each is held, carried from frame to frame.
 #[derive(Resource, Default)]
@@ -276,27 +260,26 @@ impl Pose {
         }
     }
 
-    fn at(&self, frame: Transform, build: &Build) -> Stance {
-        if build.scale != 1.0 {
-            // Its bones are as long as everybody's, so all of it grows at once.
-            let Stance(places) = self.reaches(Transform::IDENTITY, build);
-            let frame = frame.with_scale(Vec3::splat(build.scale));
-            return Stance(places.map(|place| frame * place));
-        }
-        self.reaches(frame, build)
+    /// The same, that much larger.
+    fn times(mut self, more: f32) -> Self {
+        self.hull.translation *= more;
+        self.ankles = self.ankles.map(|ankle| ankle * more);
+        self.slide *= more;
+        self
     }
 
-    fn reaches(&self, frame: Transform, build: &Build) -> Stance {
+    fn at(&self, frame: Transform, build: &Build) -> Stance {
+        let bones = &build.bones;
         let hull = frame * self.hull;
-        let on_hull = |joint: Vec3| hull.transform_point(joint - HIPS);
+        let on_hull = |joint: Vec3| hull.transform_point(joint - Vec3::Y * bones.hips);
         let gun = frame.rotation * self.gun;
         let mut places = [hull; PIECES];
         places[slot::GUN] =
             Transform { translation: on_hull(build.joint) + gun * Vec3::Z * self.slide, rotation: gun, scale: Vec3::ONE };
-        places[slot::SHIELD].translation = on_hull(SHIELD);
+        places[slot::EXTRA].translation = on_hull(build.extra);
         for (leg, side) in [-1.0, 1.0].into_iter().enumerate() {
-            let hip = hull.transform_point(Vec3::X * HIP * side);
-            let (thigh, shin, foot) = limb(hip, frame.transform_point(self.ankles[leg]), frame.rotation * self.knees);
+            let hip = hull.transform_point(Vec3::X * bones.hip * side);
+            let (thigh, shin, foot) = limb(bones, hip, frame.transform_point(self.ankles[leg]), frame.rotation * self.knees);
             places[slot::THIGHS + leg] = thigh;
             places[slot::SHINS + leg] = shin;
             places[slot::FEET + leg] =
@@ -307,12 +290,12 @@ impl Pose {
 }
 
 /// The thigh and the shin that reach from a hip to an ankle, and where the ankle is then: it may be too far away.
-fn limb(hip: Vec3, ankle: Vec3, knees: Vec3) -> (Transform, Transform, Vec3) {
+fn limb(&Bones { thigh, shin, .. }: &Bones, hip: Vec3, ankle: Vec3, knees: Vec3) -> (Transform, Transform, Vec3) {
     let way = (ankle - hip).normalize_or(Vec3::NEG_Y);
-    let long = hip.distance(ankle).clamp(1.5, THIGH + SHIN - 0.02);
+    let long = hip.distance(ankle).clamp((thigh - shin).abs() + 0.75, thigh + shin - 0.02);
     let ahead = (knees - way * knees.dot(way)).normalize_or(way.any_orthonormal_vector());
-    let along = (THIGH * THIGH + long * long - SHIN * SHIN) / (2.0 * long);
-    let out = (THIGH * THIGH - along * along).max(0.0).sqrt();
+    let along = (thigh * thigh + long * long - shin * shin) / (2.0 * long);
+    let out = (thigh * thigh - along * along).max(0.0).sqrt();
     let (knee, end) = (hip + way * along + ahead * out, hip + way * long);
     let bone = |from: Vec3, to: Vec3| {
         let up = (from - to).normalize_or(Vec3::Y);
@@ -333,6 +316,8 @@ struct Doing {
     nod: f32,
     in_space: bool,
     parked: bool,
+    /// How much longer its legs are than usual.
+    longer: f32,
 }
 
 impl Gait {
@@ -348,7 +333,7 @@ impl Gait {
         let ahead = if back { -going } else { going };
         let hips = if speed > 3.0 { (-ahead.x).atan2(-ahead.z).clamp(-1.4, 1.4) } else { 0.0 };
         self.hips += (hips - self.hips) * ease(7.0);
-        let long = PACE * (0.45 + 0.55 * self.pace.min(1.0));
+        let long = PACE * (0.45 + 0.55 * self.pace.min(1.0)) * doing.longer;
         self.stride = (self.stride + if back { -1.0 } else { 1.0 } * speed * seconds / long * TAU).rem_euclid(TAU);
         self.kick *= (-6.0 * seconds).exp();
         self.flash *= (-11.0 * seconds).exp();
@@ -382,21 +367,25 @@ impl Gait {
         self.flash = self.flash.max(0.3 + 0.5 * power.min(1.0));
     }
 
-    fn pose(&self, kind: TroopKind) -> Pose {
+    fn pose(&self, build: &Build) -> Pose {
         let x = Quat::from_rotation_x;
+        // All of it is as if its legs were as long as usual, and grows with them in the end.
+        let (bones, upright) = (build.bones.times(1.0 / build.bones.longer()), build.upright);
         let (run, low) = (self.pace, self.asleep * self.asleep * (3.0 - 2.0 * self.asleep));
         // Two steps make a stride, so the hull rises and sinks twice in it.
         let bob = (self.stride * 2.0).cos() * 0.28 * run;
-        let down = 0.42 + 0.35 * run + 1.3 * self.squat + 1.0 * self.lean.length() + 1.75 * low;
-        let high = (HIPS.y - down + bob).max(2.2);
+        let bent = if upright { 0.22 + 0.25 * run + 0.9 * self.squat } else { 0.42 + 0.35 * run + 1.3 * self.squat };
+        let down = bent + 1.0 * self.lean.length() + 1.75 * low;
+        let high = (bones.hips - down + bob).max(2.2);
         let lean = Vec3::new(self.lean.x, 0.0, self.lean.y);
         let tipped = Quat::from_scaled_axis(Vec3::Y.cross(lean)) * Quat::from_euler(EulerRot::XZY, -self.tip.x, -self.tip.y, 0.0);
         let sway = Quat::from_rotation_z(self.stride.sin() * 0.06 * run) * Quat::from_rotation_y(self.stride.sin() * 0.07 * run);
-        let lancer = kind != TroopKind::Rocketeer;
-        let back = if lancer { 0.1 } else { 0.2 } * self.kick;
+        let back = if upright { 0.1 } else { 0.2 } * self.kick;
+        // Who holds a gun bends with it, so that it stays in both hands.
+        let bows = if upright { 0.65 } else { 0.3 };
         let hull = Transform {
             translation: Vec3::Y * high + lean * 1.9,
-            rotation: tipped * sway * x(0.3 * self.nod + back - 0.15 * run - 0.2 * low),
+            rotation: tipped * sway * x(bows * self.nod + back - 0.15 * run - 0.2 * low),
             scale: Vec3::ONE,
         };
         let hips = Quat::from_rotation_y(self.hips);
@@ -410,23 +399,24 @@ impl Gait {
             let step = if self.lean.x * side >= 0.0 { 1.0 } else { 0.55 };
             let caught = Vec3::new(self.catch.x, 0.0, self.catch.y) * step;
             let hop = (self.late * 0.55 * (1.6 * step - 0.6)).min(1.1);
-            let wide = HIP + 0.3 - 0.2 * run + 0.35 * low;
-            let ground = hips * Vec3::new(side * wide, 0.0, -ahead) + caught + Vec3::Y * (ANKLE + lift.max(hop));
+            let wide = bones.hip + 0.3 - 0.2 * run + 0.35 * low;
+            let ground = hips * Vec3::new(side * wide, 0.0, -ahead) + caught + Vec3::Y * (bones.ankle + lift.max(hop));
             // What always flies trails its legs.
-            let trail = if kind.flies() { 1.6 } else { 0.0 };
+            let trail = if build.kind.flies() { 1.6 } else { 0.0 };
             let hangs = Vec3::new(side * 1.7, -3.7 + 0.25 * side + 0.3 * trail, 0.9 + 0.5 * side + trail);
             let hangs = hull.translation + tipped * hangs;
             let toes = hips * x(-0.3 * lift);
             *foot = (ground.lerp(hangs, self.air), toes.slerp(tipped * x(-0.5), self.air));
         }
-        let gun = if lancer {
+        let gun = if upright {
             tipped * x(self.nod + 0.05 * self.kick - 0.42 * low)
         } else {
             // Folded back it is out of the way, and it comes forward to fire.
             hull.rotation * x(0.32 - 0.62 * self.trained + 0.3 * self.kick + 0.5 * low)
         };
-        let slide = if lancer { 1.25 } else { 0.35 } * self.kick;
+        let slide = if upright { 0.6 } else { 0.35 } * self.kick;
         Pose { hull, ankles: feet.map(|(at, _)| at), toes: feet.map(|(_, toes)| toes), knees: hips * Vec3::NEG_Z, gun, slide }
+            .times(build.bones.longer())
     }
 }
 
@@ -442,13 +432,12 @@ pub fn plugin(app: &mut App) {
 }
 
 fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    // In the colors of the full mechs they follow.
-    let drawn = [&LIONFISH, &RIVAL].map(|paint| {
+    // Friends are in the colors of the full mechs they follow.
+    let drawn = [&LIONFISH, &RABBLE].map(|paint| {
         KINDS.map(|kind| {
-            let paint = if paint.armor == RIVAL.armor && !has_models(kind) { &RABBLE } else { paint };
             let pieces = blocks::pieces(kind, paint).into_iter().map(|(slot, lit, plates)| {
                 let mesh = meshes.add(plates.mesh());
-                Drawn { slot, lit, plain: true, shadow: None, mesh }
+                Drawn { slot, lit, shadow: None, mesh }
             });
             pieces.collect()
         })
@@ -477,45 +466,40 @@ pub fn dress(
     }
     let models = workshop.light_mechs(&mut materials);
     let mut builds = KINDS.map(blocks::build);
-    let drawn = [0, 1].map(|side: usize| {
-        KINDS.map(|kind| {
-            if let Some(shape) = flyers::shape(kind) {
-                let build = &mut builds[index(kind)];
-                build.shape = Some(shape);
-                return shape.pieces(&models, build);
-            }
-            if !has_models(kind) {
-                return kits.blocks.drawn[side][index(kind)].clone();
-            }
-            let name = if kind == TroopKind::Lancer { "lancer" } else { "rocketeer" };
-            let gun = if kind == TroopKind::Lancer { "lance" } else { "fan" };
-            let [left, right] = [0, 1];
-            let all = [
-                (slot::HULL, false, format!("{name}_hull")),
-                (slot::HULL, true, format!("{name}_eyes")),
-                (slot::GUN, false, format!("{name}_{gun}")),
-                (slot::SHIELD, false, format!("{name}_shield")),
-                (slot::THIGHS + left, false, "thigh_L".into()),
-                (slot::THIGHS + right, false, "thigh_R".into()),
-                (slot::SHINS + left, false, "shin_L".into()),
-                (slot::SHINS + right, false, "shin_R".into()),
-                (slot::FEET + left, false, "foot_L".into()),
-                (slot::FEET + right, false, "foot_R".into()),
-            ];
-            let pieces = all.into_iter().filter_map(|(slot, lit, name)| {
-                let model = models.piece(&name)?;
-                if !lit {
-                    builds[index(kind)].boxes[slot] = Some(model.bounds);
-                    builds[index(kind)].corners[slot].clone_from(&model.corners);
-                }
-                Some(Drawn { slot, lit, plain: false, mesh: model.mesh.clone(), shadow: model.shadow.clone() })
-            });
-            pieces.collect::<Vec<_>>()
-        })
+    let all = KINDS.map(|kind| {
+        let build = &mut builds[index(kind)];
+        if let Some(shape) = flyers::shape(kind) {
+            build.shape = Some(shape);
+            return shape.pieces(&models, build);
+        }
+        if let Some(walker) = land::walker(kind) {
+            return walker.pieces(&models, build);
+        }
+        let own = [(slot::HULL, false, "hull"), (slot::HULL, true, "eyes"), (slot::GUN, false, "fan")];
+        let own = own.map(|(slot, lit, piece)| (slot, lit, format!("rocketeer_{piece}")));
+        let legs = [(slot::THIGHS, "thigh"), (slot::SHINS, "shin"), (slot::FEET, "foot")];
+        let legs = legs
+            .into_iter()
+            .flat_map(|(slot, piece)| [(slot, false, format!("{piece}_L")), (slot + 1, false, format!("{piece}_R"))]);
+        drawn(&models, build, own.into_iter().chain(legs))
     });
+    let drawn = [all.clone(), all];
     let detailed = Detailed { kit: Kit { builds, drawn }, models };
     rehearse(&mut commands, &detailed, &kits);
     commands.insert_resource(detailed);
+}
+
+/// What to draw for pieces of these names, as far as there are any, and has the build know what they are like.
+fn drawn(models: &Models, build: &mut Build, named: impl IntoIterator<Item = (usize, bool, String)>) -> Vec<Drawn> {
+    let pieces = named.into_iter().filter_map(|(slot, lit, name)| {
+        let model = models.piece(&name)?;
+        if !lit {
+            build.boxes[slot] = Some(model.bounds);
+            build.corners[slot].clone_from(&model.corners);
+        }
+        Some(Drawn { slot, lit, mesh: model.mesh.clone(), shadow: model.shadow.clone() })
+    });
+    pieces.collect()
 }
 
 /// Their armor is drawn like that of full mechs, so only what glows needs anything of its own.
@@ -557,17 +541,14 @@ fn muster(
         let parked = asleep.0.get(of).copied().unwrap_or_default();
         gaits.all.push(Gait { stride: of as f32 * 2.4, asleep: f32::from(u8::from(parked)), ..default() });
         let side = usize::from(troop.side).min(1);
-        for Drawn { slot, lit, plain, mesh, shadow } in &kit.drawn[side][index(troop.kind)] {
+        for Drawn { slot, lit, mesh, shadow } in &kit.drawn[side][index(troop.kind)] {
             let piece = || (Piece { of, slot: *slot, lit: *lit }, Visibility::Hidden);
             let mesh = Mesh3d(mesh.clone());
             match &detailed {
                 _ if *lit => _ = commands.spawn((piece(), mesh, MeshMaterial3d(kits.glow[side].clone()), NotShadowCaster)),
-                _ if *plain => _ = commands.spawn((piece(), mesh, MeshMaterial3d(kits.metal.clone()))),
-                None => {}
+                None => _ = commands.spawn((piece(), mesh, MeshMaterial3d(kits.metal.clone()))),
                 Some(detailed) => {
-                    let rabble = side == 1 && !has_models(troop.kind);
-                    let paint = if rabble { &detailed.models.rabble } else { &detailed.models.paints[side] };
-                    let paint = MeshMaterial3d(paint.clone());
+                    let paint = MeshMaterial3d(detailed.models.paints[side].clone());
                     commands.spawn((piece(), mesh, paint, MeshTag::new(0), NotShadowCaster));
                     if let Some(shadow) = shadow {
                         commands.spawn((piece(), detailed.models.cast(shadow.clone())));
@@ -627,9 +608,10 @@ fn pose(
     cues.clear();
     let art = look.shown == Style::Art;
     let builds = detailed.filter(|_| look.wanted == Style::Art);
+    let modelled = builds.is_some();
     let builds = builds.as_ref().map_or(&kits.blocks.builds, |detailed| &detailed.kit.builds);
     let whole = |of: usize| sim.light()[of].kind.armor(&sim.world.tuning).to_num::<f32>().max(1.0);
-    let mut dead = Vec::new();
+    let (mut dead, mut gone) = (Vec::new(), Vec::new());
     for Happened(event) in happened.read() {
         let Some(of) = event.mech.checked_sub(first).filter(|of| *of < gaits.len()) else { continue };
         let at = shown.0.get(event.mech).copied().unwrap_or_default();
@@ -651,8 +633,11 @@ fn pose(
             EventKind::Landed { speed } => gait.squat = (speed.to_num::<f32>() / 22.0).min(1.4),
             EventKind::Destroyed { by } => dead.push((of, by, from(by))),
             EventKind::WreckBurst { at, reach } if art => {
-                if let Some(Fall::Wreck(wreck)) = &mut gait.fall {
-                    wreck.bursts = true;
+                gone.push(of);
+                match &mut gait.fall {
+                    Some(Fall::Wreck(wreck)) => wreck.bursts = true,
+                    Some(Fall::Topple(topple)) => topple.goes_up(),
+                    _ => {}
                 }
                 let (at, reach) = (vec3(at), reach.to_num::<f32>());
                 cues.extend([Cue::Blast { at, size: reach / 3.4 }, Cue::Shards { at, velocity: Vec3::ZERO, count: 7 }]);
@@ -670,14 +655,6 @@ fn pose(
             continue;
         }
         let build = &builds[index(troop.kind)];
-        if !is_modelled(build) {
-            let at = shown.0[unit].position + Vec3::Y * 6.0;
-            cues.push(Cue::Blast { at, size: if troop.is_falling() { 3.5 } else { 7.0 } });
-            if !troop.is_falling() {
-                cues.push(Cue::Shards { at, velocity: shown.0[unit].velocity * 0.4, count: 6 });
-            }
-            continue;
-        }
         // Nothing hit it, so somebody ran right through it.
         let ran = shown.0.get(by).map_or(Vec3::ZERO, |by| by.velocity) * 0.012;
         let blow = gait.blow.unwrap_or(Blow { way: way + ran, power: 3.0 });
@@ -699,9 +676,11 @@ fn pose(
             });
             continue;
         }
-        let (stands, rockets) = (troop.grounded, troop.kind == TroopKind::Rocketeer);
-        let held = (frame, gait.pose(troop.kind), build);
-        gait.fall = Some(Fall::new(blow, held, at.velocity, (stands, rockets), &around, &mut dice, cues));
+        // What it carries may be about to go up, or just has.
+        let fuse = if troop.is_falling() { Some(f32::MAX) } else { gone.contains(&of).then_some(0.0) };
+        let how = Hold { stands: troop.grounded, rockets: troop.kind == TroopKind::Rocketeer, fuse };
+        let held = (frame, gait.pose(build), build);
+        gait.fall = Some(Fall::new(blow, held, at.velocity, &how, &around, &mut dice, cues));
     }
     *known = cues.len();
     // Behind the menu and in the editor there is one mech and nobody else.
@@ -717,17 +696,13 @@ fn pose(
         gait.gun = [build.reach, build.apart];
         gait.engines.clear();
         gait.end = None;
-        if !is_modelled(build) && troop.is_falling() {
-            // It goes on until it bursts, over and over if it falls.
+        if !modelled && troop.is_falling() {
+            // In the plain look it goes on as it is, over and over if it falls, until it bursts.
             let age = time.elapsed_secs();
-            let turn = if troop.kind == TroopKind::Skate {
-                Quat::from_euler(EulerRot::YXZ, age * 5.0, age * 3.0, 0.4)
-            } else {
-                Quat::IDENTITY
-            };
-            let facing = Quat::from_rotation_y(at.body_yaw) * turn;
-            gait.stance = Some(gait.pose(troop.kind).at(Transform::from_translation(at.position).with_rotation(facing), build));
-            cues.push(Cue::Smoke { at: at.position + Vec3::Y * 6.0, velocity: at.velocity * 0.2, size: 3.0 });
+            let turn = Quat::from_euler(EulerRot::YXZ, age * 5.0, age * 3.0, 0.4);
+            let turn = if troop.kind == TroopKind::Skate { turn } else { Quat::IDENTITY };
+            let frame = Transform::from_translation(at.position).with_rotation(Quat::from_rotation_y(at.body_yaw) * turn);
+            gait.stance = Some(gait.pose(build).at(frame, build));
             continue;
         }
         if !troop.alive() {
@@ -755,6 +730,7 @@ fn pose(
             nod: nod(sim, troop),
             in_space: sim.world.is_flier(troop),
             parked: ground.asleep.0.get(of).copied().unwrap_or_default(),
+            longer: build.bones.longer(),
         };
         gait.step(&doing, seconds);
         let frame = Transform::from_translation(at.position).with_rotation(Quat::from_rotation_y(at.body_yaw));
@@ -768,7 +744,7 @@ fn pose(
             gait.stance = Some(stance);
             continue;
         }
-        gait.stance = Some(gait.pose(troop.kind).at(frame, build));
+        gait.stance = Some(gait.pose(build).at(frame, build));
     }
     for (piece, mut transform, mut visibility, look) in &mut pieces {
         let Some((gait, troop)) = gaits.get(piece.of).zip(sim.light().get(piece.of)) else { continue };
@@ -898,13 +874,23 @@ fn burn(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mech_sim::{Arena, Loadout, Tuning, World};
 
-    fn walking(going: Vec3) -> Doing {
-        Doing { going, top: 34.0, grounded: true, winding: false, nod: 0.0, in_space: false, parked: false }
+    /// Where the simulation has the end of the gun of one that faces -z, from between its feet.
+    pub fn fires(kind: TroopKind) -> Vec3 {
+        let mut world = World::for_battle(Arena::flat(500), Tuning::default(), [&[Loadout::default()], &[]], 1);
+        world.enlist(0, kind);
+        let troop = &world.battle.as_ref().expect("a battle").troops[0];
+        let from = vec3(troop.muzzle()) - vec3(troop.position);
+        Quat::from_rotation_y(-f32::from(troop.yaw) / 65_536.0 * TAU) * from
     }
 
-    fn soles(stance: &Stance) -> [f32; 2] {
-        [0, 1].map(|leg| stance.0[slot::FEET + leg].transform_point(Vec3::NEG_Y * ANKLE).y)
+    fn walking(going: Vec3) -> Doing {
+        Doing { going, top: 34.0, grounded: true, winding: false, nod: 0.0, in_space: false, parked: false, longer: 1.0 }
+    }
+
+    fn soles(stance: &Stance, build: &Build) -> [f32; 2] {
+        [0, 1].map(|leg| stance.0[slot::FEET + leg].transform_point(Vec3::NEG_Y * build.bones.ankle).y)
     }
 
     #[test]
@@ -914,7 +900,7 @@ mod tests {
             for tick in 0..400 {
                 let going = if tick < 200 { Vec3::new(8.0, 0.0, -30.0) } else { Vec3::ZERO };
                 gait.step(&Doing { winding: tick > 300, ..walking(going) }, 1.0 / 60.0);
-                let feet = soles(&gait.pose(kind).at(Transform::from_rotation(Quat::from_rotation_y(0.7)), &build));
+                let feet = soles(&gait.pose(&build).at(Transform::from_rotation(Quat::from_rotation_y(0.7)), &build), &build);
                 assert!(feet[0].min(feet[1]).abs() < 0.35, "{feet:?} at {tick}");
                 assert!(feet[0].max(feet[1]) < 2.2, "{feet:?} at {tick}");
             }
@@ -930,35 +916,25 @@ mod tests {
             let mut most = 0.0_f32;
             for tick in 0..120 {
                 gait.step(&walking(Vec3::ZERO), 1.0 / 60.0);
-                let stance = gait.pose(TroopKind::Lancer).at(Transform::default(), &build);
-                let feet = soles(&stance);
-                assert!(feet[0].min(feet[1]).abs() < 0.5 && feet[0].max(feet[1]) < 1.8, "{feet:?} at {tick}");
+                let stance = gait.pose(&build).at(Transform::default(), &build);
+                let feet = soles(&stance, &build);
+                assert!(feet[0].min(feet[1]).abs() < 0.6 && feet[0].max(feet[1]) < 2.0, "{feet:?} at {tick}");
                 most = most.max(stance.0[slot::HULL].translation.z);
             }
             assert!(gait.lean.length() < 0.03, "it still leans by {} two seconds later", gait.lean);
             most
         };
         let (light, heavy) = (farthest(0.3), farthest(0.95));
-        assert!(light > 0.35 && heavy > light * 1.4 && heavy < 2.0, "{light} and {heavy} m");
+        assert!(light > 0.35 && heavy > light * 1.4 && heavy < 2.3, "{light} and {heavy} m");
     }
 
     #[test]
     fn whoever_is_parked_gets_up_in_time() {
-        let mut gait = Gait { asleep: 1.0, ..default() };
-        let height = |gait: &Gait| gait.pose(TroopKind::Lancer).hull.translation.y;
+        let (mut gait, build) = (Gait { asleep: 1.0, ..default() }, blocks::build(TroopKind::Lancer));
+        let height = |gait: &Gait| gait.pose(&build).hull.translation.y;
         let low = height(&gait);
         (0..100).for_each(|_| gait.step(&walking(Vec3::ZERO), 1.0 / 60.0));
         assert!(height(&gait) > low + 1.4, "{low} and {} m", height(&gait));
         assert!(gait.sees(0.0));
-    }
-
-    #[test]
-    fn the_lance_ends_where_the_simulation_fires_it() {
-        let build = blocks::build(TroopKind::Lancer);
-        let mut gait = Gait::default();
-        (0..60).for_each(|_| gait.step(&walking(Vec3::ZERO), 1.0 / 60.0));
-        let stance = gait.pose(TroopKind::Lancer).at(Transform::default(), &build);
-        let end = stance.0[slot::GUN].transform_point(Vec3::NEG_Z * REACH);
-        assert!(end.distance(Vec3::new(2.4, 6.4, -6.0)) < 0.8, "{end}");
     }
 }

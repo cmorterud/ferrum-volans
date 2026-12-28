@@ -5,10 +5,9 @@
 //! The simulation knows nothing of this: for that it is gone the moment it is destroyed.
 
 use super::flyers::Wreck;
-use super::{Build, HIPS, PIECES, Pose, Stance, slot};
+use super::{Build, PIECES, Pose, Stance, slot};
 use bevy::prelude::*;
 use mech_art::fx::Dice;
-use mech_sim::TroopKind;
 use std::f32::consts::TAU;
 
 /// Falling as fast as it really would makes them look small. It is the same for all that lies about, see loose.rs.
@@ -68,6 +67,16 @@ pub struct Blow {
     pub way: Vec3,
     /// How much it did, in what the whole mech can take.
     pub power: f32,
+}
+
+/// What it was up to then.
+pub struct Hold {
+    /// Whether it had ground under it.
+    pub stands: bool,
+    /// Whether it carries rockets.
+    pub rockets: bool,
+    /// Seconds until what it carries goes up, if that is settled. Until then it only goes over.
+    pub fuse: Option<f32>,
 }
 
 pub enum Fall {
@@ -160,19 +169,21 @@ fn lay(stance: &mut Stance, build: &Build, floor: f32, down: f32) {
 }
 
 impl Fall {
-    /// Picks one for how it was hit. `stands` is whether it had ground under it, and `rockets` whether it carries some.
+    /// Picks one for how it was hit.
     pub fn new(
         blow: Blow,
         (frame, pose, build): (Transform, Pose, &Build),
         velocity: Vec3,
-        (stands, rockets): (bool, bool),
+        &Hold { stands, rockets, fuse }: &Hold,
         around: &Around,
         dice: &mut Dice,
         cues: &mut Vec<Cue>,
     ) -> Self {
         // What does twice what it can take mostly leaves nothing standing.
         let whole = (blow.power - 0.7).clamp(0.12, 0.8);
-        let luck = dice.unit();
+        let luck = if fuse.is_some() { 1.0 } else { dice.unit() };
+        let stands = stands || fuse.is_some();
+        let (bones, longer) = (&build.bones, build.bones.longer());
         let wild = if rockets { 0.5 } else { 0.3 };
         let middle = frame.transform_point(pose.hull.translation);
         if luck < whole || !stands && !around.weightless && luck < 0.6 {
@@ -188,14 +199,14 @@ impl Fall {
         // It hangs loose from then on, each a little otherwise.
         let mut limp = pose;
         let bend = [dice.range(0.2, 1.6), dice.range(0.2, 1.6)];
-        limp.hull = Transform::from_xyz(0.0, HIPS.y - 1.5, 0.0).with_rotation(Quat::from_euler(
+        limp.hull = Transform::from_xyz(0.0, bones.hips - 1.5 * longer, 0.0).with_rotation(Quat::from_euler(
             EulerRot::XYZ,
             dice.range(-0.25, 0.25),
             dice.range(-0.2, 0.2),
             dice.range(-0.12, 0.12),
         ));
         for (leg, side) in [-1.0, 1.0].into_iter().enumerate() {
-            limp.ankles[leg] = Vec3::new(side * dice.range(1.7, 3.0), 0.75 + bend[leg], dice.range(-1.6, 1.6));
+            limp.ankles[leg] = Vec3::new(side * dice.range(1.7, 3.0), 0.75 + bend[leg], dice.range(-1.6, 1.6)) * longer;
             limp.toes[leg] = Quat::from_rotation_x(dice.range(-0.7, 0.2)) * Quat::from_rotation_z(side * dice.range(-0.4, 0.4));
         }
         limp.gun = limp.hull.rotation * Quat::from_rotation_x(dice.range(-0.45, 0.1));
@@ -223,19 +234,27 @@ impl Fall {
         let own = frame.rotation.inverse() * way;
         let back = if own.z >= 0.0 { 1.0_f32 } else { -1.0 };
         let twist = (own.x * back).atan2(own.z * back);
-        // Its hull is much longer than it is high, so it doesn't end up on end: it drops onto its nose or its engines as
+        // Who is tall comes to lie flat. Else its hull is much longer than it is high, so it doesn't end up on end: it drops onto its nose or its engines as
         // its legs give way, and they stay stretched out on the side it came from.
-        let most = dice.range(0.42, 0.62);
+        let most = if build.upright { dice.range(1.3, 1.45) } else { dice.range(0.42, 0.62) };
         let level = Quat::from_rotation_x(-most * back);
         for (leg, side) in [-1.0, 1.0].into_iter().enumerate() {
+            if build.upright {
+                let long = (bones.thigh + bones.shin) * dice.range(0.88, 0.98);
+                let spread = Vec3::new(side * (bones.hip + dice.range(0.1, 1.4)), -long, dice.range(-0.4, 0.4));
+                limp.ankles[leg] = limp.hull.translation + spread;
+                limp.toes[leg] =
+                    Quat::from_rotation_x(-dice.range(0.2, 0.7)) * Quat::from_rotation_z(side * dice.range(-0.5, 0.2));
+                continue;
+            }
             let flat = Vec3::new(side * dice.range(0.5, 2.2), dice.range(-1.5, -1.0), -back * dice.range(2.6, 4.0));
             limp.ankles[leg] = limp.hull.translation + level * (Vec3::X * side * 1.5 + flat);
             limp.toes[leg] =
                 level * Quat::from_rotation_x(back * dice.range(0.7, 1.2)) * Quat::from_rotation_z(side * dice.range(-0.5, 0.5));
         }
         limp.hull.rotation *= Quat::from_rotation_z(dice.range(-0.3, 0.3));
-        if build.kind == TroopKind::Lancer {
-            // The lance is too long to end up on its point, so it comes to lie along the ground.
+        if build.upright {
+            // Its gun is too long to end up on its point, so it comes to lie along the ground.
             limp.gun = level * Quat::from_rotation_x(dice.range(-0.35, -0.15));
         }
         Self::Topple(Topple {
@@ -250,7 +269,7 @@ impl Fall {
             most,
             landed: false,
             age: 0.0,
-            fuse: dice.range(1.9, 4.2),
+            fuse: fuse.unwrap_or_else(|| dice.range(1.9, 4.2)),
             from: pose,
             limp,
             puff: 0.0,
@@ -306,6 +325,11 @@ impl Fall {
 }
 
 impl Topple {
+    /// What it carries blows up now.
+    pub fn goes_up(&mut self) {
+        self.fuse = 0.0;
+    }
+
     fn step(&mut self, seconds: f32, build: &Build, around: &Around, cues: &mut Vec<Cue>) -> Stance {
         self.age += seconds;
         self.at += self.velocity * seconds;
@@ -359,7 +383,7 @@ impl Runaway {
         self.turn *= Quat::from_scaled_axis(turns * seconds);
         let pose = self.from.toward(&self.limp, smooth(self.age / 0.4));
         let frame = Transform::from_translation(self.at - self.turn * pose.hull.translation).with_rotation(self.turn);
-        let engine = self.at + self.turn * Vec3::new(0.0, 1.2, 2.2);
+        let engine = self.at + self.turn * Vec3::new(0.0, 1.2, 2.2) * build.bones.longer();
         cues.push(Cue::Jet { at: engine, along: -push });
         self.puff -= seconds;
         if self.puff < 0.0 {
@@ -517,13 +541,13 @@ mod tests {
         let around = Around { floor: &|_| 0.0, way_out: &ground, weightless };
         let mut kinds = [0; 3];
         for seed in 1..=count {
-            let kind = if seed % 3 == 0 { TroopKind::Rocketeer } else { TroopKind::Lancer };
+            let kind = [TroopKind::Rocketeer, TroopKind::Lancer, TroopKind::Drummer, TroopKind::Stoker][seed as usize % 4];
             let (build, mut dice, mut cues) = (blocks::build(kind), Dice(seed * 7_919), Vec::new());
-            let pose = Gait::default().pose(kind);
+            let pose = Gait::default().pose(&build);
             let blow = Blow { way: Quat::from_rotation_y(seed as f32) * Vec3::X, power: 0.3 + (seed % 5) as f32 * 0.4 };
             let start = (Transform::default(), pose, &build);
-            let mut fall =
-                Fall::new(blow, start, Vec3::ZERO, (true, kind == TroopKind::Rocketeer), &around, &mut dice, &mut cues);
+            let how = Hold { stands: true, rockets: kind == TroopKind::Rocketeer, fuse: None };
+            let mut fall = Fall::new(blow, start, Vec3::ZERO, &how, &around, &mut dice, &mut cues);
             kinds[match fall {
                 Fall::Topple(_) => 0,
                 Fall::Runaway(_) => 1,
@@ -549,7 +573,9 @@ mod tests {
             // Nothing is left hanging in the air.
             if let (Fall::Topple(topple), true) = (fall, age > 2.5) {
                 let high = stance.0[slot::HULL].translation.y;
-                assert!(topple.landed && high < 2.9, "its hips are still {high} m up");
+                // A Drummer lies on its drum.
+                let most = if build.kind == TroopKind::Drummer { 5.5 } else { 2.9 * build.bones.longer() };
+                assert!(topple.landed && high < most, "{:?}: its hips are still {high} m up", build.kind);
             }
             if let (Fall::Burst(burst), true) = (fall, age > 7.0) {
                 for piece in &burst.pieces {

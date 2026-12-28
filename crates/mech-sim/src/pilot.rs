@@ -719,6 +719,15 @@ impl Pilot {
                 let fuse = ticks(own.coil_fuse);
                 (left <= fuse && aims).then_some(false).or((guard.stagger_ticks == 0 && shielded(fuse + 20)).then_some(true))
             }
+            // And so does that one.
+            Weapon::Swell if mech.swells() => {
+                let fuse = ticks(own.swell_fuse);
+                (left <= fuse && aims).then_some(false).or((guard.stagger_ticks == 0 && shielded(fuse + 20)).then_some(true))
+            }
+            Weapon::Rifle => {
+                let glows = ticks(own.rifle_windup);
+                (left <= glows && aims).then_some(true).or(shielded(glows).then_some(false))
+            }
             _ => None,
         };
         input.buttons = match pulls {

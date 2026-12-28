@@ -56,6 +56,24 @@ fn made_of(items: &[(Slot, &str)]) -> Loadout {
     made
 }
 
+/// The mechs that are picked as they are, most of them with one gun and nothing on their shoulders.
+const READY_MADE: [&str; 7] = ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"];
+
+fn ready_made(name: &str) -> Loadout {
+    let mut made = Loadout::default();
+    let slots = [
+        (Slot::Head, "head"),
+        (Slot::Torso, "torso"),
+        (Slot::Arms, "arms"),
+        (Slot::Legs, "legs"),
+        (Slot::Engines, "engines"),
+        (Slot::RightHand, "gun"),
+    ];
+    slots.into_iter().for_each(|(slot, part)| made.set(slot, &format!("{name}_{part}")).unwrap());
+    made.set(Slot::Shoulders, "bare").unwrap();
+    made
+}
+
 fn won(run: &Run) -> bool {
     outcome(&run.world) == Some(Outcome::Won)
 }
@@ -128,6 +146,7 @@ fn it_can_be_won_with_any_mech() {
         ("guns", made_of(&[(Slot::RightHand, "bellringer"), (Slot::LeftHand, "millstone")])),
         ("both hands", made_of(&[(Slot::RightHand, "daybreaker")])),
     ];
+    let mechs = mechs.into_iter().chain(READY_MADE.map(|name| (name, ready_made(name))));
     std::thread::scope(|scope| {
         for (name, mech) in mechs {
             scope.spawn(move || {
@@ -242,14 +261,12 @@ fn how_it_goes() {
     let count: u32 = std::env::var("COUNT").map_or(60, |count| count.parse().unwrap());
     let named = std::env::var("LEVEL").unwrap_or_default();
     let level = Level::ALL.into_iter().find(|level| level.name() == named).unwrap_or(Level::Normal);
+    let mech = std::env::var("MECH").map_or(Loadout::default(), |name| ready_made(&name));
     let runs: Vec<Run> = std::thread::scope(|scope| {
         let parts: Vec<_> = (0..4)
             .map(|part| {
                 scope.spawn(move || {
-                    (1..=count)
-                        .filter(|seed| seed % 4 == part)
-                        .map(|seed| play_at(seed, Loadout::default(), level))
-                        .collect::<Vec<_>>()
+                    (1..=count).filter(|seed| seed % 4 == part).map(|seed| play_at(seed, mech, level)).collect::<Vec<_>>()
                 })
             })
             .collect();

@@ -489,12 +489,34 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 
 `--battle-of 4x30` sets how many full and how many light mechs each side has.
 
+### Enemies that nobody pilots
+
+Six kinds of light mechs only fight on the enemy's side: two legs, two arms, a small head and one weapon, 12 to 15 m tall. Any of them can
+come in tens, so each has a warning to heed and a way to be beaten that is quicker than shooting through its armor.
+
+| | What it does | How it is beaten |
+| --- | --- | --- |
+| **Lancer**, on the ground | Glows, then fires one bolt | Dash on the glow |
+| **Drummer**, on the ground | Plants its feet, spins up and hoses you with a machine gun, then has to let it cool | Cross the stream, strike in the pause. Its drum goes up and takes its neighbors along |
+| **Stoker**, on the ground | Two beam guns on the shoulders load for long and fire together | Any good hit while they glow blows it up |
+| **Skate**, in the air only | Comes down in a straight line with its machine gun running | Shoot it as it dives: the wreck keeps going, and bursts on whoever is below |
+| **Garfish**, in space | Darts about, and stands still only to aim one quick bolt | Wait for it to stand still |
+| **Grouper**, in space | Slow, and slow to turn. One strong bolt after a long warning | Get behind it. Its tanks burst |
+
+No battle has them by itself yet, save the Lancer. `--enemies` puts them on the other side, one of each in turn:
+`--battle-of 1x10 --enemies stoker`, or `--battle-of 3x15 --enemies lancer,drummer,skate`. `rocketeer` works too. All but the
+Lancer and the Rocketeer are still drawn from plain blocks.
+
 ## Missions
 
 `cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
 `--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock` and `--mission breakaway`. What to do
 is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
+
+What a mission is about is told over the radio while you fly: a line or two at a time under the middle of the screen, with the
+emblem of whoever says it. There is nothing to press. A line waits until there is nothing to dodge, and one that is there makes
+way at once if something comes. If you lose and go on, you don't hear it all again. The settings have how large the words are and how loud the radio is.
 
 How hard it is stands beside Launch, and in the pause. On **easy** what hits you does half as much, on **normal** three quarters,
 and on **hard** all of it, and the rival plays on that level. In flashover and breakaway the level is only how well the rival plays.
@@ -917,6 +939,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before
   looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each. Skate, Garfish and
   Grouper never stand on the ground, so `light/flyers.rs` holds them in the air and brings them down.
+- What a kind of light mech can do, its size, armor and gun, is in `mech-sim/src/troops/kinds.rs`, with the numbers in the `[kinds]`
+  part of the tuning. `World::enlist(index, kind)` makes a light mech one of another kind, before the fight begins or later. To balance
+  them: `cargo test --release -p mech-sim --test kinds -- --ignored --nocapture kinds_table`, which has one, three and ten of each
+  shoot at somebody who stands, moves or dodges.
 - Who may aim at the player of a battle is up to `mech-sim/src/cover.rs`. It does nothing until the app calls `World::cover`, so duels,
   missions and battles between bots know none of it. `World::on_course` and `World::heavy_at` in `threat.rs` say what is about to
   hit a mech. `mech-app/src/heed.rs` makes shots bright or dim by the first, and `targeting.rs` draws the arrows by the second.
@@ -936,6 +962,12 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   names it as its `moment`. It begins with a tick of the simulation, so it is the same in every run. While one is on nothing hurts the
   player, and Enter ends it, or Space if they have their hands off. Look at one with `--mission aftershock --autotest 7 --shots
   FOLDER --every 12 --only-shots`.
+- What is said over the radio in a mission is in `mech-app/src/radio/script.rs`, all of it, with who speaks how at its top. When it
+  is said is up to the mission: its `Show` has a list, `radio`, of `call(when, lines)`, where `when` looks at a `Scene`: which goal it
+  is and for how long, how many targets are left, how much armor the rival has. Each is said once, as soon as there
+  is room for it within `waits` seconds, and lines of a rival who isn't in the fight are left out. `radio.rs` finds that room.
+  `MISSION=landfall cargo test -p mech-app what_is_said -- --ignored --nocapture` flies one without drawing it and writes down what
+  was said and when. A new speaker is a `Voice`. Nobody has a voice yet: what is heard is made of syllables without words, `Sound::Murmur`.
 - The ship of perigee stands still and the planet comes closer. `mech-sim/src/fall.rs` knows how high it still is and which of its
   sections have broken off, and `great_shot.rs` has the last shot. `mech-app/src/great_cannon.rs` puts its cannon into the mech's
   hands (`Drive::finisher` in `mech-art/src/mech.rs`). `mech-app/src/descent.rs` hands the rest to

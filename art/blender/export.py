@@ -144,7 +144,7 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
         "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "volans", "penitent", "moving", "shipfall", "drum", "refinery", "forge",
-        "tether", "headlong", "drift", "cape", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "bolt_ons", "light", "flyers",
+        "tether", "headlong", "drift", "cape", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "bolt_ons", "light", "land", "flyers",
     ]
     if "mech" in what:
         import mech
@@ -268,6 +268,12 @@ if __name__ == "__main__":
         reset()
         made = light_mechs.build_parts()
         export(made, out / "light.glb", 1.6, 24, 1.1, groups=light_mechs.seen_together(made))
+    if "land" in what:
+        import land
+        reset()
+        made = land.build_parts()
+        land.joints()
+        export(made, out / "land.glb", 1.6, 24, 1.1, groups=land.seen_together(made))
     if "flyers" in what:
         import flyers
         reset()

@@ -162,9 +162,9 @@ impl Troop {
         let (side, up, front) = match self.kind {
             TroopKind::Lancer => (Fp::lit("2.4"), Fp::lit("6.4"), fp_int(6)),
             TroopKind::Rocketeer => (Fp::ZERO, Fp::lit("11.5"), Fp::NEG_ONE),
-            TroopKind::Drummer => (Fp::lit("1.8"), Fp::lit("6.6"), fp_int(6)),
+            TroopKind::Drummer => (Fp::lit("1.5"), fp_int(7), fp_int(6)),
             // First the right one and then the left.
-            TroopKind::Stoker => (if self.gun.left == 1 { fp_int(-3) } else { fp_int(3) }, Fp::lit("11.6"), fp_int(5)),
+            TroopKind::Stoker => (if self.gun.left == 1 { fp_int(-3) } else { fp_int(3) }, Fp::lit("12.8"), fp_int(6)),
             TroopKind::Skate => (Fp::lit("0.5"), fp_int(6), fp_int(6)),
             TroopKind::Garfish => (Fp::lit("1.8"), Fp::lit("8.6"), fp_int(10)),
             TroopKind::Grouper => (Fp::lit("1.1"), Fp::lit("8.4"), fp_int(10)),

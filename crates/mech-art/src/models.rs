@@ -47,9 +47,8 @@ pub struct Models {
     blade: Handle<Gltf>,
     /// What can be fixed to any of these for its looks.
     bolt_ons: Handle<Gltf>,
-    /// The light mechs of a battle, which are no kit's parts.
-    /// The light mechs: those that walk, and those that fly.
-    light: [Handle<Gltf>; 2],
+    /// The light mechs of a battle, which are no kit's parts: the Rocketeer, the others that walk, and those that fly.
+    light: [Handle<Gltf>; 3],
     /// Those of [`kit::APART`] that somebody has asked for.
     apart: [Option<Handle<Gltf>>; kit::APART.len()],
     colony: Handle<Gltf>,
@@ -211,7 +210,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         apart: default(),
         blade: assets.load(format!("{ROOT}/models/blade.glb")),
         bolt_ons: assets.load(format!("{ROOT}/models/bolt_ons.glb")),
-        light: ["light", "flyers"].map(|file| assets.load(format!("{ROOT}/models/{file}.glb"))),
+        light: ["light", "land", "flyers"].map(|file| assets.load(format!("{ROOT}/models/{file}.glb"))),
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
         props: assets.load(format!("{ROOT}/models/props.glb")),

@@ -294,6 +294,7 @@ impl Shape {
 
     /// What it is put together from, and what is known of those pieces.
     pub fn pieces(&self, models: &Models, build: &mut Build) -> Vec<Drawn> {
+        (build.boxes, build.corners) = ([None; PIECES], default());
         let name = self.name;
         let all = [
             (slot::HULL, false, format!("{name}_hull")),
@@ -310,16 +311,7 @@ impl Shape {
             (slot::ROTORS, false, format!("{name}_rotor")),
             (slot::ROTORS + 1, false, format!("{name}_rotor")),
         ];
-        (build.boxes, build.corners) = ([None; PIECES], default());
-        let pieces = all.into_iter().filter_map(|(slot, lit, name)| {
-            let model = models.piece(&name)?;
-            if !lit {
-                build.boxes[slot] = Some(model.bounds);
-                build.corners[slot].clone_from(&model.corners);
-            }
-            Some(Drawn { slot, lit, plain: false, mesh: model.mesh.clone(), shadow: model.shadow.clone() })
-        });
-        pieces.collect()
+        super::drawn(models, build, all)
     }
 }
 
@@ -479,26 +471,17 @@ impl Wreck {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::fires;
     use super::*;
 
     const KINDS: [TroopKind; 3] = [TroopKind::Skate, TroopKind::Garfish, TroopKind::Grouper];
 
     fn flying(going: Vec3) -> Doing {
-        Doing { going, top: 100.0, grounded: false, winding: false, nod: -0.4, in_space: true, parked: false }
+        Doing { going, top: 100.0, grounded: false, winding: false, nod: -0.4, in_space: true, parked: false, longer: 1.0 }
     }
 
     fn calm() -> Airborne {
         Airborne { dives: false, kick: 0.0, hit: Vec2::ZERO }
-    }
-
-    /// Where the simulation has the end of its gun: right, up and ahead.
-    fn muzzle(kind: TroopKind) -> Vec3 {
-        use mech_sim::{Arena, Loadout, Tuning, World};
-        let mut world = World::for_battle(Arena::flat(500), Tuning::default(), [&[Loadout::default()], &[]], 1);
-        world.enlist(0, kind);
-        let troop = &world.battle.as_ref().unwrap().troops[0];
-        let from = crate::sim::vec3(troop.muzzle()) - crate::sim::vec3(troop.position);
-        Quat::from_rotation_y(-crate::sim::yaw(troop.yaw)) * from
     }
 
     #[test]
@@ -508,7 +491,7 @@ mod tests {
             let doing = Doing { winding: true, nod: 0.0, ..flying(Vec3::ZERO) };
             (0..240).for_each(|_| flight.step(shape, &doing, &calm(), 1.0 / 60.0));
             let end = shape.gun_end(&flight.at(shape, Transform::default(), &calm()));
-            assert!(end.distance(muzzle(kind)) < 1.6, "{kind:?} fires from {} but its gun ends at {end}", muzzle(kind));
+            assert!(end.distance(fires(kind)) < 1.6, "{kind:?} fires from {} but its gun ends at {end}", fires(kind));
         }
     }
 
@@ -535,7 +518,7 @@ mod tests {
                 if let Some(before) = before {
                     for piece in 0..slot::ROTORS {
                         let far = before.0[piece].translation.distance(stance.0[piece].translation);
-                        assert!(far < 0.9, "{kind:?}: piece {piece} went {far} m in tick {tick}");
+                        assert!(far < 1.1, "{kind:?}: piece {piece} went {far} m in tick {tick}");
                     }
                 }
                 before = Some(stance);

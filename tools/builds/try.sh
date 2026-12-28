@@ -59,6 +59,23 @@ cd "$elsewhere"
 # Longer than the slowest of GitHub's machines takes, which draw without a graphics card.
 patience=1200
 
+# How much memory the system still has, and how much the game takes, in MB, until it is stopped.
+watch_memory() {
+  case "$system" in
+    windows)
+      powershell -NoProfile -Command '
+        while ($true) {
+          $all = Get-CimInstance Win32_OperatingSystem
+          $game = Get-Process "ferrum volans" -ErrorAction SilentlyContinue | Select-Object -First 1
+          "{0:HH:mm:ss} free {1:n0}, free with the page file {2:n0}, game {3:n0}, in memory {4:n0}" -f (Get-Date),
+            ($all.FreePhysicalMemory / 1kb), ($all.FreeVirtualMemory / 1kb), ($game.PrivateMemorySize64 / 1mb), ($game.WorkingSet64 / 1mb)
+          Start-Sleep 5
+        }'
+      ;;
+    *) while sleep 5; do ps -A -o rss=,comm= | awk -v at="$(date +%T)" '/ferrum-volans/ { print at, "in memory", int($1 / 1024) }'; done ;;
+  esac
+}
+
 # How it went, and what the game says about it.
 play() {
   local name="$1" code=0
@@ -66,15 +83,18 @@ play() {
   local from=$SECONDS
   "$@" > "$out/$name.txt" 2>&1 &
   local game=$!
+  watch_memory > "$out/$name, memory.txt" 2>&1 &
+  local watcher=$!
   while kill -0 "$game" 2> /dev/null; do
     if [ $((SECONDS - from)) -gt "$patience" ]; then
-      kill -9 "$game" || true
+      kill -9 "$game" "$watcher" || true
       tail -20 "$out/$name.txt"
       fail "$name: still there after $patience s."
     fi
     sleep 1
   done
   wait "$game" || code=$?
+  kill "$watcher" 2> /dev/null || true
   echo "$name: exit code $code after $((SECONDS - from)) s"
   grep -a "AdapterInfo\|ready to draw\|^autotest\|ERROR\|panicked" "$out/$name.txt" | cut -c 1-300 || true
   return "$code"

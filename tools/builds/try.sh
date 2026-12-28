@@ -41,7 +41,8 @@ case "$system" in
     spctl --assess --type execute --verbose "$app" || true
     ;;
   windows)
-    unzip -q "$archive" -d "$there"
+    # The one that comes with Windows.
+    "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$archive")" -C "$(cygpath -w "$there")"
     program="$there/ferrum volans/ferrum volans.exe"
     data="$(cygpath "$LOCALAPPDATA")/ferrum volans"
     grep -qia "vcruntime140" "$program" && fail "It needs a package of Microsoft's that not everybody has."
@@ -49,6 +50,8 @@ case "$system" in
   *) fail "Which system?" ;;
 esac
 cp "$there/ferrum volans/"*.txt "$out"
+# Also when it goes wrong, and then above all.
+trap 'cp "$data/crashes/"*.txt "$data/logs/last-run.log" "$out" 2> /dev/null || true' EXIT
 # Started with a double click, the folder it starts in is anywhere.
 elsewhere="$(mktemp -d)"
 cd "$elsewhere"
@@ -82,7 +85,6 @@ grep -q "ready to draw" "$out/in a window.log" || { cat "$out/in a window.log"; 
 
 play "a crash on purpose" "$program" --no-window 640x360 --graphics low --autotest 30 --crash 1 && fail "It should have crashed."
 report="$(ls "$data/crashes/"crash-*.txt)" || fail "It left no crash report in $data."
-cp "$report" "$out"
 head -30 "$report"
 grep -q "crashed on purpose" "$report" || fail "The report doesn't say what happened."
 for name in "${USER:-}" "${USERNAME:-}" "$(hostname)"; do

@@ -64,6 +64,9 @@ const OFF_A_WALL: f32 = 13.0;
 /// `CLOSE_UP` wherever nothing hangs low over the mech: whoever has their back to a wall looks out over their own head,
 /// and not out of their own shoulders.
 const OVER_HEAD: f32 = 27.0;
+/// How far around the mech and how far up from its feet it takes up room itself, where the camera would come to be as it looks
+/// up from close by.
+const BODY: Vec2 = Vec2::new(10.0, 24.0);
 /// How fast a kick from the player's own gun swings back, in radians a second, and how much each swing loses.
 const KICK_SWING: f32 = 15.0;
 const KICK_SETTLES: f32 = 0.42;
@@ -489,6 +492,7 @@ pub fn follow(
     let lower = |up: f32| up + (UNDER - up).min(0.0) * chase.under;
     let (close_up, camera_up) = (lower(close_up), lower(camera_up));
     let past = past * chase.aside;
+    let over = chase.over;
     let place = |share: f32| {
         let up = close_up + (camera_up - close_up) * share;
         let mut at = shown.position - behind * share
@@ -496,6 +500,7 @@ pub fn follow(
             + look * Vec3::new(camera_side + past.x, past.y, camera_back + kick) * share;
         // Up and back, to look down on a move that is being decided on.
         at += (Vec3::Y * LIFTS.y + look * Vec3::Z * LIFTS.x) * plan.lifts() * share;
+        at += off * out_of_the_body(at - shown.position, off) * over;
         at.y = at.y.max(floor + CLEAR);
         at
     };
@@ -564,6 +569,16 @@ fn reined_in(lag: Vec3, most: f32) -> Vec3 {
     lag / (1.0 + (lag.length() / most.max(0.001)).powi(2)).sqrt()
 }
 
+/// How much further up a camera has to be that is this far from the mech's feet, so as not to be in the mech: over a dome, so
+/// that it never jumps.
+fn out_of_the_body(from: Vec3, up: Vec3) -> f32 {
+    let height = from.dot(up);
+    let aside = (from - up * height).length() / BODY.x;
+    let top = BODY.y * (1.0 - aside * aside).max(0.0).sqrt();
+    // From under its feet it may look up at the mech.
+    (top - height).max(0.0) * (1.0 + height / UNDER).clamp(0.0, 1.0)
+}
+
 /// Every block, grown by the room kept around the camera.
 fn walls(sim: &Sim) -> impl Iterator<Item = (Vec3, Vec3)> {
     // Not what is thin enough to pass in front of it for a moment, a strut among that, however long it is.
@@ -626,6 +641,16 @@ mod tests {
         assert!((lag(4.0) - 4.0).abs() < 0.1, "a little lag is left as it is");
         assert!(lag(30.0) < lag(80.0) && lag(10_000.0) <= 48.0);
         assert_eq!(reined_in(Vec3::X * 9.0, 0.0).length().round(), 0.0, "none at all when none is allowed");
+    }
+
+    #[test]
+    fn whoever_looks_up_from_close_by_is_over_the_mech_and_not_in_it() {
+        assert_eq!(out_of_the_body(Vec3::new(0.0, 10.0, 0.0), Vec3::Y), 14.0);
+        assert_eq!(out_of_the_body(Vec3::new(11.0, 10.0, 0.0), Vec3::Y), 0.0);
+        assert_eq!(out_of_the_body(Vec3::new(0.0, 27.0, 0.0), Vec3::Y), 0.0);
+        assert_eq!(out_of_the_body(Vec3::new(0.0, -7.0, 0.0), Vec3::Y), 0.0);
+        // Hardly anything right at the edge of it.
+        assert!(out_of_the_body(Vec3::new(0.0, 0.5, 9.99), Vec3::Y) < 1.0);
     }
 
     #[test]

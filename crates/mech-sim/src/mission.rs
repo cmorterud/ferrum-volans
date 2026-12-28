@@ -15,6 +15,7 @@ mod last_light;
 mod liftoff;
 mod perigee;
 mod rearguard;
+mod umbra;
 
 use crate::aces::Ace;
 use crate::arena::Place;
@@ -24,6 +25,7 @@ use crate::drop::Drop;
 use crate::fall::Fall;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
 use crate::gale::{Gale, Stretch};
+use crate::gnomon::Gnomon;
 use crate::great_shot::GreatShot;
 use crate::launch::{self, Launch, Step};
 use crate::level::Level;
@@ -54,6 +56,8 @@ pub enum MissionKind {
     Aftershock,
     /// Along the arm of a space station with a blade in it, and then a duel on what that cuts loose.
     Breakaway,
+    /// Through a dead fleet toward the cannon that killed it, from one shadow to the next, and then at that cannon.
+    Umbra,
     /// Down from orbit in a shell, and into a garrison that is asleep.
     Freefall,
     /// The last ones left under a cable to orbit, against an army, until the last lift goes up.
@@ -86,6 +90,10 @@ pub enum Objective {
     /// Get into the fortress that walks, and then well away from it.
     Enter,
     GetClear,
+    /// Fly down the barrel of the cannon, get to where it is aimed from, and fire it.
+    Bore,
+    Seat,
+    Fire,
     /// See out this stretch of a colony's last minutes.
     Breach(Stretch),
     /// Fall until the shell can be left, and then get out of it and down.
@@ -167,6 +175,8 @@ struct Plan {
     rival: (Vec3Fp, u16),
     /// Who that is.
     ace: Ace,
+    /// Which of their mechs they come in, if it is always the same one: 0 is the first.
+    form: Option<u32>,
     /// Percent of all that hits the player which still counts, on easy and on normal. On hard it is all of it.
     counts: [i32; 2],
     /// The same for full mechs on the player's side, and for more on the other. They have the numbers before and after the
@@ -199,6 +209,7 @@ const USUAL: Plan = Plan {
     foes: &[],
     rival: (Vec3Fp::ZERO, 0),
     ace: Ace::Marrow,
+    form: None,
     counts: [50, 75],
     friends: &[],
     more: &[],
@@ -245,6 +256,8 @@ pub struct Mission {
     pub launch: Option<Launch>,
     /// How much of the station is cut, if it is one.
     pub(crate) rend: Option<Rend>,
+    /// The cannon at the end of the dead fleet, if this is where it is.
+    pub(crate) gnomon: Option<Gnomon>,
     /// How the drop from orbit is going, if it begins with one.
     pub(crate) drop: Option<Drop>,
     /// How far down the last duel is, if it is that.
@@ -255,7 +268,7 @@ pub struct Mission {
 }
 
 impl MissionKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Landfall,
         Self::Perigee,
         Self::Flashover,
@@ -263,6 +276,7 @@ impl MissionKind {
         Self::Liftoff,
         Self::Aftershock,
         Self::Breakaway,
+        Self::Umbra,
         Self::Freefall,
         Self::Rearguard,
         Self::LastLight,
@@ -278,6 +292,7 @@ impl MissionKind {
             Self::Aftershock => &aftershock::PLAN,
             Self::Breakaway => &breakaway::PLAN,
             Self::Rearguard => &rearguard::PLAN,
+            Self::Umbra => &umbra::PLAN,
             Self::Freefall => &freefall::PLAN,
             Self::LastLight => &last_light::PLAN,
         }
@@ -303,6 +318,11 @@ impl MissionKind {
     /// Who turns up in it, or whom it is a duel with.
     pub fn ace(self) -> Ace {
         self.plan().ace
+    }
+
+    /// Which of their mechs that one comes in, if it doesn't depend on how often they were beaten.
+    pub fn form(self) -> Option<u32> {
+        self.plan().form
     }
 
     /// Whether the rival is there from the first moment to the last, and doesn't only turn up.
@@ -376,6 +396,7 @@ impl Mission {
             keep,
             launch,
             rend,
+            gnomon,
             drop,
             plunge,
             quiet,
@@ -407,6 +428,9 @@ impl Mission {
         }
         if let Some(rend) = rend {
             rend.add_to(sum);
+        }
+        if let Some(gnomon) = gnomon {
+            gnomon.add_to(sum);
         }
         if let Some(drop) = drop {
             drop.add_to(sum);
@@ -459,6 +483,7 @@ impl World {
             keep: None,
             launch: None,
             rend: None,
+            gnomon: None,
             drop: None,
             plunge: None,
             quiet: 90,
@@ -547,6 +572,9 @@ impl World {
             Objective::Sever(first, end) => {
                 mission.rend.as_ref().is_some_and(|rend| (first..end).all(|seam| rend.is_through(seam)))
             }
+            Objective::Bore => self.is_through_the_bore(),
+            Objective::Seat => self.is_at_the_seat(),
+            Objective::Fire => self.has_fired_it(),
             Objective::Hold => launch::over(mission, self.tick, &self.tuning),
             Objective::Breach(stretch) => self.is_past(stretch),
             Objective::Choose => self.has_answered(),
@@ -644,6 +672,7 @@ impl World {
         match mission.goal()?.objective {
             Objective::Reach(z) => Some((self.mechs[0].position.z - fp_int(z)).max(Fp::ZERO)),
             Objective::Destroy(_) | Objective::Beat(_) | Objective::Sever(..) | Objective::Hold => None,
+            Objective::Bore | Objective::Seat | Objective::Fire => None,
             Objective::Land | Objective::Wreck(_) => None,
             Objective::Fall => Some((self.mechs[0].position.y - fp_int(crate::drop::OPENS)).max(Fp::ZERO)),
             Objective::Choose => None,

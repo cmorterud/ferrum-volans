@@ -106,6 +106,7 @@ mod targeting;
 mod tempest;
 mod topple;
 mod tour;
+mod umbra;
 mod view_tuning;
 mod voyage;
 mod words;
@@ -519,7 +520,7 @@ fn main() -> AppExit {
                     abroad::plugin,
                     (ostinato::plugin, maw::plugin),
                     halyard::plugin,
-                    rearguard::plugin,
+                    (rearguard::plugin, umbra::plugin),
                     freefall::plugin,
                     plunge::plugin,
                 ),

@@ -27,6 +27,7 @@ pub mod shipfall;
 pub mod spaceport;
 mod swell;
 pub mod tether;
+pub mod umbra;
 
 use crate::colony;
 use crate::heavens::HeavensMaterial;
@@ -80,6 +81,8 @@ pub enum Place {
     Outskirts,
     /// One arm of a space station, and the rest of that beyond its neck.
     Halyard,
+    /// A dead fleet on the night side of a planet, and the cannon that killed it.
+    Umbra,
     /// A garrison on a plain in winter, and all the way down to it from orbit.
     Cantonment,
     /// The edge of space over a planet at night, and the fire that two mechs make of its air.
@@ -102,6 +105,12 @@ impl Place {
             let war = assets.load(format!("{}/models/moorings.glb", crate::ROOT));
             return Own { models: harbour.models.into_iter().chain([war]).collect(), ..harbour };
         }
+        if self == Self::Umbra {
+            // Its wrecks are those of the Drift.
+            let fleet = Self::Drift.own(assets);
+            let cannon = assets.load(format!("{}/models/umbra.glb", crate::ROOT));
+            return Own { models: fleet.models.into_iter().chain([cannon]).collect(), ..fleet };
+        }
         // What of the fortress is taken apart has a file of its own.
         let more = (self == Self::Cape).then_some("keep.glb");
         let (models, pictures): (_, &[Picture]) = match self {
@@ -118,7 +127,7 @@ impl Place {
             Self::Cape => (Some("cape.glb"), &cape::PICTURES),
             Self::Gravamen => (Some("gravamen.glb"), &gravamen::PICTURES),
             Self::Candlemas => (Some("candlemas.glb"), &candlemas::PICTURES),
-            Self::Bulkhead | Self::Moorings => unreachable!("they have two files of models"),
+            Self::Bulkhead | Self::Umbra | Self::Moorings => unreachable!("they have two files of models"),
             Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
             Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
             Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
@@ -152,6 +161,7 @@ impl Place {
             Self::Spaceport => spaceport::sun(),
             Self::Outskirts => outskirts::sun(),
             Self::Halyard => halyard::sun(),
+            Self::Umbra => umbra::sun(),
             Self::Cantonment => cantonment::sun(),
             Self::Karman => karman::sun(),
         }
@@ -369,6 +379,8 @@ pub struct Scenery<'w> {
     night: ResMut<'w, Assets<halyard::NightMaterial>>,
     fall: ResMut<'w, Assets<karman::FallMaterial>>,
     rend: ResMut<'w, Assets<halyard::RendMaterial>>,
+    dark: ResMut<'w, Assets<umbra::DarkMaterial>>,
+    flood: ResMut<'w, Assets<umbra::FloodMaterial>>,
     ascent: ResMut<'w, Assets<spaceport::AscentMaterial>>,
     plunge: ResMut<'w, Assets<cantonment::PlungeMaterial>>,
     plasma: ResMut<'w, Assets<gravamen::PlasmaMaterial>>,
@@ -408,6 +420,7 @@ impl Scenery<'_> {
             Place::Spaceport => spaceport::raise(self, commands, parent, arena),
             Place::Outskirts => outskirts::raise(self, commands, parent, blocks),
             Place::Halyard => halyard::raise(self, commands, parent, arena),
+            Place::Umbra => umbra::raise(self, commands, parent, hulks),
             Place::Cantonment => cantonment::raise(self, commands, parent, arena),
             Place::Karman => karman::raise(self, commands, parent, arena),
         };

@@ -25,18 +25,20 @@ use crate::world::World;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pilot {
     bot: Bot,
-    yaw: u16,
-    pitch: i16,
+    pub(crate) yaw: u16,
+    pub(crate) pitch: i16,
     /// The course it is on, off the straight way: left and up, in degrees.
     course: (i32, i32),
     /// Ticks until it looks again, which is how slow a person is.
-    looks_in: u16,
+    pub(crate) looks_in: u16,
     /// The side it holds a dash to, right or left, until it looks again. 0 is none.
     slides: i8,
     /// It is on its way up to something. It fills up first, or it would never get there.
-    climbs: bool,
+    pub(crate) climbs: bool,
     /// Never gets out of the way, to see what comes of that.
     pub stubborn: bool,
+    /// Where it is on its way to, if that is something it picked.
+    pub(crate) to: Option<Vec3Fp>,
     /// What it starts from. Not everybody begins at the same side of something.
     seed: u32,
 }
@@ -59,6 +61,7 @@ impl Pilot {
             slides: 0,
             climbs: false,
             stubborn: false,
+            to: None,
             seed,
         }
     }
@@ -88,7 +91,12 @@ impl Pilot {
         if world.has_great_shot() {
             return self.end_it(world);
         }
-        match mission.kind.goals()[mission.goal].objective {
+        let objective = mission.kind.goals()[mission.goal].objective;
+        if world.gnomon().is_some() && !matches!(objective, Objective::Beat(_)) {
+            return self.prowl(world, objective);
+        }
+        match objective {
+            Objective::Bore | Objective::Seat | Objective::Fire => Input::default(),
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
             Objective::Beat(_) if world.giant.is_some() => self.guns_down(world),
@@ -980,7 +988,7 @@ impl Pilot {
     }
 
     /// Burns toward a place on its afterburner, and gets out of the way of what it sees if it `dodges`.
-    fn burn_to(&mut self, world: &World, goal: Vec3Fp, dodges: bool) -> Input {
+    pub(crate) fn burn_to(&mut self, world: &World, goal: Vec3Fp, dodges: bool) -> Input {
         let mech = &world.mechs[0];
         let way = goal - mech.position;
         let straight = (yaw_of(way.flat()), i32::from(angle_of(way.flat().length(), way.y) as i16));

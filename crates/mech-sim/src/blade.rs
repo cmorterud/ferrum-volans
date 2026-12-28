@@ -197,7 +197,7 @@ impl World {
 
     /// The great shot at the end of a mission takes the right hand, so there is no blade in it then.
     pub fn needs_its_hand(&self, index: usize) -> bool {
-        index == 0 && self.has_great_shot()
+        index == 0 && (self.has_great_shot() || self.is_seated())
     }
 
     /// Everything about one mech's blade in one tick. `before` is where each unit was.

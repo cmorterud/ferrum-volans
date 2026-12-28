@@ -540,6 +540,7 @@ impl World {
 
     fn shoot(&mut self, index: usize, input: Input) {
         let input = if index == 0 { self.great_shot(input) } else { input };
+        let input = if index == 0 { self.at_the_cannon(input) } else { input };
         self.mend_guards(index);
         if self.mechs[index].stagger_ticks > 0 {
             self.drop_blows(index);

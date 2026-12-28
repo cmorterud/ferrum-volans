@@ -62,11 +62,20 @@ struct Cuts {
 
 /// Blasts that wait for their turn: where, how large and when.
 #[derive(Resource)]
-struct Blasts {
+pub struct Blasts {
     waiting: Vec<(Vec3, f32, f32)>,
     /// When the next one goes up behind each of the blades.
     next: [f32; 2],
     dice: Dice,
+}
+
+impl Blasts {
+    /// One that goes up in so many seconds, in any mission.
+    pub fn add(&mut self, at: Vec3, size: f32, when: f32) {
+        if self.waiting.len() < MOST {
+            self.waiting.push((at, size, when));
+        }
+    }
 }
 
 pub fn plugin(app: &mut App) {

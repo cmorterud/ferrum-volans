@@ -596,7 +596,7 @@ No battle has them by itself yet, save the Lancer. `--enemies` puts them on the 
 
 `cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
 `--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock`, `--mission breakaway`,
-`--mission freefall` and `--mission last-light`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
+`--mission umbra`, `--mission freefall` and `--mission last-light`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
 
 What a mission is about is told over the radio while you fly: a line or two at a time under the middle of the screen, with the
@@ -691,6 +691,13 @@ once its mission is won, and has the same three marks. Whoever goes down in one 
   you on it, and that is where the duel ends. The arm goes to pieces from its crown on, a piece every seventeen seconds, and
   whoever is still on one that goes is hurt. With the first of them it rolls over, and the planet is above you. The firebrand never
   goes out in here. Once the last piece goes, the mission is lost.
+- **umbra**: a dead fleet drifts in front of the Gnomon, a cannon more than a kilometre long that fires every few seconds. What
+  is behind a wreck when it does is in shadow, and everything else burns, you as much as those who hunt you there. So stay behind
+  something, and fly on once the light is gone. It says at the top how long you have, and whether you are covered. The wreck that
+  shades you doesn't last: the thin ones are gone after one shot, the thick ones after two. Odile Tarn is waiting near the cannon
+  in the Hermit, and its light burns the Hermit too. After that fly down the barrel between two shots, go up through the hatch and
+  take the seat. Five living warships are on their way. Hold the trigger until the cannon is full, let go, and draw its light
+  across them. It fires once. The one in the middle has to go, the others count for the pride of it.
 - **freefall**: hundreds of shells fall out of orbit onto a planet in winter, and you are in one of them. Steer it, and dash to
   jerk it aside: a ring that closes shows where a burst of flak is about to go off, and walls and circles of them always leave a
   way through. Under the clouds the shell can be left: jump, dash or shoot. The later you do, the harder it comes down, and it takes
@@ -1171,6 +1178,13 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `halyard/life.rs` beside that. To balance it:
   `cargo test --release -p mech-sim --test breakaway -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
   `SET="wreck_time=90"` in front.
+- The dead fleet of umbra is `mech-sim/src/places/umbra.rs`, and what the cannon does is `gnomon.rs` there: when it fires, which wreck
+  shades whom, what burns away, and the one shot from the seat. The scripted pilot's way through it is `prowl.rs`.
+  `mech-art/src/places/umbra.rs` has its light: the cone is one shape, and `shaders/flood.wesl` adds up what lies along each line
+  of sight. The one light that casts shadows is turned to come from the cannon while it fires, so the shadows on the wrecks are the
+  true ones. `mech-app/src/umbra.rs` tells it all that, and has the sparks, the four shots of the camera and the view from the seat.
+  To balance it: `cargo test --release -p mech-sim --test umbra -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
+  `SET="gnomon_rival=30"` in front.
 - The way down in freefall is `mech-sim/src/drop.rs`: how fast a shell falls at which height, the waves of flak, when it can be
   left and what it strikes, the alarm, and the carrier. The player's mech really is that high up, so nothing is drawn far from
   where it is. The light mechs of the base sleep (`Troop::sleeps`), and after the alarm they get up one by one. The place is

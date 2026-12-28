@@ -11,6 +11,7 @@ mod last_light;
 mod liftoff;
 mod perigee;
 mod rearguard;
+mod umbra;
 
 use crate::Draw;
 use crate::aces::billing;
@@ -59,6 +60,8 @@ struct Show {
     cries: fn(&World) -> Option<&'static str>,
     /// What to do with the great shot.
     shot: fn(&Now) -> Said,
+    /// How full that is, from 0 to 1, for whoever has it.
+    fills: fn(&World) -> Option<f32>,
     /// Whose armor has a bar at the top.
     bar: fn(&World) -> Option<Bar>,
     /// What it says at the end, after the time and the player's armor.
@@ -85,6 +88,7 @@ const SHOWN: Show = Show {
     warns: |_| default(),
     cries: |_| None,
     shot: |_| default(),
+    fills: |_| None,
     bar: |_| None,
     tally: |now| match now.sim.world.duel_with() {
         Some((rival, left)) => {
@@ -111,6 +115,7 @@ fn show(kind: MissionKind) -> &'static Show {
         MissionKind::Aftershock => &aftershock::SHOW,
         MissionKind::Breakaway => &breakaway::SHOW,
         MissionKind::Rearguard => &rearguard::SHOW,
+        MissionKind::Umbra => &umbra::SHOW,
         MissionKind::Freefall => &freefall::SHOW,
         MissionKind::LastLight => &last_light::SHOW,
     }
@@ -221,7 +226,7 @@ struct Mark(usize);
 struct Diamond;
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(perigee::plugin)
+    app.add_plugins((perigee::plugin, umbra::plugin))
         .add_systems(Startup, build)
         .add_systems(PreUpdate, again.after(bevy::input::InputSystems))
         .add_systems(Update, (tell, weigh, mark).in_set(Draw::Hud));
@@ -274,6 +279,7 @@ fn build(mut commands: Commands) {
             column.spawn(words(Piece::Warns, 24.0, GOLD));
         });
         perigee::build(all);
+        umbra::build(all);
         for index in 0..MARKS {
             let place = Node {
                 position_type: PositionType::Absolute,

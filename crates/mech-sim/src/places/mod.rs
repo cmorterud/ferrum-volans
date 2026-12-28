@@ -21,6 +21,7 @@ mod refinery;
 mod shipfall;
 pub(crate) mod spaceport;
 mod tether;
+pub(crate) mod umbra;
 
 pub(crate) use bulkhead::bulkhead;
 pub(crate) use candlemas::candlemas;

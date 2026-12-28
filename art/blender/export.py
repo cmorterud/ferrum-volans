@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [seawall] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [keep] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [cantonment] [moorings] [bolt_ons] [light] [land] [flyers]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [seawall] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [keep] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [umbra] [cantonment] [moorings] [bolt_ons] [light] [land] [flyers]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -27,6 +27,7 @@ PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_
                                 "warden", "warden_dark", "warden_band",
                                 "tread", "tread_dark", "tread_pale", "tread_trim",
                                 "yard", "yard_dark", "yard_pale", "yard_trim",
+                                "gnomon", "gnomon_dark", "gnomon_brass",
                                 "camp", "camp_dark", "camp_trim", "haul", "haul_dark", "haul_band", "shell", "shell_dark")}
 PAINT |= {i for name, i in kit.SLOT.items() if "@" in name}
 BASE = 0.62  # the brightness of a clean plate, which leaves room above it for bare edges
@@ -147,7 +148,7 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     what = sys.argv[2:] or [
         "mech", "colony", "arena", "props", "parts", "great", "blade", "trestle", "ammonite", "hermit", "thumbsplitter", "man_o_war", "fiddler", "wrecklight", "volans", "penitent", "seawall", "moving", "shipfall", "drum", "refinery", "forge",
-        "tether", "headlong", "drift", "cape", "keep", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "cantonment", "moorings", "bolt_ons", "light", "land", "flyers",
+        "tether", "headlong", "drift", "cape", "keep", "gravamen", "candlemas", "bulkhead", "spaceport", "outskirts", "halyard", "umbra", "cantonment", "moorings", "bolt_ons", "light", "land", "flyers",
     ]
     if "mech" in what:
         import mech
@@ -324,6 +325,10 @@ if __name__ == "__main__":
         import halyard
         reset()
         export(halyard.build_parts(), out / "halyard.glb", 16.0, 12, 0.08, apart=True)
+    if "umbra" in what:
+        import umbra
+        reset()
+        export(umbra.build_parts(), out / "umbra.glb", 24.0, 12, 0.06, apart=True)
     if "moorings" in what:
         import moorings
         reset()

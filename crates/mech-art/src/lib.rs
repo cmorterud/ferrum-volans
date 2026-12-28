@@ -94,6 +94,7 @@ impl Plugin for ArtPlugin {
             "models/outskirts.glb" "textures/dawn.jpg"
             "models/halyard.glb" "shaders/halyard.wesl" "shaders/rend.wesl" "textures/night.jpg"
             "models/moorings.glb"
+            "models/umbra.glb" "shaders/umbra.wesl" "shaders/flood.wesl"
             "models/cantonment.glb" "shaders/karman.wesl" "shaders/plunge.wesl"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
             "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"
@@ -133,6 +134,7 @@ impl Plugin for ArtPlugin {
             places::outskirts::plugin,
             places::fireball::materials,
             places::halyard::materials,
+            places::umbra::materials,
             places::cantonment::materials,
             places::karman::materials,
         ))

@@ -513,6 +513,29 @@ pub enum EventKind {
     },
     /// Nothing holds the station's arm any more.
     ArmParts,
+    /// The cannon at the end of the dead fleet begins to gather its light, fires, and is done.
+    GnomonGathers,
+    GnomonFires,
+    GnomonRests,
+    /// Its light struck this wreck, which had this mech behind it.
+    Shaded {
+        wreck: usize,
+    },
+    /// A light mech was in its light.
+    BurnedUp {
+        at: Vec3Fp,
+    },
+    /// A wreck came apart, because it burned through.
+    WreckGone {
+        wreck: usize,
+    },
+    /// The player, who sits at that cannon now, lets it gather, and fires it. A ship is cut in two by that.
+    SeatGathers,
+    SeatFires,
+    ShipCut {
+        ship: usize,
+        at: Vec3Fp,
+    },
     /// A piece of that is about to go.
     PairStrains {
         pair: usize,
@@ -856,6 +879,7 @@ impl World {
         self.go_down();
         self.stand_fast();
         self.go_to_pieces();
+        self.turn_the_cannon();
         self.plunge_on(inputs, &before);
         self.fire_guns();
         self.run_the_keep();
@@ -905,6 +929,7 @@ impl World {
             "keep" => self.keep().is_some(),
             "launch" => self.rocket().is_some(),
             "rend" => self.rend().is_some(),
+            "gnomon" => self.gnomon().is_some(),
             "giant" => self.giant.is_some(),
             "drop" => self.drop().is_some(),
             "plunge" => self.plunge().is_some(),

@@ -165,6 +165,12 @@ impl Goal {
                 turn(0.0, 0.3, 0.0),
                 [21_000.0, 8_000.0, 1_500.0],
             ),
+            Place::Umbra => near(
+                below(Kind::Green, 0.05, Vec3::new(0.16, 0.62, 0.55), 0.6),
+                Thing::Wrecks,
+                turn(0.0, -0.4, 0.0),
+                [21_000.0, 8_000.0, 1_500.0],
+            ),
             Place::Headlong => near(none, Thing::Liner, turn(0.2, -0.34, 0.0), [26_000.0, 7_600.0, 2_700.0]),
             Place::Candlemas => near(
                 below(Kind::Giant, 0.6, Vec3::new(0.75, 0.6, 0.5), 0.36),

@@ -356,8 +356,8 @@ impl Sim {
                 let (first, full) = (self.fight.lead(1), usize::from(full));
                 self.world.expect(first + usize::from(full > 1)..first + full, ace, &mechs, beaten, TURNS_UP);
             }
-            Fight::Mission(_) => {
-                self.world.expect(1..2, ace, &mechs, beaten, 0);
+            Fight::Mission(kind) => {
+                self.world.expect(1..2, ace, &mechs, kind.form().unwrap_or(beaten), 0);
                 self.set_level(self.level);
             }
             Fight::Practice | Fight::Lesson | Fight::Roam => {}

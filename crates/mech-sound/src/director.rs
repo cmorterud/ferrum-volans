@@ -2,9 +2,9 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Ace, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS,
-    LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke, TICKS_PER_SECOND,
-    Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
+    Ace, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, GnomonPhase, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS,
+    LIGHT_LANDS, LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke,
+    TICKS_PER_SECOND, Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
 };
 
 /// Metres walked from one footfall to the next.
@@ -338,6 +338,47 @@ impl Director {
                 vec![there(sound, at).pitch(0.75)]
             }
             EventKind::Slammed { .. } => vec![place(Sound::Crash), place(Sound::Crumple)],
+            // Kilometres off, and loud all the same: everybody holds their breath, and then it has gone by.
+            EventKind::GnomonGathers => {
+                vec![Play::here(Sound::Gather).level(0.8).pitch(0.55), Play::here(Sound::CannonCharge).level(0.7).pitch(0.2)]
+            }
+            EventKind::GnomonFires => vec![
+                Play::here(Sound::Ray).level(1.4).pitch(0.42),
+                Play::here(Sound::BigBlast).level(1.2).pitch(0.36),
+                Play::here(Sound::Passing).level(0.9).pitch(0.7),
+            ],
+            EventKind::GnomonRests => vec![Play::here(Sound::Vent).level(0.7).pitch(0.4)],
+            // It breaks on what the player hides behind.
+            EventKind::Shaded { wreck } if mine => {
+                let at = world.arena.hulks[wreck].middle;
+                vec![huge(ears, at, Sound::Sear).level(1.4).pitch(0.5), huge(ears, at, Sound::Crumple).level(1.1).pitch(0.4)]
+            }
+            EventKind::Shaded { .. } => Vec::new(),
+            EventKind::BurnedUp { at } => vec![there(Sound::Destroyed, at).level(0.7).pitch(1.2)],
+            EventKind::WreckGone { wreck } => {
+                let at = world.arena.hulks[wreck].middle;
+                vec![
+                    huge(ears, at, Sound::FuelTank).level(1.2).pitch(0.42),
+                    huge(ears, at, Sound::Crumple).level(1.3).pitch(0.32),
+                    huge(ears, at, Sound::Snap).level(1.0).pitch(0.4),
+                ]
+            }
+            EventKind::SeatGathers => {
+                vec![Play::here(Sound::CannonCharge).level(1.0).pitch(0.2), Play::here(Sound::Gather).level(0.9).pitch(0.5)]
+            }
+            EventKind::SeatFires => vec![
+                Play::here(Sound::Ray).level(1.5).pitch(0.36),
+                Play::here(Sound::Destroyed).level(1.2).pitch(0.4),
+                Play::here(Sound::BigBlast).level(1.4).pitch(0.33),
+            ],
+            // Very far off, and very large.
+            EventKind::ShipCut { ship, .. } => {
+                let level = if ship == 0 { 1.4 } else { 0.8 };
+                vec![
+                    Play::here(Sound::FuelTank).level(level).pitch(0.3),
+                    Play::here(Sound::Crumple).level(level * 0.8).pitch(0.26),
+                ]
+            }
             // The hum that goes with it is in `levels`.
             EventKind::BeamCharging => match along(world, event.mech, ears) {
                 Some((near, heavy)) => {
@@ -1242,6 +1283,13 @@ impl Director {
         if let Some((level, at)) = going.min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))) {
             (levels.rays[1], levels.ray_at) = (level, at);
         }
+        // The cannon at the end of the dead fleet is louder than any of those, wherever that is.
+        if let Some(gnomon) = world.gnomon().filter(|gnomon| gnomon.gathered() > 0) {
+            let burns = gnomon.phase == GnomonPhase::Burns;
+            let charge = if burns { 0.0 } else { float(gnomon.gathered()) };
+            levels.rays[1] = RayLevel { charge, burn: f32::from(u8::from(burns)) };
+            levels.ray_at = ears.offset(world.mechs[self.me].middle() - gnomon.way.scaled(Fp::from_num(40)));
+        }
         if let Some((level, at)) = maw(world, ears) {
             (levels.rays[1], levels.ray_at) = (level, at);
         }
@@ -1303,6 +1351,10 @@ fn ray(world: &World, index: usize) -> RayLevel {
         } else {
             RayLevel { charge: float(shot.charge).clamp(0.05, 1.0), burn: 0.0 }
         };
+    }
+    if let Some(seat) = world.gnomon().and_then(|gnomon| gnomon.seat).filter(|_| index == 0) {
+        let burns = seat.burning > 0;
+        return RayLevel { charge: if burns { 0.0 } else { float(seat.charge) }, burn: f32::from(u8::from(burns)) };
     }
     let (mech, hand) = (&world.mechs[index], Slot::RightHand.mount());
     let mount = &mech.weapons[hand];

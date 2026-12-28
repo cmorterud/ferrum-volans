@@ -634,7 +634,7 @@ fn go_at(kind: MissionKind, level: Level, seed: u32) -> World {
     if kind.is_a_duel() {
         world.cast(1, ace, &brings(ace)[..1], 0);
     } else {
-        world.expect(1..2, ace, &brings(ace), seed % 3, 0);
+        world.expect(1..2, ace, &brings(ace), kind.form().unwrap_or(seed % 3), 0);
     }
     world.mechs[0].position.x += fp_int((seed % 9) as i32 * 11 - 44);
     let eager = if kind == MissionKind::Breakaway { 100 } else { 0 };

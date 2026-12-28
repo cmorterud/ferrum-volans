@@ -158,11 +158,13 @@ pub enum Place {
     Cantonment,
     /// The edge of space over a planet at night, among burning wreckage. Only a mission goes there, and everybody falls.
     Karman,
+    /// The tether once more, in a war that has come to the foot of its cable. Only a mission goes there.
+    Moorings,
 }
 
 impl Place {
     /// The places that only missions go to.
-    pub const OF_MISSIONS: [Self; 9] = [
+    pub const OF_MISSIONS: [Self; 10] = [
         Self::Cape,
         Self::Gravamen,
         Self::Candlemas,
@@ -172,6 +174,7 @@ impl Place {
         Self::Halyard,
         Self::Cantonment,
         Self::Karman,
+        Self::Moorings,
     ];
 
     /// The places for a duel or a battle, which can be picked by themselves.
@@ -215,6 +218,7 @@ impl Place {
             Self::Halyard => "halyard",
             Self::Cantonment => "cantonment",
             Self::Karman => "karman",
+            Self::Moorings => "moorings",
         }
     }
 
@@ -229,7 +233,7 @@ impl Place {
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
             Self::Cape | Self::Gravamen | Self::Candlemas | Self::Bulkhead | Self::Spaceport | Self::Outskirts => false,
-            Self::Halyard | Self::Cantonment | Self::Karman => false,
+            Self::Halyard | Self::Cantonment | Self::Karman | Self::Moorings => false,
         }
     }
 
@@ -265,6 +269,7 @@ impl Place {
             Self::Halyard => crate::places::halyard::arena(false),
             Self::Cantonment => crate::places::cantonment(),
             Self::Karman => crate::places::karman::arena(0),
+            Self::Moorings => crate::places::moorings(),
         }
     }
 }

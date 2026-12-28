@@ -93,6 +93,7 @@ impl Plugin for ArtPlugin {
             "models/spaceport.glb" "shaders/ascent.wesl"
             "models/outskirts.glb" "textures/dawn.jpg"
             "models/halyard.glb" "shaders/halyard.wesl" "shaders/rend.wesl" "textures/night.jpg"
+            "models/moorings.glb"
             "models/cantonment.glb" "shaders/karman.wesl" "shaders/plunge.wesl"
             "models/drift.glb" "shaders/drift.wesl" "textures/verdant.jpg"
             "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"

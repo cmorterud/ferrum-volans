@@ -62,6 +62,7 @@ mod light;
 mod limbs;
 mod lines;
 mod ostinato;
+mod rearguard;
 
 mod cuts;
 mod loading;
@@ -518,6 +519,7 @@ fn main() -> AppExit {
                     abroad::plugin,
                     (ostinato::plugin, maw::plugin),
                     halyard::plugin,
+                    rearguard::plugin,
                     freefall::plugin,
                     plunge::plugin,
                 ),

@@ -335,6 +335,8 @@ for mission in $missions; do
   echo "Branch, the mission $mission"
   length=118
   if [[ "$mission" == liftoff ]]; then length=181; fi
+  # And the last stand to its lift.
+  if [[ "$mission" == rearguard ]]; then length=165; fi
   play branch "$out/arena-$mission-1" --no-vsync --autotest "$length" --mission "$mission" \
     || echo "::warning::The mission ended with a failure; see arena-$mission-1/log.txt."
 done

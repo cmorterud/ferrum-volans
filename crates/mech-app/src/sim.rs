@@ -8,8 +8,7 @@ use crate::entrance;
 use crate::foresee::{self, Coming, Foresees};
 use crate::grab;
 use crate::lesson::Lesson;
-use crate::mission;
-use crate::{Options, controls::Controls, nerve};
+use crate::{Options, controls::Controls, mission, nerve, rearguard};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
@@ -145,16 +144,26 @@ impl Fight {
     /// How many full mechs are in it, the player's included.
     pub fn crew(self) -> usize {
         match self {
-            Self::Duel | Self::Practice | Self::Lesson | Self::Mission(_) | Self::Hunt(_) => 2,
+            Self::Duel | Self::Practice | Self::Lesson | Self::Hunt(_) => 2,
+            Self::Mission(kind) => kind.crew().0,
             Self::Battle { full, .. } => usize::from(full) * 2,
             Self::Roam => 1,
+        }
+    }
+
+    /// How many full mechs are on the player's side, the player included.
+    fn ours(self) -> usize {
+        match self {
+            Self::Battle { full, .. } => usize::from(full).max(1),
+            Self::Mission(kind) => kind.crew().1,
+            _ => 1,
         }
     }
 
     /// Whose a full mech is, by its place in the simulation. In free roam the second is still the rival's,
     /// though it isn't there.
     pub fn role(self, mech: usize) -> Role {
-        let full = if let Self::Battle { full, .. } = self { usize::from(full).max(1) } else { 1 };
+        let full = self.ours();
         Role { side: mech / full, place: mech % full }
     }
 
@@ -166,7 +175,7 @@ impl Fight {
 
     /// The place in the simulation of the mech that a side's picked design is for.
     pub fn lead(self, side: usize) -> usize {
-        if let Self::Battle { full, .. } = self { side * usize::from(full) } else { side }
+        side * self.ours()
     }
 }
 
@@ -303,6 +312,17 @@ impl Sim {
     /// The same with this ace, who has been beaten so many times before. In a duel they are there in the bot's place
     /// from the start. In a battle and in a mission they turn up in the middle of it, once.
     pub fn against(mut self, ace: Option<Ace>, beaten: u32) -> Self {
+        if let Fight::Mission(kind) = self.fight
+            && kind.brings_a_friend()
+        {
+            // They come in the last of their mechs, and nobody has to beat them.
+            let friend = kind.ace();
+            let mechs = aces::loadouts(friend, self.player().loadout);
+            let last = mechs.len() as u32 - 1;
+            self.guest = Some((friend, last));
+            self.world.expect(1..2, friend, &mechs, last, 0);
+            return self;
+        }
         let own = match self.fight {
             Fight::Mission(kind) if kind.is_a_duel() => Some(kind.ace()),
             _ => None,
@@ -350,6 +370,11 @@ impl Sim {
         self.world.aces().next()
     }
 
+    /// Whether the ace who comes is on the player's side.
+    pub fn brings_a_friend(&self) -> bool {
+        matches!(self.fight(), Fight::Mission(kind) if kind.brings_a_friend())
+    }
+
     /// An ace who is there or on the way.
     fn cast(&self) -> Option<&Rival> {
         self.ace().or_else(|| self.world.expected().next())
@@ -391,7 +416,7 @@ impl Sim {
         self.world.set_mission_level(level);
         match self.fight {
             Fight::Battle { .. } => self.world.cover(PLAYER, level),
-            Fight::Mission(kind) if !kind.is_a_duel() => {
+            Fight::Mission(kind) if !kind.is_a_duel() && !kind.brings_a_friend() => {
                 let rival = self.guest.map_or(level, |(ace, _)| ace.in_a_mission(level));
                 self.world.set_level(self.fight.lead(1), rival);
                 return;
@@ -541,11 +566,12 @@ impl Sim {
 
     /// What the surge does, `part` of a tick after the last one, for what is seen and heard of it.
     pub fn surge(&self, part: f32) -> Surging {
-        let Some(surge) = self.world.arena.surge else { return Surging::default() };
+        let still = Surging { leaves: rearguard::leaves(&self.world), ..default() };
+        let Some(surge) = self.world.arena.surge else { return still };
         match surge.current(self.world.tick) {
-            Current::Quiet => Surging::default(),
-            Current::Gathers(share) => Surging { gathers: share.to_num(), runs: None },
-            Current::Runs(radius) => Surging { gathers: 0.0, runs: Some(radius.to_num::<f32>() + part * Surge::PACE as f32) },
+            Current::Quiet => still,
+            Current::Gathers(share) => Surging { gathers: share.to_num(), ..still },
+            Current::Runs(radius) => Surging { runs: Some(radius.to_num::<f32>() + part * Surge::PACE as f32), ..still },
         }
     }
 

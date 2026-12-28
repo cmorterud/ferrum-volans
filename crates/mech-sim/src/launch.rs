@@ -256,6 +256,9 @@ impl World {
 
     /// Where the light mechs of a side come from, and which way they face.
     pub(crate) fn comes_from(&self, side: usize) -> (Vec3Fp, u16) {
+        if let Some(stand) = &self.stand {
+            return stand.comes_from(side);
+        }
         let (from, yaw) = self.arena.spawns[side];
         if self.rocket().is_none_or(|launch| launch.stage != Stage::Climb) || side == 0 {
             return (from, yaw);

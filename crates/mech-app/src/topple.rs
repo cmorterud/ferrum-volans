@@ -595,7 +595,7 @@ fn tear_open(
 /// What the ground throws up: spray where it is water, and soot in the foundry.
 pub fn tint(place: Place) -> Vec3 {
     match place {
-        Place::Tether => Vec3::new(0.62, 0.6, 0.6),
+        Place::Tether | Place::Moorings => Vec3::new(0.62, 0.6, 0.6),
         Place::Forge => Vec3::new(0.3, 0.25, 0.23),
         _ => ruins::DUST,
     }

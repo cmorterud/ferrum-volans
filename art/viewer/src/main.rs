@@ -335,6 +335,7 @@ fn stand(place: Place) -> Arena {
         Place::Headlong => mech_sim::Place::Headlong.arena(),
         Place::Forge => mech_sim::Place::Forge.arena(),
         Place::Tether => mech_sim::Place::Tether.arena(),
+        Place::Moorings => mech_sim::Place::Moorings.arena(),
         Place::FrozenSea => mech_sim::Place::FrozenSea.arena(),
         Place::Drift => mech_sim::Place::Drift.arena(),
         Place::Cape => mech_sim::Place::Cape.arena(),

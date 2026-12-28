@@ -180,6 +180,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/karman.jpg"),
             card: include_bytes!("../../assets/places/karman-card.jpg"),
         },
+        Place::Moorings => Showing {
+            name: "The Moorings",
+            about: "The foot of the cable to orbit, on the last evening that anybody holds it.",
+            from: Vec3::new(-150.0, 20.0, 460.0),
+            to: Vec3::new(-34.0, 236.0, 0.0),
+            picture: include_bytes!("../../assets/places/moorings.jpg"),
+            card: include_bytes!("../../assets/places/moorings-card.jpg"),
+        },
     }
 }
 
@@ -244,6 +252,10 @@ fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Aftershock => Briefing {
             name: "Aftershock",
             about: "The Ostinato marches on a city, on six legs as long as skyscrapers are tall. Break three of them, and hide behind the towers when its main gun looks for you. Climb it while it tries to shake you off, throw Old Patience off the hatch, and drop in through the top. Put out its furnace, and get far away.",
+        },
+        MissionKind::Rearguard => Briefing {
+            name: "Rearguard",
+            about: "The last lifts are going up the cable, and an army comes over the water to cut it. Run at them with everybody who is left. Jump when the water lights up, blow up their crawlers with their own masts, bring towers down on their guns. Hold until everybody is up there. Then get on.",
         },
         MissionKind::Breakaway => Briefing {
             name: "Breakaway",

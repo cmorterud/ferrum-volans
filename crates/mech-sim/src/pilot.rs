@@ -3,6 +3,7 @@
 
 use crate::blade::Stance;
 use crate::bot::Bot;
+use crate::combat::Weapon;
 use crate::fall::Breath;
 use crate::fixtures::FixtureKind;
 use crate::gale::Stretch;
@@ -16,6 +17,7 @@ use crate::places::spaceport::DECKS;
 use crate::places::{bulkhead, gravamen, halyard};
 use crate::props::PropKind;
 use crate::rend::{Drag, next_leg};
+use crate::stand::{CRAWLERS, FIRST_GUN, FIRST_STAY, Part, SWEPT};
 use crate::storm::steer;
 use crate::tell::tell_of;
 use crate::world::World;
@@ -90,6 +92,7 @@ impl Pilot {
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
             Objective::Reach(_) => self.cross(world),
             Objective::Beat(_) => self.bot.think(world, 0),
+            Objective::Stand(part) => self.stand_fast(world, part),
             Objective::Hold if world.drop().is_some() => self.bot.think(world, 0),
             // Straight up the avenue, low, and out of the way of what comes down it.
             Objective::Upwind(z) => self.burn_to(world, Vec3Fp::ints(0, 24, z + 90), true),
@@ -357,6 +360,116 @@ impl Pilot {
         }
         let heading = world.way_to_the_rocket().unwrap_or(Vec3Fp::ZERO);
         self.burn_to(world, mech.position + heading.scaled(fp_int(240)), false)
+    }
+
+    /// Through their ranks, off the water when the ring comes, at the masts, at what stands over the guns, and in the end
+    /// back to the lift.
+    fn stand_fast(&mut self, world: &World, part: Part) -> Input {
+        let mech = &world.mechs[0];
+        let feet = mech.position;
+        let stand = world.last_stand().expect("only a last stand has these goals");
+        match part {
+            // Along with everybody else at first.
+            Part::Charge if world.tick < SWEPT => Input { yaw: self.yaw, ..Input::default() },
+            Part::Charge => self.burn_to(world, Vec3Fp::ints(0, 6, -1_000), false),
+            Part::Tide | Part::Line | Part::Friend => self.bot.think(world, 0),
+            Part::Crawlers => {
+                let first = world.first_fixture();
+                let masts = world.fixtures().iter().enumerate().take(CRAWLERS).filter(|(_, mast)| mast.standing());
+                match masts.min_by_key(|(_, mast)| (mast.position - feet).length()) {
+                    Some((mast, _)) => {
+                        let mut input = self.bot.fight(world, 0, first + mast);
+                        let far = (world.unit(first + mast).position - feet).flat().length();
+                        if far > 420 {
+                            input.move_forward = 127;
+                        }
+                        input
+                    }
+                    None => self.bot.think(world, 0),
+                }
+            }
+            Part::Guns => {
+                let guns = world.fixtures()[FIRST_GUN..FIRST_GUN + 2].iter().enumerate();
+                // Whatever is open to be shot at, and until then to where that will be.
+                let first = world.first_fixture();
+                let open = (FIRST_GUN..FIRST_GUN + 4).filter(|index| world.unit(first + index).alive);
+                let near = |index: &usize| (world.unit(first + index).position - feet).length();
+                if let Some(index) = open.min_by_key(near) {
+                    // From where it has what is to come down in front of it, and the gun behind that.
+                    let unit = world.unit(first + index);
+                    let gun = world.unit(first + if index < FIRST_STAY { index } else { index - 2 }).position;
+                    let way = (unit.position - gun).flat();
+                    let way = if way.length() < 20 { Vec2Fp::new(Fp::ZERO, Fp::ONE) } else { way.normalized() };
+                    let post = unit.position.flat() + way.scaled(fp_int(190));
+                    let gap = post - feet.flat();
+                    if gap.length() > 420 {
+                        return self.burn_to(world, Vec3Fp::up(fp_int(150)).with_flat(post), false);
+                    }
+                    let look_at = unit.middle() - mech.middle();
+                    self.yaw = turn_toward(self.yaw, yaw_of(look_at.flat()), turn_per_tick(fp_int(240)));
+                    self.pitch = angle_of(look_at.flat().length(), look_at.y) as i16;
+                    // Never still.
+                    let (cos, sin) = cos_sin((world.tick * 90) as u16);
+                    let round = Vec2Fp::new(cos, sin).scaled(fp_int(45));
+                    let mut input = steer(Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() }, gap + round);
+                    // Most guns want to be let go now and then, and what has to charge first a good deal later.
+                    let held = |slot: Slot| match mech.loadout.weapon(slot) {
+                        Weapon::Beam => true,
+                        Weapon::Coil => {
+                            let wound = u32::from(ticks(world.rig(0).weapons[slot.mount()].coil_wind)) + 6;
+                            world.tick % (wound + 12) < wound
+                        }
+                        _ => world.tick % 40 < 30,
+                    };
+                    for slot in Slot::MOUNTS.into_iter().filter(|slot| mech.locked && held(*slot)) {
+                        input.buttons = input.buttons.with(slot.button());
+                    }
+                    // Something is in between: it can see over that from higher up.
+                    let whole = world.tuning_of(0).energy_max;
+                    self.climbs = !mech.locked && if self.climbs { mech.energy > 4 } else { mech.energy > whole * 9 / 10 };
+                    if self.climbs && !(mech.grounded && world.tick.is_multiple_of(4)) {
+                        input.buttons = input.buttons.with(Buttons::JUMP);
+                    }
+                    let comes =
+                        |surge: crate::Surge| surge.arrives(world.tick, feet, mech.velocity).is_some_and(|ticks| ticks < 22);
+                    if world.arena.surge.is_some_and(comes) && !world.tick.is_multiple_of(4) {
+                        input.buttons = input.buttons.with(Buttons::JUMP);
+                    }
+                    return input;
+                }
+                let Some((index, _)) = guns.min_by_key(|(_, gun)| (!gun.standing(), gun.velocity.length())) else {
+                    return self.bot.think(world, 0);
+                };
+                let post = world.over_the_gun(index).map_or(feet, |(mark, _)| mark) + Vec3Fp::ints(0, 0, 170);
+                if (post - feet).flat().length() > 300 {
+                    return self.burn_to(world, Vec3Fp { y: fp_int(150), ..post }, false);
+                }
+                self.bot.think(world, 0)
+            }
+            Part::Lift => {
+                let gap = stand.lift - feet;
+                let behind = feet.z > 150 || gap.flat().length() < 60;
+                if gap.flat().length() > 260 && feet.z < 60 {
+                    // Past the foot on one side of it.
+                    let side = if feet.x < 0 { -190 } else { 190 };
+                    return self.burn_to(world, Vec3Fp::ints(side, 20, 190), false);
+                }
+                let out = Vec2Fp::new(stand.lift.x, stand.lift.z + fp_int(70));
+                let over = feet.y > stand.lift.y + fp_int(4);
+                let to = if over { stand.lift.flat() } else { out };
+                let gap = to - feet.flat();
+                self.yaw = turn_toward(self.yaw, yaw_of(-out), turn_per_tick(fp_int(240)));
+                let input = Input { yaw: self.yaw, ..Input::default() };
+                let mut input = if gap.length() > 4 { steer(input, gap) } else { input };
+                let whole = world.tuning_of(0).energy_max;
+                let near = behind && gap.length() < 60 && !over;
+                self.climbs = near && if self.climbs { mech.energy > 4 } else { mech.energy > whole * 9 / 10 };
+                if self.climbs && !(mech.grounded && world.tick.is_multiple_of(4)) {
+                    input.buttons = input.buttons.with(Buttons::JUMP);
+                }
+                input
+            }
+        }
     }
 
     /// Up beside the rocket, and in over the deck at this height.

@@ -812,6 +812,16 @@ impl Director {
                 Play::here(Sound::FuelTank).level(1.4).pitch(0.27),
                 Play::here(Sound::Discharge).pitch(0.5),
             ],
+            EventKind::CrawlerBlew { at, .. } => vec![
+                huge(ears, at, Sound::Discharge).level(1.2).pitch(0.6),
+                huge(ears, at, Sound::FuelTank).level(1.4).pitch(0.3),
+                huge(ears, at, Sound::Destroyed).level(1.3).pitch(0.45),
+            ],
+            EventKind::Slams { at } => vec![
+                huge(ears, at, Sound::Crash).level(1.4).pitch(0.4),
+                huge(ears, at, Sound::FuelTank).level(1.2).pitch(0.42),
+                huge(ears, at, Sound::Rubble).level(1.0).pitch(0.5),
+            ],
             // The hum that goes with it is in `levels`.
             EventKind::GreatShotGathers => vec![Play::here(Sound::CannonCharge).level(0.9).pitch(0.3)],
             EventKind::GreatShotFired => {

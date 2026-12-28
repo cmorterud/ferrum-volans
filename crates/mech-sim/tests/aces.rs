@@ -627,6 +627,10 @@ fn go_at(kind: MissionKind, level: Level, seed: u32) -> World {
     world.set_rewards(1, Level::Normal);
     world.set_mission_level(level);
     world.set_level(1, if kind.is_a_duel() { level } else { ace.in_a_mission(level) });
+    if kind.brings_a_friend() {
+        world.set_level(1, level.next());
+        (2..world.mechs.len()).for_each(|heavy| world.set_level(heavy, level));
+    }
     if kind.is_a_duel() {
         world.cast(1, ace, &brings(ace)[..1], 0);
     } else {
@@ -634,9 +638,12 @@ fn go_at(kind: MissionKind, level: Level, seed: u32) -> World {
     }
     world.mechs[0].position.x += fp_int((seed % 9) as i32 * 11 - 44);
     let eager = if kind == MissionKind::Breakaway { 100 } else { 0 };
-    let (mut pilot, mut rival) = (Pilot::new(seed), Bot::new(seed + 50, 0x8000).with_blade(eager));
+    let mut pilot = Pilot::new(seed);
+    let bots = 1..world.mechs.len() as u32;
+    let mut bots: Vec<Bot> = bots.map(|mech| Bot::new(seed + 50 * mech, 0x8000).with_blade(eager)).collect();
     while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 60 * 5 {
-        let inputs = [pilot.think(&world), rival.think(&world, 1)];
+        let mut inputs = vec![pilot.think(&world)];
+        inputs.extend(bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index + 1)));
         world.step(&inputs);
     }
     world

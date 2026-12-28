@@ -14,6 +14,7 @@ use crate::art::{Exhausts, art_of, floor_under};
 use crate::camera::ChaseCamera;
 use crate::commit::Plan;
 use crate::look::{Look, Style};
+use crate::rearguard;
 use crate::resolution::Resolution;
 use crate::sim::{Shown, Sim};
 use crate::view_tuning::ViewTuning;
@@ -158,7 +159,10 @@ fn look_through(
         let eye = Eye { from_world: at.affine().inverse().into(), half: Vec2::new(high * wide, high), at: at.translation() };
         now.view = Vec4::new(eye.half.x, eye.half.y, wide, time.elapsed_secs_wrapped() % 60.0);
         bend(&mut now, &eye, set.bent_air * spare, fx.now, impacts.blasts(), &exhausts);
-        stream(&mut now, &eye, set.light_rays * spare, fx.now, impacts.blasts(), fall.shines(art_of(sim.place()).sun()));
+        let (sun, shines) = fall.shines(art_of(sim.place()).sun());
+        // There are none where there is no air for them to be seen in.
+        let shines = shines * (1.0 - rearguard::leaves(&sim.world));
+        stream(&mut now, &eye, set.light_rays * spare, fx.now, impacts.blasts(), (sun, shines));
         // The camera's own way and not the mech's: the picture shows what that one passes.
         // While time stands still, it is as fast as it was.
         let gone = before.map_or(

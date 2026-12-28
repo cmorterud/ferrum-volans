@@ -9,7 +9,7 @@ use crate::sim::{PLAYER, Shown, Sim, Team};
 use crate::targeting::on_screen;
 use bevy::prelude::*;
 
-const OURS: Color = Color::srgb(0.42, 0.82, 1.0);
+pub const OURS: Color = Color::srgb(0.42, 0.82, 1.0);
 const THEIRS: Color = Color::srgb(1.0, 0.33, 0.22);
 /// Each side's bar, in pixels.
 const BAR: Vec2 = Vec2::new(250.0, 9.0);
@@ -137,7 +137,7 @@ fn place_marks(
     camera: Single<(&Camera, &Transform), With<ChaseCamera>>,
     readouts: Single<Entity, With<Readouts>>,
     mut marks: Query<(&Mark, &mut Node, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
-    name: Single<(&mut Text, &ComputedNode, &mut UiTransform, &mut Visibility), (With<Name>, Without<Mark>)>,
+    name: Single<(&mut Text, &mut TextColor, &ComputedNode, &mut UiTransform, &mut Visibility), (With<Name>, Without<Mark>)>,
 ) {
     let count = if sim.world.battle.is_some() { sim.world.first_fixture() } else { 0 };
     // As many as were ever needed, so that going from match to match makes no more of them.
@@ -183,11 +183,12 @@ fn place_marks(
         };
         color.set_if_neq(BackgroundColor(if friend { OURS } else { THEIRS }.with_alpha(solid)));
     }
-    let (mut text, size, mut transform, mut visibility) = name.into_inner();
+    let (mut text, mut color, size, mut transform, mut visibility) = name.into_inner();
     if let Some((at, ace)) = named.zip(ace) {
         let wide = size.size.x * size.inverse_scale_factor;
         transform.translation = Val2::px(at.x - wide / 2.0, at.y - OVER);
         text.set_if_neq(Text(billing(ace.ace).name.into()));
+        color.set_if_neq(TextColor(if sim.team(ace.mech) == Team::Foe { THEIRS } else { OURS }));
     }
     visibility.set_if_neq(if named.is_some() { Visibility::Inherited } else { Visibility::Hidden });
 }

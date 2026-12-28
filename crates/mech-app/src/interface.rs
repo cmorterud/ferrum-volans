@@ -67,9 +67,11 @@ fn put_away(
     let outside = sim
         .as_ref()
         .is_some_and(|sim| mission::is_outside(sim) || outrush::is_closing(sim) || sim.stage.has_the_screen() && !watching);
+    // A friend is named while they are shown.
+    let joined = sim.as_ref().is_some_and(|sim| sim.brings_a_friend());
     let told = sim.is_some_and(|sim| mission::told(&sim));
     for (entity, mut node, put, names, verdict, tells) in &mut others {
-        let away = away || (watching && !names) || (outside && !(verdict && told) && !(watching && names) && !tells);
+        let away = away || (watching && !names) || (outside && !(verdict && told) && !((watching || joined) && names) && !tells);
         match put {
             None if away => {
                 commands.entity(entity).insert(PutAway(node.display));

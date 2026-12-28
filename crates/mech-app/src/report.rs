@@ -12,6 +12,7 @@
 
 use crate::Options;
 use crate::graphics::{Graphics, Preset};
+use crate::offscreen::Offscreen;
 use crate::resolution::Resolution;
 use crate::sim::Sim;
 use bevy::log::BoxedLayer;
@@ -39,6 +40,8 @@ const LINES: usize = 250;
 const LONGEST: u64 = 4 << 20;
 /// How long to wait for another game to be gone.
 const GOING: Duration = Duration::from_secs(1);
+/// How long a game that is told to close may take to put everything away.
+const CLOSING: Duration = Duration::from_secs(5);
 
 /// All that is known about this run, for whoever has to write about its end.
 struct Watch {
@@ -447,10 +450,27 @@ fn look_around(
 }
 
 /// Quitting may take the program down with it (some drivers do), and that is nothing to report.
-fn close(mut exit: MessageReader<AppExit>) {
+fn close(mut exit: MessageReader<AppExit>, offscreen: Option<Res<Offscreen>>) {
     for exit in exit.read() {
         end(exit.is_success());
+        if offscreen.is_none() {
+            leave_anyway(exit);
+        }
     }
+}
+
+/// Ends the program if it is still there after [`CLOSING`]. On Windows, wgpu waits without limit for the last pictures to
+/// be shown before it lets go of the window, and with some drivers that never comes: the game stood there for good.
+/// Settings, garage and logs are saved by then, in the frame that said to quit.
+fn leave_anyway(exit: &AppExit) {
+    let code = match exit {
+        AppExit::Success => 0,
+        AppExit::Error(code) => code.get().into(),
+    };
+    std::thread::spawn(move || {
+        std::thread::sleep(CLOSING);
+        std::process::exit(code);
+    });
 }
 
 #[cfg(test)]

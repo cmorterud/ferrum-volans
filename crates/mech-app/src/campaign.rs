@@ -4,13 +4,14 @@
 //! What a mission is stays in its own file. Here is only where it stands among the others.
 
 use crate::Options;
-use crate::design::GARAGE;
+use crate::design::{Design, GARAGE};
 use crate::mission;
 use crate::sim::{Fight, Happened, PLAYER, Sim, step};
 use bevy::prelude::*;
 use mech_sim::{Ace, EventKind, Level, MissionKind, Outcome, Place, TICKS_PER_SECOND};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 const FILE: &str = "campaign.toml";
 
@@ -95,6 +96,97 @@ pub const LIST: [(Ace, &str); Ace::ALL.len()] = [
     (Ace::Volans, "last-light"),
     (Ace::Hush, "hunt-hush"),
 ];
+
+/// Whether mechs have to be won. If not, all of them are there from the start.
+const LOCKED: bool = true;
+
+/// A mech for the campaign, and what opens it.
+pub struct Prize {
+    /// The name of its design.
+    mech: &'static str,
+    /// The mission that opens it with its first win, by its [`MissionKind::name`]. Nothing if it is there from the start.
+    by: &'static str,
+    pub about: &'static str,
+    /// What the left and the right button do, and how fast it is.
+    pub does: [&'static str; 3],
+}
+
+/// In the order they are listed in. Each comes right before a mission that it is good for. Free play has all of them.
+pub const PRIZES: [Prize; 7] = [
+    Prize {
+        mech: "seawall",
+        by: "",
+        about: "Heavy, patient, and hard to get past. Behind its shield there is time to charge.",
+        does: ["Beam cannon, holds a short charge", "Shield", "Average"],
+    },
+    Prize {
+        mech: "skipjack",
+        by: "freefall",
+        about: "The fastest of them. It fires as fast as you can click, and is gone before the answer comes.",
+        does: ["Quick gun, one shot a click", "Small shield", "Fast"],
+    },
+    Prize {
+        mech: "cloudburst",
+        by: "landfall",
+        about: "Two gatling arms and a barrage from both shoulders. Nobody has to aim well with that much.",
+        does: ["Both gatling guns", "A barrage of missiles", "Average"],
+    },
+    Prize {
+        mech: "crosscurrent",
+        by: "aftershock",
+        about: "A beam cannon in each hand. Fire both at once and they join into one blast, and then both are empty for a while.",
+        does: ["Right beam cannon", "Left beam cannon", "Average"],
+    },
+    Prize {
+        mech: "marlin",
+        by: "liftoff",
+        about: "One long beam cannon in both hands, for whoever takes the time to aim.",
+        does: ["Long beam cannon", "Holds steady for a sharper shot", "Average"],
+    },
+    Prize {
+        mech: "carapace",
+        by: "blowout",
+        about: "Plates leave its back and stand before it, and nothing gets through until they have had enough. It shoots from behind them.",
+        does: ["Short, wide beam gun", "Shield of plates that stops everything", "Slow"],
+    },
+    Prize {
+        mech: "groundswell",
+        by: "breakaway",
+        about: "It carries a cannon longer than itself. The charge is long, and the blast is wider than a mech.",
+        does: ["Great cannon, long charge", "Braces, to charge faster", "Slow"],
+    },
+];
+
+impl Prize {
+    /// The mission that has to be won for it. None if it is there from the start, or if there is no such mission.
+    fn wants(&self) -> Option<Fight> {
+        let kind = MissionKind::named(self.by).filter(|kind| LOCKED && order().any(|other| other == *kind));
+        kind.map(Fight::Mission)
+    }
+}
+
+/// A mech for the campaign as it is built.
+pub struct Mech {
+    pub prize: &'static Prize,
+    pub design: Design,
+}
+
+/// Those that have their own model.
+pub fn mechs() -> &'static [Mech] {
+    static MECHS: LazyLock<Vec<Mech>> = LazyLock::new(|| {
+        let built = PRIZES.iter().map(|prize| {
+            let design = Design::find(prize.mech).expect("a test looks for every one of them");
+            Mech { prize, design }
+        });
+        built.filter(|mech| mech.design.kit().is_modelled()).collect()
+    });
+    &MECHS
+}
+
+/// The mech that the first win of this opens.
+pub fn opened_by(fight: Fight) -> Option<&'static Mech> {
+    mechs().iter().find(|mech| mech.prize.wants() == Some(fight))
+}
 
 /// All of the missions, one after the other.
 pub fn order() -> impl Iterator<Item = MissionKind> {
@@ -185,6 +277,10 @@ pub struct MissionWon {
     pub earned: Vec<Mark>,
 }
 
+/// Under which name the file has the mech that is flown, and what stands there for the player's own.
+const MECH: &str = "mech";
+const OWN: &str = "own";
+
 #[derive(Resource, Default)]
 pub struct Campaign {
     /// By [`Fight::name`]. Whatever else stands in the file stays there.
@@ -267,6 +363,39 @@ impl Campaign {
         let Fight::Hunt(ace) = fight else { return None };
         let first = Fight::Mission(MissionKind::named(hunt(ace)?.after)?);
         self.best(first).is_none().then_some(first)
+    }
+
+    /// What has to be won before this mech opens, if anything does.
+    fn wants(&self, prize: &Prize) -> Option<Fight> {
+        prize.wants().filter(|first| self.best(*first).is_none())
+    }
+
+    /// The same for one of [`mechs`] by where it stands there.
+    pub fn mech_waits_for(&self, at: usize) -> Option<Fight> {
+        self.wants(mechs().get(at)?.prize)
+    }
+
+    /// Whether the player may fly this one of [`mechs`]. The one after the last is what they built themselves, which is
+    /// always there.
+    pub fn may_fly(&self, at: usize) -> bool {
+        self.mech_waits_for(at).is_none()
+    }
+
+    /// Which of them the player flies.
+    pub fn flies(&self) -> usize {
+        let named = self.kept.get(MECH).and_then(toml::Value::as_str);
+        let at = named.map(|name| mechs().iter().position(|mech| mech.prize.mech == name).unwrap_or(mechs().len()));
+        at.filter(|at| self.may_fly(*at)).unwrap_or(0)
+    }
+
+    /// That one as it is built, or none if it is the player's own.
+    pub fn mech(&self) -> Option<&'static Design> {
+        mechs().get(self.flies()).map(|mech| &mech.design)
+    }
+
+    pub fn fly(&mut self, at: usize) {
+        self.kept.insert(MECH.into(), mechs().get(at).map_or(OWN, |mech| mech.prize.mech).into());
+        self.save();
     }
 
     /// Whether this name is crossed out.
@@ -439,6 +568,38 @@ mod tests {
         std::fs::write(folder.join(FILE), "landfall = ").unwrap();
         Campaign::kept_in(&folder).win(FIGHT, best(Level::Easy, 900, false));
         assert_eq!(std::fs::read_to_string(folder.join(FILE)).unwrap(), "landfall = ");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn mechs_open_one_by_one_and_what_was_won_before_counts() {
+        let folder = std::env::temp_dir().join(format!("ferrum-volans-{}-prizes", std::process::id()));
+        let mut campaign = Campaign::kept_in(&folder);
+        assert_eq!((mechs()[0].prize.mech, campaign.flies()), ("seawall", 0));
+        for prize in &PRIZES {
+            assert!(Design::find(prize.mech).unwrap().loadout.is_ready_made(), "{}", prize.mech);
+            assert!(prize.by.is_empty() || MissionKind::named(prize.by).is_some(), "{} opens with nothing", prize.mech);
+            assert_eq!(campaign.wants(prize).is_none(), prize.wants().is_none());
+        }
+        // One after the other, and never two at once.
+        let mut open = PRIZES.iter().filter(|prize| campaign.wants(prize).is_none()).count();
+        for kind in order() {
+            assert!(campaign.may_fly(mechs().len()), "their own is always there");
+            campaign.win(Fight::Mission(kind), best(Level::Easy, 900, false));
+            let now = PRIZES.iter().filter(|prize| campaign.wants(prize).is_none()).count();
+            assert!(now <= open + 1);
+            open = now;
+        }
+        assert_eq!(open, PRIZES.len());
+        // Nothing is kept of what is open but the wins, so older ones count as well.
+        campaign.fly(mechs().len());
+        let read = Campaign::kept_in(&folder);
+        assert!((0..=mechs().len()).all(|at| read.may_fly(at)));
+        assert_eq!((read.flies(), read.mech().is_none()), (mechs().len(), true));
+        // One that isn't known any more, or never was, is no trouble.
+        let mut fresh = Campaign::default();
+        fresh.kept.insert(MECH.into(), 3.into());
+        assert_eq!(fresh.flies(), 0);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

@@ -63,6 +63,8 @@ pub struct Designs {
     pub chosen: [Design; 2],
     /// Looked at in the editor and not chosen yet, in place of that mech's.
     pub tried: Option<(usize, Design)>,
+    /// What the player flies in the campaign, in place of their own.
+    pub lent: Option<Design>,
     /// The ace who is there in place of the bot's mech, and which of theirs they have.
     pub guest: Option<Guest>,
     /// The fights the player's mech has a mark for. See [`crate::record`].
@@ -78,12 +80,18 @@ pub type Garage = [Result<Option<Design>, String>; PLACES];
 pub const SIDES: [&Livery; 2] = [&LIONFISH, &RIVAL];
 
 impl Designs {
+    /// What the player flies.
+    pub fn own(&self) -> &Design {
+        self.lent.as_ref().unwrap_or(&self.chosen[0])
+    }
+
     /// What the picked mech of a side looks like at the moment.
     pub fn shown(&self, side: usize) -> &Design {
         match &self.tried {
             Some((whose, design)) if *whose == side => design,
             _ => match &self.guest {
                 Some(guest) if guest.role == (Role { side, place: 0 }) => guest.design(),
+                _ if side == 0 => self.own(),
                 _ => &self.chosen[side],
             },
         }
@@ -123,12 +131,13 @@ impl Designs {
     }
 
     pub fn loadouts(&self) -> [Loadout; 2] {
-        self.chosen.each_ref().map(|design| design.loadout)
+        [self.own(), &self.chosen[1]].map(|design| design.loadout)
     }
 
     /// The same as if no ace were there.
     pub fn without_guest(&self) -> Self {
-        Self { chosen: self.chosen.clone(), tried: self.tried.clone(), guest: None, wins: self.wins, folder: None }
+        let (chosen, tried, lent) = (self.chosen.clone(), self.tried.clone(), self.lent.clone());
+        Self { chosen, tried, lent, guest: None, wins: self.wins, folder: None }
     }
 
     /// Those named to the program, or else those of the last fight, or else the default.
@@ -145,13 +154,13 @@ impl Designs {
             }
         };
         let chosen = [0, 1].map(|mech| named[mech].clone().unwrap_or_else(|| last(mech)));
-        Self { chosen, tried: None, guest: None, wins: 0, folder: Some(folder) }
+        Self { chosen, tried: None, lent: None, guest: None, wins: 0, folder: Some(folder) }
     }
 
     /// Only those named, and otherwise the default, so that scripted runs can be compared.
     pub fn named(named: &[Option<Design>; 2]) -> Self {
         let chosen = named.each_ref().map(|design| design.clone().unwrap_or_default());
-        Self { chosen, tried: None, guest: None, wins: 0, folder: None }
+        Self { chosen, tried: None, lent: None, guest: None, wins: 0, folder: None }
     }
 
     /// So that the next start goes on with them.

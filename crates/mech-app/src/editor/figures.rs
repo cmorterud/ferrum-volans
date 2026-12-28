@@ -314,7 +314,7 @@ impl Volley {
                 own.plasma_windup,
                 own.plasma_recoil,
             ),
-            Weapon::Rotary => (
+            Weapon::Rotary | Weapon::Downpour => (
                 whole(own.rotary_rounds),
                 own.rotary_damage,
                 own.rotary_impact,
@@ -323,7 +323,7 @@ impl Volley {
                 own.rotary_windup,
                 own.rotary_recoil,
             ),
-            Weapon::Shell => (
+            Weapon::Shell | Weapon::Slug => (
                 whole(own.shell_count),
                 own.shell_damage,
                 own.shell_impact,

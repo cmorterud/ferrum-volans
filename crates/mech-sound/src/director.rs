@@ -64,7 +64,9 @@ fn sounds_of(weapon: Weapon) -> (Sound, Sound) {
         Weapon::Cannon => (Sound::Cannon, Sound::BigBlast),
         Weapon::Missile => (Sound::Missile, Sound::Blast),
         Weapon::Plasma => (Sound::Plasma, Sound::PlasmaBlast),
-        Weapon::Rotary => (Sound::Gun, Sound::Round),
+        Weapon::Rotary | Weapon::Downpour => (Sound::Gun, Sound::Round),
+        // As short as the shell of a cannon is long.
+        Weapon::Slug => (Sound::Scatter, Sound::Round),
         Weapon::Shell => (Sound::Shell, Sound::BigBlast),
         Weapon::Beam | Weapon::Coil => (Sound::Ray, Sound::Sear),
         Weapon::Rail => (Sound::Rail, Sound::BigBlast),
@@ -104,8 +106,8 @@ fn heaviness(world: &World, unit: usize, mount: usize, weapon: Weapon) -> f32 {
             Weapon::Cannon => tuning.cannon_damage,
             Weapon::Missile => tuning.missile_damage,
             Weapon::Plasma => tuning.plasma_damage,
-            Weapon::Rotary => tuning.rotary_damage,
-            Weapon::Shell => tuning.shell_damage,
+            Weapon::Rotary | Weapon::Downpour => tuning.rotary_damage,
+            Weapon::Shell | Weapon::Slug => tuning.shell_damage,
             Weapon::Beam => tuning.beam_damage,
             Weapon::Coil => tuning.coil_damage,
             Weapon::Hammer => tuning.hammer_damage,
@@ -158,6 +160,8 @@ pub struct Director {
     walked: Vec<f32>,
     /// Whether each mech's rotary cannon was already spinning up.
     spinning: Vec<bool>,
+    /// Whether its guns were already standing still to cool.
+    cooling: Vec<bool>,
     /// Whether each mech's beam already burned.
     burning: Vec<bool>,
     /// Whether needles hung in the air, and where one of them did.
@@ -191,6 +195,7 @@ impl Director {
             moment: false,
             walked: Vec::new(),
             spinning: Vec::new(),
+            cooling: Vec::new(),
             burning: Vec::new(),
             needles: None,
             next_sear: 0.0,
@@ -1018,12 +1023,22 @@ impl Director {
         self.spinning.resize(world.mechs.len(), false);
         for (index, mech) in world.mechs.iter().enumerate() {
             let spins = (Slot::MOUNTS.iter().zip(&mech.weapons))
-                .any(|(slot, mount)| mount.windup > 0 && mech.loadout.weapon(*slot) == Weapon::Rotary);
+                .any(|(slot, mount)| mount.windup > 0 && matches!(mech.loadout.weapon(*slot), Weapon::Rotary | Weapon::Downpour));
             if spins && !self.spinning[index] {
                 let spin = Sound::SpinUp;
                 plays.push(if index == self.me { Play::here(spin) } else { Play::at(spin, ears.offset(mech.middle())) });
             }
             self.spinning[index] = spins;
+        }
+
+        self.cooling.resize(world.mechs.len(), false);
+        for (index, mech) in world.mechs.iter().enumerate() {
+            let cools = mech.pouring(&world.rig(index)).is_some_and(|pouring| pouring.vents);
+            if cools && !self.cooling[index] && mech.alive() {
+                let vent = Sound::Vent;
+                plays.push(if index == self.me { Play::here(vent) } else { Play::at(vent, ears.offset(mech.middle())) });
+            }
+            self.cooling[index] = cools;
         }
 
         self.burning.resize(world.mechs.len(), false);

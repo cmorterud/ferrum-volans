@@ -20,8 +20,9 @@ use crate::cinema::Shot;
 use crate::controls::Controls;
 use crate::hands::Hands;
 use crate::hud::small;
-use crate::radio::Call;
+use crate::radio::{self, Call};
 use crate::sim::{PLAYER, Shown, Sim, vec3};
+use crate::sound::Wish;
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
 use mech_sim::{Mission, MissionKind, Objective, Outcome, TICKS_PER_SECOND, World};
@@ -71,6 +72,8 @@ struct Show {
     is_outside: fn(&Sim) -> bool,
     /// What is said over the radio, and when.
     radio: &'static [Call],
+    /// What it asks of the music.
+    music: fn(&radio::Scene) -> Wish,
     /// What goes on far from the fight, and from which goal until which.
     background: fn() -> Vec<Scene>,
 }
@@ -96,6 +99,7 @@ const SHOWN: Show = Show {
     ends: |_| None,
     is_outside: |_| false,
     radio: &[],
+    music: |_| Wish::NONE,
     background: Vec::new,
 };
 
@@ -126,6 +130,11 @@ pub fn moment(world: &World) -> Option<Shot> {
 /// All that is said over the radio in one.
 pub fn calls(kind: MissionKind) -> &'static [Call] {
     show(kind).radio
+}
+
+/// What a mission asks of the music now.
+pub fn music(now: &radio::Scene) -> Wish {
+    (show(now.mission.kind).music)(now)
 }
 
 /// What a mission says to do this very moment, if it does.

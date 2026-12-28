@@ -53,7 +53,10 @@ const SEEN_COMING: f32 = 0.24;
 /// whoever didn't.
 pub const ENDS: (f32, f32) = (10.5, 5.5);
 /// Seconds that fire breaks out of its hull for before all of it goes: enough to turn round.
-const BREAKS: f32 = 0.95;
+pub const BREAKS: f32 = 0.95;
+/// Ticks from when a leg breaks until it lies there, and from the last of them until the hull does.
+pub const LIES_AFTER: u32 = 432;
+pub const HULL_LIES_AFTER: u32 = 288;
 /// How long the player's view is turned back to it, and how fast.
 const LOOKS_BACK: (f32, f32) = (9.0, 5.0);
 /// How often something bursts on its hull while its fuse burns: at first, and in the end, in seconds.

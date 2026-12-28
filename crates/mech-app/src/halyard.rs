@@ -35,6 +35,8 @@ const MOST: usize = 60;
 const CUTS: f32 = 4.4;
 const SPLITS: f32 = 1.1;
 const EACH: f32 = 0.34;
+/// The same until the first of that.
+pub const GOES: f32 = CUTS + SPLITS;
 /// Seconds after the duel until the words about how it ended.
 pub const ENDS: f32 = 12.0;
 /// Seconds after the duel until the arm is seen to fall away under the rival.
@@ -100,18 +102,19 @@ pub fn shot(world: &World) -> Option<Shot> {
     if due(world.tick - rend.parted?, 0.3) {
         return Some(breaks());
     }
-    let each = u32::from(rend.lasts(&world.tuning)) / PAIRS as u32;
-    let since = u32::from(rend.lasts(&world.tuning)).saturating_sub(rend.left + each * rend.gone as u32);
-    (rend.gone == 1 && due(since, 0.2)).then(rolls)
+    rolls_since(world).is_some_and(|since| due(since, 0.2)).then(rolls)
 }
 
-/// Whether the arm is turning over, far enough for whoever is on it to see.
+/// Ticks since the arm began to turn over with the first piece that went, until the next one goes.
+pub fn rolls_since(world: &World) -> Option<u32> {
+    let rend = world.rend().filter(|rend| rend.gone == 1)?;
+    let whole = u32::from(rend.lasts(&world.tuning));
+    Some(whole.saturating_sub(rend.left + whole / PAIRS as u32))
+}
+
+/// Whether it is turning over, far enough for whoever is on it to see.
 pub fn is_rolling(world: &World) -> bool {
-    world.rend().is_some_and(|rend| {
-        let whole = u32::from(rend.lasts(&world.tuning));
-        let since = whole.saturating_sub(rend.left + whole / PAIRS as u32);
-        rend.gone == 1 && (90..500).contains(&since)
-    })
+    rolls_since(world).is_some_and(|since| (90..500).contains(&since))
 }
 
 /// From the deck of the crown, as the blade comes in at full speed and goes into the metal right there.

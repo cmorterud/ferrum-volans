@@ -2,10 +2,11 @@
 
 use super::{GOLD, LOST, PALE, SHOWN, Show, distance, goals, left};
 use crate::outrush;
-use crate::radio::{call, script::blowout as lines};
+use crate::radio::{self, call, script::blowout as lines};
 use crate::sim::{PLAYER, vec3};
+use crate::sound::Wish;
 use bevy::prelude::*;
-use mech_sim::{Course, Objective, Stretch, Vow};
+use mech_sim::{Course, Objective, SHUTS, Stretch, TICKS_PER_SECOND, Vow, WALL_BREAKS};
 
 pub(super) const SHOW: Show = Show {
     par: 140,
@@ -56,5 +57,30 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.beaten, lines::PENITENT_BEATEN),
         call(|now| now.won(3.0), lines::WON).waits(15.0),
     ],
+    music,
     ..SHOWN
 };
+
+/// A street at night, and then no wall. The rest of it is all wind.
+fn music(now: &radio::Scene) -> Wish {
+    /// Ticks until the roof of the tower is down.
+    const DOWN: u32 = 234;
+    /// Ticks before the wall goes that there is something in the air.
+    const LATE: u32 = 80;
+    let (wish, world) = (Wish::NONE, now.world);
+    if let Some(since) = now.is_won() {
+        return wish.strikes(SHUTS as f32 / TICKS_PER_SECOND as f32 - since);
+    }
+    let (falls, struck) = match world.tower().map(|tower| tower.course) {
+        Some(Course::Falls(since)) => (Some(since + DOWN), None),
+        Some(Course::Struck(since)) => (None, Some(since)),
+        _ => (None, None),
+    };
+    match now.mission.goal {
+        0 if world.tick + LATE < WALL_BREAKS => wish.most(0.4),
+        0 | 1 => wish.least(if world.tick < WALL_BREAKS { 0.0 } else { 2.6 }).strikes_at(world, Some(WALL_BREAKS)),
+        5 => wish.least(2.5).strikes_at(world, falls).strikes_at(world, struck),
+        6 => wish.least(2.9).strikes_at(world, struck),
+        _ => wish.least(1.6).strikes_at(world, falls),
+    }
+}

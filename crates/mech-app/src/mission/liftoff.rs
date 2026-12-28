@@ -2,10 +2,11 @@
 
 use super::{Bar, GOLD, LOST, Now, PALE, SHOWN, Said, Show, WON, clock, distance, goals, guns, left};
 use crate::liftoff;
-use crate::radio::{call, script::liftoff as lines};
+use crate::radio::{self, call, script::liftoff as lines};
 use crate::sim::vec3;
+use crate::sound::Wish;
 use bevy::prelude::*;
-use mech_sim::{Fixture, FixtureKind, Objective, TICKS_PER_SECOND, World};
+use mech_sim::{Fixture, FixtureKind, Objective, TICKS_PER_SECOND, TORCH_WARNS, World};
 
 pub(super) const SHOW: Show = Show {
     par: 210,
@@ -63,8 +64,34 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.beaten, lines::MERRIN_BEATEN),
         call(|now| now.won(4.0), lines::WON).waits(15.0),
     ],
+    music,
     ..SHOWN
 };
+
+/// It counts down with the rocket, and starts anew with each thing that it does.
+fn music(now: &radio::Scene) -> Wish {
+    let (wish, world) = (Wish::NONE, now.world);
+    let Some(launch) = world.rocket() else { return wish };
+    if let Some(since) = now.is_won() {
+        return wish.strikes(liftoff::CUTS - since);
+    }
+    let lifts = (launch.lifted.is_none() && now.mission.goal < 3).then(|| i64::from(world.until_liftoff()));
+    let wish = (wish.strikes_in(lifts))
+        .strikes_at(world, launch.torched.map(|torched| torched + TORCH_WARNS))
+        .strikes_at(world, launch.lifted)
+        .strikes_at(world, launch.caught)
+        .strikes_at(world, launch.staged);
+    match now.mission.goal {
+        // Until the camera has shown all of it.
+        0 if now.goes_on() < 6.6 => wish.most(0.6),
+        3 => wish.least(2.9),
+        4 => wish.least(2.0),
+        5 => wish.least(2.6),
+        // Out of the air, and all of a sudden there is nothing to be heard.
+        _ if launch.floats.is_some_and(|floats| world.tick < floats + 290) => wish.most(0.3),
+        _ => wish,
+    }
+}
 
 /// How much is left of the rocket, from 0 to 1.
 fn hull(world: &World) -> Option<f32> {

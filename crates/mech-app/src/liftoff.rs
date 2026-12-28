@@ -33,7 +33,7 @@ const ROCKET: Vec3 = Vec3::new(0.0, 430.0, 0.0);
 /// Seconds after the ship's end that are worth a look before the words about it.
 const ENDS: f32 = 10.0;
 /// Seconds after its end until it is seen from far off, once the fire has gone over everybody.
-const CUTS: f32 = 2.2;
+pub const CUTS: f32 = 2.2;
 /// What the camera takes in out there.
 const FOV: f32 = 46.0;
 /// The same once it follows the rocket, and in how many seconds it gets there, from the moment that the engines burn.

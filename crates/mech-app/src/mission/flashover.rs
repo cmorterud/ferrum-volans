@@ -2,10 +2,11 @@
 
 use super::{LOST, Now, PALE, SHOWN, Said, Show, clock, goals, rival};
 use crate::candlemas;
-use crate::radio::{call, script::flashover as lines};
+use crate::radio::{self, call, script::flashover as lines};
 use crate::sim::vec3;
+use crate::sound::Wish;
 use bevy::prelude::*;
-use mech_sim::TICKS_PER_SECOND;
+use mech_sim::{ENTERS, KICKS, Objective, TICKS_PER_SECOND, candlemas::BREAKS};
 
 pub(super) const SHOW: Show = Show {
     par: 150,
@@ -30,8 +31,31 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(6, 0.0), lines::LAST_HALL),
         call(|now| now.won(1.0), lines::WON).waits(15.0),
     ],
+    music,
     ..SHOWN
 };
+
+/// The first blow is the gate that the rival kicks in, and the last one the ship.
+fn music(now: &radio::Scene) -> Wish {
+    let wish = Wish::NONE;
+    let Some(blaze) = now.world.blaze() else { return wish };
+    if let Some(ticks) = now.world.ship_goes() {
+        return wish.strikes_in(Some(i64::from(BREAKS[0]) - i64::from(ticks)));
+    }
+    if blaze.enters > 0 {
+        return wish.most(0.8).strikes_in(Some(i64::from(blaze.enters) - i64::from(ENTERS - KICKS)));
+    }
+    match now.mission.goal().map(|goal| goal.objective) {
+        // Through the fire to the next hall.
+        Some(Objective::Reach(_)) => wish.least(2.9),
+        _ if blaze.is_last() => {
+            let ends = blaze.left < 12 * TICKS_PER_SECOND as u32;
+            let torn = (blaze.torn > 0).then(|| 1 - i64::from(blaze.torn));
+            wish.least(if ends { 3.0 } else { 2.4 }).strikes_in(torn)
+        }
+        _ => wish.least(1.6),
+    }
+}
 
 /// How long the hall holds, whoever is winning.
 fn hall(now: &Now) -> Said {

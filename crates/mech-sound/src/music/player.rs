@@ -13,10 +13,27 @@ pub struct MusicLevel {
     pub theme: Theme,
     /// 0 is nobody near, 1 somebody who hasn't fired yet, 2 a fight, and 3 as hard as one gets.
     pub heat: f32,
-    /// It is over, and whether it was won.
+    /// It is over, and whether it was won. If something still has to come down, that is when it is said.
     pub ended: Option<bool>,
+    /// Seconds until something comes down, breaks or goes up that all of it leads to, as long as that is known.
+    pub strikes: Option<f32>,
+    /// How many goals have been reached. With each the theme starts over.
+    pub turns: u32,
     /// How far behind a menu it is, from 0 to 1.
     pub behind: f32,
+}
+
+impl MusicLevel {
+    /// Whether what all of it leads up to has come down since then.
+    pub fn has_struck(&self, before: &Self) -> bool {
+        match (before.strikes, self.strikes) {
+            (Some(was), None) => was > 0.0 && was < JUST,
+            // Or it is the next one that is waited for already.
+            (Some(was), Some(now)) => was > 0.0 && (now <= 0.0 || was < JUST && now > was + JUST),
+            (None, Some(now)) => (-JUST..=0.0).contains(&now),
+            (None, None) => false,
+        }
+    }
 }
 
 /// How often it looks at what it is meant to be, in samples.
@@ -28,6 +45,14 @@ const ROUND: u64 = 32;
 const FIGHT: f32 = 1.5;
 /// A fight that begins after so many seconds of none starts the theme from its first bar.
 const FRESH: f32 = 14.0;
+/// Seconds of quiet that the end of a mission is given, by whether it was won.
+const RESTS: [f32; 2] = [5.0, 10.0];
+/// If something was so close as this when it was last heard of, in seconds, it has come down since.
+const JUST: f32 = 0.12;
+/// Nothing starts over this short a time before that.
+const SOON: f32 = 3.0;
+/// About as long as what leads up to a blow takes, in seconds.
+const RISES: f32 = 8.5;
 
 pub(crate) struct Player {
     rate: f32,
@@ -55,7 +80,11 @@ pub(crate) struct Player {
     ended: Option<bool>,
     /// Seconds of nothing but the end that was just struck.
     rests: f32,
-    sting: Option<(Sting, f64)>,
+    /// What was struck last, and what that has put an end to.
+    struck: [Option<Struck>; 2],
+    rise: Rise,
+    /// What it was last meant to be.
+    was: MusicLevel,
     dull: [Soft; 2],
     open: f32,
     slow: f32,
@@ -66,8 +95,28 @@ pub(crate) struct Player {
 #[derive(Copy, Clone, Debug, PartialEq)]
 struct Jump {
     sting: Option<Sting>,
+    /// The bar it goes to.
+    to: u32,
     /// Whether the beat it waits for has come.
     due: bool,
+}
+
+/// Something that is heard once.
+struct Struck {
+    sting: Sting,
+    suite: Arc<Suite>,
+    at: f64,
+    level: f32,
+}
+
+/// Where the tape is that leads up to a blow.
+#[derive(Default)]
+struct Rise {
+    at: f64,
+    gain: f32,
+    goal: f32,
+    /// How fast it goes, so that it is over in the right moment.
+    pace: f32,
 }
 
 /// Which layers belong to a heat.
@@ -104,7 +153,9 @@ impl Player {
             fights: false,
             ended: None,
             rests: 0.0,
-            sting: None,
+            struck: [None, None],
+            rise: Rise::default(),
+            was: MusicLevel::default(),
             dull: Default::default(),
             open: 1.0,
             slow: 0.0,
@@ -150,14 +201,28 @@ impl Player {
                 out[1] += right * gain;
             }
         }
+        let pace = f64::from(BANK_RATE / self.rate);
         let mut struck = [0.0; 2];
-        if let Some((sting, at)) = &mut self.sting {
-            let tape = suite.sting(*sting);
-            struck = read(tape, *at, false);
-            *at += f64::from(BANK_RATE / self.rate);
-            if *at >= tape.samples.len() as f64 {
-                self.sting = None;
+        for (index, slot) in self.struck.iter_mut().enumerate() {
+            let Some(one) = slot else { continue };
+            let tape = one.suite.sting(one.sting);
+            let [left, right] = read(tape, one.at, false);
+            struck = [struck[0] + left * one.level, struck[1] + right * one.level];
+            one.at += pace;
+            if index > 0 {
+                one.level -= 6.0 / self.rate;
             }
+            if one.at >= tape.samples.len() as f64 || one.level <= 0.0 {
+                *slot = None;
+            }
+        }
+        let rise = &mut self.rise;
+        // It comes in gently wherever that is, and is gone in no time.
+        rise.gain += (rise.goal - rise.gain).clamp(-25.0 / self.rate, 5.0 / self.rate);
+        if rise.gain > 0.0 {
+            let [left, right] = read(suite.sting(Sting::Rise), rise.at, false);
+            struck = [struck[0] + left * rise.gain, struck[1] + right * rise.gain];
+            rise.at += pace * f64::from(rise.pace);
         }
         self.still = if self.slow > 0.001 { self.still + f64::from(BANK_RATE / self.rate) } else { 0.0 };
         // The tape itself slows down with the world, by as much as an octave.
@@ -186,15 +251,38 @@ impl Player {
         self.rests = (self.rests - every).max(0.0);
 
         let fights = level.heat >= FIGHT && level.ended.is_none();
-        if level.ended != self.ended {
+        let comes = level.strikes.filter(|left| *left > 0.0);
+        let was = std::mem::replace(&mut self.was, *level);
+        self.lead_up(comes.filter(|_| level.behind == 0.0), suite);
+        let ends = level.ended.map(|won| if won { Sting::Won } else { Sting::Lost });
+        let turned = was.turns < level.turns;
+        let far = |left: f32| left > SOON;
+        let jump = |sting: Option<Sting>, to: u32| Some(Jump { sting, to, due: false });
+        if level.has_struck(&was) {
+            // Right now, whatever the beat is.
+            let ends = ends.filter(|_| level.ended != self.ended);
             self.ended = level.ended;
-            if let Some(won) = level.ended {
-                self.jump = Some(Jump { sting: Some(if won { Sting::Won } else { Sting::Lost }), due: false });
+            self.calm = 0.0;
+            self.jump = Some(Jump { sting: ends.or(Some(Sting::Strike)), to: 0, due: true });
+        } else if level.ended != self.ended && comes.is_none() {
+            self.ended = level.ended;
+            if ends.is_some() {
+                self.jump = jump(ends, 0);
             }
         } else if fights && !self.fights && self.calm > FRESH {
-            self.jump = Some(Jump { sting: Some(Sting::Contact), due: false });
-        } else if level.theme != suite.theme && self.jump.is_none() && self.has(level.theme) {
-            self.jump = Some(Jump { sting: (level.heat > 0.8).then_some(Sting::Contact), due: false });
+            self.jump = jump(Some(Sting::Contact), 0);
+        } else if level.theme != suite.theme
+            && self.jump.is_none()
+            && self.has(level.theme)
+            && !self.has_just_struck()
+            && comes.is_none_or(far)
+        {
+            self.jump = jump((level.heat > 0.8).then_some(Sting::Contact), 0);
+        } else if turned && self.jump.is_none() && level.ended.is_none() && !self.has_just_struck() && comes.is_none_or(far) {
+            // Both halves of the theme begin at home.
+            let half = ROUND as u32 / 2;
+            let first = self.at < f64::from(half * suite.bar);
+            self.jump = jump(Some(Sting::Turn), if first { half } else { 0 });
         }
         self.fights = fights;
         self.calm = if fights { 0.0 } else { self.calm + every };
@@ -219,24 +307,37 @@ impl Player {
         }
         if let Some(jump) = self.jump.filter(|jump| jump.due && self.held <= 0.0) {
             self.jump = None;
-            self.at = 0.0;
-            self.beat = 0;
-            self.sting = jump.sting.map(|sting| (sting, 0.0));
-            if level.ended.is_some() {
-                self.rests = 5.0;
+            self.at = f64::from(jump.to * suite.bar);
+            self.beat = u64::from(jump.to * suite.beats);
+            if matches!(jump.sting, Some(Sting::Won | Sting::Lost)) {
+                self.rests = RESTS[usize::from(jump.sting == Some(Sting::Won))];
             }
             if let Some(other) = self.shelf.iter().flatten().find(|other| other.theme == level.theme) {
                 self.now = Some(other.clone());
+            }
+            if let (Some(sting), Some(suite)) = (jump.sting, self.now.clone()) {
+                // A goal that is reached in peace is no reason to shout.
+                let level = if sting == Sting::Turn { (0.5 * level.heat).clamp(0.25, 1.0) } else { 1.0 };
+                self.struck.swap(0, 1);
+                self.struck[0] = Some(Struck { sting, suite, at: 0.0, level });
             }
             self.asked = self.wanted(level);
             self.gains = self.asked;
             self.gains[Layer::Air as usize] = 0.0;
         }
+        // Whatever leads up to a blow gets more and more room, and right before it there is nothing.
+        let room = if self.rise.goal > 0.0 {
+            let left = comes.unwrap_or(0.0);
+            if left < 0.35 { 0.0 } else { (0.3 + 0.7 * left / RISES).min(1.0) }
+        } else {
+            1.0
+        };
         // What is asked for less of goes down slowly, and what comes in is there with the beat.
         for index in 0..LAYERS {
-            let full = if index == Layer::Slow as usize { self.slow } else { self.asked[index] * (1.0 - 0.88 * self.slow) };
+            let full =
+                if index == Layer::Slow as usize { self.slow } else { self.asked[index] * (1.0 - 0.88 * self.slow) * room };
             let gap = full - self.gains[index];
-            let seconds = if index == Layer::Slow as usize || self.slow > 0.01 {
+            let seconds = if index == Layer::Slow as usize || self.slow > 0.01 || room < 1.0 {
                 0.12
             } else if gap > 0.0 {
                 if index == Layer::Air as usize { 0.7 } else { 0.03 }
@@ -248,12 +349,44 @@ impl Player {
         }
     }
 
+    /// Has what leads up to a blow end with it, however late that is known and however time goes meanwhile.
+    fn lead_up(&mut self, comes: Option<f32>, suite: &Suite) {
+        let rise = &mut self.rise;
+        let long = suite.sting(Sting::Rise).samples.len() as f32 / BANK_RATE;
+        let Some(left) = comes.filter(|left| *left < long) else {
+            rise.goal = 0.0;
+            return;
+        };
+        let to = long - left;
+        let off = to - (rise.at / f64::from(BANK_RATE)) as f32;
+        if rise.goal == 0.0 && rise.gain <= 0.0 {
+            (rise.at, rise.pace) = (f64::from(to * BANK_RATE), 1.0);
+        } else if off.abs() > 0.8 {
+            // Too far off to catch up with. It goes away and comes back in the right place.
+            rise.goal = 0.0;
+            return;
+        }
+        rise.goal = 1.0;
+        let pace = (1.0 + 1.5 * off).clamp(0.0, 2.0);
+        rise.pace += (pace - rise.pace) * fade(0.1, self.rate / EVERY as f32);
+    }
+
     fn wanted(&self, level: &MusicLevel) -> [f32; LAYERS] {
         if self.rests > 0.0 { [0.0; LAYERS] } else { layers(if level.ended.is_some() { 0.0 } else { level.heat }) }
     }
 
+    /// Whatever is struck gets a moment to itself.
+    fn has_just_struck(&self) -> bool {
+        self.struck[0].as_ref().is_some_and(|one| one.at < f64::from(SOON * BANK_RATE))
+    }
+
     fn has(&self, theme: Theme) -> bool {
         self.shelf.iter().flatten().any(|suite| suite.theme == theme)
+    }
+
+    #[cfg(test)]
+    fn struck(&self) -> Option<Sting> {
+        self.struck[0].as_ref().map(|one| one.sting)
     }
 
     #[cfg(test)]
@@ -349,7 +482,7 @@ mod tests {
         let beat = SUITE.bar as f32 / SUITE.beats as f32 / RATE;
         run(&mut player, &at(2.0), 0.0, beat + 0.03);
         assert!(player.at < f64::from((beat + 0.03) * RATE) && player.gain(Layer::Drums) > 0.9, "{}", player.at);
-        assert_eq!(player.sting.map(|(sting, _)| sting), Some(Sting::Contact));
+        assert_eq!(player.struck(), Some(Sting::Contact));
         // A lull is not the end of it, and what comes after one goes on where it was.
         run(&mut player, &at(0.9), 0.0, 5.0);
         let was = player.at;
@@ -398,10 +531,93 @@ mod tests {
         run(&mut player, &at(3.0), 0.0, 3.0);
         let over = MusicLevel { ended: Some(false), ..at(3.0) };
         run(&mut player, &over, 0.0, 1.0);
-        assert_eq!(player.sting.map(|(sting, _)| sting), Some(Sting::Lost));
+        assert_eq!(player.struck(), Some(Sting::Lost));
         assert_eq!(player.gain(Layer::Drums), 0.0);
-        run(&mut player, &over, 0.0, 14.0);
-        assert!(player.sting.is_none() && player.gain(Layer::Air) > 0.9 && player.gain(Layer::Drums) == 0.0);
+        run(&mut player, &over, 0.0, 18.0);
+        assert!(player.struck().is_none() && player.gain(Layer::Air) > 0.9 && player.gain(Layer::Drums) == 0.0);
+    }
+
+    /// Goes on for so many seconds with something that comes down after `from` of them.
+    fn count_down(player: &mut Player, level: MusicLevel, from: f32, seconds: f32) -> Vec<[f32; 2]> {
+        let ticks = (seconds * 60.0).round() as i32;
+        let left = |tick: i32| from - tick as f32 / 60.0;
+        let level = |tick| MusicLevel { strikes: Some(left(tick)).filter(|left| *left > -0.5), ..level };
+        (0..ticks).flat_map(|tick| run(player, &level(tick), 0.0, 1.0 / 60.0)).collect()
+    }
+
+    #[test]
+    fn what_leads_up_to_a_blow_ends_with_it() {
+        let mut player = player();
+        run(&mut player, &at(2.0), 0.0, 12.0);
+        let before = count_down(&mut player, at(2.0), 12.0, 11.98);
+        assert_eq!(player.struck(), None);
+        let part = |from: f32, to: f32| loud(&before[(from * RATE) as usize..(to * RATE) as usize]);
+        // It grows, and right before it there is next to nothing.
+        assert!(part(10.5, 11.5) > 1.5 * part(6.0, 7.0), "{} {}", part(10.5, 11.5), part(6.0, 7.0));
+        assert!(part(11.9, 11.98) < 0.1 * part(10.5, 11.5), "{}", part(11.9, 11.98));
+        assert!(player.at > f64::from(SUITE.bar));
+        count_down(&mut player, at(2.0), 0.02, 0.1);
+        assert_eq!(player.struck(), Some(Sting::Strike));
+        assert!(player.at < f64::from(0.1 * RATE) && player.gain(Layer::Drums) > 0.9 && player.rise.gain == 0.0);
+    }
+
+    #[test]
+    fn nothing_is_struck_if_it_never_comes() {
+        let mut player = player();
+        count_down(&mut player, at(1.0), 6.0, 3.0);
+        assert!(player.rise.gain > 0.9);
+        run(&mut player, &at(1.0), 0.0, 1.0);
+        assert!(player.struck().is_none() && player.rise.gain == 0.0);
+        // But what nobody saw coming is.
+        run(&mut player, &MusicLevel { strikes: Some(0.0), ..at(1.0) }, 0.0, 0.1);
+        assert_eq!(player.struck(), Some(Sting::Strike));
+    }
+
+    #[test]
+    fn it_keeps_step_with_a_blow_that_time_holds_up() {
+        let mut player = player();
+        let mut left = 6.0;
+        while left > 0.5 {
+            // Half as fast for a while.
+            let slow = if (2.0..4.0).contains(&left) { 1.0 } else { 0.0 };
+            left -= if slow > 0.0 { 1.0 / 120.0 } else { 1.0 / 60.0 };
+            run(&mut player, &MusicLevel { strikes: Some(left), ..at(2.0) }, slow, 1.0 / 60.0);
+        }
+        let end = SUITE.sting(Sting::Rise).samples.len() as f64;
+        let off = ((end - player.rise.at) / f64::from(BANK_RATE)) as f32 - left;
+        assert!(off.abs() < 0.15 && player.rise.gain == 1.0, "{off}");
+    }
+
+    #[test]
+    fn the_end_waits_for_what_still_comes_down() {
+        let mut player = player();
+        run(&mut player, &at(2.0), 0.0, 12.0);
+        let won = MusicLevel { ended: Some(true), ..at(2.0) };
+        count_down(&mut player, won, 2.0, 1.9);
+        assert_eq!(player.struck(), None);
+        count_down(&mut player, won, 0.1, 0.3);
+        assert_eq!(player.struck(), Some(Sting::Won));
+        // Only once.
+        run(&mut player, &won, 0.0, 20.0);
+        assert_eq!(player.struck(), None);
+    }
+
+    #[test]
+    fn each_goal_starts_the_theme_anew() {
+        let mut player = player();
+        run(&mut player, &at(2.0), 0.0, 6.0);
+        let beat = SUITE.bar as f32 / SUITE.beats as f32 / RATE;
+        let half = f64::from(SUITE.bar) * 16.0;
+        run(&mut player, &MusicLevel { turns: 1, ..at(2.0) }, 0.0, beat + 0.03);
+        assert_eq!(player.struck(), Some(Sting::Turn));
+        assert!((half..half + f64::from(beat * RATE)).contains(&player.at), "{}", player.at / half);
+        run(&mut player, &MusicLevel { turns: 1, ..at(2.0) }, 0.0, 6.0);
+        run(&mut player, &MusicLevel { turns: 2, ..at(2.0) }, 0.0, beat + 0.03);
+        assert!(player.at < f64::from(beat * RATE));
+        // Starting over is no goal.
+        player.struck = [None, None];
+        run(&mut player, &at(2.0), 0.0, 2.0);
+        assert_eq!(player.struck(), None);
     }
 
     #[test]
@@ -437,7 +653,7 @@ mod tests {
 
     fn is_whole(suite: &Suite) {
         let theme = suite.theme;
-        assert!(suite.bytes() < 45_000_000, "{theme:?}: {}", suite.bytes());
+        assert!(suite.bytes() < 50_000_000, "{theme:?}: {}", suite.bytes());
         for (tape, layer) in suite.layers.iter().zip(Layer::ALL) {
             let bars = tape.samples.len() as f64 * f64::from(tape.every) / f64::from(suite.bar);
             assert!([8.0, 16.0, 32.0].contains(&bars), "{theme:?} {layer:?}: {bars}");

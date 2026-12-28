@@ -23,8 +23,10 @@ use std::sync::mpsc::{Receiver, channel};
 
 mod music;
 mod speakers;
+mod wish;
 use music::Score;
 use speakers::Speakers;
+pub use wish::Wish;
 
 /// How much a press of a volume key changes it.
 const STEP: f32 = 0.1;

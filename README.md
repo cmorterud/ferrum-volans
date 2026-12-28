@@ -1159,6 +1159,9 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   a phrase, and a fight starts the theme from its first bar. `conductor.rs` listens to the simulation and says how heated it is: 0 for
   nobody near, 1 for somebody who hasn't fired yet, 2 for a fight, 3 for near misses, great speed and armor that is nearly gone.
   A new theme is a `Theme`, a `Score` and a line in `Theme::of`.
+  A mission asks for more than that with `music` in its `Show`: how heated it is at least and at most, and how many seconds are
+  left until something comes down. All of it leads up to that and stops right before. `sound/wish.rs` has the words for it, and
+  `cargo test -p mech-app what_the_music_does -- --ignored --nocapture` writes down what it does in a flight of each mission.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.

@@ -3,10 +3,11 @@
 use super::{Bar, GOLD, SHOWN, Show, rival};
 use crate::background::{Drive, Scene, When};
 use crate::plunge::{self, MIDDLE, answered, is_at};
-use crate::radio::{call, script::last_light as lines};
+use crate::radio::{self, call, script::last_light as lines};
+use crate::sound::Wish;
 use bevy::prelude::*;
 use mech_art::background::{Ends, Group, Path, Traffic, models};
-use mech_sim::{Act, Choice};
+use mech_sim::{Act, Choice, GUNS_GO, OPENS, RUSHES, THROWN_APART, TICKS_PER_SECOND};
 
 pub(super) const SHOW: Show = Show {
     bar: |world| {
@@ -31,8 +32,29 @@ pub(super) const SHOW: Show = Show {
     ],
     background: scenes,
     par: 150,
+    music,
     ..SHOWN
 };
+
+/// Two old enemies with nobody else left. It holds its breath more often than anywhere else, and says the last word with
+/// the last picture.
+fn music(now: &radio::Scene) -> Wish {
+    let (wish, world) = (Wish::NONE, now.world);
+    let Some(plunge) = world.plunge() else { return wish };
+    if let Some((choice, ticks)) = world.answered() {
+        return wish.strikes(plunge::title(choice) - ticks as f32 / TICKS_PER_SECOND as f32);
+    }
+    let left = |ends: u32| Some(i64::from(ends) - i64::from(plunge.ticks));
+    match plunge.act {
+        Act::Opens => wish.most(0.4).strikes_in(left(OPENS)),
+        Act::Guns => wish.least(1.8),
+        Act::Turns if plunge.ticks < GUNS_GO => wish.most(0.3).strikes_in(left(GUNS_GO)),
+        Act::Turns => wish.most(1.0).strikes_in(left(GUNS_GO)),
+        Act::Blades => wish.least(2.6),
+        Act::Pass => wish.most(0.2).strikes_in(left(THROWN_APART + RUSHES)),
+        Act::Falls | Act::Order | Act::Done => wish.most(0.3),
+    }
+}
 
 /// Both fleets have stood down. They hang there side by side with their lights on and watch, and as the two fall they
 /// are left behind, further and further up.

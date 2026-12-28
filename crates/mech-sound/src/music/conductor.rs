@@ -19,6 +19,8 @@ pub struct Conductor {
     /// How bold that was.
     thrill: f32,
     heat: f32,
+    /// How many goals have been reached.
+    turns: u32,
 }
 
 fn float(value: Fp) -> f32 {
@@ -27,11 +29,14 @@ fn float(value: Fp) -> f32 {
 
 impl Conductor {
     pub fn new(me: usize) -> Self {
-        Self { me, stir: 0.0, thrill: 0.0, heat: 0.0 }
+        Self { me, stir: 0.0, thrill: 0.0, heat: 0.0, turns: 0 }
     }
 
     /// Takes in one thing that happened.
     pub fn hear(&mut self, world: &World, event: &Event) {
+        if let EventKind::GoalReached { .. } = event.kind {
+            self.turns += 1;
+        }
         let mine = event.mech == self.me;
         let hurt = |damage: Fp| 0.16 + (float(damage) / 500.0).min(0.6);
         let (stir, thrill) = match event.kind {
@@ -101,8 +106,10 @@ impl Conductor {
         // It takes a moment to warm up, and longer to cool.
         let toward = if heat > self.heat { 0.25 } else { 2.5 };
         self.heat += (heat - self.heat) * (1.0 - (-seconds / toward).exp());
-        let theme = world.aces().next().map_or(Theme::StandDown, |rival| Theme::of(rival.ace));
-        MusicLevel { theme, heat: self.heat, ended, behind: 0.0 }
+        // Whoever wins has the last word.
+        let rival = world.aces().next().filter(|_| ended != Some(true));
+        let theme = rival.map_or(Theme::StandDown, |rival| Theme::of(rival.ace));
+        MusicLevel { theme, heat: self.heat, ended, turns: self.turns, ..MusicLevel::default() }
     }
 
     /// Another fight begins, and nothing of the last one counts.

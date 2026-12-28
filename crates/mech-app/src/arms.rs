@@ -146,6 +146,9 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
     let seconds = |ticks: u16| f32::from(ticks) / TICKS_PER_SECOND as f32;
     let share = |part: f32, whole: Fp| part / whole.to_num::<f32>().max(0.02);
     let loaded = |wait: u16, reload: Fp| 1.0 - share(seconds(wait), reload);
+    if sim.world.sabers && matches!(spot, Spot::Core | Spot::Chest | Spot::Flares) {
+        return None;
+    }
     let (name, color, full, ready, tells) = match spot {
         Spot::Arm(slot) if blade => {
             let (own, color) = (&rig.body, label(Weapon::Blade).2);
@@ -794,6 +797,18 @@ mod tests {
         assert_eq!(row(&sim), ["LUNGE", "SWEEP", "", "GUARD", "", "", ""]);
         sim.world.mechs[PLAYER].blade.heat = Fp::lit("0.75");
         assert_eq!(entry(&sim, Spot::Blade, keys()).unwrap().full, 0.25);
+    }
+
+    #[test]
+    fn a_duel_of_nothing_but_blades_shows_no_gun_and_no_core() {
+        for (strikes, right, guard) in [(mech_sim::Strikes::Parry, "PARRY", ""), (mech_sim::Strikes::Quick, "SWEEP", "GUARD")] {
+            for design in crate::design::built_in() {
+                let tuning = mech_sim::Tuning::default().with_strikes(strikes);
+                let sim = Sim::new(default(), Fight::Duel, tuning, &[design.loadout; 2]).with_only_sabers(true);
+                let row = SPOTS.map(|spot| entry(&sim, spot, keys()).map_or("", |entry| entry.name));
+                assert_eq!(row, ["LUNGE", right, "", guard, "", "", ""], "{}", design.name);
+            }
+        }
     }
 
     #[test]

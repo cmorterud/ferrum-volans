@@ -287,7 +287,7 @@ impl Knobs<'_, '_> {
             let own = ALL.iter().any(|(setting, _)| *setting == Setting::Number(param_name(name)));
             match (name.as_str(), value.as_bool(), number) {
                 // The fight's, read elsewhere.
-                ("arena" | "enemy" | "fight" | "level" | "rival" | "target" | "flown", ..) => {}
+                ("arena" | "enemy" | "fight" | "level" | "rival" | "weapons" | "target" | "flown", ..) => {}
                 ("keys", ..) if value.is_table() => {
                     let (bindings, wrong) = Bindings::from_table(value.as_table().expect("it is one"));
                     *self.bindings = bindings;
@@ -428,6 +428,7 @@ pub fn load(
                 let target = table.get("target").and_then(|name| name.as_str()).and_then(Target::named);
                 menu.target = target.unwrap_or(menu.target);
                 menu.rival = table.get("rival").and_then(|name| name.as_str()).and_then(Ace::named);
+                menu.sabers = table.get("weapons").and_then(|name| name.as_str()) == Some(BLADES);
             }
             if !options.straight() {
                 let place = table.get("arena").and_then(|name| name.as_str()).and_then(Place::named);
@@ -442,6 +443,9 @@ pub fn load(
     kept.table = all(&knobs, &menu);
 }
 
+/// What a duel is fought with, if that is nothing but blades.
+const BLADES: &str = "blades";
+
 fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     let mut table = knobs.as_table();
     let (place, fight) = menu.picked();
@@ -451,6 +455,7 @@ fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     table.insert("target".into(), menu.target.name().into());
     table.insert("army".into(), menu.army.name().into());
     table.insert("flown".into(), menu.flown.into());
+    table.insert("weapons".into(), if menu.sabers { BLADES } else { "all" }.into());
     if let Some(ace) = menu.rival {
         table.insert("rival".into(), ace.id().into());
     }
@@ -520,6 +525,7 @@ mod tests {
         first.resource_mut::<Menu>().target = Target::Stands;
         first.resource_mut::<Menu>().army = Army::Rockets;
         first.resource_mut::<Menu>().rival = Some(Ace::Odile);
+        first.resource_mut::<Menu>().sabers = true;
         let kick = crate::bindings::Key::Board(KeyCode::KeyK);
         first.resource_mut::<Bindings>().put(crate::bindings::Act::Blade, 0, kick);
         first.resource_mut::<Controls>().playing = true;
@@ -538,7 +544,7 @@ mod tests {
         }
         let menu = second.resource::<Menu>();
         assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
-        assert_eq!((menu.rival, menu.target, menu.flown), (Some(Ace::Odile), Target::Stands, true));
+        assert_eq!((menu.rival, menu.sabers, menu.target, menu.flown), (Some(Ace::Odile), true, Target::Stands, true));
         assert_eq!(menu.army, Army::Rockets);
         assert_eq!(second.resource::<Bindings>(), first.resource::<Bindings>());
         assert_ne!(*second.resource::<Bindings>(), Bindings::default());

@@ -44,6 +44,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use mech_art::fx::KeepsRoom;
 use mech_art::mech::Mech as Body;
 use mech_sim::{CoreKind, EventKind, JOINED, PropKind, Slot, TICKS_PER_SECOND, TroopKind, Weapon, World};
 use std::collections::VecDeque;
@@ -317,6 +318,7 @@ fn build(
     mut images: ResMut<Assets<Image>>,
 ) {
     let spot = images.add(soft_spot());
+    commands.spawn(KeepsRoom(meshes.add(Quads::default().into_mesh())));
     for glows in [true, false] {
         let material = StandardMaterial {
             base_color_texture: Some(spot.clone()),
@@ -1494,7 +1496,8 @@ impl Quads {
     fn into_mesh(mut self) -> Mesh {
         // Filled up to a round number with nothing, so that the graphics card's buffer is made
         // anew a few times in a game and not in every frame.
-        let room = (self.positions.len().max(1)).next_multiple_of(8_192);
+        let filled = self.positions.len();
+        let room = if filled > 8_192 { filled.next_multiple_of(8_192) } else { filled.next_power_of_two().max(256) };
         self.positions.resize(room, [0.0, -100.0, 0.0]);
         self.uvs.resize(room, [0.0; 2]);
         self.colors.resize(room, [0.0; 4]);

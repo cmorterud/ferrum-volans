@@ -202,6 +202,8 @@ pub struct Options {
     pub hews: bool,
     /// The same with the player launched at one building after another with the blade out.
     pub bursts: bool,
+    /// A duel of nothing but blades. Whoever plays picks it in the menu.
+    pub blades_only: bool,
     /// Starts in grey blocks, without loading the art.
     pub plain: bool,
     /// With `autotest`, opens no window and draws to an image this big.
@@ -231,7 +233,7 @@ fn usage() -> String {
     let armies = mech_sim::Army::ALL.map(mech_sim::Army::name).join("|");
     let presets = graphics::Preset::NAMES.join("|");
     format!(
-        "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}]
+        "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}] [--blades-only]
     [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
@@ -403,6 +405,7 @@ impl Options {
                 }
                 "--keep-up" => options.keep_up = true,
                 "--blades" => options.blades = true,
+                "--blades-only" => options.blades_only = true,
                 "--no-window" => {
                     let size = args.next().and_then(|value| offscreen::read_size(&value));
                     options.no_window = Some(size.ok_or("--no-window needs a size, such as 1920x1080")?);
@@ -442,6 +445,9 @@ impl Options {
         }
         if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
             return Err("--no-window only works with --autotest or --tour: nobody could play it".into());
+        }
+        if options.blades_only && options.fight != sim::Fight::Duel {
+            return Err("--blades-only is for a duel".into());
         }
         if options.blades && options.autotest.is_none() {
             return Err("--blades only works with --autotest".into());
@@ -567,6 +573,8 @@ fn main() -> AppExit {
         .add_plugins(sound::plugin);
     #[cfg(target_os = "macos")]
     app.add_plugins(shut_out::plugin);
+    // Last, when everything has put its steps in.
+    offscreen::one_after_another(&mut app);
     let exit = app.run();
     report::end(exit.is_success());
     exit

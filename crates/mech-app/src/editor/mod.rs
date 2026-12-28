@@ -731,7 +731,10 @@ impl Editor {
                     let (about, chosen) = match kept {
                         Ok(None) => ("empty".into(), false),
                         Ok(Some(design)) => {
-                            (format!("{} t: picking it replaces what is there", design.loadout.weight()), same(design))
+                            let made = &design.loadout;
+                            let size =
+                                if made.is_ready_made() { sums::build(made).into() } else { format!("{} t", made.weight()) };
+                            (format!("{size}: picking it replaces what is there"), same(design))
                         }
                         Err(why) => (why.clone(), false),
                     };
@@ -1180,6 +1183,16 @@ mod tests {
             play.go(Row::Part(slot));
             assert_eq!(names(&play), [name], "{slot:?}");
         }
+        // By weight they would all be light.
+        play.go(Row::Design);
+        let kinds = play.editor().choices(play.designs());
+        for (name, kind) in [("Seawall", "Heavy"), ("Skipjack", "Light"), ("Cloudburst", "Balanced"), ("Standard", "Light")] {
+            let choice = kinds.iter().find(|choice| choice.name == name).unwrap();
+            assert!(choice.kind == kind && choice.groups.contains(&kind), "{name}: {}", choice.kind);
+        }
+        let made = Design::find("seawall").unwrap().loadout;
+        let all = figures::body(None, &made, &made, &mech_sim::Tuning::default());
+        assert!(all.iter().all(|figure| figure.name != "Weight") && all.iter().any(|figure| figure.name == "Armor"));
         // Another mech is a way out of it, and none of its parts are there then.
         play.app.world_mut().resource_mut::<Designs>().chosen[0] = Design::default();
         play.go(Row::Part(Slot::Torso));

@@ -86,7 +86,8 @@ impl Mech {
 impl World {
     /// Spends the core on a press, and does what it does for as long as it lasts.
     pub(crate) fn run_core(&mut self, index: usize, pressed: bool) {
-        let Some(kind) = self.mechs[index].loadout.core() else { return };
+        // One of them throws armor about like shot, so none does anything where there is nothing but blades.
+        let Some(kind) = self.mechs[index].loadout.core().filter(|_| !self.sabers) else { return };
         let tuning = self.rigs[index].body;
         let lasts = match kind {
             CoreKind::Floodtide => tuning.flood_time,

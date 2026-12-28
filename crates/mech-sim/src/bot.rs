@@ -184,7 +184,7 @@ impl Bot {
 
     /// The same, against this unit and no other.
     pub fn fight(&mut self, world: &World, me: usize, target: usize) -> Input {
-        if world.blades_only() {
+        if world.is_down_to_blades() {
             let input = self.fence(world, me, target);
             return world.keeps_in_the_fall(me, target, input);
         }

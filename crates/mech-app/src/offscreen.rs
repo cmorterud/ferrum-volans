@@ -3,10 +3,11 @@
 use crate::Options;
 use crate::report;
 use bevy::app::{PluginGroupBuilder, ScheduleRunnerPlugin, TaskPoolThreadAssignmentPolicy};
+use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::render::render_resource::{PollType, TextureFormat};
-use bevy::render::renderer::RenderDevice;
+use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::tasks::available_parallelism;
 use bevy::window::ExitCondition;
@@ -27,11 +28,15 @@ pub struct Offscreen {
 /// Microseconds the last frame waited for the graphics card. Near none means that the processor is
 /// what holds the frames back.
 #[derive(Resource, Clone, Default)]
-pub struct Waited(Arc<AtomicU64>);
+pub struct Waited {
+    ms: Arc<AtomicU64>,
+    /// Whether nothing else is done while the card draws.
+    whole: bool,
+}
 
 impl Waited {
     pub fn ms(&self) -> f64 {
-        self.0.load(Ordering::Relaxed) as f64 / 1000.0
+        self.ms.load(Ordering::Relaxed) as f64 / 1000.0
     }
 }
 
@@ -63,24 +68,54 @@ fn threads(cores: usize) -> TaskPoolOptions {
     TaskPoolOptions { io: all(usual.io), async_compute: all(usual.async_compute), compute, ..usual }
 }
 
+/// Has the steps of a frame run one after the other on the thread they start on. Bevy hands each to whichever thread is free,
+/// and there are some 1,400 of them, most over in a few millionths of a second: waking a thread for one takes longer than
+/// the step itself. The large ones still split their own work among all threads, and the picture is still drawn beside the
+/// next step of the game. On four cores this took a quarter off a battle's frames. What only happens at the start stays as
+/// it was: that is long work.
+pub fn one_after_another(app: &mut App) {
+    let in_line = |world: &mut World| {
+        for (label, schedule) in world.resource_mut::<Schedules>().iter_mut() {
+            if !format!("{label:?}").contains("Startup") {
+                schedule.set_executor(SingleThreadedExecutor::new());
+            }
+        }
+    };
+    in_line(app.world_mut());
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        in_line(render.world_mut());
+    }
+}
+
 pub fn plugin(app: &mut App) {
     let Some(size) = app.world().resource::<Options>().no_window else { return };
     let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
     let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
     app.insert_resource(Offscreen { image, size, mouse: None });
-    let waited = Waited::default();
+    let waited = Waited { whole: app.world().resource::<Options>().profile, ..default() };
     app.insert_resource(waited.clone());
     app.sub_app_mut(RenderApp).insert_resource(waited).add_systems(Render, wait_for_the_card.in_set(RenderSystems::Cleanup));
 }
 
-/// A window's next picture holds the program back until the card is ready for it. With no window
-/// nothing does: frames would pile up, and a frame time would measure only the processor.
-fn wait_for_the_card(device: Res<RenderDevice>, waited: Res<Waited>) {
+/// A window's next picture holds the program back until the card is ready for it. With no window nothing does: frames would
+/// pile up, and a frame time would measure only the processor. So this waits, for the picture before the one that was just
+/// handed over: as in a window, the card draws one while the processor gets the next ready. A profile waits for this very one,
+/// so that what it calls waiting is the time that the card took for it.
+fn wait_for_the_card(
+    device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+    waited: Res<Waited>,
+    mut before: Local<Option<PollType>>,
+) {
     let from = Instant::now();
-    if let Err(why) = device.poll(PollType::wait_indefinitely()) {
+    let this = PollType::Wait { submission_index: Some(queue.submit([])), timeout: None };
+    let on = if waited.whole { Some(this) } else { before.replace(this) };
+    if let Some(on) = on
+        && let Err(why) = device.poll(on)
+    {
         error!("could not wait for the graphics card: {why}");
     }
-    waited.0.store(from.elapsed().as_micros() as u64, Ordering::Relaxed);
+    waited.ms.store(from.elapsed().as_micros() as u64, Ordering::Relaxed);
 }
 
 /// `1920x1080` as a size.

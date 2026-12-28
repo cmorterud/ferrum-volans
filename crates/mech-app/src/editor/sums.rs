@@ -168,8 +168,21 @@ fn size(weight: i32, usual: i32) -> &'static str {
     }
 }
 
-/// How heavy a whole mech is, next to the finished ones. The default one is the lightest of them.
+/// What the ready-made mech that this item belongs to is meant to be. By weight all of them are near the default one: what makes
+/// them slow or fast is said in their engines.
+fn meant(item: &Item) -> &'static str {
+    match item.id.split('_').next() {
+        Some("seawall" | "groundswell" | "carapace") => "Heavy",
+        Some("skipjack") => "Light",
+        _ => "Balanced",
+    }
+}
+
+/// How heavy a whole mech is, next to the finished ones. The default one is the lightest of those that are put together.
 pub fn build(loadout: &Loadout) -> &'static str {
+    if loadout.is_ready_made() {
+        return meant(loadout.get(Slot::Torso));
+    }
     match loadout.weight() as f32 / Loadout::default().weight() as f32 {
         share if share < 1.15 => "Light",
         share if share > 1.4 => "Heavy",
@@ -207,6 +220,7 @@ pub fn kind(slot: Slot, item: &Item) -> &'static str {
         },
         None => match item.fits {
             Fits::Fitting | Fits::Core | Fits::Nothing => "",
+            _ if item.ready_made => meant(item),
             _ => size(item.weight, Loadout::default().get(slot).weight),
         },
     }

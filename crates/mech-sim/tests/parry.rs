@@ -17,10 +17,12 @@ fn tuning() -> Tuning {
     tuning
 }
 
-/// Two mechs `apart` metres from each other, face to face, with blades that burn and never go out.
+/// Two mechs `apart` metres from each other, face to face, with blades that burn and never go out. With `SABERS` set it is a duel
+/// of nothing but blades, as it is picked in the menu.
 fn fence(apart: i32) -> World {
     let tuning = Tuning { blade_endless: Fp::ONE, ..tuning() };
     let mut world = World::new(Arena::flat(4_000), tuning, 2);
+    world.only_sabers(std::env::var("SABERS").is_ok());
     world.mechs[0] = Mech::new(Vec3Fp::ints(0, 0, apart / 2), 0, &world.tuning);
     world.mechs[1] = Mech::new(Vec3Fp::ints(0, 0, -apart / 2), 0x8000, &world.tuning);
     run(&mut world, 50, |tick| [Buttons::BLADE; 2].map(|button| if tick == 0 { button } else { Buttons::default() }));

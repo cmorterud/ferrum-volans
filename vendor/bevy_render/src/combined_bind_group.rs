@@ -56,6 +56,15 @@ pub fn bind_group_data<B: AsBindGroup, E: AsBindGroup>(
     }
 }
 
+/// Ferrum volans: whether base `B` and extension `E` can both be bindless on this device, and not only one of them. As published
+/// each is asked by itself. `StandardMaterial` needs three samplers for each slot and most extensions need fewer, so where
+/// the device has room for 2048, as with DirectX 12, the one half came with tables and the other without.
+fn both_bindless<B: AsBindGroup, E: AsBindGroup>(render_device: &RenderDevice) -> bool {
+    bindless_slot_count::<B, E>().is_some()
+        && B::bindless_supported(render_device)
+        && E::bindless_supported(render_device)
+}
+
 /// Combines [`AsBindGroup::build_bind_group`] implementations from base `B` and extension `E` by concatenating their bindings
 pub fn build_bind_group<B: AsBindGroup, E: AsBindGroup>(
     base: &B,
@@ -66,7 +75,7 @@ pub fn build_bind_group<B: AsBindGroup, E: AsBindGroup>(
     mut force_no_bindless: bool,
     output: &mut BindGroupBuilder,
 ) -> Result<(), AsBindGroupError> {
-    force_no_bindless = force_no_bindless || bindless_slot_count::<B, E>().is_none();
+    force_no_bindless = force_no_bindless || !both_bindless::<B, E>(render_device);
 
     B::build_bind_group(
         base,
@@ -93,7 +102,7 @@ pub fn bind_group_layout_entries<B: AsBindGroup, E: AsBindGroup>(
     render_device: &RenderDevice,
     mut force_no_bindless: bool,
 ) -> Vec<BindGroupLayoutEntry> {
-    force_no_bindless = force_no_bindless || bindless_slot_count::<B, E>().is_none();
+    force_no_bindless = force_no_bindless || !both_bindless::<B, E>(render_device);
 
     let base_entries = B::bind_group_layout_entries(render_device, force_no_bindless);
     let extension_entries = E::bind_group_layout_entries(render_device, force_no_bindless);

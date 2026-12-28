@@ -148,6 +148,8 @@ const UP_THERE: Fp = fp_int(9_000);
 
 /// So far away until they are called that nobody comes.
 const AWAY: u16 = 600;
+/// Nothing is left of whoever has been down for so long, and nobody comes back either.
+const GONE: u16 = 2;
 /// Ticks from breaking a mast to the surge that gets in there, at most.
 const ANSWERS: u32 = 5 * 60;
 /// For so many ticks the charge carries the player along, if they don't do anything themselves.
@@ -384,7 +386,10 @@ impl World {
         if let Some(battle) = &mut self.battle {
             let each = battle.troops.len() / 2;
             for (index, troop) in battle.troops.iter_mut().enumerate().filter(|(_, troop)| troop.down_ticks > 0) {
-                troop.down_ticks = 20 + (index % each.max(1)) as u16 * 5;
+                let place = index % each.max(1);
+                if place < part.most(troop.side) {
+                    troop.down_ticks = 20 + place as u16 * 5;
+                }
             }
         }
         if let Some(mission) = &mut self.mission {
@@ -626,7 +631,10 @@ impl World {
         for (index, troop) in battle.troops.iter_mut().enumerate().filter(|(_, troop)| troop.down_ticks > 0) {
             let late = part == Part::Charge || decided || index % each >= part.most(troop.side);
             if late {
-                troop.down_ticks = troop.down_ticks.max(AWAY);
+                // The wrecks of the charge lie there until it is over. Later there is more to draw, and each is gone
+                // after a while.
+                let least = if part == Part::Charge || decided { AWAY } else { GONE };
+                troop.down_ticks = troop.down_ticks.max(least);
             }
         }
     }
@@ -790,6 +798,8 @@ impl World {
         // Whoever is expected, or else whoever was put there.
         let loadout = self.replacement(FRIEND).map_or(self.mechs[FRIEND].loadout, |(loadout, _)| loadout);
         self.mechs[FRIEND] = Mech::with_loadout(to, yaw, &self.tuning, loadout);
+        // It stayed in the ship that burned.
+        self.mechs[FRIEND].lost.left = true;
         // Out of the sky behind the player.
         if let Some(from) = from {
             (self.mechs[FRIEND].position, self.mechs[FRIEND].grounded) = (from, false);

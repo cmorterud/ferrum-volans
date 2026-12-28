@@ -285,6 +285,25 @@ fn every_item_is_sound() {
     }
 }
 
+/// Whatever is put together: or whoever has it would never have to come down.
+#[test]
+fn standing_fills_the_tank_faster_than_the_air_does() {
+    for torso in Slot::Torso.choices() {
+        for engines in Slot::Engines.choices() {
+            for fittings in Slot::Fitting1.choices().flat_map(|one| Slot::Fitting2.choices().map(move |two| (one, two))) {
+                let mut made = Loadout::default();
+                made.set(Slot::Torso, torso.id).unwrap();
+                made.set(Slot::Engines, engines.id).unwrap();
+                made.set(Slot::Fitting1, fittings.0.id).unwrap();
+                // Not the same one twice.
+                let _ = made.set(Slot::Fitting2, fittings.1.id);
+                let body = World::with_loadouts(Arena::flat(1_000), Tuning::default(), &[made]).tuning_of(0);
+                assert!(body.regen_air < body.regen_ground, "{} {} {fittings:?}", torso.id, engines.id);
+            }
+        }
+    }
+}
+
 #[test]
 fn an_item_only_goes_where_it_fits() {
     let mut loadout = Loadout::default();
@@ -440,7 +459,7 @@ fn a_mech_comes_back_as_what_it_was() {
 #[test]
 fn a_fight_between_different_mechs_reaches_the_known_checksum() {
     let sum = |sides| format!("{:016x}", duel(sides, 1, 120).1.checksum());
-    assert_eq!(sum([heavy(), gunner()]), "ab090731f1af4114");
+    assert_eq!(sum([heavy(), gunner()]), "de7e4758ab46f288");
     assert_ne!(sum([gunner(), heavy()]), sum([heavy(), gunner()]));
 }
 

@@ -160,6 +160,10 @@ there. It never harms them.
 as much as a bolt from the laser cannon. The start of a dash shoves whoever is within half of that, and the flames after them burn.
 Hot engines blow 40 % harder. So launch with your back to somebody who has come too close, and don't chase right behind one.
 
+**Energy** comes back wherever you are, 0.4 seconds after you last spent any. Standing or walking fills the tank fastest, twice as fast
+as in the air, and skating along the ground is a little better than flying. Climbing, hovering, dashes and launches spend it. So you
+can stay up there for good on taps of Space, but you have more dashes on the ground.
+
 Cruising costs nothing and leaves the aim steady. The afterburner is the fastest and the cheapest way to get far, but
 it takes time to charge and hardly turns.
 
@@ -688,7 +692,8 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   desert falls away. A gunship comes in close to fire: that is when a short gun reaches it. Lancers, Drummers and Skates come over
   the desert and up beside the rocket, Garfish and Groupers out of the ship in space. A slow mech has a slower rocket to catch. Go over the edge and the exhaust throws you back up, which costs some armor. Climb to the upper deck
   before the boosters go, since the lower ones go with them. When the engines stop, everybody floats, and a ship is in the
-  way: break its three generators. The bar at the top is the rocket's hull, and if that runs out you have lost.
+  way: break its three generators. The bar at the top is the rocket's hull, and if that runs out you have lost. It takes less on easier
+  levels, as you do.
 - **aftershock**: the Ostinato is a fortress that walks. Its hull hangs three hundred metres up between six straight legs, each
   seven hundred metres long, and it is on its way to a city. Break the glowing joints at the feet of three of them: one full volley
   does it, or one stroke of the firebrand. Every step sends a ring over the ground: be in the air when it gets to you, and never be

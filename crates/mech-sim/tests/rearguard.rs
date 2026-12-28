@@ -2,8 +2,8 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::{
-    Ace, Bot, EventKind, FIRST_GUN, FRIEND, FixtureKind, Fp, HEAVIES, Input, Level, Loadout, MissionKind, Outcome, Pilot, Slot,
-    StandPart as Part, TroopKind, Tuning, Vec3Fp, World, fp_int,
+    Ace, Bot, EventKind, FIRST_GUN, FRIEND, FixtureKind, Fp, HEAVIES, Input, Level, Loadout, Lost, MissionKind, Outcome, Pilot,
+    Slot, StandPart as Part, TroopKind, Tuning, Vec3Fp, World, fp_int,
 };
 
 const KIND: MissionKind = MissionKind::Rearguard;
@@ -272,6 +272,8 @@ fn a_friend_comes_back_when_it_is_at_its_worst() {
         assert!(world.tick < 60 * 60 * 5, "nobody comes");
     }
     assert_eq!((landed, world.mechs[FRIEND].loadout), (Some(FRIEND), marrow()));
+    // One arm is gone, and it isn't the one with the hammer.
+    assert_eq!(world.mechs[FRIEND].lost, Lost { right: false, left: true });
 }
 
 #[test]

@@ -288,6 +288,7 @@ pub fn pose(name: &str, m: &mut Mech) {
         _ => (1.0, 1.0, 1.0),
     };
     m.drive.great = Some(Vec3::NEG_Z);
+    m.drive.loads = if name.ends_with("-carried") { [0.18; 2] } else { [1.0; 2] };
     (m.drive.drawn, m.drive.leap, m.drive.struck) = match name.split_once('-') {
         Some((_, "drawn")) => (1.0, 0.0, 0.0),
         Some((_, "leap")) => (1.0, 1.0, 0.0),

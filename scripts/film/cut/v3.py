@@ -43,8 +43,8 @@ S('f-freefall','c',7188,50),
 # 4200: last light. The last pass meets at tick 4380, on the third hit
 S('f-last-light','b',2475,100),
 S('f-last-light','c',2830,50),S('f-last-light','d',3170,50),S('f-last-light','d',3330,50),S('f-last-light','e',3660,50),
-S('f-last-light','f',3950,132),
-S('f-last-light','g',4212,156,tail=3),S('f-last-light','g',4368,12,gain=0),
+S('f-last-light','f',3950,108),
+S('f-last-light','g',4188,180,tail=3),S('f-last-light','g',4368,12,gain=0),
 S('f-last-light','g',4380,600,fo=60),
 ]
 pos=[];t=0

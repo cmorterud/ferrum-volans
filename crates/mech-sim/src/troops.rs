@@ -190,7 +190,7 @@ impl Troop {
             // First the right one and then the left.
             TroopKind::Stoker => (if self.gun.left == 1 { fp_int(-3) } else { fp_int(3) }, Fp::lit("12.8"), fp_int(6)),
             TroopKind::Skate => (Fp::lit("0.5"), fp_int(6), fp_int(6)),
-            TroopKind::Garfish => (Fp::lit("1.8"), Fp::lit("8.6"), fp_int(10)),
+            TroopKind::Garfish => (Fp::lit("1.8"), Fp::lit("8.6"), fp_int(11)),
             TroopKind::Grouper => (Fp::lit("1.1"), Fp::lit("8.4"), fp_int(10)),
         };
         self.position + Vec3Fp::up(up).with_flat(right.scaled(side) + ahead.scaled(front))

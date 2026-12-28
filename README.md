@@ -1066,7 +1066,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
 - A battle is a `World` made with `World::for_battle`. Only full mechs take an `Input`. The simulation moves the light ones by itself, in
   `mech-sim/src/troops.rs`, and their numbers are the `[battle]` part of the tuning. `World::unit` tells about either kind by one
   number, with the full mechs first: that is what a lock, a shot's owner and an `Event` hold, so check `World::is_mech` before
-  looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each.
+  looking in `World::mechs`. They are drawn by `mech-app/src/light.rs`, six small meshes each. Skate, Garfish and
+  Grouper never stand on the ground, so `light/flyers.rs` holds them in the air and brings them down.
 - What a kind of light mech can do, its size, armor and gun, is in `mech-sim/src/troops/kinds.rs`, with the numbers in the `[kinds]`
   part of the tuning. `World::enlist(index, kind)` makes a light mech one of another kind, before the fight begins or later. To balance
   them: `cargo test --release -p mech-sim --test kinds -- --ignored --nocapture kinds_table`, which has one, three and ten of each

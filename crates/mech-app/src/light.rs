@@ -653,7 +653,7 @@ fn pose(
         let mut dice = Dice(sim.world.tick.wrapping_mul(2_654_435_761) ^ (of as u32 * 7_919 + 1));
         if let Some(shape) = build.shape {
             let told = troop.is_falling();
-            gait.fall = Some(if !told && blow.power > 1.6 {
+            gait.fall = Some(if !told && blow.power > 1.6 && dice.unit() < 0.4 {
                 Fall::Burst(Box::new(falls::Burst::whole(
                     &gait.stance_of(shape, frame),
                     build,

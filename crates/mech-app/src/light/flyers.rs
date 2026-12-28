@@ -277,7 +277,8 @@ impl Shape {
 
     /// The end of its gun in the world.
     pub fn gun_end(&self, stance: &Stance) -> Vec3 {
-        stance.0[slot::GUN].transform_point(self.end)
+        // A little before it, or the muzzle would hide half of what glows there.
+        stance.0[slot::GUN].transform_point(self.end + Vec3::NEG_Z * 0.5)
     }
 
     /// The mouth of every engine in the world, and which way it blows.
@@ -446,19 +447,22 @@ impl Wreck {
                 let shin = stance.0[slot::SHINS + leg];
                 let (at, along) = (shin.transform_point(shape.engines[0].1), shin.rotation * Vec3::NEG_Y);
                 self.velocity -= along * 70.0 * seconds;
-                cues.push(Cue::Jet { at, along });
                 if puffs {
-                    cues.push(Cue::Smoke { at: stance.0[slot::HULL].translation, velocity: self.velocity * 0.2, size: 2.0 });
+                    cues.extend([0.8, 2.4].map(|far| Cue::Fire { at: at + along * far, size: 2.2 - 0.4 * far }));
+                    cues.push(Cue::Smoke { at: at + along * 3.0, velocity: self.velocity * 0.15 + along * 12.0, size: 2.0 });
                 }
             }
             _ => {
                 // Its tanks have been hit, and blow off before they burst.
                 let hull = stance.0[slot::HULL];
-                for (side, way) in [(-1.0, Vec3::new(-0.8, 0.5, 0.3)), (1.0, Vec3::new(0.6, 0.2, 0.8))] {
-                    let tank = hull.transform_point(Vec3::new(side * 3.5, 1.0, 0.6));
-                    cues.push(Cue::Jet { at: tank, along: hull.rotation * way.normalize() });
-                }
                 if puffs {
+                    for (side, way) in [(-1.0, Vec3::new(-0.8, 0.9, 0.3)), (1.0, Vec3::new(0.5, 0.7, 0.9))] {
+                        let (tank, way) = (hull.transform_point(Vec3::new(side * 3.5, 1.4, 0.6)), hull.rotation * way);
+                        cues.extend(
+                            [1.5, 4.0, 6.5].map(|far| Cue::Fire { at: tank + way * far * grows, size: 1.6 + 0.25 * far }),
+                        );
+                        cues.push(Cue::Smoke { at: tank + way * 5.0, velocity: way * 20.0, size: 2.6 });
+                    }
                     cues.push(Cue::Fire { at: hull.transform_point(Vec3::new(0.0, -1.0, 3.0)), size: 3.2 });
                 }
             }

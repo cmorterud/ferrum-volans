@@ -5,7 +5,7 @@ use crate::blade::{self, Held};
 use crate::cloak::{Around, Cut, Drape, Solid, Wash};
 use crate::four::{Footfall, Four, Ground, LEGS, Moment};
 use crate::greatsword::{self, APRON, BAND, Bout, CASE, Grasp, LEFT_GRIP, SADDLE, TRAIN};
-use crate::holds::{self, CELL, Hold, RAIL, SPADE};
+use crate::holds::{self, CELL, COLLAR, Hold, RAIL, SPADE};
 use crate::kit::{GREAT, HOOP, YOKE};
 use crate::moving::{self, FLAP, HUB, SCALES, SHIELD, SPINE, VISOR, Worn};
 use crate::puffers::Puffer;
@@ -877,6 +877,8 @@ impl Mech {
                     });
                     // The plates round a calf open away from it.
                     let out = out.or(base.starts_with(FLAP).then(|| p.rest.with_y(0.0).normalize_or(Vec3::Z)));
+                    // And the leaves of a collar away from the neck.
+                    let out = out.or(base.starts_with(COLLAR).then(|| p.rest.with_y(0.0).normalize_or(Vec3::Z)));
                     let size = moving::which_spine(&base).zip(hubs[usize::from(left)]);
                     let size = size.map_or(1.0, |(i, hub)| moving::fan_size(i, p.rest - hub));
                     let above = parent.map_or(Vec3::ZERO, |above| nodes[above].rest);
@@ -1058,6 +1060,10 @@ impl Mech {
         }
         if n.base.starts_with(RAIL) {
             return Vec3::X * holds::parted(d.open, d.steady);
+        }
+        if let Some(leaf) = n.base.strip_prefix(COLLAR) {
+            let up = d.steady.max(if self.carry.alone.is_some() { d.open } else { 0.0 });
+            return Vec3::NEG_X * holds::laid_back(leaf.parse().unwrap_or(0), up);
         }
         if n.base == SPADE {
             return Vec3::X * holds::dug_in(d.steady);
@@ -1291,7 +1297,7 @@ impl Mech {
     fn lie_on_the_legs(&mut self) {
         let leg = |left: bool| self.nodes.iter().find(|n| n.base == "thigh" && n.left == left).map_or(0.0, |n| n.angle.x);
         let legs = [leg(false), leg(true)];
-        if !self.nodes.iter().any(|n| n.base == APRON) {
+        if !self.nodes.iter().any(|n| n.base == APRON || n.base == TRAIN) {
             return;
         }
         for n in &mut self.nodes {
@@ -1497,6 +1503,14 @@ impl Mech {
                 "engine" => (150.0, 0.6),
                 "skirt_front" | "skirt_side" | "skirt_rear" => (60.0, 0.34),
                 APRON | TRAIN => (30.0, 0.24),
+                // They snap up, and lie down again at their leisure.
+                _ if n.base.starts_with(COLLAR) => {
+                    if want.x > n.angle.x {
+                        (320.0, 0.55)
+                    } else {
+                        (26.0, 0.9)
+                    }
+                }
                 // A hammer goes off all at once.
                 "upper_arm" | "forearm" if self.drive.struck > 0.3 => (620.0, 0.8),
                 "shoulder" | "upper_arm" => (70.0, 0.6),
@@ -2060,7 +2074,10 @@ impl Mech {
         // Something this heavy doesn't snap round.
         self.points = if self.time < 0.1 { want } else { self.points.slerp(want, 1.0 - (-18.0 * dt).exp()) };
         let up = self.carry.shouldered * self.drive.steady * self.held_up();
-        let middle = |turn: Quat| at + body * (self.nodes[great].rest + up) + turn * Vec3::Z * self.drive.kick;
+        // One that stands beside it comes up to the shoulder as it is turned to where it points.
+        let raised = smooth(0.0, 1.0, self.held_up().max(self.drive.boost).max(self.drive.launch));
+        let beside = self.carry.alone.map_or(Vec3::ZERO, |alone| alone.beside * (1.0 - raised));
+        let middle = |turn: Quat| at + body * (self.nodes[great].rest + up + beside) + turn * Vec3::Z * self.drive.kick;
         let away = self.away();
         if let Some(burn) = self.drive.aims.burns[0].filter(|_| away == 0.0) {
             // But with a beam coming out of it, it lies along that, and a kick only drives it straight back.
@@ -2093,15 +2110,33 @@ impl Mech {
         let (hands, held) = if self.coiled { (1, self.held_up()) } else { (2, 1.0) };
         let grips = if self.coiled { [SHOULDER_GRIP, GRIPS[1]] } else { self.carry.grips };
         let loose = away.max(1.0 - held);
+        if let Some(alone) = self.carry.alone {
+            let fist = body.slerp(turn, raised) * self.carry.fists[0];
+            let grip = gun.transform_point3(alone.grip.lerp(self.carry.grips[0], raised));
+            self.put_hand(false, grip - fist * FIST, fist, 1.0, body, loose);
+            // The other is behind its back, and comes out from there when it flies.
+            let chest = self.nodes[chest].world;
+            let turned = Quat::from_mat3a(&chest.matrix3);
+            let flies =
+                self.drive.boost.max(self.drive.launch).max(self.drive.recline).max(self.drive.reaches).max(self.drive.limp);
+            let loose = loose.max(smooth(0.0, 0.7, flies));
+            self.put_hand(true, chest.transform_point3(alone.wrist), turned * alone.fist, -1.0, turned, loose);
+            return;
+        }
         for (left, grip, out) in [(false, grips[0], 1.0), (true, grips[1], -1.0)].into_iter().take(hands) {
-            let find = |part: &str| self.nodes.iter().position(|n| n.left == left && n.base == part);
-            let (Some(upper), Some(fore), Some(hand)) = (find("upper_arm"), find("forearm"), find("hand")) else { continue };
             let fist = turn * self.carry.fists[usize::from(left)];
             let wrist = gun.transform_point3(grip) - fist * FIST;
-            let places = self.arm([upper, fore, hand], wrist, fist, out, body);
-            for (part, place) in [upper, fore, hand].into_iter().zip(places) {
-                self.nodes[part].world = if loose > 0.0 { mix(place, self.nodes[part].world, loose) } else { place };
-            }
+            self.put_hand(left, wrist, fist, out, body, loose);
+        }
+    }
+
+    /// Bends an arm until its hand is there and turned like this, or only as far as it isn't `loose`.
+    fn put_hand(&mut self, left: bool, wrist: Vec3, fist: Quat, out: f32, body: Quat, loose: f32) {
+        let find = |part: &str| self.nodes.iter().position(|n| n.left == left && n.base == part);
+        let (Some(upper), Some(fore), Some(hand)) = (find("upper_arm"), find("forearm"), find("hand")) else { return };
+        let places = self.arm([upper, fore, hand], wrist, fist, out, body);
+        for (part, place) in [upper, fore, hand].into_iter().zip(places) {
+            self.nodes[part].world = if loose > 0.0 { mix(place, self.nodes[part].world, loose) } else { place };
         }
     }
 
@@ -2716,6 +2751,7 @@ fn over_posts() -> Hold {
         leads: false,
         shouldered: Vec3::ZERO,
         sights: Vec3::ZERO,
+        alone: None,
     }
 }
 
@@ -2812,7 +2848,7 @@ pub const PLACES: usize = 9;
 fn place(part: &str) -> usize {
     let side = usize::from(part.ends_with("_R"));
     let is = |names: &[&str]| names.iter().any(|name| part.starts_with(name));
-    if is(&["head", VISOR]) {
+    if is(&["head", VISOR, COLLAR]) {
         0
     } else if is(&["torso", "gate", "chestgun", SCALES, YOKE]) {
         1

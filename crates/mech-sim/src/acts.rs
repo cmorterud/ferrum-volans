@@ -57,6 +57,8 @@ impl Ace {
         match self {
             Self::Marrow | Self::Volans => 75,
             Self::Penitent => 90,
+            // Long enough for the collar to go up.
+            Self::Verdict => 130,
             Self::Merrin | Self::Hush | Self::Patience => 64,
             // They fall from above like anybody.
             Self::Odile | Self::Anneke => 74,
@@ -70,6 +72,7 @@ impl Ace {
             Self::Hush => 36,
             // They are in no hurry.
             Self::Patience | Self::Volans | Self::Penitent => 320,
+            Self::Verdict => 280,
             _ => LEAVES,
         }
     }
@@ -85,6 +88,7 @@ impl Ace {
             Self::Patience => Some(185),
             Self::Volans => Some(40),
             Self::Penitent => Some(120),
+            Self::Verdict => Some(110),
         }
     }
 }
@@ -143,6 +147,14 @@ impl World {
             Ace::Volans => (start, down(12), Path { shortest: 195, ..straight }),
             Ace::Penitent => (start + Vec3Fp::up(fp_int(6)), down(165), Path { fast: fp_int(800), ..straight }),
             Ace::Patience => return self.walk_in(mech, start, yaw),
+            // Has been standing there, and lets itself be seen.
+            Ace::Verdict => {
+                let stands = self.mission.is_none();
+                if stands {
+                    self.takes(mech, ace.looks() + 40);
+                }
+                return stands;
+            }
             Ace::Hush => {
                 // Nobody saw them come. In a mission somebody would have.
                 let hides = self.mission.is_none();
@@ -297,6 +309,13 @@ impl World {
             }
             Ace::Penitent if since < sets_off => own.stand(to_them),
             Ace::Penitent => own.rise(to_them, fp_int(520), fp_int(210)),
+            // There is nothing more to be said, so it turns its back.
+            Ace::Verdict if since < 36 => own.stand(to_them),
+            Ace::Verdict if since < sets_off => {
+                own.turns = 460;
+                own.stand(-to_them);
+            }
+            Ace::Verdict => own.leave(-to_them, fp_int(190), fp_int(46), fp_int(95)),
         }
         if self.arena.space.is_none() && ace.sets_off() == Some(since) {
             self.tell(mech, EventKind::TakesOff);
@@ -371,6 +390,13 @@ impl Go<'_> {
     fn lift(&mut self, faces: Vec2Fp, up: Fp, thrust: Fp) {
         self.face(faces);
         self.go(Vec2Fp::ZERO, up, thrust);
+        self.mech.burn_ticks = 0;
+    }
+
+    /// Where they look, upright and without a glance back.
+    fn leave(&mut self, faces: Vec2Fp, fast: Fp, up: Fp, thrust: Fp) {
+        self.face(faces);
+        self.go(faces.scaled(fast), up, thrust);
         self.mech.burn_ticks = 0;
     }
 

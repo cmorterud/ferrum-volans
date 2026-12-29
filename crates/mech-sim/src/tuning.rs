@@ -436,6 +436,10 @@ tuning! {
     rail {
         rail_charge = "1.2", "0" ..= "5" by "0.05" "s", "RAIL GUN: held this long, it fires. The line shows for as long, which is the warning";
         rail_reload = "4.5", "0.1" ..= "30" by "0.1" "s", "RAIL GUN: from one shot to when it can charge again";
+        rail_rounds = "1", "1" ..= "6" by "1" "", "RAIL GUN: shots before it has to load again";
+        rail_next = "1", "0.1" ..= "10" by "0.1" "s", "RAIL GUN: from one of those shots to when the next can charge";
+        rail_leads = "0", "0" ..= "1" by "0.02" "s", "RAIL GUN: it points at where a locked target will be in so long. The line stands still for 0.18 s before the shot";
+        rail_steady = "2", "1" ..= "4" by "1" "times", "RAIL GUN: how much faster one for both hands charges once its mech has braced";
         rail_damage = "860", "0" ..= "5000" by "20" "armor", "RAIL GUN: damage to everybody on the line";
         rail_impact = "110", "0" ..= "500" by "2" "impact", "RAIL GUN: how far that goes toward a stagger";
         rail_push = "90", "0" ..= "200" by "2" "m/s", "RAIL GUN: how hard it shoves them";

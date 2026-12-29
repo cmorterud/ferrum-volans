@@ -55,7 +55,12 @@ fn music(now: &radio::Scene) -> Wish {
         1 => wish.least(2.4).strikes_at(now.world, drop.struck),
         2 | 3 if drop.alarm.is_none() => wish.least(0.6).most(1.0).strikes_at(now.world, drop.struck),
         2 | 3 => wish.least(2.0).strikes_at(now.world, drop.alarm),
-        _ => wish.strikes_at(now.world, drop.lifts.map(|lifts| lifts + FLIES)),
+        _ => {
+            // Marrow leaves long before they are beaten, and their song wants to be heard until then.
+            let tires = patience(now.world).is_some_and(|bar| bar.left < 0.5);
+            let wish = if tires { wish.least(2.4) } else { wish };
+            wish.strikes_at(now.world, drop.lifts.map(|lifts| lifts + FLIES))
+        }
     }
 }
 

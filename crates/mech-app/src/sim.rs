@@ -91,6 +91,7 @@ impl Fight {
                 Ace::Patience => "hunt-patience",
                 Ace::Volans => "hunt-volans",
                 Ace::Penitent => "hunt-penitent",
+                Ace::Verdict => "hunt-verdict",
             },
         }
     }

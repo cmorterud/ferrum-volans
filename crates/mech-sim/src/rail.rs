@@ -1,5 +1,9 @@
 //! The rail gun: it charges while its mech braces and a thin line shows where it points, and then one slug goes
 //! through everything on that line, walls too.
+//!
+//! One that both hands hold can be braced (brace.rs), and then charges much sooner. Some have more than one round: the next can
+//! be charged soon after the last, and once all of them are gone it takes long to load. And some point at where their target is
+//! about to be, so that it is no use just to keep moving: whoever does has to do something else once the line stands still.
 
 use crate::beam::{AT_ONCE, LET_GO};
 use crate::combat::{Blow, Weapon, touch};
@@ -19,7 +23,10 @@ impl World {
         let mech = &mut self.mechs[index];
         // The afterburner puts it out.
         let held = pulled && !mech.charging && mech.burn_ticks == 0;
-        let other = slot.other_hand().map_or(0, |other| mech.weapons[other.mount()].left);
+        // A stance is no burst.
+        let gun = slot.other_hand().filter(|other| mech.loadout.weapon(*other) != Weapon::Brace);
+        let other = gun.map_or(0, |other| mech.weapons[other.mount()].left);
+        let steady = mech.steadied(&self.rigs[index]) == 1;
         let mount = &mut mech.weapons[slot.mount()];
         if mech.beam.is_none() {
             if !held || mount.wait > 0 || other > 0 {
@@ -36,7 +43,10 @@ impl World {
         let mech = &self.mechs[index];
         let locked = mech.locked && mech.lock_target.is_some();
         let want = if locked {
-            self.aim(index, from, AT_ONCE)
+            // Where they will be if they go on like that, for those that look ahead.
+            let far = mech.lock_target.map_or(Fp::ZERO, |target| (self.unit(usize::from(target)).position - from).length());
+            let speed = if tuning.rail_leads > 0 { (far / tuning.rail_leads).clamp(Fp::ONE, AT_ONCE) } else { AT_ONCE };
+            self.aim(index, from, speed)
         } else {
             self.bent(index, self.swayed(index, (self.looked_at_through_walls(index) - from).normalized()))
         };
@@ -48,13 +58,21 @@ impl World {
             Some(way) => way.turned_toward(want, turn),
             None => want,
         };
-        mount.windup -= 1;
+        // The line stands still for as long either way.
+        let sooner = if steady { tuning.rail_steady.to_num::<u16>().max(1) } else { 1 };
+        mount.windup = if mount.windup > HELD { mount.windup.saturating_sub(sooner).max(HELD) } else { mount.windup - 1 };
         if mount.windup > 0 {
             mech.beam = Some(way);
             return;
         }
         mech.beam = None;
-        mount.wait = ticks(tuning.rail_reload).max(1);
+        // How many of its rounds are gone.
+        mount.left += 1;
+        let empty = Fp::from_num(mount.left) >= tuning.rail_rounds;
+        mount.wait = ticks(if empty { tuning.rail_reload } else { tuning.rail_next }).max(1);
+        if empty {
+            mount.left = 0;
+        }
         self.pierce(index, slot, from, way);
         self.kick(index, way, tuning.rail_recoil);
     }

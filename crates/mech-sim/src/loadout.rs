@@ -304,7 +304,7 @@ impl Loadout {
     /// The same once it has lost this many tons.
     pub(crate) fn rig_without(&self, game: &Tuning, lost: i32) -> Rig {
         let mut body = *game;
-        let parts = Slot::ALL.iter().map(|slot| self.get(*slot)).filter(|item| item.fires.is_none());
+        let parts = Slot::ALL.iter().map(|slot| self.get(*slot)).filter(|item| matches!(item.fires, None | Some(Weapon::Bare)));
         for change in parts.flat_map(|part| part.changes) {
             change.apply(&mut body);
         }

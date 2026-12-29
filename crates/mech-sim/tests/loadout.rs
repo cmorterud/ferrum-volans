@@ -1,6 +1,8 @@
 //! Mechs made of other parts: that they work, differ as they should, and fight each other fairly.
 #![allow(clippy::float_arithmetic)]
 
+mod common;
+
 use mech_sim::loadout::{By, Fits, Misfit};
 use mech_sim::parts::{BARE, ITEMS};
 use mech_sim::{
@@ -260,7 +262,8 @@ fn every_item_is_sound() {
                     Weapon::Greatsword => "sword_",
                     Weapon::Guard => "guard_",
                     Weapon::Twin => "twin_",
-                    Weapon::Bare => "nothing",
+                    // It is armor.
+                    Weapon::Bare => "",
                     Weapon::Rifle => "rifle_",
                     Weapon::Swell => "swell_",
                     Weapon::Brace => "brace_",
@@ -572,6 +575,7 @@ fn balance_table() {
             ("(wrecklight)", wrecklight()),
             ("(volans)", volans()),
             ("(penitent)", penitent()),
+            ("(verdict)", common::forms(mech_sim::Ace::Verdict)[0]),
             ("(cloudburst)", cloudburst()),
             ("(skipjack)", skipjack()),
         ];

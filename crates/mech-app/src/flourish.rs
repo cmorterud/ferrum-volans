@@ -165,7 +165,7 @@ impl Hand<'_> {
 
     fn takes_off(&mut self, ace: Ace) {
         match ace {
-            Ace::Volans | Ace::Hush | Ace::Anneke => {}
+            Ace::Volans | Ace::Hush | Ace::Anneke | Ace::Verdict => {}
             Ace::Merrin => {
                 self.bolts(14, 60.0);
                 self.combat.surge(self.feet + Vec3::Y * 9.0, Vec3::ZERO, 70.0, BOLT, 8.0e8);

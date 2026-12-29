@@ -30,16 +30,27 @@ pub enum Ace {
     Volans,
     /// Walks at whoever it is with folded arms and has only its fists, until half of its armor is gone. Then it draws.
     Penitent,
+    /// Stands in the open, waits, and fires once. A wall between them is no help.
+    Verdict,
 }
 
 impl Ace {
-    pub const ALL: [Self; 8] =
-        [Self::Marrow, Self::Odile, Self::Hush, Self::Anneke, Self::Merrin, Self::Patience, Self::Volans, Self::Penitent];
+    pub const ALL: [Self; 9] = [
+        Self::Marrow,
+        Self::Odile,
+        Self::Hush,
+        Self::Anneke,
+        Self::Merrin,
+        Self::Patience,
+        Self::Volans,
+        Self::Penitent,
+        Self::Verdict,
+    ];
 
     /// How well this one plays in a mission of this level. Whoever rains fire from above or from afar makes a coast full of
     /// guns harder, and an ace is not meant to.
     pub fn in_a_mission(self, level: Level) -> Level {
-        let from_afar = matches!(self, Self::Merrin | Self::Odile | Self::Volans | Self::Penitent);
+        let from_afar = matches!(self, Self::Merrin | Self::Odile | Self::Volans | Self::Penitent | Self::Verdict);
         if from_afar && level == Level::Hard { Level::Normal } else { level }
     }
 
@@ -54,6 +65,7 @@ impl Ace {
             Self::Patience => "patience",
             Self::Volans => "volans",
             Self::Penitent => "penitent",
+            Self::Verdict => "verdict",
         }
     }
 

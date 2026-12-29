@@ -665,6 +665,9 @@ impl Bot {
         // It waits for a lock: a shot without one is a guess.
         // What is on its shoulders is sworn off too.
         let sworn = world.vow(me).is_some_and(|vow| vow != Vow::Broken);
+        if !sworn && mech.loadout.weapon(Slot::LeftHand) == Weapon::Brace {
+            Self::brace(world, me, Slot::LeftHand, far, input);
+        }
         for (index, slot) in Slot::MOUNTS.into_iter().enumerate() {
             let weapon = mech.loadout.weapon(slot);
             if weapon == Weapon::Greatsword {
@@ -675,7 +678,6 @@ impl Bot {
                 continue;
             }
             if weapon == Weapon::Brace {
-                Self::brace(world, me, slot, far, input);
                 continue;
             }
             if weapon == Weapon::Guard {
@@ -788,6 +790,10 @@ impl Bot {
             // A shield goes up when something comes, or not at all.
             if self.patience[index] > 0 && mech.loadout.weapon(slot) != Weapon::Ward {
                 self.patience[index] -= 1;
+                continue;
+            }
+            // One that charges sooner once it is braced is braced first, if there is room for that.
+            if weapon == Weapon::Rail && input.buttons.has(Buttons::LEFT_HAND) && mech.steadied(&world.rig(me)) < 1 {
                 continue;
             }
             if (self.gap > 0 || self.lull > 0) && mech.loadout.weapon(slot) != Weapon::Ward {

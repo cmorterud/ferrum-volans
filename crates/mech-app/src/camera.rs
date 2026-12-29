@@ -388,7 +388,7 @@ pub fn follow(
     let astern = sim.world.burns_astern(PLAYER).to_num::<f32>();
     let beyond = ((speed - boost) / (burn * 0.85 - boost).max(1.0)).clamp(0.0, 1.0).max(0.6 * astern);
     // Over a rifle that is held steady it looks closer, a little.
-    let rifle = mech.loadout.weapon(Slot::RightHand) == Weapon::Rifle;
+    let rifle = matches!(mech.loadout.weapon(Slot::RightHand), Weapon::Rifle | Weapon::Rail);
     let sharpens = if rifle { mech.steadied(&sim.world.rig(PLAYER)).to_num::<f32>() } else { 0.0 };
     let wide = view.fov + view.fov_boost * (speed / boost).min(1.0) + view.fov_burn * beyond - view.fov_charge * charge
         + view.surge_fov * surge

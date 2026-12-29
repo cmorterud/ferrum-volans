@@ -29,7 +29,7 @@ place, the mech, the rival and the level picked last are kept in `garage/setting
 | Move | WASD | Left stick | Left stick |
 | Look and aim | Mouse | Right stick | Right stick |
 | Weapon in the right hand. With the firebrand: lunge | Left click | R2 | RT |
-| Weapon in the left hand. With the firebrand: sweep, or parry | Right click | L1 | LB |
+| Weapon in the left hand. With the firebrand: sweep, or parry, and held a block | Right click | L1 | LB |
 | Weapon on the shoulders | Q, or the near button on the side of the mouse | □ | X |
 | Draw the [firebrand](fighting.md#the-firebrand), and put it away | Tab | △ | Y |
 | Dash, hold to keep burning | Shift | L2 | LT |

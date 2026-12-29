@@ -163,6 +163,7 @@ fn play(gun: &Gun, scene: Scene, design: &Design, body: Body) -> Worst {
         .init_resource::<Fx>()
         .init_resource::<ViewTuning>()
         .init_resource::<Severed>()
+        .init_resource::<crate::chain::Chains>()
         .init_resource::<Finish>()
         .init_resource::<Seen>()
         .add_message::<Happened>()

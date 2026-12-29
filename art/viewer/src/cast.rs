@@ -16,7 +16,7 @@
 
 use bevy::prelude::*;
 use mech_art::{
-    blade::Swing,
+    blade::{Slash, Swing},
     extras::{Cloak, Extras},
     greatsword::Bout,
     kit::{Kit, ZONES, Zone},
@@ -480,8 +480,8 @@ pub fn pose(name: &str, m: &mut Mech) {
     if name.starts_with("fiddler") {
         m.drive.aim = if name.ends_with("-spits") { 1.0 } else { 0.0 };
         m.drive.swing = match name.split_once('-') {
-            Some((_, "raised")) => Swing::Raised { lunge: true },
-            Some((_, "strikes")) => Swing::Through(0.5),
+            Some((_, "raised")) => Swing::Draws(Slash::Down),
+            Some((_, "strikes")) => Swing::Through(Slash::Down, 0.5),
             Some((_, "sweeps")) => Swing::Sweep(0.5),
             Some((_, "reared")) => Swing::Cleave(0.0),
             Some((_, "cleaves")) => Swing::Cleave(0.75),
@@ -668,8 +668,8 @@ pub fn pose(name: &str, m: &mut Mech) {
     }
     let swing = match name.split_once('-') {
         Some((_, "blade" | "blade-left" | "blade-behind")) => Some(Swing::Low),
-        Some((_, "lunge")) => Some(Swing::Lunge),
-        Some((_, "cut")) => Some(Swing::Through(0.55)),
+        Some((_, "lunge")) => Some(Swing::Lunge(Slash::Down)),
+        Some((_, "cut")) => Some(Swing::Through(Slash::Down, 0.55)),
         _ => None,
     };
     if let Some(swing) = swing {

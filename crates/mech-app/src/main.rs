@@ -25,6 +25,7 @@ mod camera;
 mod campaign;
 mod candlemas;
 mod carapace;
+mod chain;
 mod cinema;
 mod combat;
 mod commit;

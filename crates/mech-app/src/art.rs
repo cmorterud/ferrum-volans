@@ -12,6 +12,7 @@ use crate::beacon;
 use crate::camera::ChaseCamera;
 use crate::candlemas;
 use crate::carapace;
+use crate::chain::Chains;
 use crate::combat::{Combat, Sides, glowing};
 use crate::cuts;
 use crate::descent;
@@ -50,7 +51,7 @@ use mech_art::voyage::Piece;
 use mech_art::{
     ArtPlugin,
     aim::Burn,
-    blade::Swing,
+    blade::{Slash, Swing},
     extras::Extras,
     four::{Belt, Ground},
     fx::{self, Burns, Fx, FxMaterial},
@@ -630,8 +631,8 @@ impl Act {
         &mut self,
         mech: &mech_sim::Mech,
         rig: &Rig,
-        // Whether its blade is about to catch another one.
-        (in_space, catches): (bool, bool),
+        // Whether its blade is about to catch another one, and how its last lunge ends.
+        (in_space, catches, slash): (bool, bool, Slash),
         pace: Pace,
         (shown, over): (&ShownMech, Vec3),
         (engines, keeps): (&MechEngines, f32),
@@ -756,7 +757,7 @@ impl Act {
         }
         d.swing = match mech.carving(rig) {
             Some(carving) => cuts::swing_of(carving),
-            None => swing_of(mech, own, self.struck, self.heavily, past),
+            None => swing_of(mech, own, self.struck, self.heavily, slash, past),
         };
         if let Some((met, ago)) = &mut self.met {
             // While they are locked nothing moves.
@@ -1305,7 +1306,7 @@ fn pose(
     mut owed: ResMut<Owed>,
     mut effects: ResMut<Fx>,
     view: Res<ViewTuning>,
-    (severed, finish, combat): (Res<Severed>, Res<Finish>, Res<Combat>),
+    (severed, finish, combat, chains): (Res<Severed>, Res<Finish>, Res<Combat>, Res<Chains>),
     mut bodies: Query<(&mut Drawn, &mut Body)>,
 ) {
     let seconds = time.delta_secs();
@@ -1470,7 +1471,7 @@ fn pose(
         act.read(
             mech,
             &rig,
-            (sim.in_space(), sim.world.about_to_catch(*index)),
+            (sim.in_space(), sim.world.about_to_catch(*index), chains.of(*index)),
             pace,
             (shown, over),
             (engines, view.burn_flame),

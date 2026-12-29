@@ -104,7 +104,7 @@ fn plough(time: Res<Time>, sim: Res<Sim>, sides: Sides, mut combat: ResMut<Comba
 
 /// How the sword arm goes through its cuts: across, from overhead, and from one shoulder to the other hip.
 pub fn swing_of(carving: Carving) -> mech_art::blade::Swing {
-    use mech_art::blade::Swing;
+    use mech_art::blade::{Slash, Swing};
     /// How far from one to the next it begins to move, and how much of the stroke is done as the cut flies off.
     const BEGINS: f32 = 0.84;
     const DONE: f32 = 0.45;
@@ -113,13 +113,13 @@ pub fn swing_of(carving: Carving) -> mech_art::blade::Swing {
     const HANGS: f32 = 0.48;
     let on = carving.on.to_num::<f32>();
     let stroke = |number: u16, last: bool, done: f32| match number {
-        _ if last => Swing::Through(done),
+        _ if last => Swing::Through(Slash::Down, done),
         number if number % 2 == 1 => Swing::Sweep(done),
         _ => Swing::Cleave(done),
     };
     let raised = |number: u16, last: bool| match stroke(number, last, 0.0) {
-        Swing::Sweep(_) => Swing::Raised { lunge: false },
-        Swing::Through(_) => Swing::Raised { lunge: true },
+        Swing::Sweep(_) => Swing::Raised,
+        Swing::Through(slash, _) => Swing::Draws(slash),
         other => other,
     };
     let (next, next_is_last) = (carving.made + 1, carving.left == 1);
@@ -140,18 +140,18 @@ pub(crate) fn left(shot: &mech_sim::Projectile, behind: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mech_art::blade::Swing;
+    use mech_art::blade::{Slash, Swing};
     use mech_sim::Fp;
 
     #[test]
     fn each_cut_has_a_stroke_of_its_own() {
         let at = |made, left, on: f32| swing_of(Carving { made, left, on: Fp::from_num(on) });
-        assert_eq!(at(0, 3, 0.2), Swing::Raised { lunge: false });
+        assert_eq!(at(0, 3, 0.2), Swing::Raised);
         assert!(matches!(at(1, 2, 0.1), Swing::Sweep(done) if done > 0.5));
         assert_eq!(at(1, 2, 0.6), Swing::Cleave(0.0));
         assert!(matches!(at(2, 1, 0.1), Swing::Cleave(done) if done > 0.5));
-        assert_eq!(at(2, 1, 0.6), Swing::Raised { lunge: true });
-        assert!(matches!(at(3, 0, 0.1), Swing::Through(done) if done > 0.5));
+        assert_eq!(at(2, 1, 0.6), Swing::Draws(Slash::Down));
+        assert!(matches!(at(3, 0, 0.1), Swing::Through(Slash::Down, done) if done > 0.5));
         assert_eq!(at(3, 0, 0.9), Swing::Low);
     }
 

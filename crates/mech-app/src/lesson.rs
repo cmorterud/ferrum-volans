@@ -204,7 +204,11 @@ impl Lesson {
                 ask(Key(Act::RightHand), "lunge at the target"),
                 ask(
                     Key(Act::LeftHand),
-                    if world.tuning.parries() { "parry: it stops a lunge that lands now" } else { "sweep all round you" },
+                    if world.tuning.parries() {
+                        "parry: it stops a lunge that lands now. Held, it blocks"
+                    } else {
+                        "sweep all round you"
+                    },
                 ),
                 ask(Key(Act::Blade), "put it away: your guns are back"),
             ],

@@ -25,3 +25,4 @@
 2 mission    it_can_be_won_and_lost
 2 places     bots_can_fight_everywhere
 2 rearguard  it_can_be_won_with_any_mech
+2 together   the_brackets_count_the_longer_wind_up

@@ -91,8 +91,8 @@ impl Page<'_> {
 
     fn merrin_strums(&mut self) {
         // Strings under a thumb on the first and the fourth, and a box that breathes between them.
-        self.roots_at(Voice::Pizz, 0..16, &["x.....X.....", "x.....X...x."], (-10, 3.0), put(1.0, -0.1, 1.0, 0.1));
-        self.roots_at(Voice::Bass, 16..48, &["X.....X.....", "X.....X...x."], (-10, 3.4), put(0.8, 0.0, 1.0, 0.0));
+        self.roots_at(Voice::Pizz, 0..16, &["x.....X.....", "x.....X...x."], (2, 3.0), put(1.0, -0.1, 1.0, 0.1));
+        self.roots_at(Voice::Bass, 16..48, &["X.....X.....", "X.....X...x."], (-4, 3.4), put(0.8, 0.0, 1.0, 0.0));
         self.chords_at(Voice::Reeds, 8..48, &["..X.x...X.x.", "..X.x...X.xx"], (19, 1.5), put(0.62, 0.35, 0.8, 0.2));
         self.chords_at(Voice::Harp, 0..48, &["X.x.x.X.x.x."], (22, 1.8), put(0.42, -0.45, 0.4, 0.2));
         self.roots_at(Voice::Power, 16..48, &["X.....x.....", "X.....X...x."], (0, 4.6), put(0.42, 0.0, 1.0, 0.1));
@@ -130,13 +130,13 @@ impl Page<'_> {
             let who = Singer { hard: 1.0, breath: 0.3, sways: 0.0, ..MERRY };
             self.crowd(bar, "_:6 16:3E _:3", 12, (who, 70 + bar), &COMPANY[1..], put(0.36, 0.0, 0.0, 0.35));
         }
-        self.descant(40..48);
+        self.over(40..48);
     }
 
     fn merrin_teases(&mut self) {
         // A string plucked behind your left ear, and then behind the right one.
         self.tune(Voice::Pizz, 0, TEASES, 24, put(1.0, -0.4, 0.4, 0.3));
-        self.roots_at(Voice::Pizz, 0..24, &["X.....x.....", "x.....X...x."], (-10, 3.0), put(0.9, 0.3, 0.8, 0.15));
+        self.roots_at(Voice::Pizz, 0..24, &["X.....x.....", "x.....X...x."], (2, 3.0), put(0.9, 0.3, 0.8, 0.15));
         self.beats(Drum::Tick, 0..24, &["x.o.x.X.o.x."], put(0.3, 0.5, 0.5, 0.2));
         self.beats(Drum::Tall, 8..24, &["......x.....", "......x.o.x."], put(0.45, 0.2, 0.5, 0.3));
         self.beats(Drum::Clap, 12..24, &["......X....."], put(0.45, -0.2, 0.7, 0.4));
@@ -166,7 +166,7 @@ impl Page<'_> {
         self.solo(Solo::Fiddle, 0, last, (24, 101), put(0.4, 0.45, 0.0, 0.3));
         self.solo(Solo::Whistle, 6, "12:2A 14:2a 16:2a 17:2A 19:2a 23:2a | 24:4A _:8", (36, 102), put(0.55, -0.2, 0.0, 0.35));
         self.chords_at(Voice::Reeds, 0..7, &["X.x.x.X.x.x."], (19, 1.6), put(0.5, 0.3, 0.8, 0.2));
-        self.roots_at(Voice::Bass, 0..7, &["X.....X....."], (-10, 3.4), put(0.7, 0.0, 1.0, 0.0));
+        self.roots_at(Voice::Bass, 0..7, &["X.....X....."], (-4, 3.4), put(0.7, 0.0, 1.0, 0.0));
         self.beats(Drum::Stomp, 0..7, &["X.....x....."], put(0.9, 0.0, 0.7, 0.3));
         self.beats(Drum::Clap, 0..7, &["......X....."], put(0.9, 0.1, 0.8, 0.3));
         self.beats(Drum::Tall, 0..7, &["X.o.x.X.oxxx"], put(0.45, 0.3, 0.5, 0.25));

@@ -4,7 +4,7 @@ use super::super::band::{Drum, Voice};
 use super::super::score::{STAND_DOWN, Score};
 use super::super::singer::Singer;
 use super::super::solo::Solo;
-use super::super::tape::{Layer, Page, put};
+use super::super::tape::{Layer, Page, Put, put};
 use super::Song;
 
 /// E, with the second note pushed down so far that it leans on the first.
@@ -124,10 +124,10 @@ impl Page<'_> {
     }
 
     fn marrow_shouts(&mut self) {
-        let how = put(0.42, 0.0, 0.0, 0.22);
+        let how = put(0.5, 0.0, 0.0, 0.22);
         self.crowd(0, SHOUTS, 0, (HOARSE, 0), &GANG, how);
         self.crowd(8, AGAIN, 0, (HOARSE, 10), &GANG, how);
-        self.crowd(16, HALF, 0, (Singer { breath: 0.2, sways: 25.0, ..HOARSE }, 20), &GANG, how);
+        self.crowd(16, HALF, 0, (Singer { breath: 0.2, sways: 25.0, ..HOARSE }, 20), &GANG, Put { level: 0.8, ..how });
         self.tune(Voice::Lead, 0, OVER, 12, put(0.4, 0.3, 0.6, 0.25));
         self.tune(Voice::Lead, 8, OVER_AGAIN, 12, put(0.4, -0.3, 0.6, 0.25));
         self.tune(Voice::Lead, 24, SLEEPLESS, 12, put(1.0, 0.0, 0.5, 0.35));
@@ -146,7 +146,7 @@ impl Page<'_> {
         }
         self.roots_at(Voice::Trombones, 16..24, &["X.....X.X......."], (2, 5.0), brass);
         self.hold(Voice::Low, 16..24, self.score.tonic + 14, put(0.4, 0.0, 1.0, 0.6));
-        self.descant(24..31);
+        self.over(24..31);
         self.marrow_nothing();
         // Not quite nothing: something breathes in.
         for bar in [7, 15] {

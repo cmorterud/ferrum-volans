@@ -7,8 +7,8 @@ use super::super::singer::Singer;
 use super::super::tape::{Layer, Page, put};
 use super::Song;
 
-/// C minor, walking down.
-pub const PATIENCE: Score = Score { bpm: 76.0, tonic: 36, drive: (Voice::Power, Voice::Power), song: Some(&SONG), ..STAND_DOWN };
+/// F minor, walking down.
+pub const PATIENCE: Score = Score { bpm: 76.0, tonic: 41, drive: (Voice::Power, Voice::Power), song: Some(&SONG), ..STAND_DOWN };
 
 const SONG: Song = Song {
     bars: 16,
@@ -16,7 +16,7 @@ const SONG: Song = Song {
     beats: 4,
     chords: "0m 10 8 7 0m 10 8 7 5m 0m 8 7 0m 10 8 7",
     before: "0m 0m 8 7 0m 10 8 7",
-    loud: [-26.0, -21.5, -21.0, -18.5, -18.5, -22.5],
+    loud: [-26.0, -21.5, -22.0, -19.5, -19.0, -23.5],
     plays: |page, layer| match layer {
         Layer::Air => page.patience_sits(),
         Layer::Pulse => page.patience_waits(),
@@ -33,11 +33,11 @@ const SONG: Song = Song {
 const VERSE: &str = "0:6A 3:2a 7:8A | 5:6A 3:2o 2:8O | 3:6A 5:2a 3:4A 0:4o | 2:12O _:4";
 const SECOND: &str = "7:6A 8:2a 12:8A | 10:6A 8:2o 5:8O | 8:6A 7:2a 3:4A 0:4o | 2:4O -1:8O _:4";
 const THIRD: &str = "12:6A 12:2a 8:8A | 7:6A 8:2a 7:4A 3:4o | 12:4A 8:4a 3:8O | 11:6A 12:2a 14:8A";
-const LAST: &str = "15:6A 14:2a 12:8A | 14:6A 12:2a 10:8A | 12:6A 10:2a 8:4A 3:4o | 7:4O 5:2o 3:2o 2:6O _:2";
+const LAST: &str = "15:4A 15:4a 12:8A | 14:10A 10:2o 5:4A | 12:4A 15:4a 12:6A 8:2o | 11:12O _:4";
 /// The others, who know it as well as he does.
 const UNDER: &str = "3:6A 5:2a 7:8A | 5:6A 5:2o 2:8O | 3:6A 3:2a 0:4A -4:4o | -1:4O -5:8O _:4";
 const UNDER_THIRD: &str = "8:6A 8:2a 5:8A | 3:6A 5:2a 3:4A 0:4o | 8:4A 3:4a 0:8O | 7:6A 7:2a 11:8A";
-const UNDER_LAST: &str = "12:6A 8:2a 7:8A | 10:6A 8:2a 5:8A | 8:6A 7:2a 3:4A 0:4o | 2:4O 2:2o -1:2o -1:6O _:2";
+const UNDER_LAST: &str = "12:4A 12:4a 7:8A | 10:10A 5:2o 2:4A | 8:4A 12:4a 8:6A 3:2o | 7:12O _:4";
 
 const OLD: Singer = Singer { small: 0.92, hard: 0.72, breath: 0.2, sways: 34.0 };
 const OTHERS: [(f32, f32); 8] =
@@ -70,12 +70,12 @@ impl Page<'_> {
         self.beats(Drum::Great, 0..4, &["X..............."], put(0.6, 0.0, 0.5, 0.4));
         self.beats(Drum::Great, 4..16, &["X.......X......."], put(0.85, 0.0, 0.5, 0.4));
         self.beats(Drum::Knock, 0..16, &["............x.xX", "................"], put(0.8, -0.2, 0.3, 0.45));
-        self.beats(Drum::Clap, 4..8, &["....X.......X..."], put(0.45, 0.2, 0.8, 0.35));
+        self.beats(Drum::Clap, 4..8, &["....X.......X..."], put(0.7, 0.2, 0.8, 0.35));
         self.beats(Drum::Anvil, 4..16, &["....X.......X..."], put(0.5, 0.35, 0.5, 0.5));
         self.beats(Drum::Crack, 8..16, &["....X.......X...", "....X.......X..x"], put(0.85, 0.0, 0.4, 0.45));
         self.beats(Drum::Kick, 8..12, &["X.....x.X.......", "X.....x.X.....x."], put(0.7, 0.0, 0.2, 0.05));
         self.beats(Drum::Kick, 12..16, &["X..x..x.X..x..x.", "X..x..x.X..x..xx"], put(0.8, 0.0, 0.2, 0.05));
-        self.beats(Drum::Hat, 8..16, &["x.x.x.x.x.x.x.x."], put(0.35, 0.4, 0.5, 0.08));
+        self.beats(Drum::Hat, 8..16, &["x.x.x.x.x.x.x.x."], put(0.5, 0.4, 0.5, 0.08));
         for bar in [8, 12, 14] {
             self.hit(Drum::Crash, self.first(bar), put(0.6, 0.3, 0.9, 0.4));
             self.hit(Drum::Plate, self.first(bar), put(0.4, -0.3, 0.8, 0.5));
@@ -106,7 +106,7 @@ impl Page<'_> {
         self.hold(Voice::Organ, 8..16, tonic + 17, put(0.55, 0.0, 1.0, 0.4));
         self.hold(Voice::Choir, 12..16, tonic + 29, put(0.55, 0.0, 1.0, 0.6));
         self.roots_at(Voice::Trombones, 8..16, &["X.......x......."], (0, 7.0), put(0.8, 0.0, 0.9, 0.5));
-        self.descant(12..16);
+        self.over(12..16);
         for bar in (0..16).step_by(4) {
             self.note(Voice::Bell, self.first(bar), tonic + 24, 16.0, put(0.35, 0.3, 0.8, 0.8));
         }

@@ -72,9 +72,9 @@ impl Page<'_> {
             // An octave down in the middle, where both of them are.
             self.vocal(bar, line, 0, (Singer { small: 1.05, hard: 0.6, ..ONE }, bar + 2), put(0.3, 0.0, 0.0, 0.3));
         }
-        self.solo(Solo::Machine, 16, MIRROR, (12, 0), put(0.62, -0.5, 0.0, 0.3));
+        self.solo(Solo::Machine, 16, MIRROR, (12, 0), put(1.15, -0.5, 0.0, 0.3));
         let late = format!("_:4 {MIRROR} _:12");
-        self.solo(Solo::Machine, 16, &late, (12, 1), put(0.5, 0.55, 0.0, 0.45));
+        self.solo(Solo::Machine, 16, &late, (12, 1), put(0.9, 0.55, 0.0, 0.45));
         // Who was first?
         self.vocal(
             20,
@@ -94,9 +94,9 @@ impl Page<'_> {
 
     fn anneke_machines(&mut self) {
         // A bass that runs in octaves, and saws that breathe with the foot.
-        self.roots_at(Voice::Bass, 0..24, &["X.X.X.X.X.X.X.X."], (-12, 1.5), put(0.8, 0.0, 1.0, 0.0));
+        self.roots_at(Voice::Bass, 0..24, &["X.X.X.X.X.X.X.X."], (-8, 1.5), put(0.8, 0.0, 1.0, 0.0));
         self.roots_at(Voice::Chug, 0..16, &["..x...x...x...x.", "..x...x...x.x.x."], (-3, 1.4), put(0.6, 0.0, 1.0, 0.05));
-        self.roots_at(Voice::Power, 16..24, &["X...............", "X.......X......."], (-3, 7.5), put(0.62, 0.0, 1.0, 0.1));
+        self.roots_at(Voice::Power, 16..24, &["X...............", "X.......X......."], (-3, 7.5), put(0.45, 0.0, 1.0, 0.1));
         self.chords_at(Voice::Swarm, 0..24, &["X..............."], (17, 15.5), put(0.6, 0.0, 1.0, 0.25));
         self.pump(0.0, 24.0 * 16.0, 4.0, 0.3);
     }
@@ -106,7 +106,7 @@ impl Page<'_> {
         self.beats(Drum::Thump, 16..24, &["X.....X...X.....", "X.....X...X...x."], put(1.0, 0.0, 0.1, 0.05));
         self.beats(Drum::Kick, 0..24, &["X...X...X...X..."], put(0.35, 0.0, 0.1, 0.03));
         // Hands on the left, and hands on the right.
-        for bar in 0..24 {
+        for bar in (0..16).chain(20..24) {
             for (at, side, level) in [(4.0, -0.5, 0.9), (8.0, 0.65, 0.36), (12.0, -0.5, 0.9), (16.0, 0.65, 0.36)] {
                 let at = (self.first(bar) + at) % self.first(24);
                 self.hit(Drum::Clap, at, put(level, side, 0.3, 0.3));
@@ -115,7 +115,9 @@ impl Page<'_> {
             self.hit(Drum::Crack, self.first(bar) + 12.0, put(0.6, 0.0, 0.3, 0.25));
         }
         self.beats(Drum::OpenHat, 0..16, &["..X...X...X...X."], put(0.6, 0.2, 0.6, 0.08));
-        self.beats(Drum::Hat, 0..24, &["xoxoxoxoxoxoxoxo", "xoxoxoxoxoxoxxxx"], put(0.45, 0.45, 0.5, 0.06));
+        for bars in [0..16, 20..24] {
+            self.beats(Drum::Hat, bars, &["xoxoxoxoxoxoxoxo", "xoxoxoxoxoxoxxxx"], put(0.45, 0.45, 0.5, 0.06));
+        }
         for bar in [0, 8, 16] {
             self.hit(Drum::Crash, self.first(bar), put(0.65, 0.3, 0.8, 0.4));
             self.hit(Drum::Swell, self.first((bar + 23) % 24), put(0.4, 0.0, 1.0, 0.3));
@@ -134,7 +136,7 @@ impl Page<'_> {
             self.anneke_twice(Voice::Pluck, bar, HOOK, 12, 1.5, put(0.5, -0.6, 0.3, 0.3));
         }
         self.hold(Voice::Strings, 0..24, self.score.tonic + 26, put(0.4, 0.0, 1.0, 0.5));
-        self.descant(8..16);
+        self.over(8..16);
         self.pump(0.0, 24.0 * 16.0, 4.0, 0.55);
     }
 
@@ -162,8 +164,8 @@ impl Page<'_> {
             5:2 9:2 12:4 9:2 12:2 17:4 | 15:2 12:2 9:4 12:2 9:2 5:4 | 0:2 3:2 7:4 3:2 7:2 12:4 | 10:2 7:2 3:4 7:8 |
             3:2 7:2 10:4 7:2 10:2 15:4 | 14:2 10:2 7:4 10:8 | 10:2 14:2 17:4 14:2 17:2 22:4 | 21:2 17:2 14:4 17:8";
         self.anneke_twice(Voice::Pluck, 0, hook, 12, 2.0, put(0.95, -0.7, 0.2, 0.25));
-        self.roots_at(Voice::Bass, 0..4, &["X..............."], (-12, 14.0), put(0.6, 0.0, 1.0, 0.0));
-        self.roots_at(Voice::Bass, 4..12, &["X.X.X.X.X.X.X.X."], (-12, 1.5), put(0.7, 0.0, 1.0, 0.0));
+        self.roots_at(Voice::Bass, 0..4, &["X..............."], (-8, 14.0), put(0.6, 0.0, 1.0, 0.0));
+        self.roots_at(Voice::Bass, 4..12, &["X.X.X.X.X.X.X.X."], (-8, 1.5), put(0.7, 0.0, 1.0, 0.0));
         self.beats(Drum::Thump, 0..4, &["X.......X......."], put(0.8, 0.0, 0.1, 0.05));
         self.beats(Drum::Thump, 4..11, &["X...X...X...X..."], put(0.9, 0.0, 0.1, 0.05));
         self.beats(Drum::Hat, 2..12, &["..x...x...x...x."], put(0.4, 0.4, 0.5, 0.1));
@@ -208,7 +210,7 @@ impl Page<'_> {
         let last = "22:4A 17:4a 14:4A 17:4a | 21:8A 17:4e 21:4a | 24:3A _:13";
         self.vocal(0, last, 12, (ONE, 50), put(0.8, -0.5, 0.0, 0.3));
         self.vocal_late(0, LATE, last, (TWO, 51), put(0.75, 0.6, 0.0, 0.4));
-        self.roots_at(Voice::Bass, 0..2, &["X.X.X.X.X.X.X.X."], (-12, 1.5), put(0.8, 0.0, 1.0, 0.0));
+        self.roots_at(Voice::Bass, 0..2, &["X.X.X.X.X.X.X.X."], (-8, 1.5), put(0.8, 0.0, 1.0, 0.0));
         self.chords_at(Voice::Swarm, 0..2, &["X..............."], (17, 15.5), put(0.6, 0.0, 1.0, 0.25));
         self.pump(0.0, 32.0, 4.0, 0.35);
         self.beats(Drum::Thump, 0..2, &["X...X...X...X..."], put(1.0, 0.0, 0.1, 0.03));

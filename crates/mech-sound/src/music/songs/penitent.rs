@@ -16,15 +16,21 @@ const SONG: Song = Song {
     beats: 4,
     chords: "0m 8 5m 7 0m 3 8 7 5m 0m 1 7 0m 8 1 7 0m 8 5m 7 0m 3 8 7 5m 0m 1 7 0m 8 1 7",
     before: "0m 8 5m 7 0m 3 8 7 5m 0m 1 7 0m 8 1 7",
-    loud: [-25.0, -22.0, -20.0, -18.5, -18.5, -21.0],
-    plays: |page, layer| match layer {
-        Layer::Air => page.penitent_after(),
-        Layer::Pulse => page.penitent_kneels(),
-        Layer::Drive => page.penitent_guitars(),
-        Layer::Drums => page.penitent_drums(),
-        Layer::Brass => page.penitent_sings(),
-        Layer::Peak => page.penitent_organ(),
-        Layer::Slow => page.slow(),
+    loud: [-25.0, -22.0, -20.5, -19.0, -19.0, -21.5],
+    plays: |page, layer| {
+        match layer {
+            Layer::Air => page.penitent_after(),
+            Layer::Pulse => page.penitent_kneels(),
+            Layer::Drive => page.penitent_guitars(),
+            Layer::Drums => page.penitent_drums(),
+            Layer::Brass => page.penitent_sings(),
+            Layer::Peak => page.penitent_organ(),
+            Layer::Slow => page.slow(),
+        }
+        // While the hands are still folded.
+        if [Layer::Drive, Layer::Drums, Layer::Brass, Layer::Peak].contains(&layer) {
+            page.dim(0.0, page.first(15) + 14.0, 0.66);
+        }
     },
     ends: Some((6, |page| page.penitent_ends())),
     lines: &[(0, HYMN), (0, ALTO), (0, TENOR), (16, ACROSS), (16, HYMN)],
@@ -120,7 +126,7 @@ impl Page<'_> {
             self.note(Voice::Bell, self.first(bar), tonic + 24, 16.0, put(0.62, 0.35, 0.8, 0.7));
         }
         self.roots_at(Voice::Trombones, 16..32, &["X.......x......."], (0, 7.0), put(0.55, 0.0, 0.8, 0.4));
-        self.descant(24..32);
+        self.over(24..32);
         // Steel, drawn slowly.
         for step in 0..8 {
             let level = 0.12 + 0.05 * step as f32;

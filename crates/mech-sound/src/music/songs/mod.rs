@@ -122,6 +122,8 @@ impl Page<'_> {
 
     /// A line of a singer's from a bar on. Each `take` is sung anew.
     pub fn vocal(&mut self, bar: u32, line: &str, up: i32, (singer, take): (Singer, u32), how: Put) {
+        #[cfg(test)]
+        self.write_down("Singer", bar, line, up, how.level);
         let clip = sing(&self.syllables(line, up), &singer, 77 + take * 13);
         // A little behind the beat, as people sing.
         let late = (0.004 * take as f32 * RATE) as usize;
@@ -130,6 +132,8 @@ impl Page<'_> {
 
     /// The same on an instrument that plays the whole line on one breath. A capital letter, or none, starts a note anew.
     pub fn solo(&mut self, solo: Solo, bar: u32, line: &str, (up, take): (i32, u32), how: Put) {
+        #[cfg(test)]
+        self.write_down(&format!("Solo{solo:?}"), bar, line, up, how.level);
         let clip = solo.play(&self.syllables(line, up), 41 + take * 17);
         let late = (0.006 * take as f32 * RATE) as usize;
         self.lay_one(clip, (self.first(bar) * self.step) as usize + late, how);
@@ -140,6 +144,17 @@ impl Page<'_> {
         for (index, (small, pan)) in people.iter().enumerate() {
             let singer = Singer { small: *small, breath: singer.breath + 0.03 * (index % 3) as f32, ..singer };
             self.vocal(bar, line, up, (singer, take + index as u32), Put { pan: *pan, ..how });
+        }
+    }
+
+    #[cfg(test)]
+    fn write_down(&mut self, who: &str, bar: u32, line: &str, up: i32, level: f32) {
+        let mut at = self.first(bar);
+        for word in words(line) {
+            if let Some(note) = word.note {
+                self.written.push((who.to_owned(), at, self.score.tonic + up + note, word.long as f32, level));
+            }
+            at += word.long as f32;
         }
     }
 
@@ -172,6 +187,18 @@ impl Page<'_> {
                 let level = if (step as u32).is_multiple_of(beat) { 1.0 } else { 0.72 };
                 self.note(voice, self.first(bar) + step as f32, note, long, Put { level: how.level * level, ..how });
             }
+        }
+    }
+
+    /// High strings that go up from chord to chord by as little as they can, and turn round where it gets too thin.
+    pub fn over(&mut self, bars: Range<u32>) {
+        let (tonic, most) = (self.score.tonic, 90);
+        let mut at = tonic + 40;
+        for bar in bars {
+            let chord = self.chord(bar);
+            let tones = (0..3).map(|tone| super::tape::near(tonic + chord.tone(tone), at + 1)).filter(|note| *note <= most);
+            at = tones.min_by_key(|note| (note - at - 1).abs()).expect("one of them is below");
+            self.note(Voice::Tremolo, self.first(bar), at, self.score.steps as f32 * 0.95, super::tape::put(0.42, 0.0, 1.0, 0.4));
         }
     }
 
@@ -252,6 +279,31 @@ mod tests {
         super::super::parts::even(&mut all, 0.8);
         let bytes: Vec<_> = all.iter().flat_map(|sample| sample.to_le_bytes()).collect();
         std::fs::write(get("OUT").expect("where to"), bytes).expect("written");
+    }
+
+    /// Writes down every note of every song: `OUT=folder cargo test --release -p mech-sound every_note -- --ignored`.
+    #[test]
+    #[ignore = "a tool"]
+    fn every_note() {
+        let folder = std::env::var("OUT").expect("where to");
+        for &theme in Theme::ALL {
+            let score = Score::of(theme);
+            let Some(song) = score.song else { continue };
+            let mut text = format!("# {} {} {} {}\n", score.bpm, score.steps, score.tonic, song.beats);
+            for layer in Layer::ALL.into_iter().filter(|layer| *layer != Layer::Slow) {
+                let bars = if layer == Layer::Pulse { song.winds } else { song.bars };
+                // Nobody listens, so a step may be as short as it likes.
+                let mut page = Page::new(score, score.steps * 480, bars, None, 1);
+                if layer == Layer::Pulse && !song.before.is_empty() {
+                    page.chords_are(song.before);
+                }
+                (song.plays)(&mut page, layer);
+                for (who, at, note, long, level) in &page.written {
+                    text += &format!("{layer:?},{who},{at},{note},{long},{level}\n");
+                }
+            }
+            std::fs::write(format!("{folder}/{theme:?}.csv").to_lowercase(), text).expect("written");
+        }
     }
 
     #[test]

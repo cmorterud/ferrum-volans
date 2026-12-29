@@ -70,7 +70,7 @@ impl Page<'_> {
         self.vocal(0, SONG_LINE, 12, (HER, 0), put(1.0, 0.0, 0.0, 0.38));
         self.vocal(0, SONG_LINE, 12, (Singer { small: 1.18, hard: 0.5, breath: 0.28, ..HER }, 1), put(0.24, -0.5, 0.0, 0.5));
         self.vocal(0, UNDER, 12, (Singer { small: 1.09, hard: 0.6, ..HER }, 2), put(0.4, 0.5, 0.0, 0.5));
-        self.solo(Solo::Fiddle, 16, FIDDLE, (24, 3), put(0.85, 0.15, 0.0, 0.5));
+        self.solo(Solo::Fiddle, 16, FIDDLE, (24, 3), put(1.25, 0.15, 0.0, 0.5));
         self.vocal(24, REPRISE, 12, (Singer { hard: 0.95, breath: 0.1, ..HER }, 4), put(1.0, 0.0, 0.0, 0.38));
         for (take, small, pan) in [(5, 1.2, -0.7), (6, 1.08, 0.7)] {
             self.vocal(24, REPRISE, 12, (Singer { small, ..HER }, take), put(0.35, pan, 0.0, 0.5));
@@ -123,7 +123,7 @@ impl Page<'_> {
         self.hold(Voice::Strings, 0..32, tonic + 14, put(0.55, 0.0, 1.0, 0.5));
         self.hold(Voice::Low, 8..16, tonic + 5, put(0.4, 0.0, 1.0, 0.6));
         self.hold(Voice::Choir, 24..32, tonic + 17, put(0.55, 0.0, 1.0, 0.6));
-        self.descant(16..32);
+        self.over(16..32);
         for bar in [3, 11, 19, 27] {
             self.fog(bar, 0.6);
         }

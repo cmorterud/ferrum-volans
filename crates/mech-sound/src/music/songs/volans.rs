@@ -17,7 +17,7 @@ const SONG: Song = Song {
     beats: 4,
     chords: "0m 7 8 3 5m 0m 5m 7 3m 10 11 6 8m 3m 8m 10 3m 3m 8 8 1 1 7 7",
     before: "0m 5 8 10 0m 3 10 7 0m 5 8 10 8 5m 7 7",
-    loud: [-25.0, -21.5, -21.5, -19.5, -18.5, -21.5],
+    loud: [-25.0, -21.5, -22.0, -19.5, -18.0, -22.5],
     plays: |page, layer| match layer {
         Layer::Air => page.volans_court(),
         Layer::Pulse => page.volans_comes(),
@@ -70,7 +70,7 @@ const DIVA: Singer = Singer { small: 1.2, hard: 0.9, breath: 0.06, sways: 62.0 }
 impl Page<'_> {
     fn volans_trumpets(&mut self) {
         for (bar, first, second, take) in [(0, OPENS, SECOND, 0), (8, WIDER, SECOND_WIDER, 10)] {
-            for (at, pan, level) in [(0, -0.35, 0.62), (1, 0.1, 0.4), (2, -0.6, 0.35)] {
+            for (at, pan, level) in [(0, -0.3, 0.75), (1, 0.1, 0.45), (2, -0.6, 0.38)] {
                 self.solo(Solo::Trumpet, bar, first, (24, take + at), put(level, pan, 0.0, 0.42));
             }
             for (at, pan) in [(3, 0.45), (4, 0.65)] {

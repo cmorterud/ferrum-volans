@@ -274,6 +274,9 @@ pub struct Page<'a> {
     notes: BTreeMap<(Voice, i32, u32, u32), Wide>,
     hits: BTreeMap<(Drum, u32), Wide>,
     turn: u32,
+    /// Who plays which note from when on and for how long, for whoever wants to read it back.
+    #[cfg(test)]
+    pub written: Vec<(String, f32, i32, f32, f32)>,
 }
 
 /// How long it goes on past the end for what still sounds, in seconds.
@@ -298,6 +301,8 @@ impl<'a> Page<'a> {
             notes: BTreeMap::new(),
             hits: BTreeMap::new(),
             turn: seed,
+            #[cfg(test)]
+            written: Vec::new(),
         }
     }
 
@@ -328,6 +333,8 @@ impl<'a> Page<'a> {
     /// `at` and `long` are in sixteenths, from the start.
     pub fn note(&mut self, voice: Voice, at: f32, note: i32, long: f32, put: Put) {
         self.turn = self.turn.wrapping_add(1);
+        #[cfg(test)]
+        self.written.push((format!("{voice:?}"), at, note, long, put.level));
         let take = self.turn % if long > 6.0 { 1 } else { 3 };
         let key = (voice, note, (long * 8.0) as u32, take);
         let seconds = long * self.step / RATE;

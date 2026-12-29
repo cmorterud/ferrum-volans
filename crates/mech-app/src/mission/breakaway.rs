@@ -7,7 +7,7 @@ use crate::sound::Wish;
 use mech_sim::{Objective, TICKS_PER_SECOND};
 
 pub(super) const SHOW: Show = Show {
-    par: 180,
+    par: 120,
     state: |now| {
         let (said, soon) = halyard::says(&now.sim.world).unwrap_or_default();
         (said, if soon { LOST } else { PALE })
@@ -22,10 +22,10 @@ pub(super) const SHOW: Show = Show {
     is_outside: halyard::is_outside,
     radio: &[
         call(|now| now.at(0, 0.0), lines::BEGINS),
-        call(|now| now.at(0, 9.0), lines::ANNEKE_SEES),
+        call(|now| now.at(0, 7.0), lines::ANNEKE_SEES),
         call(|now| now.at(1, 0.0), lines::NECK),
         call(|now| now.at(2, 0.0), lines::ADRIFT),
-        call(|now| now.at(2, 12.0), lines::BOTH),
+        call(|now| now.at(2, 17.0), lines::BOTH),
         call(|now| halyard::is_rolling(now.world), lines::ROLLS),
         call(|now| now.at(2, 0.0) && now.rival(0.5), lines::HURT),
         call(|now| now.won(1.0), lines::WON).waits(15.0),

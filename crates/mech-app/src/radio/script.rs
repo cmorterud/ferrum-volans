@@ -187,8 +187,8 @@ pub mod breakaway {
         registrar("The yard at the end of this arm still builds mechs. Take the arm off."),
         registrar("It is empty. I had them count twice."),
     ];
-    pub const ANNEKE_SEES: &[Line] = &[rival(ANNEKE, "You cut. I'll watch how.")];
-    pub const NECK: &[Line] = &[rival(ANNEKE, "Over the edge, under, and back up. I have it now.")];
+    pub const ANNEKE_SEES: &[Line] = &[rival(ANNEKE, "You cut. I'll keep up.")];
+    pub const NECK: &[Line] = &[rival(ANNEKE, "Over the edge, along the side, and under. I have it now.")];
     pub const ADRIFT: &[Line] = &[registrar("The arm is off. That's four kilometers of it, and you're standing on it.")];
     pub const BOTH: &[Line] = &[rival(ANNEKE, "They told us both to stand down. And here we both are.")];
     /// The piece with both of them on it turns over.

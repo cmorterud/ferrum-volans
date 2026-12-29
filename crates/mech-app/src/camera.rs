@@ -63,7 +63,7 @@ const OVER_COIL: f32 = 27.0;
 const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
 /// How much further off than usual it is when the mech hangs head down under what its blade is in.
-const OFF_A_WALL: f32 = 13.0;
+const OFF_A_WALL: f32 = 6.0;
 /// `CLOSE_UP` wherever nothing hangs low over the mech: whoever has their back to a wall looks out over their own head,
 /// and not out of their own shoulders.
 const OVER_HEAD: f32 = 27.0;

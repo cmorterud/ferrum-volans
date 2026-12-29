@@ -137,7 +137,7 @@ impl Arena {
     }
 }
 
-fn cross(a: Vec3Fp, b: Vec3Fp) -> Vec3Fp {
+pub(crate) fn cross(a: Vec3Fp, b: Vec3Fp) -> Vec3Fp {
     let part = |a: Fp, b: Fp, c: Fp, d: Fp| mul(a, b) - mul(c, d);
     Vec3Fp::new(part(a.y, b.z, a.z, b.y), part(a.z, b.x, a.x, b.z), part(a.x, b.y, a.y, b.x))
 }

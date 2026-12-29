@@ -1182,7 +1182,7 @@ impl Director {
         }
         self.needles = hung;
         self.next_sear -= seconds;
-        let drags = world.rend().into_iter().flat_map(|rend| rend.drags.iter().flatten());
+        let drags = world.rend().into_iter().flat_map(|rend| rend.drags.iter().flatten()).filter(|drag| drag.hops.is_none());
         let rips = world.ruins.rips.iter().filter_map(|rip| rip.bites());
         let mut cuts = drags.map(|drag| world.seams()[drag.seam].at(drag.at)).chain(rips).peekable();
         if self.next_sear <= 0.0 && (!world.beams.is_empty() || cuts.peek().is_some()) {

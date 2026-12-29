@@ -242,7 +242,8 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
   `SET="ankle_armor=1200 maw_damage=200"` in front.
 - The station of breakaway is `mech-sim/src/places/halyard.rs`, and what a blade does to it is `rend.rs` there: the lines it can go
   along, what is cut of them, and how the arm goes to pieces. The first `LEGS` of the lines are one after
-  another, and `round_the_bend` hands a blade on from one to the next. Once the arm is free it is the arm that stands still, also
+  another, and the four round the neck a ring. `draw_near` pulls a blade to the nearest line, `drag_on` takes it along and round the
+  bends, and `chase_the_blade` keeps the rival ahead of it. Once the arm is free it is the arm that stands still, also
   as it rolls over, and `mech-art/src/places/halyard.rs` moves the rest of the station and the sky. The trench is open from the start, under a lid of hull that
   `shaders/rend.wesl` takes away where it is cut, so cutting makes no new shapes. `mech-app/src/halyard.rs` tells it what is cut, and
   has the sparks, the blasts, the moments that are only watched and the view at the end. What goes on around it all is

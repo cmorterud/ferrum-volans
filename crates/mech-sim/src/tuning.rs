@@ -1139,17 +1139,20 @@ tuning! {
         stand_frays = "2.5", "0" ..= "50" by "0.5" "% per s", "THE LIFT: how fast it does";
     }
     rend {
-        rend_speed = "230", "110" ..= "400" by "10" "m/s", "BLADE IN THE HULL: how fast it goes through metal, at least";
-        rend_most = "320", "110" ..= "600" by "10" "m/s", "BLADE IN THE HULL: how fast it goes through metal, at most";
-        rend_spine = "93", "5" ..= "100" by "5" "%", "BLADE IN THE HULL: how much of the line along the arm has to be cut";
-        rend_neck = "85", "5" ..= "100" by "5" "%", "BLADE IN THE HULL: how much of each line round the neck has to be. The rest tears";
+        rend_most = "320", "110" ..= "600" by "10" "m/s", "BLADE IN THE HULL: how fast it goes down the long line";
+        rend_round = "260", "110" ..= "600" by "10" "m/s", "BLADE IN THE HULL: how fast it goes round the neck";
+        rend_spine = "98", "5" ..= "100" by "1" "%", "BLADE IN THE HULL: how much of the line along the arm has to be cut";
+        rend_neck = "60", "5" ..= "100" by "5" "%", "BLADE IN THE HULL: how much of each line round the neck has to be. The rest tears";
+        chase_first = "1.2", "0" ..= "20" by "0.1" "s", "THE CHASE: how long the rival keeps ahead of whoever cuts before they strike";
+        chase_every = "2.1", "0.2" ..= "20" by "0.1" "s", "THE CHASE: and before each further strike. Longer on easy and normal";
         station_rival = "80", "1" ..= "500" by "5" "% of normal", "DUEL ON THE STATION: what a hit does to the rival";
-        station_player = "25", "1" ..= "500" by "5" "% of normal", "DUEL ON THE STATION: what a hit does to the player";
-        station_spares = "50", "0" ..= "100" by "5" "% of armor", "DUEL ON THE STATION: what the rival keeps until the arm comes free";
-        wreck_rival = "330", "1" ..= "1000" by "5" "% of normal", "THE WRECK: what a hit does to the rival";
-        wreck_player = "70", "1" ..= "1000" by "5" "% of normal", "THE WRECK: what a hit does to the player";
+        station_player = "35", "1" ..= "500" by "5" "% of normal", "DUEL ON THE STATION: what a hit does to the player";
+        station_spares = "75", "0" ..= "100" by "5" "% of armor", "DUEL ON THE STATION: what the rival keeps until the arm comes free";
+        wreck_rival = "100", "1" ..= "1000" by "5" "% of normal", "THE WRECK: what a hit does to the rival";
+        wreck_player = "95", "1" ..= "1000" by "5" "% of normal", "THE WRECK: what a hit does to the player";
         wreck_spares = "40", "0" ..= "100" by "5" "% of armor", "THE WRECK: what the rival keeps until the first piece goes, and half of it until the second";
-        wreck_time = "136", "10" ..= "600" by "4" "s", "THE WRECK: how long until the last of it goes";
+        wreck_first = "7.5", "1" ..= "60" by "0.5" "s", "THE WRECK: how long until the first piece goes, and from there to the second";
+        wreck_time = "120", "10" ..= "600" by "5" "s", "THE WRECK: how long until the last of it goes";
         wreck_hurts = "420", "0" ..= "5000" by "10" "armor", "THE WRECK: what being on a piece of it that goes costs";
     }
     gnomon {

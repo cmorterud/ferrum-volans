@@ -592,6 +592,7 @@ impl World {
             // It is the way of the blade that throws them, more than where they stand.
             let thrown = if strike == Strike::Lunge { facing } else { away };
             self.sear(victim, index, Weapon::Blade, at, damage, impact, thrown.scaled(push));
+            self.knock_off_the_line(victim);
             let heavy = victim < self.mechs.len() || !self.is_troop(victim);
             // A lunge at something larger doesn't stop at whoever is in its way.
             let after = self.mechs[index].blade.target.is_none_or(|target| self.is_troop(target.into()));

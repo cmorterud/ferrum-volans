@@ -94,15 +94,18 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   comes in sheets, by turns low enough to jump and high enough to stay under. Then the plates sink, and it can be struck: three good
   volleys put it out. After that there are seventeen seconds to be nine hundred metres away. If the fortress gets to the
   city, the mission is lost. The town empties along the roads beside you meanwhile, and the army shells the fortress, to no avail.
-- **breakaway**: the Halyard is a space station with an arm almost four kilometres long, and Anneke Twice is waiting on it. You
-  come in at full speed with the firebrand out, and the blade goes into the hull by itself and stays there while you dash or
-  burn: it cuts a trench that glows behind you, and puts out the guns beside it. The lit line on the hull shows where it goes:
-  down the arm's back, along its side, up again under its belly, and down the back to the neck. Over an edge the blade takes you
-  along. Before the four bends there are arrows: look where they point, or you fly straight on and have to come back. What is cut
-  stays cut. Then cut the neck that holds the arm, on all four sides. It breaks off and drifts away from the station with both of
-  you on it, and that is where the duel ends. The arm goes to pieces from its crown on, a piece every seventeen seconds, and
-  whoever is still on one that goes is hurt. With the first of them it rolls over, and the planet is above you. The firebrand never
-  goes out in here. Once the last piece goes, the mission is lost.
+- **breakaway**: the Halyard is a space station with an arm almost four kilometres long, and Anneke Twice is waiting on it.
+  You come in at full speed with the firebrand out. Anywhere within about 180 metres of the lit line on the hull the metal
+  pulls the blade in by itself, lights the engines and takes you along: down the arm's back, over its edge, along its side
+  and under its belly, in about twelve seconds. It cuts a trench that glows behind you, and puts out the guns beside it.
+  Before the three bends there are arrows: look or push where they point to keep your speed. If you don't, you go round
+  slowly, but you never lose the line. Anneke flies ahead of you with a blade of their own and strikes every few seconds.
+  Parry that and they tumble along beside you, open for a lunge. Whatever throws you off the line, the blade takes hold again
+  by itself, and what is cut stays cut. Jump to get loose. Then cut the neck that holds the arm: it takes you round all four
+  sides in one go. The arm breaks off and drifts away from the station with both of you on it, and that is where the duel
+  ends. It goes to pieces from its crown on, the first two pieces within fifteen seconds and one every eighteen after that,
+  and whoever is still on one that goes is hurt. With the first of them it rolls over, and the planet is above you. The
+  firebrand never goes out in here. Once the last piece goes, the mission is lost.
 - **umbra**: a dead fleet drifts in front of the Gnomon, a cannon more than a kilometre long that fires every few seconds. What
   is behind a wreck when it does is in shadow, and everything else burns, you as much as those who hunt you there. So stay behind
   something, and fly on once the light is gone. It says at the top how long you have, and whether you are covered. The wreck that

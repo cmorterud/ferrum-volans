@@ -37,6 +37,10 @@ pub(super) const PLAN: Plan = Plan {
     goes_on: |world, next| {
         if matches!(next.objective, Objective::Beat(_)) {
             world.part_the_arm();
+            // Whoever chased the blade with their own decides anew what to fight with.
+            if world.mechs[1].blade.open() {
+                world.stow_blade(1, world.tuning.blade_stow, false);
+            }
         }
     },
     // The last of the arm is gone.

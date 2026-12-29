@@ -1,13 +1,16 @@
 //! Cutting a space station apart with a blade: the lines that it can be dragged along, what is cut of them, and what
 //! becomes of the station once nothing holds its arm any more.
 //!
-//! A blade that is out goes into the metal by itself when its mech flies low along one of the lines, on a dash or the
-//! afterburner. From there on the metal holds it: the mech stays over the line until it slows down or steers away, and
-//! neither its energy nor its blade runs out meanwhile. What is cut stays cut, so a line can be done in pieces, from
-//! either end.
+//! A blade that is out is drawn to the nearest of them that still has to be cut, from far enough away that nobody has to
+//! aim for it, and pulls its mech along: the engines burn by themselves, and neither the energy nor the blade runs out
+//! meanwhile. It lets go for a strike, for a blade that hits the mech, and for a press on the button that climbs, and takes
+//! hold again after that. What is cut stays cut.
 //!
-//! The first of them winds round the arm in [`LEGS`]. Over an edge the metal takes a blade along by itself, but at a bend
-//! its mech has to look to where that goes, or it flies on straight ahead and has to come back.
+//! The first of the lines winds round the arm in [`LEGS`], and a blade always goes along it toward the neck. Nobody loses it
+//! at a bend, but whoever doesn't steer into one goes round it slowly. The four round the neck are a ring.
+//!
+//! The rival keeps ahead of whoever cuts, with their blade out, and strikes at them every other second: see
+//! [`World::chase_the_blade`].
 //!
 //! Once all of the neck is cut the arm floats off with everybody on it. In the arena it is the arm that stands still. It
 //! goes to pieces from its crown to its neck, and whoever is on a piece that goes had better not be.
@@ -15,11 +18,12 @@
 use crate::arena::Arena;
 use crate::blade::Stance;
 use crate::fixtures::FixtureKind;
-use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, ticks};
-use crate::mech::{Input, Mech, look};
+use crate::level::Level;
+use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, approach, fp_int, mul, per_tick, ticks, yaw_of};
+use crate::mech::{Buttons, Input, Mech, look};
 use crate::mission::{MissionKind, Outcome};
 use crate::places::halyard::{self, LEGS, PAIRS, SEAMS, Seam, WALLS};
-use crate::space::steer;
+use crate::space::{cross, push, steer, toward};
 use crate::tuning::Tuning;
 use crate::units::Size;
 use crate::world::{Checksum, EventKind, World};
@@ -36,6 +40,67 @@ pub struct Drag {
     pub ahead: bool,
     /// How far along it the blade is, in metres.
     pub at: Fp,
+    /// How fast it goes through.
+    pub speed: Fp,
+    /// Where the middle of its mech is while it is out of the metal, on its way over an edge to where this line begins.
+    pub hops: Option<Vec3Fp>,
+}
+
+impl Drag {
+    fn seam(&self) -> &'static Seam {
+        &SEAMS[self.seam]
+    }
+
+    fn heads(&self) -> Vec3Fp {
+        self.seam().heads(self.ahead)
+    }
+
+    /// How much of the line is still in front of it.
+    fn left(&self) -> Fp {
+        if self.ahead { self.seam().length() - self.at } else { self.at }
+    }
+
+    /// So much further along.
+    fn on_by(&self, way: Fp) -> Self {
+        let at = if self.ahead { self.at + way } else { self.at - way };
+        Self { at: at.clamp(Fp::ZERO, self.seam().length()), ..*self }
+    }
+
+    /// The place so far ahead of it on the way that it goes, over the edges between the lines too, and the way out from the
+    /// metal there.
+    fn ahead_of_it(&self, mut far: Fp) -> (Vec3Fp, Vec3Fp) {
+        let (mut drag, mut from) = (*self, self.hops);
+        loop {
+            if let Some(at) = from {
+                let gap = drag.place() - at;
+                let whole = gap.length();
+                if far < whole {
+                    return (at + gap.scaled(far / whole), drag.seam().out);
+                }
+                far -= whole;
+            }
+            match drag.next().filter(|_| far > drag.left()) {
+                Some(next) => (far, from, drag) = (far - drag.left(), next.hops, next),
+                None => {
+                    drag = drag.on_by(far);
+                    return (drag.place(), drag.seam().out);
+                }
+            }
+        }
+    }
+
+    /// Where its mech's middle belongs.
+    fn place(&self) -> Vec3Fp {
+        let up = RIDES + step_up(self.seam, self.ahead, self.left());
+        self.seam().at(self.at) + self.seam().out.scaled(up)
+    }
+
+    /// The beginning of the line that comes after this one, if there is one, on the way there.
+    fn next(&self) -> Option<Self> {
+        let seam = next_leg(self.seam, self.ahead)?;
+        let at = if self.ahead { Fp::ZERO } else { SEAMS[seam].length() };
+        Some(Self { seam, at, hops: Some(self.on_by(self.left()).place()), ..*self })
+    }
 }
 
 /// How much of the station is cut.
@@ -45,6 +110,12 @@ pub struct Rend {
     pub cut: [u64; SEAMS.len()],
     /// What each mech is cutting right now.
     pub drags: [Option<Drag>; 2],
+    /// The line that the player's blade is being drawn to, and for how many ticks it has been.
+    pub comes: Option<(Drag, u16)>,
+    /// Ticks for which it isn't drawn to any.
+    pub(crate) rests: u16,
+    /// Ticks until the rival strikes at whoever cuts, once they are in place for it.
+    pub(crate) strikes: u16,
     /// The tick that the arm came free in.
     pub parted: Option<u32>,
     /// Ticks until the last of the arm goes, from then on.
@@ -55,34 +126,37 @@ pub struct Rend {
     adrift: Arc<Arena>,
 }
 
-/// This high over the metal, and this far to a side of the line, a blade gets hold of it. Once it has, it takes more to
-/// get it out.
-const REACHES: (Fp, Fp) = (fp_int(48), fp_int(34));
-const HOLDS: (Fp, Fp) = (fp_int(64), fp_int(58));
-/// How high over the metal the middle of the mech is while its blade is in there.
+/// From this far off a blade is drawn to a line, though from not much further in than the metal it is in.
+const GRABS: Fp = fp_int(180);
+const UNDER: Fp = fp_int(-50);
+/// How fast it is drawn there at least, for how many ticks at most, and when it is there.
+const DRAWN: Fp = fp_int(260);
+const GIVES_UP: u16 = 150;
+const THERE: Fp = fp_int(9);
+/// So far behind where the long line has got to, and so far ahead of that, a blade is drawn to it. What it leaves out
+/// ahead tears.
+const BEHIND: Fp = fp_int(500);
+const AHEAD: Fp = fp_int(600);
+/// How high over the metal the middle of the mech is while its blade is in there, and how fast it is drawn back to there at
+/// most.
 const RIDES: Fp = fp_int(14);
-/// How fast it is drawn to there, at most.
-const DRAWN: Fp = fp_int(120);
-/// Slower than this, nothing is cut.
-const SLOW: Fp = fp_int(110);
-/// This far before a line it is drawn to it already, also from a little under the edge, so that nobody flies into the
-/// end of a wall.
-const COMES: Fp = fp_int(90);
-const UNDER: Fp = fp_int(-30);
+const SETTLES: Fp = fp_int(120);
 /// How far behind the blade the line goes up, and how far that reaches.
 const TRAILS: Fp = fp_int(120);
 const BLAST: Fp = fp_int(150);
-/// So far before a bend a blade can go round it, and so far after it.
-const TURNS: Fp = fp_int(45);
-const LATE: Fp = fp_int(60);
-/// It is over an edge this far after it.
-const OVER: Fp = fp_int(6);
-/// A bend that changes the way by less than this takes a blade along by itself, and nobody who looks further away than
-/// this looks to where one goes: both as the cosine of that.
+/// A bend that changes the way by less than this doesn't have to be steered into. For one that does, the player has to look
+/// or push no further away from where it goes than this. Both as the cosine of that.
 pub const SLIGHT: Fp = Fp::lit("0.55");
-const LOOKS: Fp = Fp::lit("0.3");
-/// How much speed a bend leaves.
-const KEEPS: Fp = Fp::lit("0.97");
+const STEERS: Fp = Fp::lit("0.6");
+/// What is left of its speed at a bend that nobody steered into, and how fast it gets that back with somebody who steers
+/// along and with somebody who doesn't, in m/s2.
+const DRAGS: Fp = Fp::lit("0.45");
+const PICKS_UP: (Fp, Fp) = (fp_int(420), fp_int(85));
+/// Ticks for which a blade is left alone after its mech climbed away, and after it was hit off the line.
+const LEFT_ALONE: u16 = 75;
+const KNOCKED: u16 = 24;
+/// How long its engines still burn once it is off the line.
+const BURNS: u16 = 30;
 
 impl Seam {
     /// The way along it, and how long it is.
@@ -98,19 +172,12 @@ impl Seam {
     }
 
     fn side(&self) -> Vec3Fp {
-        let (a, b) = (self.out, self.way().0);
-        Vec3Fp::new(mul(a.y, b.z) - mul(a.z, b.y), mul(a.z, b.x) - mul(a.x, b.z), mul(a.x, b.y) - mul(a.y, b.x))
+        cross(self.out, self.way().0)
     }
 
     /// The place on it that is so far along.
     pub fn at(&self, along: Fp) -> Vec3Fp {
         self.from + self.way().0.scaled(along)
-    }
-
-    /// Where to come from to go into it at one end or the other, and the way from there.
-    pub(crate) fn way_in(&self, ahead: bool) -> (Vec3Fp, Vec3Fp) {
-        let (from, way) = if ahead { (self.from, self.way().0) } else { (self.to, -self.way().0) };
-        (from - way.scaled(fp_int(130)) + self.out.scaled(fp_int(24)), way)
     }
 
     pub fn middle(&self) -> Vec3Fp {
@@ -127,10 +194,14 @@ impl Seam {
     }
 }
 
-/// The line that a blade comes to at the end of this one.
+/// The line that a blade comes to at the end of this one. The long one ends, those round the neck don't.
 pub fn next_leg(seam: usize, ahead: bool) -> Option<usize> {
+    const ROUND: usize = SEAMS.len() - LEGS;
+    if seam >= LEGS {
+        return Some(LEGS + (seam - LEGS + if ahead { 1 } else { ROUND - 1 }) % ROUND);
+    }
     let next = if ahead { seam.checked_add(1) } else { seam.checked_sub(1) };
-    next.filter(|next| seam < LEGS && *next < LEGS)
+    next.filter(|next| *next < LEGS)
 }
 
 /// How much the way changes from one line to the next, as the cosine of that. Over an edge it is measured as if both lay
@@ -150,6 +221,9 @@ impl Rend {
         Self {
             cut: [0; SEAMS.len()],
             drags: [None; 2],
+            comes: None,
+            rests: 0,
+            strikes: ticks(tuning.chase_first),
             parted: None,
             left: u32::from(ticks(tuning.wreck_time)),
             gone: 0,
@@ -168,10 +242,15 @@ impl Rend {
         (0..LEGS).map(|leg| mul(self.share(leg), SEAMS[leg].length())).sum::<Fp>() / whole
     }
 
-    /// The first leg of the long line that still has to be cut. What was missed of a short one isn't worth coming back for.
+    /// The leg of the long line that it has got to, while there is any left.
     pub fn goes_on_at(&self) -> Option<usize> {
-        const WORTH: Fp = fp_int(180);
-        (0..LEGS).find(|&leg| mul(Fp::ONE - self.share(leg), SEAMS[leg].length()) > WORTH)
+        (0..LEGS).find(|&leg| self.cut[leg] != u64::MAX)
+    }
+
+    /// How far down the long line it has got, in metres.
+    fn got_to(&self) -> Fp {
+        let Some(leg) = self.goes_on_at() else { return before(LEGS) };
+        before(leg) + mul(self.whole_from(leg), SEAMS[leg].length())
     }
 
     /// How far along a line the first part of it is that isn't cut, from 0 to 1.
@@ -185,27 +264,30 @@ impl Rend {
         self.cut[whole].iter().all(|cut| *cut == u64::MAX)
     }
 
-    /// Ticks from when the arm comes free until the last of it goes.
-    pub fn lasts(&self, tuning: &Tuning) -> u16 {
-        ticks(tuning.wreck_time)
+    /// Ticks since the arm came free, by when its pieces go.
+    pub fn adrift_for(&self, tuning: &Tuning) -> u32 {
+        u32::from(ticks(tuning.wreck_time)).saturating_sub(self.left)
     }
 
     /// Ticks until the next piece of the arm goes, once it is adrift.
     pub fn next_goes(&self, tuning: &Tuning) -> Option<u32> {
         self.parted?;
-        // The last one takes everybody with it.
-        let each = u32::from(ticks(tuning.wreck_time)) / PAIRS as u32;
-        let still = PAIRS.checked_sub(self.gone + 1)? as u32;
-        Some(self.left.saturating_sub(each * still))
+        Some(goes_at(self.gone, tuning).saturating_sub(self.adrift_for(tuning)))
     }
 
     pub(crate) fn add_to(&self, sum: &mut Checksum) {
-        let Self { cut, drags, parted, left, gone, adrift: _ } = self;
+        let Self { cut, drags, comes, rests, strikes, parted, left, gone, adrift: _ } = self;
         cut.iter().for_each(|cut| sum.add(*cut as i64));
-        for drag in drags {
-            sum.add(drag.map_or(-1, |drag| (drag.seam as i64) << 1 | i64::from(drag.ahead)));
+        for drag in drags.iter().copied().chain([comes.map(|(drag, _)| drag)]) {
+            sum.add(
+                drag.map_or(-1, |drag| (drag.seam as i64) << 2 | i64::from(drag.hops.is_some()) << 1 | i64::from(drag.ahead)),
+            );
             sum.fp(drag.map_or(Fp::ZERO, |drag| drag.at));
+            sum.fp(drag.map_or(Fp::ZERO, |drag| drag.speed));
+            let at = drag.and_then(|drag| drag.hops).unwrap_or_default();
+            [at.x, at.y, at.z].into_iter().for_each(|part| sum.fp(part));
         }
+        sum.add(comes.map_or(0, |(_, since)| i64::from(since)) << 32 | i64::from(*rests) << 16 | i64::from(*strikes));
         sum.add(parted.map_or(-1, i64::from));
         sum.add(i64::from(*left) << 8 | *gone as i64);
     }
@@ -213,6 +295,21 @@ impl Rend {
 
 /// Ticks before a piece of the arm goes that it can be seen to.
 pub const STRAINS: u32 = 240;
+
+/// Ticks from when the arm comes free until this piece of it goes. The first two go soon, because the rival holds out until
+/// then, and the last one takes everybody with it.
+pub fn goes_at(pair: usize, tuning: &Tuning) -> u32 {
+    let (first, whole) = (u32::from(ticks(tuning.wreck_first)), u32::from(ticks(tuning.wreck_time)));
+    match pair as u32 {
+        pair @ 0..2 => (first * (pair + 1)).min(whole),
+        pair => (first * 2 + whole.saturating_sub(first * 2) * (pair - 1) / (PAIRS as u32 - 2)).min(whole),
+    }
+}
+
+/// How long the legs of the long line before this one are.
+fn before(leg: usize) -> Fp {
+    SEAMS[..leg].iter().map(Seam::length).sum()
+}
 
 impl World {
     /// How the station is being cut apart, if this is the mission for it.
@@ -225,85 +322,262 @@ impl World {
         if self.rend().is_some() { &SEAMS } else { &[] }
     }
 
-    /// Puts a blade that flies low along one of the lines into the metal, and keeps it there. `before` is what each mech
-    /// had in its tanks, and how hot its engines were.
-    pub(crate) fn drag_blades(&mut self, before: &[Kept]) {
+    /// Draws the player's blade to a line, takes it along that, and has the rival chase it. `before` is what each mech had
+    /// in its tanks, and how hot its engines were.
+    pub(crate) fn drag_blades(&mut self, before: &[Kept], input: Input) {
         let Some(mut rend) = self.mission.as_mut().and_then(|mission| mission.rend.take()) else { return };
         let running = self.mission.as_ref().is_some_and(|mission| mission.outcome.is_none());
-        for (index, &(energy, heat, tanks)) in before.iter().enumerate().take(rend.drags.len()) {
-            let held = rend.drags[index];
-            let now = if running { self.reach_in(index, &rend) } else { None };
-            rend.drags[index] = now;
-            let Some(drag) = now else { continue };
-            // Where each line begins for this blade and ends.
-            let start = |drag: Drag| if drag.ahead { Fp::ZERO } else { SEAMS[drag.seam].length() };
-            let end = |drag: Drag| if drag.ahead { SEAMS[drag.seam].length() } else { Fp::ZERO };
-            let mut from = drag.at;
-            match held {
-                Some(held) if held.seam == drag.seam => from = held.at,
-                Some(held) if next_leg(held.seam, held.ahead) == Some(drag.seam) => {
-                    if bends(held.seam, drag.seam, held.ahead) < SLIGHT {
-                        self.tell(index, EventKind::BladeBites { seam: drag.seam });
-                    }
-                    self.cut_along(&mut rend, index, Drag { at: end(held), ..held }, held.at);
-                    from = start(drag);
-                }
-                _ => self.tell(index, EventKind::BladeBites { seam: drag.seam }),
+        rend.rests = rend.rests.saturating_sub(1);
+        if !running || !self.has_a_grip(&mut rend) {
+            (rend.drags[0], rend.comes) = (None, None);
+        } else if self.mechs[0].blade.still == 0 {
+            if let Some(drag) = rend.drags[0] {
+                rend.drags[0] = self.drag_on(&mut rend, drag, input);
+            } else {
+                self.draw_near(&mut rend, input);
             }
-            let mech = &mut self.mechs[index];
-            (mech.energy, mech.heat) = (mech.energy.max(energy), mech.heat.min(heat));
-            mech.tanks = mech.tanks.max(tanks);
-            self.cut_along(&mut rend, index, drag, from);
+            if rend.drags[0].is_some() || rend.comes.is_some() {
+                let (energy, heat, tanks) = before[0];
+                let mech = &mut self.mechs[0];
+                (mech.energy, mech.heat, mech.gliding) = (mech.energy.max(energy), mech.heat.min(heat), false);
+                mech.tanks = mech.tanks.max(tanks);
+                // It never burns down while the metal pulls.
+                mech.burn_ticks = mech.burn_ticks.max(BURNS);
+                let ahead = mech.velocity;
+                mech.burn_yaw = yaw_of(ahead.flat());
+                mech.burn_pitch = angle_of(ahead.flat().length(), ahead.y) as i16;
+            }
+        }
+        if running && rend.parted.is_none() {
+            self.chase_the_blade(&mut rend);
         }
         self.mission.as_mut().expect("it was there").rend = Some(rend);
     }
 
-    /// The line that a mech's blade is in, if it is in one, with the mech drawn to its place over it.
-    fn reach_in(&mut self, index: usize, rend: &Rend) -> Option<Drag> {
-        let (least, most) = (self.tuning.rend_speed, self.tuning.rend_most);
-        let mech = &mut self.mechs[index];
-        let burns = mech.dashing() || mech.burn_ticks > 0;
-        let able = mech.alive() && mech.blade.stance == Stance::Drawn && mech.blade.strike.is_none() && mech.stagger_ticks == 0;
-        if !able || !burns {
-            return None;
+    /// Whether the player's blade can be in the metal at all. The button that climbs gets it out.
+    fn has_a_grip(&mut self, rend: &mut Rend) -> bool {
+        let mech = &mut self.mechs[0];
+        if mech.jump_pressed > 0 && (rend.drags[0].is_some() || rend.comes.is_some()) {
+            (rend.rests, mech.burn_ticks) = (LEFT_ALONE, 0);
         }
-        let held = rend.drags[index].map(|held| round_the_bend(mech, held));
-        let first = rend.goes_on_at().unwrap_or_default();
-        let (at, speed) = (mech.middle(), mech.velocity.length());
-        // The one it is in comes before any other that it is near to.
-        for number in held.map(|held| held.seam).into_iter().chain(0..SEAMS.len()) {
-            let (seam, held) = (&SEAMS[number], held.is_some_and(|held| held.seam == number));
-            // Nothing is left to hold a blade where it is through, and none gets in on the far side of what was left out.
-            if rend.is_through(number) || (!held && (first + 3..LEGS).contains(&number)) {
-                continue;
-            }
-            let ((along, long), (far, aside, high)) = (seam.way(), seam.measure(at));
-            let (over, beside) = if held { HOLDS } else { REACHES };
-            let goes = mech.velocity.dot(along);
-            let straight = goes.abs() > SLOW && goes.abs() > mul(speed, Fp::lit(if held { "0.6" } else { "0.78" }));
-            // Whoever goes on past the end of it is let go, but not at once where it only bends.
-            let come = if goes > 0 { far } else { long - far };
-            let past = if held && next_leg(number, goes > 0).is_some() { LATE } else { Fp::ZERO };
-            let least_high = if come < 0 || held { UNDER } else { Fp::ZERO };
-            let on_it = come > -COMES && come < long + past && high > least_high && high < over && aside.abs() < beside;
-            if !on_it || !straight {
-                continue;
-            }
-            let draw = |off: Fp| (off * 7).clamp(-DRAWN, DRAWN);
-            let (in_line, down) = (draw(-aside), draw(RIDES + step_up(number, goes > 0, long - come) - high));
-            let forward = if goes > 0 { Fp::ONE } else { Fp::NEG_ONE };
-            let side = seam.side();
-            // Where it is drawn to it goes at once, or a burn that steers for itself would never let it.
-            mech.position = mech.position + side.scaled(per_tick(in_line)) + seam.out.scaled(per_tick(down));
-            mech.velocity = along.scaled(mul(goes.abs().clamp(least, most.max(least)), forward))
-                + side.scaled(in_line / 2)
-                + seam.out.scaled(down / 2);
-            if come < 0 && !held {
+        let able = mech.alive() && mech.blade.stance == Stance::Drawn && mech.blade.strike.is_none() && mech.stagger_ticks == 0;
+        able && rend.rests == 0 && rend.parted.is_none()
+    }
+
+    /// A blade went into this mech: that throws its own out of the metal for a moment.
+    pub(crate) fn knock_off_the_line(&mut self, victim: usize) {
+        if victim == 0
+            && let Some(rend) = self.mission.as_mut().and_then(|mission| mission.rend.as_mut())
+        {
+            (rend.drags[0], rend.comes, rend.rests) = (None, None, rend.rests.max(KNOCKED));
+        }
+    }
+
+    /// Pulls a blade toward the nearest line that still has to be cut, and puts it in there.
+    fn draw_near(&mut self, rend: &mut Rend, input: Input) {
+        let Some((mut drag, gap)) = self.nearest_line(rend) else {
+            rend.comes = None;
+            return;
+        };
+        let since = rend.comes.map_or(0, |(_, since)| since + 1);
+        let way = gap.normalized();
+        if since > GIVES_UP || push(input, &self.tuning).dot(way) < Fp::lit("-0.6") && gap.length() > 40 {
+            // Something is in the way, or somebody means to go elsewhere.
+            (rend.comes, rend.rests) = (None, KNOCKED);
+            return;
+        }
+        let mech = &mut self.mechs[0];
+        drag.speed = mech.velocity.length().max(DRAWN);
+        if gap.length() < THERE {
+            rend.comes = None;
+            self.tell(0, EventKind::BladeBites { seam: drag.seam });
+            self.catch_up(rend, drag);
+            rend.drags[0] = Some(drag);
+            return;
+        }
+        // To a place further on, so that it is already going that way when it gets there.
+        let to = drag.on_by(gap.length() / 2).place() - mech.middle();
+        mech.velocity = to.normalized().scaled(drag.speed.min(gap.length() * 40));
+        rend.comes = Some((drag, since));
+    }
+
+    /// Where a blade would go into the nearest line that it can go on with, and how far its mech is from there.
+    fn nearest_line(&self, rend: &Rend) -> Option<(Drag, Vec3Fp)> {
+        let mech = &self.mechs[0];
+        let (at, looks) = (mech.middle(), look(mech.aim_yaw, mech.aim_pitch));
+        let winds = rend.goes_on_at().is_some();
+        let got_to = rend.got_to();
+        let line = |seam: usize| {
+            let line = &SEAMS[seam];
+            let (along, _, high) = line.measure(at);
+            let along = along.clamp(Fp::ZERO, line.length());
+            if high < UNDER {
                 return None;
             }
-            return Some(Drag { seam: number, ahead: goes > 0, at: far.clamp(Fp::ZERO, long) });
+            if winds {
+                let on = before(seam) + along - got_to;
+                let on_it = on > -BEHIND && on < AHEAD;
+                return on_it.then_some(Drag { seam, ahead: true, at: along, speed: Fp::ZERO, hops: None });
+            }
+            // Round the neck the way that it flies, or looks if it hardly does.
+            let way = line.heads(true);
+            let (goes, sees) = (mech.velocity.dot(way), looks.dot(way));
+            let ahead = if goes.abs() > 60 { goes > 0 } else { sees >= 0 };
+            (!rend.is_through(seam)).then_some(Drag { seam, ahead, at: along, speed: Fp::ZERO, hops: None })
+        };
+        let lines = if winds { 0..LEGS } else { LEGS..SEAMS.len() };
+        let lines = lines.filter_map(line).map(|drag| (drag, drag.place() - at)).filter(|(_, gap)| gap.length() < GRABS);
+        lines.min_by_key(|(_, gap)| gap.length())
+    }
+
+    /// What there is between where the long line had got to and a blade that goes into it further on tears.
+    fn catch_up(&mut self, rend: &mut Rend, drag: Drag) {
+        let Some(first) = rend.goes_on_at().filter(|first| *first <= drag.seam) else { return };
+        for (seam, line) in SEAMS.iter().enumerate().take(drag.seam).skip(first) {
+            let whole = Drag { seam, at: line.length(), ..drag };
+            self.cut_along(rend, 0, whole, Fp::ZERO);
         }
-        None
+        let from = if first == drag.seam { mul(rend.whole_from(first), SEAMS[first].length()) } else { Fp::ZERO };
+        self.cut_along(rend, 0, drag, from);
+    }
+
+    /// One tick of a blade in the metal: how far it gets, and what it is in after that.
+    fn drag_on(&mut self, rend: &mut Rend, mut drag: Drag, input: Input) -> Option<Drag> {
+        let most = if drag.seam < LEGS { self.tuning.rend_most } else { self.tuning.rend_round };
+        let looks = look(self.mechs[0].aim_yaw, self.mechs[0].aim_pitch);
+        let pushes = push(input, &self.tuning);
+        // Nobody can look where the ring round the neck goes as fast as that is.
+        let rounds = drag.seam >= LEGS;
+        let steers = |way: Vec3Fp| rounds || looks.dot(way) > STEERS || pushes.dot(way) > STEERS;
+        let picks_up = if drag.speed > most || steers(drag.heads()) { PICKS_UP.0 } else { PICKS_UP.1 };
+        drag.speed = approach(drag.speed, most, per_tick(picks_up));
+        let mech = &mut self.mechs[0];
+        let goes = per_tick(drag.speed);
+        if let Some(at) = drag.hops {
+            // Straight across, whatever stands out a little there.
+            let gap = drag.place() - at;
+            let whole = gap.length();
+            let at = if whole > goes { at + gap.scaled(goes / whole) } else { drag.place() };
+            mech.position = mech.position + (at - mech.middle());
+            if whole > 1 {
+                mech.velocity = gap.normalized().scaled(drag.speed);
+            }
+            drag.hops = (whole > goes).then_some(at);
+            return Some(drag);
+        }
+        let from = drag.at;
+        let left = drag.left();
+        drag = drag.on_by(goes);
+        let seam = drag.seam();
+        let (far, aside, high) = seam.measure(mech.middle());
+        let draw = |off: Fp| (off * 7).clamp(-SETTLES, SETTLES);
+        let (in_line, down) = (draw(-aside), draw((drag.place() - seam.at(drag.at)).dot(seam.out) - high));
+        // Where it is drawn to it goes at once, or a burn that steers for itself would never let it.
+        mech.position = mech.position
+            + seam.way().0.scaled(drag.at - far)
+            + seam.side().scaled(per_tick(in_line))
+            + seam.out.scaled(per_tick(down));
+        mech.velocity = drag.heads().scaled(drag.speed) + seam.side().scaled(in_line / 2) + seam.out.scaled(down / 2);
+        self.cut_along(rend, 0, drag, from);
+        if left > goes {
+            return Some(drag);
+        }
+        let Some(next) = drag.next() else {
+            // Off the end of the long line, clear of the collar and on to the neck.
+            let to = Vec3Fp::ints(0, halyard::LEVEL - 290, 90);
+            let mech = &mut self.mechs[0];
+            mech.velocity = (to - mech.middle()).normalized().scaled(drag.speed);
+            return None;
+        };
+        if drag.seam >= LEGS && (LEGS..SEAMS.len()).all(|seam| rend.is_through(seam)) {
+            return None;
+        }
+        if bends(drag.seam, next.seam, drag.ahead) < SLIGHT && !steers(next.heads()) {
+            drag.speed = mul(drag.speed, DRAGS);
+        }
+        if drag.seam < LEGS && bends(drag.seam, next.seam, drag.ahead) < SLIGHT {
+            self.tell(0, EventKind::BladeBites { seam: next.seam });
+        }
+        Some(Drag { speed: drag.speed, ..next })
+    }
+
+    /// Keeps the rival ahead of the blade that cuts the station up, out from the hull and with their face to it, so that
+    /// whoever holds it sees every strike coming. One that is parried flies on beside it, and can be struck.
+    fn chase_the_blade(&mut self, rend: &mut Rend) {
+        /// How far ahead along the line, how far out from it and to a side, and for how long on each.
+        const LEADS: Fp = fp_int(85);
+        const OUT: Fp = fp_int(18);
+        const ASIDE: Fp = fp_int(24);
+        const SWAPS: u32 = 110;
+        /// How far off they come after it from, how fast at most, and how hard they can turn, in m/s2.
+        const COMES: Fp = fp_int(2_200);
+        const FASTEST: Fp = fp_int(620);
+        const TURNS: Fp = fp_int(1_400);
+        /// How near to that place they have to be to strike.
+        const READY: Fp = fp_int(70);
+        let cuts = rend.drags[0].is_some();
+        let Some(drag) = rend.drags[0].or(rend.comes.map(|(drag, _)| drag)) else { return };
+        let (me, going, comes_in) = (self.mechs[0].middle(), self.mechs[0].velocity, self.comes_in(1).is_some());
+        let every = ticks(match self.level(1) {
+            Level::Easy => self.tuning.chase_every * 5 / 3,
+            Level::Normal => self.tuning.chase_every * 4 / 3,
+            Level::Hard => self.tuning.chase_every,
+        });
+        let Some(mech) = self.mechs.get(1).filter(|mech| mech.alive() && !comes_in && mech.blade.still == 0) else { return };
+        if cuts {
+            rend.strikes = rend.strikes.saturating_sub(1);
+        }
+        if mech.blade.thrown() {
+            // Tumbles along, near enough to be struck.
+            let mech = &mut self.mechs[1];
+            mech.velocity = mech.velocity + (going - mech.velocity).scaled(Fp::lit("0.2"));
+            rend.strikes = every;
+            return;
+        }
+        if mech.blade.lunging() {
+            rend.strikes = every;
+            return;
+        }
+        let at = mech.middle();
+        if mech.stagger_ticks > 0 || (at - me).length() > COMES {
+            return;
+        }
+        let ((now, out), (soon, _)) = (drag.ahead_of_it(LEADS), drag.ahead_of_it(LEADS + per_tick(drag.speed)));
+        let way = (soon - now).scaled(fp_int(60));
+        let side = cross(out, way.normalized()).scaled(if (self.tick / SWAPS).is_multiple_of(2) { ASIDE } else { -ASIDE });
+        let gap = now + out.scaled(OUT) + side - at;
+        let mut want = way + gap.scaled(fp_int(4));
+        if !self.in_sight(at, now + out.scaled(OUT)) {
+            // Something of the arm is in between: out from it first.
+            let off = at - Vec3Fp::ints(0, halyard::LEVEL, 0).with_z(at.z);
+            want = way + off.normalized().scaled(fp_int(300)) + gap;
+        }
+        let want = if want.length() > FASTEST { want.normalized().scaled(FASTEST) } else { want };
+        let ready = cuts && gap.length() < READY;
+        let mech = &mut self.mechs[1];
+        mech.velocity = toward(mech.velocity, want, per_tick(TURNS));
+        (mech.boosting, mech.gliding) = (true, false);
+        if !ready && mech.blade.strike.is_none() {
+            // Not from here.
+            rend.strikes = rend.strikes.max(1);
+        }
+    }
+
+    /// What a bot does while it chases a blade that cuts the station up: it has its own out, and strikes when it is time.
+    pub(crate) fn strikes_at_the_cutter(&self, me: usize, input: Input) -> Input {
+        let Some(rend) = self.rend().filter(|rend| me == 1 && rend.parted.is_none()) else { return input };
+        if rend.drags[0].is_none() && rend.comes.is_none() {
+            return input;
+        }
+        let mech = &self.mechs[me];
+        let mut input = Input { move_forward: 0, move_right: 0, ..input };
+        let blade = &mech.blade;
+        input.buttons = match blade.stance {
+            Stance::Guns if !mech.held.has(Buttons::BLADE) => Buttons::BLADE,
+            Stance::Drawn if rend.strikes == 0 && !mech.held.has(Buttons::RIGHT_HAND) => Buttons::RIGHT_HAND,
+            _ => Buttons::default(),
+        };
+        input
     }
 
     /// Cuts the parts of a line between where a blade was and where it is.
@@ -503,26 +777,6 @@ type Kept = (Fp, Fp, Option<u16>);
 
 pub(crate) fn kept(mech: &Mech) -> Kept {
     (mech.energy, mech.heat, mech.tanks)
-}
-
-/// What a blade is in from here on: the same line, or the next one if this one ends here and the metal or the pilot takes
-/// it there. Then its mech goes that way at once.
-fn round_the_bend(mech: &mut Mech, held: Drag) -> Drag {
-    let Some(next) = next_leg(held.seam, held.ahead) else { return held };
-    let (seam, to) = (&SEAMS[held.seam], &SEAMS[next]);
-    let (far, ..) = seam.measure(mech.middle());
-    let left = if held.ahead { seam.length() - far } else { far };
-    let near = if seam.out == to.out { left < TURNS } else { left < -OVER };
-    let way = to.heads(held.ahead);
-    let looks = look(mech.aim_yaw, mech.aim_pitch);
-    let to_it = looks.dot(way) > LOOKS.max(looks.dot(seam.heads(held.ahead)));
-    let goes = to_it || bends(held.seam, next, held.ahead) > SLIGHT;
-    if !near || left < -LATE || !goes {
-        return held;
-    }
-    mech.velocity = way.scaled(mul(mech.velocity.length(), KEEPS));
-    let (at, ..) = to.measure(mech.middle());
-    Drag { seam: next, ahead: held.ahead, at: at.clamp(Fp::ZERO, to.length()) }
 }
 
 /// How much higher a mech has to be by now because the next line begins on something, with so much of this one left.

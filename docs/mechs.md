@@ -64,8 +64,10 @@ long as it holds, and goes on through from the moment it breaks. Only Groundswel
 and whoever and whatever is right behind the shield is in its lee. Where things meet a shield is in `shelter.rs`, how that looks in
 `stemmed.rs`.
 
-**Two guns take both hands.** Marlin's rifle winds up for a third of a second and flashes, and then the beam is there at once. Held
-steady it slows the mech to less than half, the view narrows, and whoever it points at sees the line it is about to shoot along.
+**Two guns take both hands.** Marlin's rifle takes half a second from the pull to the shot, and then the beam is there at once. A
+faint line follows its target first. Then the rifle flashes, the line stands still and brightens, and two more close in on it from both
+sides for 0.4 seconds. When they meet it fires, so a dash before that gets clear. Held steady it slows the mech to less than half, the
+view narrows, and the shot goes farther and hits harder.
 Groundswell's cannon charges for a little over two seconds, or half of that dug in. Let go, and after a flash its beam burns for 1.8
 seconds. It turns after its target, but slowly. Let go sooner and the beam is thinner, shorter and weaker, and with less than a
 quarter in it nothing comes. An afterburner puts it out, and so does a stagger. The flash tells you to dash: a step to the side is not

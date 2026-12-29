@@ -450,8 +450,7 @@ fn rest_between_shots(
     frames: Res<Frames>,
     mut cameras: Query<&mut Camera>,
 ) {
-    let due =
-        slowed(&options, &sim, &frames).unwrap_or_else(|| next_shot(&options, &sim, sim.world.tick) == Some(sim.world.tick));
+    let due = slowed(&options, &sim, &frames).unwrap_or_else(|| next_shot(&options, &sim, sim.ticks()) == Some(sim.ticks()));
     let draw = !loading.ready || due;
     for mut camera in &mut cameras {
         camera.is_active = draw;
@@ -472,10 +471,11 @@ fn watch(
     offscreen: Option<Res<Offscreen>>,
     mut exit: MessageWriter<AppExit>,
     frames: Option<Res<Frames>>,
+    online: Option<Res<crate::online::Online>>,
     mut next: Local<u32>,
     mut done: Local<bool>,
 ) {
-    let tick = sim.world.tick;
+    let tick = sim.ticks();
     let slowed = frames.as_ref().and_then(|frames| slowed(&options, &sim, frames));
     if let Some(folder) = &options.shots
         && crate::reel::plan().is_none()
@@ -490,7 +490,10 @@ fn watch(
         *done = true;
         let run = stats.whole_run();
         println!("autotest: {} frames, {run}", run.frames);
-        println!("autotest: tick {tick}, checksum {:016x}", sim.world.checksum());
+        match online.and_then(|online| online.result()) {
+            Some(result) => println!("autotest: tick {tick}, {result}"),
+            None => println!("autotest: tick {tick}, checksum {:016x}", sim.world.checksum()),
+        }
         exit.write(AppExit::Success);
     }
 }

@@ -63,6 +63,8 @@ impl Buttons {
     pub const BLADE: Self = Self(1 << 11);
     /// Press to let go of a reprisal, once near misses have filled the nerve.
     pub const REPRISAL: Self = Self(1 << 12);
+    /// Every button there is.
+    pub const ALL: Self = Self((1 << 13) - 1);
 
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0

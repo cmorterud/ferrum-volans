@@ -63,6 +63,7 @@ pub mod math;
 mod maw;
 pub mod mech;
 mod melts;
+mod mirror;
 mod mission;
 mod moving;
 mod nerve;

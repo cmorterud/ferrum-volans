@@ -9,6 +9,7 @@ use crate::hands::Hands;
 use crate::hud::small;
 use crate::interface::{Bare, Cover};
 use crate::menu;
+use crate::pads::Names;
 use crate::panel;
 use crate::scene::Sky;
 use crate::sim::Sim;
@@ -16,14 +17,22 @@ use crate::view_tuning::ViewTuning;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 
-fn words(bindings: &Bindings) -> String {
-    let name = |act| bindings.label(act).unwrap_or("no key");
-    let [up, down, faster] = [Act::Jump, Act::Hover, Act::Dash].map(name);
-    let [back, hide] = [Act::FreeCamera, Act::Hide].map(name);
+fn words(names: Names) -> String {
+    if let Names::Pad(make) = names {
+        use GamepadButton::*;
+        let [up, down, faster, slower, speeds, back, hide] =
+            [RightTrigger2, LeftTrigger2, RightTrigger, DPadLeft, DPadRight, DPadUp, DPadDown].map(|button| make.sign(button));
+        return format!(
+            "FREE CAMERA     move: left stick     up and down: {up} and {down}     faster: {faster}     \
+             speed: {slower} {speeds}     back to the mech: {back}     hide this: {hide}"
+        );
+    }
+    let [up, down, faster] = [Act::Jump, Act::Hover, Act::Dash].map(|act| names.key(act));
+    let [back, hide] = [Act::FreeCamera, Act::Hide].map(|act| names.key(act));
     format!(
-        "FREE CAMERA     move: {}, left stick     up and down: {up} and {down}, triggers     faster: {faster}, RB     \
-         speed: wheel, D-pad sides     back to the mech: {back}, D-pad up     hide this: {hide}, D-pad down",
-        bindings.moves()
+        "FREE CAMERA     move: {}     up and down: {up} and {down}     faster: {faster}     \
+         speed: wheel     back to the mech: {back}     hide this: {hide}",
+        names.moves()
     )
 }
 
@@ -157,9 +166,9 @@ fn hint(
     mut hint: Single<&mut Visibility, With<Hint>>,
     mut text: Single<&mut Text, With<HintText>>,
 ) {
-    if bindings.is_changed() {
-        text.0 = words(&bindings);
-    }
     let show = controls.away && controls.playing && !bare.0;
+    if show {
+        text.set_if_neq(Text(words(controls.names(&bindings))));
+    }
     hint.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
 }

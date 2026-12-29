@@ -82,7 +82,7 @@ fn steps() -> Vec<Step> {
     }
     steps.push(Press(Escape));
     steps.extend([Rest(0.6), Ready]);
-    steps.extend(settings(2));
+    steps.extend(settings(2, false));
     steps.extend([Press(ArrowUp), Rest(0.3), Press(Enter), Rest(2.2), Shot("free-play"), Press(ArrowDown), Rest(0.4)]);
     // All the way round and back to the first: right after a place was picked, the camera is where the picture is from.
     for _ in Place::ALL {
@@ -146,8 +146,9 @@ fn campaign() -> Vec<Step> {
     steps
 }
 
-/// So many rows down on the title to the settings, through their pages, and back.
-fn settings(down: usize) -> Vec<Step> {
+/// So many rows down on the title to the settings, through their pages, and back. `pad` is whether the buttons of a gamepad
+/// are named, which nobody can change.
+fn settings(down: usize, pad: bool) -> Vec<Step> {
     let mut steps: Vec<_> = (0..down).flat_map(|_| [Press(ArrowDown), Rest(0.5)]).collect();
     steps.extend([Press(Enter), Rest(1.0), Shot("settings")]);
     // The choice of graphics, and the lines that go with it. Everything is prepared anew for it.
@@ -156,6 +157,10 @@ fn settings(down: usize) -> Vec<Step> {
     steps.extend([Press(ArrowRight), Rest(0.2), Press(ArrowRight), Rest(0.6)]);
     steps.extend((0..PICTURE).flat_map(|_| [Press(ArrowUp), Rest(0.1)]));
     steps.extend([Press(ArrowUp), Rest(0.2), Press(ArrowUp), Rest(0.6), Shot("settings-keys"), Press(Enter), Rest(1.0)]);
+    if pad {
+        steps.extend([Shot("controller"), Press(Escape), Rest(0.6), Press(Escape), Rest(0.8)]);
+        return steps;
+    }
     steps.extend([Press(ArrowRight), Rest(0.6), Shot("keys"), Press(Enter), Rest(0.6), Shot("key-asked"), Press(KeyH)]);
     steps.extend([Rest(0.6), Shot("key-taken"), Press(ArrowUp), Rest(0.2), Press(ArrowLeft), Rest(0.2), Press(Enter), Rest(0.6)]);
     steps.extend([Shot("keys-as-new"), Press(Escape), Rest(0.6), Press(Escape), Rest(0.8)]);
@@ -258,7 +263,10 @@ pub fn plugin(app: &mut App) {
         let steps = match options.flight {
             Some((place, fight)) => {
                 let mut steps = vec![Ready, Go(place, fight), Begun, Rest(2.6), Shot("arrived")];
-                if fight == Fight::Lesson {
+                if options.pad {
+                    steps.extend([Press(KeyCode::F1), Rest(0.6), Shot("buttons"), Press(KeyCode::F1)]);
+                    steps.extend([Press(Escape), Rest(1.0), Shot("pause")]);
+                } else if fight == Fight::Lesson {
                     // And how it ends, for whoever skips all of it.
                     steps.extend([Press(Escape), Rest(1.0), Shot("lesson-pause"), Press(Escape), Rest(1.0)]);
                     steps.extend((0..8).flat_map(|_| [Press(KeyCode::KeyN), Rest(0.2)]).chain([Rest(1.0), Shot("flown")]));
@@ -275,7 +283,7 @@ pub fn plugin(app: &mut App) {
             None if options.campaign => campaign(),
             None if options.hangar => hangar(),
             // Past the first flight, the campaign and free play.
-            None if options.settings => [Ready, Rest(1.0)].into_iter().chain(settings(3)).collect(),
+            None if options.settings => [Ready, Rest(1.0)].into_iter().chain(settings(3, options.pad)).collect(),
             None => steps(),
         };
         let mut steps = if options.fights { fights(options.flight) } else { steps }.into_iter();

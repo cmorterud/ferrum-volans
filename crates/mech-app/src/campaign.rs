@@ -474,7 +474,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Notices the tick in which a mission is won.
-fn count(sim: Res<Sim>, mut campaign: ResMut<Campaign>, mut won: MessageWriter<MissionWon>, mut was: Local<bool>) {
+pub fn count(sim: Res<Sim>, mut campaign: ResMut<Campaign>, mut won: MessageWriter<MissionWon>, mut was: Local<bool>) {
     let mission = sim.world.mission.as_ref().filter(|mission| mission.outcome == Some(Outcome::Won));
     if let (Some(mission), false) = (mission, *was) {
         let (again, lost) = sim.went_on();

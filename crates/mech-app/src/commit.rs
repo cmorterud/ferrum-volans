@@ -15,7 +15,8 @@ use crate::controls::{Choice, Controls};
 use crate::finish::Finish;
 use crate::hud::small;
 use crate::look::art_shows;
-use crate::sim::{PLAYER, Shown, Sim, vec3};
+use crate::pads::Names;
+use crate::sim::{Others, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use crate::{Draw, Options};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
@@ -25,7 +26,7 @@ use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 use bevy::tasks::{AsyncComputeTaskPool, Task, TaskPool, block_on};
 use mech_art::shadows::Caster;
-use mech_sim::{Bot, Buttons, EventKind, Input, Slot, Weapon, World as SimWorld};
+use mech_sim::{Buttons, EventKind, Input, Slot, Weapon, World as SimWorld};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 use std::time::Instant;
@@ -48,6 +49,11 @@ const RISES: f32 = 0.3;
 const SINKS: f32 = 0.45;
 /// Seconds after time slows before a press counts. One that comes sooner was still meant for the fight.
 const SETTLES: f32 = 0.2;
+/// Seconds that there are to decide against somebody at another copy of the game. Time can't slow down for one of two, so
+/// whoever decides hangs there with nobody at the controls, and has to be quick about it.
+const RUSHES: f32 = 1.6;
+/// How far the camera rises then. They have to see what is coming.
+const PEEKS: f32 = 0.4;
 /// How much darker the world is then, in stops, and how much of its color it keeps.
 const DARKER: f32 = 1.7;
 const COLOR: f32 = 0.85;
@@ -158,8 +164,8 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Plays an order out on a copy, up to the moment that the player can do something else again.
-fn foresee(world: &SimWorld, bots: &[Bot], order: Input) -> Seen {
-    let (mut world, mut bots) = (world.clone(), bots.to_vec());
+fn foresee(world: &SimWorld, others: &Others, order: Input) -> Seen {
+    let (mut world, mut others) = (world.clone(), others.clone());
     let own = world.side(PLAYER);
     let yaw_of = |world: &SimWorld, mech: usize| f32::from(world.mechs[mech].body_yaw) / 65_536.0 * TAU;
     let slot = Slot::MOUNTS.into_iter().find(|slot| order.buttons.has(slot.button()));
@@ -179,8 +185,7 @@ fn foresee(world: &SimWorld, bots: &[Bot], order: Input) -> Seen {
     };
     let mut flights: HashMap<u32, Flight> = HashMap::default();
     for tick in 0..LONGEST {
-        let mut inputs = vec![if tick == 0 { order } else { Input::default() }];
-        inputs.extend(bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index + 1)));
+        let inputs = others.after(if tick == 0 { order } else { Input::default() }, &world);
         let before = world.mechs[PLAYER].armor;
         world.step(&inputs);
         let player = &world.mechs[PLAYER];
@@ -234,17 +239,23 @@ fn foresee(world: &SimWorld, bots: &[Bot], order: Input) -> Seen {
 /// Looks at everything that a move could end with, on other threads: with a whole battle in it that takes as long as a
 /// frame or two.
 fn look(sim: &Sim, wish: Input) -> Looking {
-    let weapons = ORDER.into_iter().filter(|slot| arms::called(sim, *slot, None).is_some());
+    let weapons = ORDER.into_iter().filter(|slot| arms::called(sim, *slot, Names::Pad(default())).is_some());
     let blade = sim.player().blade.open();
     let button = |slot: Slot| if blade && slot == Slot::LeftHand { Buttons::SHOULDERS } else { slot.button() };
     let ends = std::iter::once(Buttons::QUICK_BOOST).chain(weapons.map(button));
-    let now = Arc::new((sim.world.clone(), sim.bots.clone()));
+    let now = Arc::new((sim.world.clone(), sim.others()));
     let pool = AsyncComputeTaskPool::get_or_init(TaskPool::default);
     let options = ends.map(|buttons| {
         let now = now.clone();
         pool.spawn(async move { foresee(&now.0, &now.1, Input { buttons, ..wish }) })
     });
     Looking { wish, since: Instant::now(), options: options.collect() }
+}
+
+/// How many seconds there are to decide. There is no end to them on a practice range.
+fn time_for_it(sim: &Sim, view: &ViewTuning) -> Option<f32> {
+    let most = if sim.far.is_some() { view.commit_decides.min(RUSHES) } else { view.commit_decides };
+    sim.world.practice.is_none().then_some(most)
 }
 
 /// Slows time down for as long as the player decides, and keeps what they see up with what they want.
@@ -274,12 +285,12 @@ fn decide(
         plan.clock += seconds;
         controls.chooses = plan.clock >= SETTLES && controls.order.is_some();
         // Nothing goes off that nobody picked. On a practice range there is all the time in the world.
-        if controls.choice == Choice::Open && plan.clock >= view.commit_decides && sim.world.practice.is_none() {
+        if controls.choice == Choice::Open && time_for_it(&sim, &view).is_some_and(|most| plan.clock >= most) {
             controls.choice = Choice::Off;
         }
     }
     if commit.poised && controls.scripted {
-        play(&mut controls, plan.clock, seconds, plan.made);
+        play(&mut controls, plan.clock, seconds, plan.made, sim.far.is_some());
     }
     let decides = commit.poised && controls.choice == Choice::Open;
     let tick = sim.world.tick;
@@ -302,7 +313,7 @@ fn decide(
         plan.shows = plan.options.iter().position(|seen| seen.order.buttons == attack).unwrap_or(0);
         if let (Some(aim), Some(true)) = (controls.order, plan.seen().map(|seen| seen.tick != tick)) {
             // The fight went on by a tick since that was looked at, which changes a little of what is going to happen.
-            plan.options = vec![foresee(&sim.world, &sim.bots, Input { buttons: attack, ..aim })];
+            plan.options = vec![foresee(&sim.world, &sim.others(), Input { buttons: attack, ..aim })];
             plan.shows = 0;
         }
     }
@@ -320,23 +331,24 @@ fn decide(
         }
     }
     // Not at once, but back to full speed in the very frame that the player lets go.
-    let slow = if decides { (plan.slow + seconds / SLOWS).min(1.0) } else { 0.0 };
+    let slow = if decides && sim.far.is_none() { (plan.slow + seconds / SLOWS).min(1.0) } else { 0.0 };
     // A cut that ends somebody has a pace of its own.
     if slow != plan.slow || slow > 0.0 && !finish.is_shown() {
         time.set_relative_speed(1.0 + (view.commit_slow - 1.0) * slow * (2.0 - slow));
     }
     plan.slow = slow;
-    plan.lift = if decides { (plan.lift + seconds / RISES).min(1.0) } else { (plan.lift - seconds / SINKS).max(0.0) };
+    let most = if sim.far.is_some() { PEEKS } else { 1.0 };
+    plan.lift = if decides { (plan.lift + seconds / RISES).min(most) } else { (plan.lift - seconds / SINKS).max(0.0) };
 }
 
 /// What a scripted run decides on, for whoever watches: from one side to the other, and then an attack.
-fn play(controls: &mut Controls, clock: f32, seconds: f32, made: usize) {
+fn play(controls: &mut Controls, clock: f32, seconds: f32, made: usize, rushes: bool) {
     let side = if made.is_multiple_of(2) { 1.0 } else { -1.0 };
     let across = ((clock - 0.35) / 0.6).clamp(0.0, 1.0);
     let sweep = across * across * (3.0 - 2.0 * across);
     let turn = if (0.35..0.95).contains(&clock) { side * 0.5 * seconds } else { 0.0 };
     let attack = [Slot::RightHand, Slot::Shoulders, Slot::LeftHand][made % 3].button();
-    let choice = if clock > 1.75 { Choice::Goes(attack) } else { Choice::Open };
+    let choice = if clock > if rushes { RUSHES - 0.4 } else { 1.75 } { Choice::Goes(attack) } else { Choice::Open };
     controls.plays(Vec2::new(side * (1.0 - 2.0 * sweep), 0.55), turn, choice);
 }
 
@@ -561,8 +573,7 @@ fn show(
     mut pieces: Query<(&Piece, &mut Node, &mut Visibility, Option<(&mut Text, &mut TextColor)>)>,
 ) {
     let on = plan.poised && !plan.options.is_empty();
-    let keys = (!controls.on_pad).then_some(&*bindings);
-    let key = |act, pad: &'static str| keys.map_or(pad, |bindings| bindings.label(act).unwrap_or("NO KEY"));
+    let names = controls.names(&bindings);
     for (piece, mut node, mut visibility, text) in &mut pieces {
         if let Piece::All = piece {
             visibility.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
@@ -573,18 +584,18 @@ fn show(
         let said = match *piece {
             Piece::All => None,
             Piece::Time => {
-                let left = if sim.world.practice.is_some() { 1.0 } else { 1.0 - plan.clock / view.commit_decides };
+                let left = time_for_it(&sim, &view).map_or(1.0, |most| 1.0 - plan.clock / most);
                 node.width = percent(100.0 * left.clamp(0.0, 1.0));
                 None
             }
             Piece::Attack(index) => {
                 let called = match ORDER.get(index) {
-                    Some(slot) => arms::called(&sim, *slot, keys),
-                    None => Some(("DASH ONLY", key(Act::Dash, "LT"))),
+                    Some(slot) => arms::called(&sim, *slot, names),
+                    None => Some(("DASH ONLY", names.key(Act::Dash))),
                 };
                 node.display = if called.is_some() { Display::Flex } else { Display::None };
                 // They were looked at in the same order as they stand here, after the dash alone.
-                let before = ORDER.iter().take(index).filter(|slot| arms::called(&sim, **slot, None).is_some()).count();
+                let before = ORDER.iter().take(index).filter(|slot| arms::called(&sim, **slot, names).is_some()).count();
                 let seen = plan.options.get(if index < ORDER.len() { before + 1 } else { 0 });
                 called.zip(seen).map(|((name, key), seen)| {
                     let (comes, color) = outcome(seen);
@@ -594,7 +605,7 @@ fn show(
             Piece::Says => Some(price(&plan.options)),
             Piece::Out => {
                 let waste = sim.world.tuning.commit_waste;
-                Some((format!("{}: CANCEL, COSTS {waste}% NERVE", key(Act::Reprisal, "L3 + R3")), DULL))
+                Some((format!("{}: CANCEL, COSTS {waste}% NERVE", names.key(Act::Reprisal)), DULL))
             }
         };
         if let (Some((words, paint)), Some((mut text, mut color))) = (said, text) {
@@ -743,6 +754,23 @@ mod tests {
                 assert!(speed(&app) == 1.0 && (0.5..0.7).contains(&nerve(&app)), "{} {}", speed(&app), nerve(&app));
             }
         }
+    }
+
+    #[test]
+    fn against_somebody_at_another_copy_time_goes_on_and_there_is_little_of_it() {
+        let mut app = duel(0, Place::Colony);
+        poise(&mut app);
+        let world = app.world().resource::<Sim>().world.clone();
+        app.insert_resource(Sim::online(world, default()));
+        let mut frames = 0;
+        while app.world().resource::<Controls>().choice == Choice::Open {
+            pass(&mut app);
+            frames += 1;
+            assert!(frames < 200 && app.world().resource::<Time<Virtual>>().relative_speed() == 1.0);
+        }
+        let seconds = frames as f32 / 60.0;
+        assert!(app.world().resource::<Controls>().choice == Choice::Off && (seconds - RUSHES).abs() < 0.2, "{seconds}");
+        assert!(app.world().resource::<Plan>().options.len() > 1, "and it is looked ahead all the while");
     }
 
     #[test]

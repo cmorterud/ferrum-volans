@@ -118,9 +118,9 @@ pub struct Toppling {
     pub left: u16,
     pub by: u8,
     /// Whom it has struck.
-    struck: Vec<u8>,
+    pub(crate) struck: Vec<u8>,
     /// Who was under it a moment before it landed.
-    under: Vec<u8>,
+    pub(crate) under: Vec<u8>,
 }
 
 /// The strip of ground that something falls on.

@@ -135,7 +135,7 @@ fn state(sim: &Sim) -> &'static str {
     } else if mech.blade.weight.bare > 0 {
         "CAUGHT: DASH OUT"
     } else if mech.blade.lit() && !mech.blade.gathers() && sim.world.gathers_at(PLAYER) {
-        "HEAVY STRIKE: CLICK FIRST"
+        "HEAVY STRIKE: TAP FIRST"
     } else if mech.stagger_ticks > 0 && !mech.grab.busy() {
         "STAGGERED: DASH OUT"
     } else if let Some(hint) = grab::hint(mech) {

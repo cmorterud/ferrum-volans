@@ -5,6 +5,7 @@ use crate::Draw;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::hud::small;
+use crate::pads::Names;
 use crate::sim::{Fight, PLAYER, Sim};
 use bevy::prelude::*;
 use mech_sim::CoreKind;
@@ -49,9 +50,8 @@ fn build(mut commands: Commands) {
 }
 
 /// What each line says, and whether it could be done now.
-fn lines(sim: &Sim, bindings: Option<&Bindings>) -> [(String, bool); LINES] {
-    let key = |act, pad: &'static str| bindings.map_or(pad, |bindings| bindings.label(act).unwrap_or("NO KEY"));
-    let (nerve, core) = (key(Act::Reprisal, "L3 + R3"), key(Act::Core, "D-PAD UP"));
+fn lines(sim: &Sim, names: Names) -> [(String, bool); LINES] {
+    let (nerve, core) = (names.key(Act::Reprisal), names.key(Act::Core));
     let mech = sim.player();
     let does = mech.loadout.core().map(|kind| match kind {
         CoreKind::Floodtide => "floodtide. For a while your energy never runs out, and you are faster",
@@ -62,7 +62,7 @@ fn lines(sim: &Sim, bindings: Option<&Bindings>) -> [(String, bool); LINES] {
         Some(does) => format!("{core}: core, {does}."),
         None => "This mech has no core. The hangar has three to pick from.".into(),
     };
-    let (dash, up) = (key(Act::Dash, "LT"), key(Act::Jump, "LB"));
+    let (dash, up) = (names.key(Act::Dash), names.key(Act::Jump));
     [
         (format!("Tap {nerve}: reprisal. Spears go for whoever is ahead."), mech.nerve_ready()),
         (
@@ -90,7 +90,7 @@ fn show(
     if !on {
         return;
     }
-    let lines = lines(&sim, (!controls.on_pad).then_some(&*bindings));
+    let lines = lines(&sim, controls.names(&bindings));
     for (Line(at), mut text, mut color) in &mut texts {
         let (words, ready) = &lines[*at];
         if text.0 != *words {
@@ -111,17 +111,17 @@ mod tests {
         let mut own = Loadout::default();
         own.set(Slot::Core, "broadside").unwrap();
         let mut sim = Sim::new(default(), Fight::Practice, default(), &[own, default()]);
-        let mut keys = Bindings::default();
-        let said = lines(&sim, Some(&keys));
+        let (mut keys, pad) = (Bindings::default(), Names::Pad(default()));
+        let said = lines(&sim, Names::Keys(&keys));
         assert!(said[0].0.starts_with("Tap V") && said[1].0.starts_with("Hold V") && said[2].0.starts_with("Z: core, broadside"));
         assert!(said.iter().all(|(_, ready)| !ready), "nothing is full yet");
         sim.world.mechs[PLAYER].nerve.charge = Fp::ONE;
         sim.world.mechs[PLAYER].core.charge = Fp::ONE;
         keys.put(Act::Reprisal, 0, Key::Board(KeyCode::KeyK));
-        let said = lines(&sim, Some(&keys));
+        let said = lines(&sim, Names::Keys(&keys));
         assert!(said[1].0.starts_with("Hold K") && said[..3].iter().all(|(_, ready)| *ready));
-        assert!(lines(&sim, None)[2].0.starts_with("D-PAD UP"));
+        assert!(lines(&sim, pad)[2].0.starts_with("\u{e000}"));
         let bare = Sim::new(default(), Fight::Practice, default(), &[default(); 2]);
-        assert!(lines(&bare, None)[2].0.contains("no core"));
+        assert!(lines(&bare, pad)[2].0.contains("no core"));
     }
 }

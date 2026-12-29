@@ -387,11 +387,14 @@ pub fn look_out(
     look: Res<Look>,
     controls: Res<Controls>,
     finish: Res<Finish>,
+    sim: Res<Sim>,
     mut foresees: ResMut<Foresees>,
 ) {
     // Scripted runs are compared with each other, tick by tick.
     let wanted = if options.scripted() { options.finishes } else { view.slow_cuts > 0.5 };
-    foresees.0 = wanted && look.shown == Style::Art && !controls.idle && !controls.away && !finish.is_shown();
+    // Nor can time slow down for one of two people.
+    foresees.0 =
+        wanted && sim.far.is_none() && look.shown == Style::Art && !controls.idle && !controls.away && !finish.is_shown();
 }
 
 /// Begins with what is coming, or with what has just come unseen, and carries on with it.

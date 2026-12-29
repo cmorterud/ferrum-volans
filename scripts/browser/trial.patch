@@ -128,7 +128,7 @@ index bf05915..6c104da 100644
  /// Loading and the first shaders are not play.
  const SETTLE: Duration = Duration::from_secs(3);
 diff --git a/crates/mech-app/src/main.rs b/crates/mech-app/src/main.rs
-index 7989e88..c3cf13f 100644
+index 7989e88..97d1248 100644
 --- a/crates/mech-app/src/main.rs
 +++ b/crates/mech-app/src/main.rs
 @@ -223,6 +223,14 @@ pub struct Options {
@@ -151,7 +151,7 @@ index 7989e88..c3cf13f 100644
  fn main() -> AppExit {
      home::go();
 -    let mut options = match Options::read(std::env::args().skip(1)) {
-+    let mut options = match Options::read(asked().into_iter().filter(|word| !word.starts_with("--slabs="))) {
++    let mut options = match Options::read(asked().into_iter()) {
          Ok(options) => options,
          Err(why) => {
              eprintln!("{why}\n{}", usage());
@@ -164,7 +164,7 @@ index 7989e88..c3cf13f 100644
          && let Err(why) = std::fs::create_dir_all(folder)
      {
          eprintln!("could not make {}: {why}", folder.display());
-@@ -495,12 +504,22 @@ fn main() -> AppExit {
+@@ -495,6 +504,7 @@ fn main() -> AppExit {
      report::begin(cfg!(feature = "packaged") && !options.as_new());
      let window = Window {
          title: NAME.into(),
@@ -172,22 +172,6 @@ index 7989e88..c3cf13f 100644
          resolution: (1600, 900).into(),
          present_mode: if options.no_vsync { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
          ..default()
-     };
-     let mut app = App::new();
--    app.add_plugins(offscreen::engine(&options, window))
-+    app.add_plugins(offscreen::engine(&options, window));
-+    // The trial's own: how many megabytes of meshes share a buffer at most.
-+    let most = asked().iter().find_map(|word| word.strip_prefix("--slabs=")?.parse::<u64>().ok());
-+    if let (Some(most), Some(drawing)) = (most, app.get_sub_app_mut(bevy::render::RenderApp)) {
-+        let mut settings = bevy::render::mesh::allocator::MeshAllocatorSettings::default();
-+        settings.max_slab_size = most << 20;
-+        drawing.insert_resource(settings);
-+        info!("at most {most} MB of meshes share a buffer");
-+    }
-+    app
-         .insert_resource(options)
-         .configure_sets(Update, (Draw::Mech, Draw::Art, Draw::Camera, Draw::Effects, Draw::Hud).chain())
-         .add_plugins((
 diff --git a/crates/mech-app/src/offscreen.rs b/crates/mech-app/src/offscreen.rs
 index d327a2e..1d33c48 100644
 --- a/crates/mech-app/src/offscreen.rs
@@ -397,3 +381,18 @@ index 97dee75..80d3de4 100644
          made.sort_by_key(|(part, _)| part.map_or_else(|sting| Layer::ALL.len() + sting as usize, |layer| layer as usize));
          let mut layers: Vec<_> = made.into_iter().map(|(_, tape)| tape).collect();
          let stings = layers.split_off(Layer::ALL.len());
+diff --git a/vendor/bevy_render/src/mesh/allocator.rs b/vendor/bevy_render/src/mesh/allocator.rs
+index 845dc50..b377a4b 100644
+--- a/vendor/bevy_render/src/mesh/allocator.rs
++++ b/vendor/bevy_render/src/mesh/allocator.rs
+@@ -229,7 +229,9 @@ impl FromWorld for MeshAllocator {
+         let general_vertex_slabs_supported = render_adapter
+             .get_downlevel_capabilities()
+             .flags
+-            .contains(DownlevelFlags::BASE_VERTEX);
++            .contains(DownlevelFlags::BASE_VERTEX)
++            // Ferrum volans: Chrome on Apple's graphics finds the wrong vertices for a mesh far into a shared buffer.
++            && !cfg!(target_arch = "wasm32");
+ 
+         // Take the `extra_buffer_usages` from the mesh allocator settings into
+         // account.

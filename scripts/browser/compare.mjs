@@ -109,6 +109,8 @@ async function browser(options, [width, height], name, pictures) {
   await new Promise((done) => setTimeout(done, pictures ? 8000 : 1000));
   const now = await Promise.race([tab.evaluate(() => ({ ...S, at: performance.now() })), new Promise((done) => setTimeout(done, 5000))]).catch(() => undefined);
   await Promise.allSettled(saves);
+  // Shows that what was timed was drawn right.
+  if (!pictures) await tab.screenshot({ path: join(out, `end-${name}.png`), timeout: 10_000 }).catch((why) => console.log(`  no picture of the end: ${why.message.slice(0, 80)}`));
   await Promise.race([tab.close(), new Promise((done) => setTimeout(done, 5000))]);
   writeFileSync(join(out, `${name}.txt`), lines.join("\n"));
   const busy = now && ready ? Math.round((100 * (now.busy - ready.busy)) / (now.at - ready.at)) : undefined;

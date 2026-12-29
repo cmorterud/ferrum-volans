@@ -58,11 +58,11 @@ jobs:
             target/wasm32-unknown-unknown/web/mech-app.wasm
           ls -la web-build
 
-  probe:
-    name: See what Chrome's graphics card holds
+  compare:
+    name: Time both on an Apple chip
     needs: web
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
         with:
@@ -73,18 +73,40 @@ jobs:
           key: ${{ needs.web.outputs.key }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
-      - name: Play the start of the duel in Chrome
+      # Before the long build, so that a Mac without what it takes is given back at once.
+      - name: Get what drives Chrome, and see what Chrome draws with
         run: |
           mkdir ../driver && cd ../driver
           npm init -y > /dev/null && npm install --no-audit --no-fund playwright-core@1 2>&1 | tail -1
-          node "$GITHUB_WORKSPACE/scripts/browser/probe.mjs" "$GITHUB_WORKSPACE/web-build" \
-            "$GITHUB_WORKSPACE/crates/mech-art/assets" "$GITHUB_WORKSPACE/compared" base0 index0 base0-index0 plain
+          cp "$GITHUB_WORKSPACE/scripts/browser/card.mjs" . && node card.mjs
+      - run: rustup show
+      # What the real one on main has built before.
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: mac-profile-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
+      - name: Build for the desktop
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: cargo build --locked --release -p mech-app
+      - name: Play the same fights with both
+        timeout-minutes: 30
+        env:
+          SIZES: 1920x1200
+        run: |
+          cp scripts/browser/compare.mjs ../driver && cd ../driver
+          node compare.mjs "$GITHUB_WORKSPACE/target/release/mech-app" "$GITHUB_WORKSPACE/web-build" \
+            "$GITHUB_WORKSPACE/crates/mech-art/assets" "$GITHUB_WORKSPACE/compared"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: probed
+          name: compared
           path: |
-            compared/*.png
+            compared/**/*.png
             compared/*.txt
           retention-days: 7
           if-no-files-found: ignore

@@ -146,6 +146,33 @@ fn a_stab_is_stepped_out_of_and_crossed_knives_are_jumped_over() {
     assert!(seen.struck == 1 && seen.hits == 0, "a jump: {seen:?}");
 }
 
+/// Both blows of a lance go straight, and so far that nobody gets out of them backwards.
+#[test]
+fn a_lance_is_stepped_out_of_however_far_it_runs() {
+    let lancer = |far: i32| {
+        let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -far), 0x8000)];
+        let mut made = Loadout::default();
+        made.set(Slot::RightHand, "precedence").unwrap();
+        World::with_loadouts(
+            Arena::new(fp_int(3_000), fp_int(1_000), vec![], spawns),
+            Tuning::default(),
+            &[made, Loadout::default()],
+        )
+    };
+    for (button, far, late, stroke) in
+        [(Buttons::RIGHT_HAND, 80, 7, Stroke::Thrust), (Buttons::LEFT_HAND, 170, 14, Stroke::Charge)]
+    {
+        let blow = |does: Input| once(&mut lancer(far), button, then(late, does));
+        let seen = blow(Input::default());
+        assert!(seen.struck == 1 && seen.hits == 1 && seen.rifts == 0, "{stroke:?}: {seen:?}");
+        for side in [127, -127] {
+            let seen = blow(dashes(side, 0));
+            assert!(seen.struck == 1 && seen.hits == 0, "{stroke:?}, a dash to the side: {seen:?}");
+        }
+        assert!(!stroke.is_jumped());
+    }
+}
+
 #[test]
 fn a_furnace_runs_faster_the_less_is_left_round_it() {
     let mut made = Loadout::default();

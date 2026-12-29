@@ -46,6 +46,10 @@ pub enum Bout {
     Stab(f32),
     /// Both of them, from far out on each side until they lie across each other in front.
     Shear(f32),
+    /// A lance, as far ahead as an arm and all of that reach.
+    Thrust(f32),
+    /// A lance under the arm all the way there, and pushed home at the end.
+    Charge(f32),
 }
 
 /// Where a hand or a hilt is, and how it is turned.
@@ -95,6 +99,8 @@ impl Bout {
             Self::Hook(part) => (part, 2.85, 3.15),
             Self::Stab(part) => (part, 2.75, 3.05),
             Self::Shear(part) => (part, 2.9, 3.3),
+            Self::Thrust(part) => (part, 2.6, 3.0),
+            Self::Charge(part) => (part, 2.93, 3.12),
             // This one doesn't go anywhere first, so it is known when it lands.
             Self::Slam(part) => (part, 1.7, 2.95),
         };
@@ -111,7 +117,9 @@ impl Bout {
             | Self::Hook(part)
             | Self::Slam(part)
             | Self::Stab(part)
-            | Self::Shear(part) => smooth(0.0, 0.8, part),
+            | Self::Shear(part)
+            | Self::Thrust(part)
+            | Self::Charge(part) => smooth(0.0, 0.8, part),
         }
     }
 
@@ -165,6 +173,8 @@ impl Bout {
             Self::Slam(_) => ((0.0, 18.0, 0.05), (0.0, -58.0, 1.0)),
             Self::Stab(_) => ((-44.0, 2.0, 0.35), (44.0, -20.0, 0.5)),
             Self::Shear(_) => ((0.0, 10.0, 0.25), (0.0, -26.0, 0.6)),
+            Self::Thrust(_) => ((-46.0, 3.0, 0.3), (42.0, -20.0, 0.5)),
+            Self::Charge(_) => ((-24.0, -14.0, 0.45), (22.0, -26.0, 0.5)),
         };
         if self == Self::Rest {
             return from;
@@ -246,7 +256,7 @@ fn folded(left: bool) -> Held {
 }
 
 /// A hand with the wrist there, the knuckles that way from it, and the palm turned that way.
-fn fist(left: bool, wrist: Vec3, way: Vec3, palm: Vec3) -> Held {
+pub(crate) fn fist(left: bool, wrist: Vec3, way: Vec3, palm: Vec3) -> Held {
     let up = -way.normalize();
     let out = if left { palm } else { -palm };
     let out = out.reject_from_normalized(up).normalize_or(up.any_orthonormal_vector());

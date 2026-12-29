@@ -1,0 +1,32 @@
+# There is nobody left to give orders to. It gives them anyway.
+name = "The last order"
+
+[parts]
+head = "armet"
+torso = "tabard"
+arms = "epaulets"
+legs = "parade"
+engines = "cortege"
+right_hand = "precedence"
+shoulders = "ensigns"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+core = "molt"
+
+[paint]
+armor = "#0d1f1a"
+accent = "#8a6c36"
+bone = "#c9c0a6"
+sensor = "#fff0c0"
+flame = "#ffd9a0"
+shots = "#ffd27a"
+wear = 0.55
+weather = "dust"
+finish = "satin"
+
+[marks]
+emblem = "anvil"
+emblem_on = "chest"
+name = "Marshal"
+number = 3
+color = "#c9c0a6"

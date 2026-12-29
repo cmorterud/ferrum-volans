@@ -329,6 +329,9 @@ tuning! {
         mortar_reload = "9", "0.5" ..= "60" by "0.5" "s", "MORTARS: from one salvo to the next";
         mortar_fall = "1.6", "0.4" ..= "6" by "0.1" "s", "MORTARS: from a place being marked to the shell landing on it. This is the warning";
         mortar_scatter = "20", "0" ..= "120" by "2" "m", "MORTARS: how far from the target a place can be";
+        mortar_ranks = "0", "0" ..= "120" by "2" "m", "MORTARS: how far apart two files of shells are that come down all along both sides of the way to the target. At 0 they come down round it";
+        mortar_rally = "0", "0" ..= "200" by "5" "%", "STANDARDS: how much sooner light mechs near them load, while they are up";
+        mortar_rally_reach = "160", "0" ..= "600" by "10" "m", "STANDARDS: how near is near";
         mortar_damage = "360", "0" ..= "2000" by "10" "armor", "MORTARS: damage in the middle of the blast";
         mortar_impact = "55", "0" ..= "500" by "1" "impact", "MORTARS: how far that goes toward a stagger";
         mortar_push = "60", "0" ..= "200" by "2" "m/s", "MORTARS: how hard that shoves the target";

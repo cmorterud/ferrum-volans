@@ -78,13 +78,14 @@ fn hand(bout: Bout, left: bool) -> Option<Held> {
         _ => return None,
     };
     let side = if left && matches!(bout, Bout::Shear(_)) { Vec3::new(-1.0, 1.0, 1.0) } else { Vec3::ONE };
-    Some(Held { at: at * side, turn: turned(left, way * side, back * side) })
+    Some(Held { at: at * side, turn: turned(left, points(left), way * side, back * side) })
 }
 
-/// How a hand is turned whose knife points that way, with its back as nearly as it can to that side.
-fn turned(left: bool, way: Vec3, back: Vec3) -> Quat {
+/// How a hand is turned so that what `points` out of it, as seen from the hand, goes that way, with its back as nearly as it can
+/// to that side.
+pub(crate) fn turned(left: bool, points: Vec3, way: Vec3, back: Vec3) -> Quat {
     let side = if left { -1.0 } else { 1.0 };
-    let own = basis(points(left), Vec3::X * side);
+    let own = basis(points, Vec3::X * side);
     Quat::from_mat3(&(basis(way, back) * own.transpose())).normalize()
 }
 

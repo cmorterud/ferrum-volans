@@ -1095,6 +1095,21 @@ impl Act {
         }
     }
 
+    /// Up go the standards, and the lance with them for as long as it takes everybody to see it.
+    fn order(&mut self, world: &mech_sim::World, index: usize, seconds: f32) {
+        let comes = world.comes_in(index);
+        let shows = comes.is_some_and(|left| (-112..-14).contains(&left));
+        // Beaten, it salutes.
+        let salutes = world.leaves_since(index).is_some_and(|since| since > 26);
+        let up = shows || world.standards(index) > 0;
+        let whole = world.rig(index).weapons[Slot::Shoulders.mount()].mortar_fall.to_num::<f32>() * TICKS_PER_SECOND as f32;
+        let own = world.marked.iter().filter(|mark| usize::from(mark.owner) == index).map(|mark| mark.ticks).min();
+        let orders = shows && comes > Some(-88) || salutes || own.is_some_and(|soonest| f32::from(soonest) > whole * 0.5);
+        let d = &mut self.drive;
+        toward(&mut d.standards, if up { 1.0 } else { 0.0 }, 9.0, 5.0, seconds);
+        toward(&mut d.orders, if orders { 1.0 } else { 0.0 }, 10.0, 6.0, seconds);
+    }
+
     /// Tiles lie flat over a fire that has only just been fed, and lift as it catches. A blow fans it, and whoever `comes` and
     /// still has so many ticks to go is burning all over until they stand there.
     fn kindle(&mut self, kindled: f32, comes: Option<i32>, reaping: Option<Reaping>, seconds: f32) {
@@ -1468,6 +1483,9 @@ fn pose(
         act.grapple(mech, grab::reaches(&sim.world, *index), seconds);
         if greatsword::has_one(mech) {
             act.swing_sword(sim.world.reaping(*index), sim.world.vow(*index), seconds);
+        }
+        if rig.weapons[Slot::Shoulders.mount()].mortar_ranks > 0 {
+            act.order(&sim.world, *index, seconds);
         }
         if rig.body.ember_speed > 0 {
             act.kindle(mech.kindled(&rig.body).to_num(), sim.world.comes_in(*index), sim.world.reaping(*index), seconds);

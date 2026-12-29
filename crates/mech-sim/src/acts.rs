@@ -43,6 +43,9 @@ const LOW: [[i32; 3]; 12] = [
 /// And straight down.
 const HIGH: [[i32; 3]; 5] = [[0, 0, 1_000], [160, 0, 1_000], [0, 200, 980], [0, -200, 980], [420, 0, 900]];
 
+/// Straight ahead and as low as it goes, which is what a lane is for.
+const LANE: [[i32; 3]; 6] = [[760, 0, 14], [700, 120, 14], [700, -120, 14], [640, 0, 60], [520, 0, 260], [0, 0, 900]];
+
 /// Down out of the sky at a slant, as something falls that burns.
 const SLANT: [[i32; 3]; 5] = [[620, 0, 560], [560, 260, 560], [560, -260, 560], [380, 0, 760], [0, 0, 900]];
 
@@ -66,6 +69,8 @@ impl Ace {
             Self::Vigil => 125,
             // And for every tile to have lifted, and lain down again.
             Self::Cinder => 120,
+            // And for the lance to be raised, and the standards after it.
+            Self::Marshal => 130,
             Self::Merrin | Self::Hush | Self::Patience => 64,
             // They fall from above like anybody.
             Self::Odile | Self::Anneke => 74,
@@ -82,6 +87,7 @@ impl Ace {
             Self::Verdict => 280,
             Self::Vigil => 300,
             Self::Cinder => 270,
+            Self::Marshal => 260,
             _ => LEAVES,
         }
     }
@@ -100,6 +106,7 @@ impl Ace {
             Self::Verdict => Some(110),
             Self::Vigil => Some(170),
             Self::Cinder => Some(135),
+            Self::Marshal => Some(120),
         }
     }
 }
@@ -157,6 +164,7 @@ impl World {
             Ace::Volans if self.mission.is_none() => (start, down(12), Path { ways: &NEAR, shortest: 150, ..straight }),
             Ace::Volans => (start, down(12), Path { shortest: 195, ..straight }),
             Ace::Penitent => (start + Vec3Fp::up(fp_int(6)), down(165), Path { fast: fp_int(800), ..straight }),
+            Ace::Marshal => (start, Vec3Fp::ZERO, Path { ways: &LANE, fast: fp_int(540), ..Path::default() }),
             Ace::Cinder => {
                 // It slides on for a bit once it is down.
                 let ahead = |by: i32| Vec3Fp::ZERO.with_flat(forward(yaw).scaled(fp_int(by)));
@@ -334,6 +342,9 @@ impl World {
                 own.stand(-to_them);
             }
             Ace::Verdict => own.leave(-to_them, fp_int(190), fp_int(46), fp_int(95)),
+            // It salutes, and goes up after its own lance.
+            Ace::Marshal if since < sets_off => own.stand(to_them),
+            Ace::Marshal => own.rise(to_them, fp_int(430), fp_int(180)),
             // It has burnt out. Then there is a spark left after all, and it goes, low and trailing fire.
             Ace::Cinder if since < 60 => own.stand(to_them),
             Ace::Cinder if since < sets_off => {

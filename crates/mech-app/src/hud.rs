@@ -213,7 +213,7 @@ fn help(loadout: &Loadout, in_space: bool, commits: bool, names: Names) -> [Stri
     line(&of(Act::Boost), "boost on and off");
     line(&of(Act::Blade), "firebrand: far faster and easier to hurt, no guns");
     line(&of(Act::RightHand), "with it: lunge");
-    line(&of(Act::LeftHand), "with it: sweep, or parry as the settings say");
+    line(&of(Act::LeftHand), "with it: parry, held: block");
     line(names.or(names.key(Act::FreeCamera), pads::FREE_CAMERA), "free camera, in free roam");
     if let Names::Pad(_) = names {
         line(names.pauses(), "menu");

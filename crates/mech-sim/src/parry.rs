@@ -33,11 +33,11 @@ use crate::world::{EventKind, World};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Strikes {
     /// Every strike is a quick one, and a guard is worn down by catching them.
-    #[default]
     Quick,
     /// A lunge that is held is a heavy one, which breaks a guard. See [`crate::heavy`].
     Heavy,
-    /// There is a parry in place of the sweep, and nothing guards by itself.
+    /// There is a parry in place of the sweep, and nothing guards by itself. The game's standard.
+    #[default]
     Parry,
 }
 

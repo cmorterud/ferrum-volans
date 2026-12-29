@@ -141,7 +141,7 @@ impl Knobs<'_, '_> {
             Setting::Cuts if self.view.slow_cuts > 0.5 => "Slowed down",
             Setting::Cuts => "At full speed",
             Setting::Strikes => match self.sim.world.tuning.strikes() {
-                Strikes::Quick => "Quick only",
+                Strikes::Quick => "Lunge and sweep",
                 Strikes::Heavy => "Quick and heavy",
                 Strikes::Parry => "Lunge and parry",
             },

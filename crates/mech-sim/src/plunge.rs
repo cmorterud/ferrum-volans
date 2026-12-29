@@ -533,7 +533,10 @@ impl World {
         if victim == 0 {
             return Some(match plunge.act {
                 Act::Guns => (mul(damage, tuning.plunge_player / 100), Fp::ZERO),
-                Act::Blades => (mul(damage, tuning.plunge_blades / 100), Fp::ZERO),
+                Act::Blades => {
+                    let share = if tuning.parries() { tuning.plunge_parries } else { tuning.plunge_blades };
+                    (mul(damage, share / 100), Fp::ZERO)
+                }
                 // It hurts, but it isn't the end.
                 Act::Pass => (damage, (whole / 10).min(armor)),
                 _ => (Fp::ZERO, Fp::ZERO),
@@ -546,6 +549,7 @@ impl World {
                 let softened = share(plunge.ticks, u32::from(ticks(tuning.plunge_softens)));
                 tuning.plunge_shut + mul(tuning.plunge_open - tuning.plunge_shut, mul(softened, softened))
             }
+            Act::Blades if tuning.parries() => tuning.plunge_parried,
             Act::Blades => tuning.plunge_rival,
             Act::Pass => fp_int(100),
             _ => return Some((Fp::ZERO, Fp::ZERO)),

@@ -142,7 +142,7 @@ pub fn layout(make: Make) -> [Vec<(&'static str, &'static str)>; 4] {
     [
         vec![
             of(RightTrigger2, "Right hand's weapon. Blade: lunge"),
-            of(LeftTrigger, "Left hand's weapon. Blade: sweep or parry"),
+            of(LeftTrigger, "Left hand's weapon. Blade: parry, block"),
             of(West, "Shoulder weapon"),
             of(North, "Draw the firebrand, or put it away"),
         ],

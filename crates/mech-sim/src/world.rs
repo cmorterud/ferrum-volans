@@ -902,7 +902,7 @@ impl World {
         self.forget_presses(raw);
         (0..self.mechs.len()).for_each(|index| self.note_rider(index));
         (0..self.mechs.len()).for_each(|index| self.note_who_rides(index));
-        self.drag_blades(&kept);
+        self.drag_blades(&kept, raw.first().copied().unwrap_or_default());
         for (prop, way, by) in smashed {
             self.run_through(prop, way, by);
         }

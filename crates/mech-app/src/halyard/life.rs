@@ -50,8 +50,8 @@ fn cut(sim: &Sim) -> usize {
 fn rending(world: &World, part: f32) -> Rending {
     let Some((rend, parted)) = world.rend().and_then(|rend| Some((rend, rend.parted?))) else { return default() };
     let since = |tick: u32| ((world.tick - tick) as f32 + part) / TICKS_PER_SECOND as f32;
-    let each = u32::from(rend.lasts(&world.tuning)) / mech_sim::PAIRS as u32;
-    let gone = (0..rend.gone * 2).map(|half| Some(since(world.tick.min(parted + each * (half as u32 / 2 + 1)))));
+    let went = |pair: usize| world.tick.min(parted + mech_sim::goes_at(pair, &world.tuning));
+    let gone = (0..rend.gone * 2).map(|half| Some(since(went(half / 2))));
     Rending { parted: Some(since(parted)), gone: gone.collect(), ..default() }
 }
 

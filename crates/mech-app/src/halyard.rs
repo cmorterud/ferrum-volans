@@ -19,7 +19,7 @@ use mech_art::{
 };
 use mech_sim::{
     EventKind, HALYARD_LEVEL as LEVEL, LEGS, Objective, Outcome, PAIRS, Rend, SEAM_PARTS, STAYS, STRAINS, Seam, TICKS_PER_SECOND,
-    World, bends, next_leg,
+    World, bends, goes_at, next_leg,
 };
 
 pub use life::scenes;
@@ -49,6 +49,8 @@ const NOTHING: f32 = -9.0;
 const SPITS: f32 = 26.0;
 /// What was cut before anybody looked was cut this long ago, in ticks.
 const LONG_AGO: u32 = 36_000;
+/// For so many ticks from the beginning nobody has to be told how to get to the line.
+const COMES_IN: u32 = 180;
 /// The middle of the neck, where it is cut through.
 const NECK: Vec3 = Vec3::new(0.0, LEVEL as f32, -300.0);
 
@@ -117,8 +119,7 @@ pub fn shot(world: &World) -> Option<Shot> {
 /// Ticks since the arm began to turn over with the first piece that went, until the next one goes.
 pub fn rolls_since(world: &World) -> Option<u32> {
     let rend = world.rend().filter(|rend| rend.gone == 1)?;
-    let whole = u32::from(rend.lasts(&world.tuning));
-    Some(whole.saturating_sub(rend.left + whole / PAIRS as u32))
+    Some(rend.adrift_for(&world.tuning).saturating_sub(goes_at(0, &world.tuning)))
 }
 
 /// Whether it is turning over, far enough for whoever is on it to see.
@@ -145,7 +146,7 @@ fn breaks() -> Shot {
         lens: 50.0,
         shakes: 0.55 * (-since * 0.5).exp(),
     });
-    Shot { name: "breaks", lasts: 3.6, blends: [0.0, 0.0], plays: Plays::HandsOff, view }
+    Shot { name: "breaks", lasts: 2.8, blends: [0.0, 0.0], plays: Plays::HandsOff, view }
 }
 
 /// Down the whole arm from where its crown was, as the planet goes round it.
@@ -154,7 +155,7 @@ fn rolls() -> Shot {
         let eye = Vec3::new(118.0, LEVEL as f32 + 172.0, 3_360.0) + Vec3::new(3.0, 5.0, -9.0) * since;
         Frame { eye, at: Vec3::new(20.0, LEVEL as f32 + 190.0, 1_200.0), lens: 62.0, shakes: 0.35 * (-since * 0.6).exp() + 0.12 }
     });
-    Shot { name: "rolls", lasts: 5.2, blends: [0.0, 0.0], plays: Plays::HandsOff, view }
+    Shot { name: "rolls", lasts: 3.2, blends: [0.0, 0.0], plays: Plays::HandsOff, view }
 }
 
 /// From close by the rival, as what is left of the arm falls away under them.
@@ -184,7 +185,7 @@ pub fn seams(world: &World) -> Vec<Line> {
     let line = |(index, seam): (usize, &Seam)| {
         let (from, to, out) = (vec3(seam.from), vec3(seam.to), vec3(seam.out));
         let side = (to - from).normalize().cross(out);
-        let bend = next_leg(index, true).filter(|next| bends(index, *next, true).to_num::<f32>() < BEND);
+        let bend = next_leg(index, true).filter(|next| index < LEGS && bends(index, *next, true).to_num::<f32>() < BEND);
         let bend = bend.map_or(0.0, |next| side.dot(vec3(world.seams()[next].heads(true))).signum());
         Line { from, to, out, leg: index < LEGS, bend }
     };
@@ -311,7 +312,9 @@ pub fn says(world: &World) -> Option<(String, bool)> {
     }
     // Of what has to be cut. The rest tears.
     let share = rend.wound().to_num::<f32>() * 100.0 / world.tuning.rend_spine.to_num::<f32>();
-    Some((format!("{:.0}% cut", share.min(1.0) * 100.0), false))
+    let said = format!("{:.0}% cut", share.min(1.0) * 100.0);
+    let held = rend.drags[0].is_some() || rend.comes.is_some() || world.tick < COMES_IN;
+    Some((if held { said } else { said + ", get close to the line" }, false))
 }
 
 /// Where the lines are that still have to be cut: where to go into each of them from here.
@@ -631,7 +634,8 @@ fn grind(
     let now = fx.now;
     let Blasts { waiting, next, dice } = &mut *blasts;
     for (index, drag) in rend.drags.iter().enumerate() {
-        let (Some(drag), Some(mech)) = (drag, shown.0.get(index)) else {
+        // Nothing is cut on the way over an edge.
+        let (Some(drag), Some(mech)) = (drag.filter(|drag| drag.hops.is_none()), shown.0.get(index)) else {
             next[index] = now + GOES_UP;
             continue;
         };

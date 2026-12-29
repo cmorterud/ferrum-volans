@@ -577,8 +577,15 @@ fn about(pane: &mut ChildSpawnerCommands, shown: &Shown, slot: Option<Slot>) {
             });
         }
     });
+    other_numbers(pane, shown, "all the numbers");
+}
+
+/// To more numbers, or fewer.
+fn other_numbers(pane: &mut ChildSpawnerCommands, shown: &Shown, to: &str) {
+    let key = shown.editor.pad.map_or("F", |make| make.sign(North));
     let node = Node { margin: UiRect::top(px(8)), ..default() };
-    pane.spawn((Press::Full, node)).with_child((Text::new("F  all the numbers"), letters.plain(15.0), TextColor(FAINT)));
+    let words = (Text::new(format!("{key}  {to}")), shown.letters.plain(15.0), TextColor(FAINT));
+    pane.spawn((Press::Full, node)).with_child(words);
 }
 
 /// Every number of the mech as it is, and what the choice that is being tried would make of it.
@@ -591,8 +598,7 @@ fn numbers(pane: &mut ChildSpawnerCommands, shown: &Shown, slot: Option<Slot>) {
     }
     pane.spawn(heading(letters, "THE WHOLE MECH"));
     figures::body(slot, now, then, shown.game).iter().for_each(|figure| bar(pane, letters, figure));
-    let node = Node { margin: UiRect::top(px(8)), ..default() };
-    pane.spawn((Press::Full, node)).with_child((Text::new("F  only what matters most"), letters.plain(15.0), TextColor(FAINT)));
+    other_numbers(pane, shown, "only what matters most");
 }
 
 fn bar(pane: &mut ChildSpawnerCommands, letters: &Letters, figure: &Figure) {

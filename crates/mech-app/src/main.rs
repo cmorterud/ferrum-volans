@@ -207,7 +207,7 @@ pub struct Options {
     pub limbs: bool,
     /// Blades with quick strikes and heavy ones, which is a trial. Whoever plays has a setting for it.
     pub heavy: bool,
-    /// Blades of which the right button parries, which is a trial too. Whoever plays has a setting for it.
+    /// Blades of which the right button parries, in a scripted run too. Whoever plays has them, unless their settings say otherwise.
     pub parry: bool,
     /// With `--autotest`: the player cuts down scenery with the blade while the rival stands still.
     pub hews: bool,
@@ -276,6 +276,13 @@ impl Options {
             (_, true) => Some(mech_sim::Strikes::Heavy),
             _ => None,
         }
+    }
+
+    /// The strikes that it starts with, before the settings that were kept. Runs that are compared with each other stay as they
+    /// were.
+    pub fn starts_with(&self) -> mech_sim::Strikes {
+        let standard = if self.as_new() { mech_sim::Strikes::Quick } else { mech_sim::Strikes::default() };
+        self.strikes().unwrap_or(standard)
     }
 
     /// Whether it leaves `garage/` alone, so that it shows the same wherever it is run.
@@ -689,6 +696,13 @@ mod tests {
         let first = read("--first-flight --autotest 9").unwrap();
         assert_eq!((first.fight, first.arena, first.straight()), (sim::Fight::Lesson, mech_sim::Place::Colony, true));
         assert_eq!(read("--set light_rays=0.5 --set bent_air=1").unwrap().set.len(), 2);
+        // Whoever plays can parry unless they say otherwise.
+        let strikes = |line: &str| read(line).unwrap().starts_with().name();
+        assert_eq!(
+            [strikes(""), strikes("--host"), strikes("--arena drum"), strikes("--heavy")],
+            ["parry", "parry", "parry", "heavy"]
+        );
+        assert_eq!([strikes("--autotest 9"), strikes("--autotest 9 --parry")], ["quick", "parry"]);
         let host = read("--host --arena glacier --lag 80 --loss 3 --name Ada").unwrap();
         assert!(!host.straight() && !host.as_new());
         let host = host.online.unwrap();

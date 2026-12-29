@@ -10,7 +10,7 @@ mod common;
 use common::{design, forms};
 use mech_sim::{
     Bot, Buttons, EventKind, FixtureKind, Fp, Input, Level, Loadout, MissionKind, Moment, Objective, Outcome, Pilot, Stance,
-    StandPart, Tuning, Vec3Fp, World, fp_int, math::yaw_of,
+    StandPart, Strikes, Tuning, Vec3Fp, World, fp_int, math::yaw_of,
 };
 
 /// The missions in the order they are flown in, and the mech that the first win of each opens. As in the app's campaign.rs.
@@ -102,7 +102,8 @@ fn tuning() -> Tuning {
         limb_on: on,
         acts_on: on,
         ..Tuning::default()
-    };
+    }
+    .with_strikes(Strikes::default());
     for pair in std::env::var("SET").unwrap_or_default().split(',').filter(|pair| !pair.is_empty()) {
         let (name, value) = pair.split_once('=').expect("NAME=VALUE");
         Tuning::param(name).expect("a parameter").set(&mut tuning, value.parse().expect("a number"));
@@ -315,6 +316,25 @@ fn fly(kind: MissionKind, level: Level, player: Loadout, seed: u32) -> Flight {
 fn middle(mut all: Vec<f64>) -> f64 {
     all.sort_by(f64::total_cmp);
     all.get(all.len() / 2).copied().unwrap_or(0.0)
+}
+
+/// Where strikes can be parried, everybody hits harder and less often. That may neither end the two duels of blades in no
+/// time nor make them any harder.
+#[test]
+fn the_duels_of_blades_last_and_can_be_won_with_parries() {
+    assert!(tuning().parries(), "it is the standard");
+    for kind in [MissionKind::Flashover, MissionKind::LastLight] {
+        let flights: Vec<Flight> = std::thread::scope(|scope| {
+            let part = |part: u32| (0..24).skip(part as usize).step_by(4).map(|seed| fly(kind, Level::Normal, mech(FIRST), seed));
+            let all: Vec<_> = (0..4).map(|at| scope.spawn(move || part(at).collect::<Vec<_>>())).collect();
+            all.into_iter().flat_map(|one| one.join().unwrap()).collect()
+        });
+        let (won, margin) =
+            (flights.iter().filter(|flight| flight.won).count(), middle(flights.iter().map(Flight::margin).collect()));
+        let long: f64 = middle(flights.iter().map(|flight| flight.seconds.iter().sum()).collect());
+        println!("{}: {won} won, margin {margin:.2}, {long:.0} s", kind.name());
+        assert!(won >= 21 && (1.6..3.0).contains(&margin) && long > 48.0, "{}: {won}, {margin}, {long}", kind.name());
+    }
 }
 
 /// `cargo test --release -p mech-sim --test campaign table -- --ignored --nocapture`, with `ONLY=landfall,umbra`, `LEVEL=hard`,

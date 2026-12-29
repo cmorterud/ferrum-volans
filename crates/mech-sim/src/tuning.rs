@@ -723,8 +723,8 @@ tuning! {
         parry_reads = "100", "0" ..= "100" by "5" "%", "How well a hard bot reads somebody who only keeps clicking: 100 parries all of it";
         normal_reads = "100", "0" ..= "100" by "5" "%", "NORMAL: the same";
         easy_reads = "20", "0" ..= "100" by "5" "%", "EASY: the same";
-        parry_rival = "55", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival where strikes can be parried";
-        parry_player = "90", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player there";
+        parry_rival = "30", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival where strikes can be parried";
+        parry_player = "35", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player there";
         parry_guess = "15", "0" ..= "100" by "5" "%", "How often a bot parries too early, on a guess";
     }
     props {
@@ -1200,6 +1200,8 @@ tuning! {
         plunge_player = "33", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the player while there are guns";
         plunge_rival = "80", "1" ..= "500" by "5" "% of normal", "THE FALL: what a blade does to the rival once there are only blades";
         plunge_blades = "120", "1" ..= "500" by "5" "% of normal", "THE FALL: and to the player";
+        plunge_parried = "55", "1" ..= "500" by "5" "% of normal", "THE FALL: what a blade does to the rival where strikes can be parried";
+        plunge_parries = "60", "1" ..= "500" by "5" "% of normal", "THE FALL: and to the player there";
         plunge_mends = "1000", "0" ..= "20000" by "50" "armor", "THE FALL: what the player gets back once the guns are gone";
         plunge_wears = "150", "0" ..= "500" by "5" "% more", "THE FALL: how much sooner a guard breaks once all of the air burns";
         plunge_push = "150", "0" ..= "1000" by "10" "m/s2", "THE FIRE AROUND THEM: how hard it presses back in whoever gets into it";

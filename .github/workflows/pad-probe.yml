@@ -1,0 +1,29 @@
+# Temporary, for the branch only: what a Mac makes of a pretended PS5 controller.
+name: Pad probe
+on:
+  push:
+    branches: [claude/project-thread-xuak24]
+    paths: [tools/pad-probe/**, .github/workflows/pad-probe.yml]
+permissions:
+  contents: read
+concurrency:
+  group: pad-probe
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/pad-probe
+      - run: sw_vers; csrutil status; nvram boot-args || true
+      - run: |
+          cd tools/pad-probe
+          clang -fobjc-arc device.m -o device -framework Foundation -framework IOKit -lz
+          clang -fobjc-arc listen.m -o listen -framework AppKit -framework GameController -framework IOKit
+          for how in usb bt; do
+            echo "=== $how"
+            sudo ./device $how 12 > device-$how.txt 2>&1 &
+            sleep 1; ./listen 10 2>&1 | head -80; wait; echo "--- device"; head -30 device-$how.txt
+          done

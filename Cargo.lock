@@ -3711,6 +3711,7 @@ dependencies = [
  "block2 0.6.2",
  "cpal 0.18.2",
  "mech-art",
+ "mech-net",
  "mech-sim",
  "mech-sound",
  "objc2 0.6.5",
@@ -3728,6 +3729,13 @@ name = "mech-art"
 version = "0.1.0"
 dependencies = [
  "bevy",
+]
+
+[[package]]
+name = "mech-net"
+version = "0.1.0"
+dependencies = [
+ "mech-sim",
 ]
 
 [[package]]

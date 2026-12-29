@@ -6,16 +6,22 @@
 //! How much is missing from it is in [`Mech::wards`]. Its [`Mount`](crate::mech::Mount) counts how long it is gone in
 //! `wait`, what is left of the moment in `windup`, whether it is up in `left`, and how long until there is a moment again
 //! in `next`.
+//!
+//! Some have a seam in the middle that a gun behind them fires through: see `guard_gap`. It parts while that gun glows, and until
+//! a moment after the shot. `left` is [`APART`] then, and nothing is stopped.
 
 use crate::combat::Weapon;
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec3Fp, mul, ticks};
 use crate::mech::{Mech, forward};
+use crate::tell::tell_of;
 use crate::tuning::Tuning;
 use crate::world::{EventKind, World};
 
 /// The cosine of how far round to each side it reaches.
 const REACHES: Fp = Fp::lit("0.1");
+/// What `left` says while its seam is open.
+const APART: u16 = 2;
 const HANDS: [Slot; 2] = [Slot::RightHand, Slot::LeftHand];
 
 impl Mech {
@@ -26,7 +32,12 @@ impl Mech {
 
     /// The same if it is up.
     pub fn guarding(&self) -> Option<Slot> {
-        self.guard().filter(|hand| self.weapons[hand.mount()].left > 0)
+        self.guard().filter(|hand| self.weapons[hand.mount()].left == 1)
+    }
+
+    /// Whether it is held up, but open for the gun behind it.
+    pub fn is_apart(&self) -> bool {
+        self.guard().is_some_and(|hand| self.weapons[hand.mount()].left == APART)
     }
 
     /// The hand whose shield is between it and a place on or outside its body.
@@ -47,16 +58,31 @@ fn hand(slot: Slot) -> usize {
 }
 
 impl World {
+    /// Whether the gun behind a shield with a seam is about to come out through that, or still there.
+    fn fires_through(&self, index: usize, slot: Slot) -> bool {
+        let gap = ticks(self.rigs[index].weapons[slot.mount()].guard_gap);
+        let (mech, Some(gun)) = (&self.mechs[index], slot.other_hand()) else { return false };
+        let tell = tell_of(mech.loadout.weapon(gun), &self.rigs[index].weapons[gun.mount()]);
+        let Some(tell) = tell.filter(|_| gap > 0) else { return false };
+        let mount = &mech.weapons[gun.mount()];
+        mount.windup > 0 || mount.wait > 0 && mount.wait + ticks(tell.windup) + gap > ticks(tell.reload)
+    }
+
     /// Up for as long as the trigger is held, if it isn't broken.
     pub(crate) fn hold_guard(&mut self, index: usize, slot: Slot, pulled: bool) {
         let own = self.rigs[index].weapons[slot.mount()];
+        let opens = self.fires_through(index, slot);
         let mount = &mut self.mechs[index].weapons[slot.mount()];
         if !pulled || mount.wait > 0 {
             (mount.left, mount.windup) = (0, 0);
             return;
         }
+        if opens {
+            (mount.left, mount.windup, mount.next) = (APART, 0, ticks(own.guard_again));
+            return;
+        }
         mount.windup = mount.windup.saturating_sub(1);
-        if mount.left == 0 {
+        if mount.left != 1 {
             // Whoever only taps it again and again gets one moment out of that, and not a wall.
             if mount.next == 0 {
                 mount.windup = ticks(own.guard_moment);

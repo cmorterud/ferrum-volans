@@ -29,7 +29,7 @@ It is free, open source and still being made. There is nothing to download yet, 
 
 - **A campaign** of eleven set pieces. Drop out of orbit onto a sleeping base, climb a fortress that walks, fight on the side of a
   rocket on its way up, and cut a space station apart at full speed.
-- **Duels** against a bot on three levels, or against nine rivals with a name, a temper and a way to be beaten.
+- **Duels** against a bot on three levels, or against ten rivals with a name, a temper and a way to be beaten.
 - **Battles** with three full mechs and fifteen light ones on each side.
 - **Seven ready-made mechs**, each with two things that no other can do, and a hangar to build your own from parts.
 - **Free roam**, when you only want to fly around and look.
@@ -100,6 +100,7 @@ A PlayStation or Xbox controller [works too](docs/controls.md#with-a-controller)
 | [Missions](docs/missions.md) | The campaign, one mission at a time. Spoilers! |
 | [Arenas](docs/arenas.md) | The ten places, and what is dangerous in each |
 | [Battles](docs/battles.md) | How large battles work, and the light mechs in them |
+| [Online duels](docs/online.md) | A prototype: two people at two computers |
 | [Settings](docs/settings.md) | Graphics, and what to do after a crash |
 
 | For people who want to change it | |

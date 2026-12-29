@@ -693,6 +693,7 @@ impl Act {
             let burns = mech.burns();
             let coil = mech.loadout.weapon(Slot::RightHand) == Weapon::Coil;
             let swells = mech.loadout.weapon(Slot::RightHand) == Weapon::Swell;
+            let behind_a_gate = mech.loadout.weapon(Slot::RightHand) == Weapon::Shell && mech.guard().is_some();
             // The jaws of a coil's cannon only part once it is let go.
             let open = match full {
                 Some(_) if coil => {
@@ -704,6 +705,8 @@ impl Act {
                 }
                 Some(_) if swells && burns => 1.0,
                 Some(full) => full,
+                // It comes out through its shield before it fires.
+                None if behind_a_gate => f32::from(u8::from(mech.is_apart() || mech.weapons[Slot::RightHand.mount()].windup > 0)),
                 None => {
                     if bolt {
                         0.45
@@ -712,7 +715,7 @@ impl Act {
                     }
                 }
             };
-            toward(&mut d.open, open, 16.0, 1.4, seconds);
+            toward(&mut d.open, open, if behind_a_gate { 9.0 } else { 16.0 }, if behind_a_gate { 5.0 } else { 1.4 }, seconds);
             toward(&mut d.wound, full.filter(|_| coil || swells).unwrap_or(0.0), 20.0, 3.0, seconds);
             let steady = mech.steadied(rig).to_num::<f32>();
             toward(&mut d.steady, steady, 12.0, 7.0, seconds);
@@ -792,7 +795,7 @@ impl Act {
             mech.loadout.weapon(hand) == mech_sim::Weapon::Rotary && (gun.windup > 0 || gun.left > 0)
         });
         toward(&mut d.barrels, if firing { 1.0 } else { 0.0 }, 9.0, 1.3, seconds);
-        toward(&mut d.guard, if mech.guarding().is_some() { 1.0 } else { 0.0 }, 24.0, 9.0, seconds);
+        toward(&mut d.guard, if mech.guarding().is_some() || mech.is_apart() { 1.0 } else { 0.0 }, 24.0, 9.0, seconds);
         if downpour::has_them(mech) {
             downpour::work(d, mech, rig, seconds);
         }

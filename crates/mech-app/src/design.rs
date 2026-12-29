@@ -42,6 +42,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("volans", include_str!("../../../designs/volans.toml")),
     ("penitent", include_str!("../../../designs/penitent.toml")),
     ("verdict", include_str!("../../../designs/verdict.toml")),
+    ("vigil", include_str!("../../../designs/vigil.toml")),
     ("seawall", include_str!("../../../designs/seawall.toml")),
     ("groundswell", include_str!("../../../designs/groundswell.toml")),
     ("carapace", include_str!("../../../designs/carapace.toml")),
@@ -70,6 +71,8 @@ pub struct Designs {
     pub guest: Option<Guest>,
     /// Those that a mission brings of its own, whatever was picked.
     pub known: Vec<(Role, Design)>,
+    /// What somebody at the other end of a network flies, in place of the bot's.
+    pub met: Option<Design>,
     /// The fights the player's mech has a mark for. See [`crate::record`].
     pub wins: u32,
     /// Where they are kept. A scripted run keeps nothing.
@@ -95,7 +98,7 @@ impl Designs {
             _ => match &self.guest {
                 Some(guest) if guest.role == (Role { side, place: 0 }) => guest.design(),
                 _ if side == 0 => self.own(),
-                _ => &self.chosen[side],
+                _ => self.met.as_ref().unwrap_or(&self.chosen[side]),
             },
         }
     }
@@ -143,7 +146,7 @@ impl Designs {
     /// The same as if no ace were there.
     pub fn without_guest(&self) -> Self {
         let (chosen, tried, lent) = (self.chosen.clone(), self.tried.clone(), self.lent.clone());
-        Self { chosen, tried, lent, guest: None, known: self.known.clone(), wins: self.wins, folder: None }
+        Self { chosen, tried, lent, guest: None, known: self.known.clone(), met: self.met.clone(), wins: self.wins, folder: None }
     }
 
     /// Those named to the program, or else those of the last fight, or else the default.
@@ -160,13 +163,13 @@ impl Designs {
             }
         };
         let chosen = [0, 1].map(|mech| named[mech].clone().unwrap_or_else(|| last(mech)));
-        Self { chosen, tried: None, lent: None, guest: None, known: Vec::new(), wins: 0, folder: Some(folder) }
+        Self { chosen, tried: None, lent: None, guest: None, known: Vec::new(), met: None, wins: 0, folder: Some(folder) }
     }
 
     /// Only those named, and otherwise the default, so that scripted runs can be compared.
     pub fn named(named: &[Option<Design>; 2]) -> Self {
         let chosen = named.each_ref().map(|design| design.clone().unwrap_or_default());
-        Self { chosen, tried: None, lent: None, guest: None, known: Vec::new(), wins: 0, folder: None }
+        Self { chosen, tried: None, lent: None, guest: None, known: Vec::new(), met: None, wins: 0, folder: None }
     }
 
     /// So that the next start goes on with them.
@@ -220,7 +223,7 @@ pub fn hired(role: Role) -> Design {
 
 /// Those among them whose every piece was made for them, around one idea.
 const SIGNATURE: &[&str] =
-    &["Ammonite", "Hermit", "Thumbsplitter", "Man-o'-War", "Fiddler", "Wrecklight", "Volans", "Penitent", "Verdict"];
+    &["Ammonite", "Hermit", "Thumbsplitter", "Man-o'-War", "Fiddler", "Wrecklight", "Volans", "Penitent", "Verdict", "Vigil"];
 
 /// The designs that come with the game. A ready-made mech is one of them once it has a model of its own. Until then it
 /// can only be asked for by name.
@@ -491,6 +494,14 @@ impl Design {
         let known = BUILT_IN.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ");
         let text = std::fs::read_to_string(name).map_err(|why| format!("no design {name} ({why}). There are: {known}"))?;
         Self::read(&text).map_err(|why| format!("{name}: {why}"))
+    }
+
+    /// The one of those that come with the game that is made of this, if there is one, for whoever only says what they fly.
+    /// `name` is what they call it.
+    pub fn of_somebody(name: &str, loadout: Loadout) -> Self {
+        let all = || BUILT_IN.iter().filter_map(|(_, text)| Self::read(text).ok()).filter(|design| design.loadout == loadout);
+        let known = all().find(|design| design.name == name).or_else(|| all().next());
+        known.unwrap_or_else(|| Self { name: name.into(), loadout, ..default() })
     }
 
     /// What its parts look like.

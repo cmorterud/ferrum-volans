@@ -382,6 +382,7 @@ tuning! {
         guard_bite = "100", "0.5" ..= "100" by "0.5" "% of guard_most", "GUARD: the most that one bite of a beam wider than 8 m wears away, 12 times a second. 100: all that it does";
         guard_stands = "6", "4" ..= "20" by "0.5" "m", "GUARD: how far before its mech it stands. What it stops ends there";
         guard_wide = "0", "0" ..= "20" by "0.5" "m", "GUARD: how far to each side it is a wall, and stops what would miss its mech, too. 0: it is no wider than that";
+        guard_gap = "0", "0" ..= "3" by "0.05" "s", "GUARD: how long after a shot of the gun behind it its seam stays open. It opens when that glows, and stops nothing meanwhile. 0: it has none";
         guard_fires = "0", "0" ..= "1" by "1" "", "GUARD: 1 lets the other hand fire from behind it";
     }
     rifle {

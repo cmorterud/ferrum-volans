@@ -63,6 +63,9 @@ pub struct Controls {
     /// Both sticks were clicked together, and neither has a click of its own until both are up again.
     both_sticks: bool,
     pub scripted: bool,
+    /// A bot has the mech, in a window that somebody only watches. So it goes on when that isn't the one in use, and leaves
+    /// the mouse alone.
+    pub watched: bool,
     /// It goes straight to the fight, and for its blade.
     blades: bool,
     /// It goes from building to building and shoots them down.
@@ -242,7 +245,7 @@ fn set_up_pads(mut pads: Query<&mut GamepadSettings, Added<GamepadSettings>>) {
 
 /// The menu starts play, which hides the mouse. Escape, Start or losing the window pauses, and so does a gamepad that goes
 /// while it is played with: its battery is empty, or somebody pulled the cable.
-fn start_or_pause(
+pub fn start_or_pause(
     mut controls: ResMut<Controls>,
     mut window: Option<Single<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
     mut focus: MessageReader<WindowFocused>,
@@ -266,14 +269,16 @@ fn start_or_pause(
     if controls.playing {
         controls.begin = false;
         let ends = std::mem::take(&mut controls.end);
-        controls.playing = !(keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::Start) || lost_focus || lost_pad || ends);
+        let lost_focus = lost_focus && !controls.watched;
+        let stops = lost_focus || lost_pad || pad(GamepadButton::Start) || keys.just_pressed(KeyCode::Escape);
+        controls.playing = !(stops || ends);
         controls.lost_pad = lost_pad;
     } else {
         controls.playing = std::mem::take(&mut controls.begin) && loading.ready;
     }
     if controls.playing != was {
         controls.stale = Buttons(!0);
-        if let Some(window) = &mut window {
+        if let Some(window) = window.as_mut().filter(|_| !controls.watched) {
             let (window, cursor) = &mut **window;
             if controls.playing {
                 // A Mac holds it where it is and clicks there. On the title bar, two quick strikes with the blade would
@@ -288,9 +293,11 @@ fn start_or_pause(
     }
 }
 
-/// Nothing moves while the game is paused, or before there is something to see.
-fn hold(controls: Res<Controls>, loading: Res<Loading>, mut time: ResMut<Time<Virtual>>) {
-    match (controls.playing || controls.idle) && loading.ready {
+/// Nothing moves while the game is paused, or before there is something to see. But whoever is at the other end of a network
+/// can't be paused.
+fn hold(controls: Res<Controls>, loading: Res<Loading>, sim: Res<Sim>, mut time: ResMut<Time<Virtual>>) {
+    let goes_on = sim.far.is_some_and(|far| far.runs);
+    match (controls.playing || controls.idle || goes_on) && loading.ready {
         true => time.unpause(),
         false => time.pause(),
     }
@@ -319,7 +326,8 @@ fn window_keys(
     *over = if sim.battle_over() { *over + time.delta_secs() } else { 0.0 };
     let again = *over > SEEN && pads.iter().any(|pad| pad.just_pressed(GamepadButton::South));
     // Nobody who is still learning the keys should lose all they have done to one of them.
-    if controls.playing && sim.lesson().is_none() && (again || bindings.tapped(Act::Restart, &keys, &mouse)) {
+    let restarts = again || bindings.tapped(Act::Restart, &keys, &mouse);
+    if controls.playing && sim.lesson().is_none() && sim.far.is_none() && restarts {
         *over = 0.0;
         sim.restart();
         (controls.yaw, controls.pitch) = (0.0, 0.0);

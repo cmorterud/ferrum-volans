@@ -215,7 +215,7 @@ impl Bot {
         if mech.grab.busy() {
             return self.grapple(world, me, habits);
         }
-        self.look_at(target, mech, turn_per_tick(habits.aim));
+        self.look_at(target, mech, turn_per_tick(habits.aim).min(manner.steers));
         let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         if moves {
             self.move_about(world, me, tuning, manner, mech, target, far, &mut input);

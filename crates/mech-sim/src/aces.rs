@@ -32,10 +32,12 @@ pub enum Ace {
     Penitent,
     /// Stands in the open, waits, and fires once. A wall between them is no help.
     Verdict,
+    /// Comes on behind a shield that opens only for the gun behind it. It turns slowly, and never steps back.
+    Vigil,
 }
 
 impl Ace {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Marrow,
         Self::Odile,
         Self::Hush,
@@ -45,12 +47,13 @@ impl Ace {
         Self::Volans,
         Self::Penitent,
         Self::Verdict,
+        Self::Vigil,
     ];
 
     /// How well this one plays in a mission of this level. Whoever rains fire from above or from afar makes a coast full of
     /// guns harder, and an ace is not meant to.
     pub fn in_a_mission(self, level: Level) -> Level {
-        let from_afar = matches!(self, Self::Merrin | Self::Odile | Self::Volans | Self::Penitent | Self::Verdict);
+        let from_afar = matches!(self, Self::Merrin | Self::Odile | Self::Volans | Self::Penitent | Self::Verdict | Self::Vigil);
         if from_afar && level == Level::Hard { Level::Normal } else { level }
     }
 
@@ -66,6 +69,7 @@ impl Ace {
             Self::Volans => "volans",
             Self::Penitent => "penitent",
             Self::Verdict => "verdict",
+            Self::Vigil => "vigil",
         }
     }
 

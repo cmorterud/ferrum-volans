@@ -152,6 +152,13 @@ pub static ITEMS: &[Item] = &[
         "A narrow black helm with one red eye. It looks at one thing at a time, from very far away, and has made up its mind before you know",
         changes![lock_range * "1.35", lock_time * "0.85", lock_cone * "0.65"],
     ),
+    part(
+        Fits::Head,
+        ("sallet", "Sallet"),
+        6,
+        "A small round helm that looks over a high collar. It is not easily startled, and sees who is coming from either side",
+        changes![stagger_limit * "1.1", lock_cone * "1.2", lock_time * "1.05"],
+    ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
     part(
@@ -274,6 +281,13 @@ pub static ITEMS: &[Item] = &[
         "Tall black plates that rise into a collar when it braces, and it braces at once. Little of it is made to be hit",
         changes![brace_settle * "0.7", stagger_limit * "1.08", armor_max * "0.97", energy_max * "1.05"],
     ),
+    part(
+        Fits::Torso,
+        ("gatehouse", "Gatehouse"),
+        43,
+        "Walls round a gun port, and little else. It takes more than any other hull does, and there was no room left for a big tank",
+        changes![armor_max * "1.2", stagger_limit * "1.15", energy_max * "0.86", heavy_landing * "1.2"],
+    ),
     //
     part(Fits::Arms, ("journeyman", "Journeyman"), 12, "Steady with anything", &[]),
     part(
@@ -395,6 +409,13 @@ pub static ITEMS: &[Item] = &[
             armor_max * "1.03",
             turn_speed * "0.9"
         ],
+    ),
+    part(
+        Fits::Arms,
+        ("wardens", "Wardens"),
+        19,
+        "Arms as thick as gateposts. Whatever shield they hold is whole again sooner, and they are armor themselves",
+        changes![guard_mends * "0.8", guard_gone * "0.8", ward_reload * "0.88", armor_max * "1.05"],
     ),
     part(
         Fits::Arms,
@@ -570,6 +591,20 @@ pub static ITEMS: &[Item] = &[
     ),
     part(
         Fits::Legs,
+        ("footings", "Footings"),
+        38,
+        "Legs like the piers of a bridge. Little moves them, not even their own mech when it wants to be quick",
+        changes![
+            armor_max * "1.1",
+            stagger_limit * "1.2",
+            boost_speed * "0.94",
+            walk_speed * "1.5",
+            walk_accel * "1.3",
+            jump_speed * "0.9"
+        ],
+    ),
+    part(
+        Fits::Legs,
         ("gown", "Gown"),
         29,
         "Long legs behind long black plates that hang down to the ground. They stand and they stride, and have never been seen to run",
@@ -690,6 +725,13 @@ pub static ITEMS: &[Item] = &[
             quick_cooldown * "1.15",
             climb_drain * "1.15"
         ],
+    ),
+    part(
+        Fits::Engines,
+        ("curfew", "Curfew"),
+        21,
+        "Two banked fires in square chimneys. They never blaze up and never go out: the tank fills fast, whatever else is going on",
+        changes![regen_ground * "1.15", regen_boost * "1.15", regen_air * "1.1", boost_accel * "0.94", quick_speed * "0.95"],
     ),
     part(
         Fits::Engines,
@@ -838,6 +880,29 @@ pub static ITEMS: &[Item] = &[
         &[],
     ),
     great_weapon(
+        (Weapon::Shell, Weapon::Guard),
+        ("lychgate", "Lychgate"),
+        17,
+        "A gun in the chest, and a shield in two halves before it. Hold that shut and nothing gets through, until it has taken too much. \
+         You can fire from behind it, but the seam opens for that from when the gun glows until just after the shot",
+        changes![
+            shell_reload * "1.15",
+            shell_windup * "1.3",
+            shell_flash * "1.4",
+            shell_speed * "1.35",
+            shell_damage * "1.08",
+            shell_impact * "1.15",
+            shell_blast * "1.2",
+            guard_through * "0",
+            guard_most * "1.25",
+            guard_mends * "1.3",
+            guard_fires + "1",
+            guard_gap + "0.35",
+            guard_stands * "1.2",
+            guard_wide + "4"
+        ],
+    ),
+    great_weapon(
         (Weapon::Rail, Weapon::Brace),
         ("foregone", "Foregone"),
         15,
@@ -939,6 +1004,22 @@ pub static ITEMS: &[Item] = &[
             mortar_impact * "1.2",
             mortar_blast * "1.15",
             mortar_scatter * "0.5"
+        ],
+    ),
+    weapon(
+        Weapon::Mortar,
+        ("vespers", "Vespers"),
+        12,
+        "Two bells behind each shoulder. They ring almost at once, and four great shells come down round whoever it is for",
+        changes![
+            mortar_count + "-4",
+            mortar_gap * "0.5",
+            mortar_damage * "1.65",
+            mortar_impact * "1.2",
+            mortar_blast * "1.25",
+            mortar_fall * "1.15",
+            mortar_scatter * "0.8",
+            mortar_reload * "0.9"
         ],
     ),
     weapon(

@@ -31,7 +31,7 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::CalculatedClip;
-use mech_sim::{Ace, Army, Level, Place, Target};
+use mech_sim::{Ace, Army, Level, Place, Target, World as SimWorld};
 use mech_sound::Sound;
 use settings::{Kept, Knobs};
 use std::sync::LazyLock;
@@ -179,6 +179,8 @@ impl Page {
             }
             // Another mech would have to begin again.
             Self::Pause if fight == Fight::Lesson => &[Row::Resume, Row::SkipMove, Row::Restart, Row::Settings, Row::Leave],
+            // Neither is for one of two people to decide.
+            Self::Pause if fight == Fight::Online => &[Row::Resume, Row::Settings, Row::Leave],
             Self::Pause => &[Row::Resume, Row::Restart, Row::YourMech, Row::Settings, Row::Leave],
             Self::Flown => &[Row::FirstDuel, Row::Restart, Row::Leave],
             Self::Won => &[Row::Next, Row::Restart, Row::YourMech, Row::Leave],
@@ -253,6 +255,8 @@ pub struct Menu {
     aside: Option<(Place, Fight)>,
     /// What the page after a win is about.
     won: Option<MissionWon>,
+    /// How a duel over a network looks before it begins.
+    met: Option<SimWorld>,
     /// Whether it is the first or the second key of a row that is in use, on the page with the keys.
     slot: usize,
     /// The next key that is pressed goes there, and does nothing else in this frame.
@@ -315,6 +319,7 @@ impl Default for Menu {
             was: default(),
             aside: None,
             won: None,
+            met: None,
             slot: 0,
             asking: false,
             busy: false,
@@ -444,17 +449,20 @@ fn first_place(
 impl Menu {
     /// This kind of fight at the chosen place, against whoever was picked.
     fn begins(&self, fight: Fight, last: &Sim, designs: &Designs, record: &Record) -> Sim {
+        if let (Fight::Online, Some(world)) = (fight, &self.met) {
+            return Sim::online(world.clone(), last.own_tuning());
+        }
         let ace = match fight {
             Fight::Duel => self.rival,
             // Not every time, so that it stays something to see them come.
             Fight::Battle { .. } => record.surprises().then(|| record.next()),
             Fight::Mission(kind) => Some(kind.ace()),
             Fight::Hunt(ace) => Some(ace),
-            Fight::Practice | Fight::Lesson => None,
+            Fight::Practice | Fight::Lesson | Fight::Online => None,
             Fight::Roam => Some(record.next()),
         };
         let beaten = ace.map_or(0, |ace| record.beaten(ace));
-        Sim::new(self.place, fight, last.world.tuning, &designs.loadouts())
+        Sim::new(self.place, fight, last.own_tuning(), &designs.loadouts())
             // They were asked for with one fight, and that isn't the next one that is picked.
             .facing(if last.fight() == fight { last.enemies() } else { &[] })
             .fielding(self.army)
@@ -503,9 +511,27 @@ impl Menu {
         self.darken(Then::Title);
     }
 
-    /// Whether it is in the middle of a first flight, or right after one. Another mech would have to begin again.
-    fn learns(&self) -> bool {
-        self.fight == Fight::Lesson && self.home != Page::Title
+    /// Whether it is in the middle of a first flight, or right after one, or in a duel with somebody at another copy of the
+    /// game. Another mech would have to begin again.
+    fn keeps_its_mech(&self) -> bool {
+        matches!(self.fight, Fight::Lesson | Fight::Online) && self.home != Page::Title
+    }
+
+    /// To a duel with somebody at another copy of the game, which looks like this before it begins.
+    pub fn meet(&mut self, world: SimWorld) {
+        self.aside = Some(self.picked());
+        self.launch(world.arena.place, Fight::Online);
+        self.met = Some(world);
+    }
+
+    /// Whether the title or a page behind it is open, and nothing is on its way.
+    pub fn is_at_home(&self) -> bool {
+        self.home == Page::Title && self.page.is_some_and(|page| page != Page::Starting) && self.then.is_none()
+    }
+
+    /// Whether it is on its way to a fight or in one, or getting it ready.
+    pub fn is_out(&self) -> bool {
+        self.home != Page::Title || self.page == Some(Page::Starting) || self.then == Some(Then::Launch)
     }
 
     pub fn page(&self) -> Option<Page> {
@@ -601,7 +627,7 @@ impl Menu {
 
     /// The place and the kind of fight for the next time, which a mission's never are.
     pub fn picked(&self) -> (Place, Fight) {
-        let lasts = self.fight.place().is_none() && self.fight != Fight::Lesson;
+        let lasts = self.fight.place().is_none() && !matches!(self.fight, Fight::Lesson | Fight::Online);
         let own = lasts.then_some((self.place, self.fight));
         self.aside.or(own).unwrap_or_default()
     }
@@ -951,7 +977,7 @@ fn watch(
             sim.skip_move();
             menu.cues.push(Sound::Nudge);
         }
-        None if hands.does(&bindings, Act::NextPlace) && sim.fight().place().is_none() => {
+        None if hands.does(&bindings, Act::NextPlace) && sim.fight().place().is_none() && sim.far.is_none() => {
             // On to the next that the same fight fits.
             let mut places = Place::ALL.into_iter().cycle().skip(sim.place().index() + 1).take(Place::ALL.len());
             let next = places.find(|place| sim.fight().fits(*place)).unwrap_or(sim.place());
@@ -1192,7 +1218,7 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
             knobs.bindings.clear(Act::all().nth(*which).expect("a row for each"), menu.slot);
             menu.cues.push(Sound::Nudge);
         }
-    } else if hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) && !menu.learns() {
+    } else if hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) && !menu.keeps_its_mech() {
         menu.other_mech(&knobs.campaign);
     } else if hands.tapped(&[], &[GamepadButton::Start]) {
         match menu.page {

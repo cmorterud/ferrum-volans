@@ -9,6 +9,7 @@
 //! `shot moving` has the five parts that move, all awake, `-rest` with all of them shut, `-launch` and `-dash` with what its spines
 //! do then, and `-behind` or `-left` after any of those.
 //! `shot verdict` aims with its collar down, `-carried` has its rifle beside it and `-steady` its collar up. `-walks` and `-flying` too.
+//! `shot vigil` has its gate open, `-shut` closed, and `-fires` with the gun out through the seam.
 //! `-blade`, `-lunge` and `-cut` show it with its firebrand.
 
 use bevy::prelude::*;
@@ -290,6 +291,26 @@ pub fn look(name: &str) -> Option<Look> {
                 shoulders: "mantle",
             },
         )),
+        "vigil" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.36, 0.375, 0.36),
+                accent: Vec3::new(0.0085, 0.021, 0.066),
+                bone: Vec3::new(0.36, 0.37, 0.34),
+                sensor: Vec3::new(4.2, 6.4, 9.0),
+                wear: 0.4,
+                ..LIONFISH
+            },
+            Kit {
+                head: "sallet",
+                torso: "gatehouse",
+                arms: "wardens",
+                legs: "footings",
+                engines: "curfew",
+                right_hand: "lychgate",
+                left_hand: "lychgate",
+                shoulders: "vespers",
+            },
+        )),
         "marlin" => Some(ready_made(
             Livery {
                 armor: Vec3::new(0.018, 0.038, 0.088),
@@ -482,6 +503,19 @@ pub fn pose(name: &str, m: &mut Mech) {
         if is("-steady") {
             (m.drive.steady, m.drive.open, m.drive.wound, m.drive.land) = (1.0, 1.0, 1.0, 0.4);
         }
+        if is("-walks") {
+            (m.drive.walk, m.drive.stride) = (1.0, 0.3);
+        }
+        if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
+        }
+    }
+    if let Some(does) = name.strip_prefix("vigil") {
+        let is = |what: &str| does.contains(what);
+        let shut = f32::from(is("-shut") || is("-fires"));
+        m.drive = Drive { heat: 0.25, guard: shut, open: f32::from(is("-fires")), great: Some(Vec3::NEG_Z), ..default() };
+        m.drive.aim = shut;
         if is("-walks") {
             (m.drive.walk, m.drive.stride) = (1.0, 0.3);
         }

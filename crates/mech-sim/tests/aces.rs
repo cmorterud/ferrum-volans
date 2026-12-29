@@ -170,9 +170,9 @@ fn each_ace_fights_in_a_way_of_their_own() {
     let of = |ace: Option<Ace>, made: Loadout| fights(ace, made, Level::Normal, 24, 90);
     let bot = of(None, Loadout::default());
     let all = Ace::ALL.map(|ace| of(Some(ace), Loadout::default()));
-    let [marrow, odile, hush, _, merrin, patience, volans, penitent, verdict] = all;
+    let [marrow, odile, hush, _, merrin, patience, volans, penitent, verdict, vigil] = all;
     let told = format!(
-        "bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}\nvolans {volans:?}\npenitent {penitent:?}\nverdict {verdict:?}"
+        "bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}\nvolans {volans:?}\npenitent {penitent:?}\nverdict {verdict:?}\nvigil {vigil:?}"
     );
     // Made of the same parts, so that it is all in how they fight.
     assert!(marrow.charges() > bot.charges() * 1.6 && marrow.charges() > odile.charges() * 2.0, "{told}");
@@ -190,6 +190,8 @@ fn each_ace_fights_in_a_way_of_their_own() {
     // On its feet as well, but a long way off, and never in a hurry.
     assert!(verdict.distance() > penitent.distance() * 1.3 && verdict.grounded() > bot.grounded() * 1.1, "{told}");
     assert!(verdict.charges() == 0.0, "{told}");
+    // On the ground for all of it, and never in a hurry. That it only ever comes on has a test of its own.
+    assert!(vigil.grounded() > bot.grounded() * 1.1 && vigil.charges() == 0.0, "{told}");
 }
 
 /// A duel in which the player does this and nothing else, and what the ace's side fired at which tick.
@@ -291,6 +293,40 @@ fn verdict_braces_before_every_shot_and_fires_two_from_one_stance_once_half_of_i
     assert!(shots.len() >= 4 && stances.iter().all(|shots| *shots <= 1), "{stances:?} {shots:?}");
     let (stances, shots) = fires(true);
     assert!(shots.len() >= 4 && stances.iter().filter(|shots| **shots == 2).count() >= 2, "{stances:?} {shots:?}");
+}
+
+#[test]
+fn vigil_is_shut_but_for_its_shots_and_whoever_goes_round_it_finds_it_open() {
+    let mut world = World::new(Place::Colony.arena(), Tuning::default(), 2);
+    world.cast(1, Ace::Vigil, &forms(Ace::Vigil), 0);
+    let mut bot = Bot::new(3, 0x8000);
+    let (mut shut, mut apart, mut shots) = (0, 0, 0);
+    for _ in 0..30 * 60 {
+        let input = bot.think(&world, 1);
+        world.mechs[0].armor = fp_int(2_000);
+        let was = world.mechs[1].position;
+        world.step(&[Input::default(), input]);
+        let mech = &world.mechs[1];
+        assert!(!(mech.guarding().is_some() && mech.is_apart()));
+        (shut, apart) = (shut + u32::from(mech.guarding().is_some()), apart + u32::from(mech.is_apart()));
+        let fires = |kind| matches!(kind, EventKind::Launched { weapon: mech_sim::Weapon::Shell, .. });
+        if world.events.iter().any(|event| event.mech == 1 && fires(event.kind)) {
+            assert!(mech.is_apart(), "through its own shield");
+            shots += 1;
+        }
+        // Never back.
+        let to_them = (world.mechs[0].position - was).flat().normalized();
+        assert!((mech.position - was).flat().dot(to_them) > Fp::lit("-0.1"), "it steps back");
+    }
+    assert!(shots >= 4 && apart > shots * 40 && shut * 2 > apart * 3, "{shots} shots, {shut} shut, {apart} apart");
+    // From ahead, and then from beside it.
+    while world.mechs[1].guarding().is_none() {
+        let input = bot.think(&world, 1);
+        world.step(&[Input::default(), input]);
+    }
+    let ahead = mech_sim::mech::forward(world.mechs[1].aim_yaw).scaled(fp_int(20));
+    let covered = |flat| world.has_a_shield_up(1, world.mechs[1].position + Vec3Fp::up(fp_int(9)).with_flat(flat));
+    assert!(covered(ahead) && !covered(mech_sim::math::Vec2Fp::new(-ahead.z, ahead.x)));
 }
 
 #[test]
@@ -407,7 +443,7 @@ fn an_ace_holds_their_fire_until_they_have_arrived() {
         while world.rival(1).unwrap().arrives > 0 {
             let input = bot.think(&world, 1);
             world.step(&[Input::default(), input]);
-            assert!(world.projectiles.is_empty() && world.beams.is_empty());
+            assert!(world.projectiles.is_empty() && world.beams.is_empty(), "{} fires, {:?} before", ace.id(), world.comes_in(1));
         }
         assert!(world.mechs[1].grounded || world.mechs[1].position.y < 60, "{}: {}", ace.id(), world.mechs[1].position.y);
     }
@@ -460,6 +496,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
         "dc165a15534b2acc",
         "3fdc9a84c6e6d7c6",
         "020be1739831df97",
+        "e13ae1d90b0c5399",
     ];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }

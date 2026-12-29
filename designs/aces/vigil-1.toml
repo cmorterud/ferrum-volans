@@ -1,0 +1,32 @@
+# The first watch of the night. Nothing has got past it yet.
+name = "First watch"
+
+[parts]
+head = "sallet"
+torso = "gatehouse"
+arms = "wardens"
+legs = "footings"
+engines = "curfew"
+right_hand = "lychgate"
+shoulders = "vespers"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+core = "molt"
+
+[paint]
+armor = "#6b706e"
+accent = "#16294a"
+bone = "#a3a69f"
+sensor = "#bfe4ff"
+flame = "#a8d2ff"
+shots = "#9fd4ff"
+wear = 0.3
+weather = "dust"
+finish = "matte"
+
+[marks]
+emblem = "lighthouse"
+emblem_on = "both"
+name = "Vigil"
+number = 1
+color = "#c9ccc6"

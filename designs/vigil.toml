@@ -1,0 +1,24 @@
+# It has stood where it stands for longer than anybody remembers, and it does not step back. Its shield is a gate, and the gun comes out through the seam.
+name = "Vigil"
+
+[parts]
+head = "sallet"
+torso = "gatehouse"
+arms = "wardens"
+legs = "footings"
+engines = "curfew"
+right_hand = "lychgate"
+shoulders = "vespers"
+fitting_1 = "spare_tank"
+fitting_2 = "gyros"
+
+[paint]
+armor = "#6b706e"
+accent = "#16294a"
+bone = "#a3a69f"
+sensor = "#bfe4ff"
+flame = "#a8d2ff"
+shots = "#9fd4ff"
+wear = 0.3
+weather = "dust"
+finish = "matte"

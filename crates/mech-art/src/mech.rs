@@ -4,6 +4,7 @@ use crate::aim::{self, Aims, Bow, Footing, Steady};
 use crate::blade::{self, Held};
 use crate::cloak::{Around, Cut, Drape, Solid, Wash};
 use crate::four::{Footfall, Four, Ground, LEGS, Moment};
+use crate::gate::{self, POSTERN};
 use crate::greatsword::{self, APRON, BAND, Bout, CASE, Grasp, LEFT_GRIP, SADDLE, TRAIN};
 use crate::holds::{self, CELL, COLLAR, Hold, RAIL, SPADE};
 use crate::kit::{GREAT, HOOP, YOKE};
@@ -699,6 +700,8 @@ pub struct Mech {
     coiled: bool,
     /// Its great weapon is fixed to the chest.
     chested: bool,
+    /// Its shield is a gate that its arms close before it, with that gun behind the seam.
+    gated: bool,
     /// Its great weapon is a sword, how it is held, and how much further from the back it hangs than usual.
     swears: bool,
     grasp: Grasp,
@@ -922,6 +925,7 @@ impl Mech {
         let mut m = Self {
             coiled,
             chested: nodes.iter().any(|n| n.base.starts_with(BORE)),
+            gated: nodes.iter().any(|n| n.base == POSTERN),
             swears,
             grasp: Grasp::default(),
             clear: if swears && high_engines { 1.6 } else { 0.0 },
@@ -1799,6 +1803,9 @@ impl Mech {
             Some(great) => self.hold(great, dt),
             None => {}
         }
+        if self.gated {
+            self.close_the_gate();
+        }
         if self.drive.bare > 0.0 || self.sworded {
             self.wield(dt);
         }
@@ -2130,6 +2137,30 @@ impl Mech {
         }
     }
 
+    /// Puts both halves of its shield where they are, and the hands on them if they are shut.
+    fn close_the_gate(&mut self) {
+        let Some(chest) = self.nodes.iter().find(|n| n.base == "torso") else { return };
+        let leaning = Quat::from_mat3a(&chest.world.matrix3);
+        let untwisted = leaning * Quat::from_rotation_y(-chest.angle.y.to_radians());
+        let (joint, away) = (chest.world, self.away());
+        let up = smooth(0.0, 1.0, self.drive.guard) * (1.0 - away);
+        // It goes along with the gun behind it, but it is a wall, and no wall leans far.
+        let faces = untwisted.slerp(self.points, 0.6);
+        let apart = smooth(0.0, 1.0, self.drive.open);
+        for left in [false, true] {
+            let find = |part: &str| self.nodes.iter().position(|n| n.left == left && n.base == part);
+            let (Some(leaf), Some(fore)) = (find(POSTERN), find("forearm")) else { continue };
+            let hangs = gate::on_the_arm(left, self.turn.slerp(untwisted, 0.7), self.nodes[fore].world);
+            let shut = gate::shut(left, faces, joint.translation.into(), apart);
+            let place = mix(hangs, shut, up);
+            self.nodes[leaf].world = if left || away == 0.0 { place } else { mix(place, gate::on_the_back(joint), away) };
+            if up > 0.0 {
+                let (grip, fist) = gate::held(left, shut);
+                self.put_hand(left, grip - fist * FIST, fist, if left { -1.0 } else { 1.0 }, untwisted, 1.0 - up);
+            }
+        }
+    }
+
     /// Bends an arm until its hand is there and turned like this, or only as far as it isn't `loose`.
     fn put_hand(&mut self, left: bool, wrist: Vec3, fist: Quat, out: f32, body: Quat, loose: f32) {
         let find = |part: &str| self.nodes.iter().position(|n| n.left == left && n.base == part);
@@ -2308,6 +2339,7 @@ impl Mech {
             "barrel" => Vec3::Z * BARREL_KICK * self.drive.recoil[usize::from(n.left)],
             "barrels" => Vec3::Z * ROTARY_KICK * self.drive.recoil[usize::from(n.left)],
             "bore0" => Vec3::Z * BORE_KICK * self.drive.bores[0],
+            "bore1" if self.gated => Vec3::Z * (BORE_KICK * self.drive.bores[1] - gate::OUT * smooth(0.0, 1.0, self.drive.open)),
             "bore1" => Vec3::Z * BORE_KICK * self.drive.bores[1],
             "bore2" => Vec3::Z * BORE_KICK * self.drive.bores[2],
             "bolt" => Vec3::Z * BOLT * self.drive.bolt,
@@ -2589,8 +2621,22 @@ impl Mech {
         Some(spear.drawn().transform_point3(Vec3::Z * 1.8))
     }
 
+    /// The same for one in two halves, which is one as long as they are shut.
+    fn gate(&self) -> Option<raised::Face> {
+        let half = |left: bool| self.nodes.iter().find(|n| n.base == POSTERN && n.left == left).map(Node::drawn);
+        let (right, left) = (half(false)?, half(true)?);
+        Some(raised::Face {
+            middle: Vec3::from(right.translation + left.translation) / 2.0,
+            right: (right.transform_vector3(Vec3::X) + left.transform_vector3(Vec3::X)) * 2.1,
+            up: right.transform_vector3(Vec3::Y) * 6.4,
+        })
+    }
+
     /// The shield on its left arm, if it has one.
     pub fn bulwark(&self) -> Option<raised::Face> {
+        if self.gated {
+            return self.gate();
+        }
         let shield = self.nodes.iter().find(|n| n.base == BULWARK)?;
         raised::Face::of(&shield.shape, shield.drawn())
     }

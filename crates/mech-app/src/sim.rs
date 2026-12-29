@@ -88,6 +88,7 @@ impl Fight {
                 Ace::Volans => "hunt-volans",
                 Ace::Penitent => "hunt-penitent",
                 Ace::Verdict => "hunt-verdict",
+                Ace::Vigil => "hunt-vigil",
             },
         }
     }

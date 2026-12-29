@@ -302,7 +302,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 Weapon::Ward => (loaded(state.wait, own.ward_reload), color),
                 // What is left of it, white while it is up. Once broken it fills until it is back.
                 Weapon::Guard if state.wait > 0 => (loaded(state.wait, own.guard_gone), BROKEN),
-                Weapon::Guard => (mech.guard_left(own).to_num(), if state.left > 0 { Color::WHITE } else { color }),
+                Weapon::Guard => (mech.guard_left(own).to_num(), if mech.guarding().is_some() { Color::WHITE } else { color }),
                 Weapon::Beam if mech.beam.is_some() => (share(seconds(state.left), own.beam_burn), color),
                 Weapon::Beam => (loaded(state.wait, own.beam_vent), color),
                 Weapon::Rifle if state.windup > 0 => (1.0 - share(seconds(state.windup), own.rifle_windup), Color::WHITE),

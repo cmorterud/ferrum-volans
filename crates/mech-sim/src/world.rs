@@ -712,6 +712,8 @@ pub struct World {
     /// Who is on the way into a mission. See [`World::arrivals`].
     pub(crate) arrivals: Vec<Arrival>,
     pub(crate) next_id: u32,
+    /// Whether the ids begin anew with every tick: see [`World::steady_ids`].
+    pub(crate) steady: bool,
     /// What each mech makes of `tuning`, worked out again at the start of every step.
     pub(crate) rigs: Vec<Rig>,
     /// What the last step did.
@@ -755,6 +757,7 @@ impl World {
             beams: Vec::new(),
             arrivals: Vec::new(),
             next_id: 0,
+            steady: false,
             rigs: Vec::new(),
             events: Vec::new(),
         }
@@ -777,6 +780,9 @@ impl World {
         self.beams.clear();
         self.rigs.clear();
         self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
+        if self.steady {
+            self.next_id = self.next_id.max(self.tick << 7);
+        }
         self.mind_landmarks();
         self.slow_the_rival();
         self.tire_who_never_lands();
@@ -938,6 +944,13 @@ impl World {
         self.tick += 1;
     }
 
+    /// From now on what is fired gets an id that says in which tick, and not how much was fired before. For a duel over a
+    /// network, where the last moments are played again once it is known what the other one did in them: a shot of ours
+    /// is still the same shot then, although one of theirs came before it.
+    pub fn steady_ids(&mut self) {
+        self.steady = true;
+    }
+
     pub(crate) fn tell(&mut self, mech: usize, kind: EventKind) {
         self.events.push(Event { mech, kind });
     }
@@ -1036,6 +1049,9 @@ impl World {
         self.arrivals.iter().for_each(|arrival| arrival.add_to(&mut sum));
         self.covers.iter().for_each(|cover| cover.add_to(&mut sum));
         sum.add(i64::from(self.next_id));
+        if self.steady {
+            sum.add(1);
+        }
         for projectile in &self.projectiles {
             let Projectile {
                 id,

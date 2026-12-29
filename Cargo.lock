@@ -3729,6 +3729,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mech-net"
+version = "0.1.0"
+dependencies = [
+ "mech-sim",
+]
+
+[[package]]
 name = "mech-sim"
 version = "0.1.0"
 dependencies = [

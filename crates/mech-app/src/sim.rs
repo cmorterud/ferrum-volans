@@ -496,6 +496,11 @@ impl Sim {
         self.world.arena.place
     }
 
+    /// Whether a battle that is no mission has been won or lost.
+    pub fn battle_over(&self) -> bool {
+        self.world.mission.is_none() && self.world.battle.as_ref().is_some_and(|battle| battle.winner.is_some())
+    }
+
     /// Back to the start, with the tuning as it stands.
     pub fn restart(&mut self) {
         self.start_over(&self.built.clone());

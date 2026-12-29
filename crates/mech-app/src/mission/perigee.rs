@@ -222,8 +222,8 @@ fn height(now: &Now) -> Said {
 }
 
 /// What this is called on the keys or the pad that the player holds.
-pub(super) fn key(now: &Now, act: Act, pad: &'static str) -> &'static str {
-    if now.controls.on_pad { pad } else { now.bindings.label(act).unwrap_or("?") }
+pub(super) fn key(now: &Now, act: Act) -> &'static str {
+    now.controls.names(now.bindings).key(act)
 }
 
 /// What to do with the great shot.
@@ -235,7 +235,7 @@ fn shot(now: &Now) -> Said {
     let shot = &mission.shot;
     let ready = shot.charge >= 1 && shot.sure > 0 && shot.burning == 0;
     let color = if ready { Color::WHITE } else { GOLD };
-    let (fire, burn) = (key(now, Act::RightHand, "RT"), key(now, Act::Afterburner, "right bumper"));
+    let (fire, burn) = (key(now, Act::RightHand), key(now, Act::Afterburner));
     let said = if shot.burning > 0 {
         if shot.hits { String::new() } else { format!("MISSED   hold {fire} again") }
     } else if !sim.world.stays_ahead() {

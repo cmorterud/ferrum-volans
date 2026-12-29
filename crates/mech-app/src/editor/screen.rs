@@ -13,6 +13,7 @@ use crate::design::Designs;
 use crate::interface::Cover;
 use crate::letters::{BONE, FAINT, Letters, ORANGE};
 use crate::sim::Sim;
+use GamepadButton::{East, LeftTrigger, LeftTrigger2, North, RightTrigger, RightTrigger2, South, Start, West};
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use mech_art::marks::Emblem;
@@ -39,10 +40,27 @@ const GAIN: Color = Color::srgb(0.35, 0.95, 0.75);
 const LOSS: Color = Color::srgb(1.0, 0.4, 0.38);
 const NEITHER: Color = Color::srgb(0.65, 0.78, 1.0);
 
-const PICK: &str = "Enter or click  pick        Esc  back        Left  next page";
-/// The same where parts are picked.
-const PICK_PARTS: &str = "Enter or click  pick        Esc  back        F  full stats        T  type        Left  next page";
-const LOOK: &str = "Q and E  the other mech        Drag  turn the view        Wheel  closer        Tab  done";
+/// The two lines under all of it that say what the keys do, or the buttons.
+fn helps(editor: &Editor) -> [String; 2] {
+    let parts = editor.builds().is_some();
+    let Some(make) = editor.pad else {
+        let more = if parts { "        F  full stats        T  type" } else { "" };
+        return [
+            format!("Enter or click  pick        Esc  back{more}        Left  next page"),
+            "Q and E  the other mech        Drag  turn the view        Wheel  closer        Tab  done".into(),
+        ];
+    };
+    let [pick, back, full, kind] = [South, East, North, West].map(|button| make.sign(button));
+    let [left, right, closer, further, fight] =
+        [LeftTrigger, RightTrigger, RightTrigger2, LeftTrigger2, Start].map(|button| make.sign(button));
+    let more = if parts { format!("        {full}  full stats        {kind}  type") } else { String::new() };
+    [
+        format!("{pick}  pick        {back}  back{more}        Left  next page"),
+        format!(
+            "{left} and {right}  the other mech        Right stick  turn the view        {closer} and {further}  closer, further        {fight}  fight"
+        ),
+    ]
+}
 
 #[derive(Component)]
 struct Screen;
@@ -116,8 +134,7 @@ fn draw(
                     bars(low, &shown);
                     low.spawn(Node { height: px(10), ..default() });
                 }
-                let pick = if shown.editor.builds().is_some() { PICK_PARTS } else { PICK };
-                for help in [pick, LOOK] {
+                for help in helps(shown.editor) {
                     low.spawn((Text::new(help), letters.plain(14.5), TextColor(FAINT)));
                 }
             });
@@ -405,6 +422,8 @@ fn list(pane: &mut ChildSpawnerCommands, shown: &Shown, choices: &[Choice], embl
         Row::Weather => "How much of it there is, the wear says",
         Row::Paint(Paintable::Shots) => "Beams and plasma. Bullets and shells burn powder, whoever fires them",
         Row::Keep => "Save this mech in one of these places",
+        // A gamepad has no letters.
+        Row::Name if editor.typing.is_some() && editor.pad.is_some() => "Type it on a keyboard",
         Row::Name if editor.typing.is_some() => "Letters, digits and - . ' & / +   Enter when it is done, Esc to leave it",
         Row::Name => "On the chest, and shown when the mech arrives",
         Row::Ink => "What the marks are painted in",

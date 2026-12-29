@@ -3,10 +3,11 @@
 
 use crate::bindings::{Act, Bindings};
 use crate::loading::Loading;
+use crate::pads::{self, Make, Names};
 use crate::sim::{PLAYER, Sim, vec3};
 use crate::{Options, autotest, view_tuning::ViewTuning};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
-use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadSettings};
+use bevy::input::gamepad::{AxisSettings, ButtonSettings, GamepadConnectionEvent, GamepadSettings};
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow, WindowFocused, WindowMode};
@@ -22,20 +23,10 @@ const PAD_TURN: f32 = 3.3;
 /// Looking up and down is slower than looking round.
 const PAD_CLIMB: f32 = 0.7;
 
-const PAD: &[(GamepadButton, Buttons)] = &[
-    (GamepadButton::South, Buttons::JUMP),
-    (GamepadButton::LeftTrigger, Buttons::JUMP),
-    (GamepadButton::LeftTrigger2, Buttons::QUICK_BOOST),
-    (GamepadButton::RightTrigger, Buttons::AFTERBURNER),
-    (GamepadButton::East, Buttons::HOVER),
-    (GamepadButton::RightTrigger2, Buttons::RIGHT_HAND),
-    (GamepadButton::West, Buttons::SHOULDERS),
-    (GamepadButton::North, Buttons::LEFT_HAND),
-    (GamepadButton::DPadRight, Buttons::SWITCH),
-    (GamepadButton::DPadLeft, Buttons::GATES),
-    (GamepadButton::DPadUp, Buttons::CORE),
-    (GamepadButton::DPadDown, Buttons::BLADE),
-];
+/// Seconds after a battle until a gamepad starts it over.
+const SEEN: f32 = 1.5;
+/// How far a stick has to go to say that the gamepad is in use. One that hangs a little to a side says nothing.
+const IN_USE: f32 = 0.5;
 
 #[derive(Resource, Default, Clone)]
 pub struct Controls {
@@ -59,8 +50,12 @@ pub struct Controls {
     pub away: bool,
     /// What the sticks and the mouse say meanwhile: right and forward, and how far to turn.
     pub fly: (Vec2, Vec2),
-    /// Whether a gamepad was touched last, and not the keys or the mouse.
-    pub on_pad: bool,
+    /// The gamepad, if that was touched last and not the keys or the mouse.
+    pub pad: Option<Make>,
+    /// The screen names the buttons of this one whatever is touched, to have pictures of it.
+    pub pretends: Option<Make>,
+    /// The gamepad that was in use has gone, and the fight waits for it.
+    pub lost_pad: bool,
     /// Whether the view turns to follow what is locked.
     pub tracking: bool,
     /// What was already down when play started. It picked something in the menu, and isn't an order.
@@ -102,6 +97,15 @@ pub enum Choice {
 }
 
 impl Controls {
+    pub fn on_pad(&self) -> bool {
+        self.pad.is_some()
+    }
+
+    /// What to call the keys or the buttons that the player has in hand.
+    pub fn names<'a>(&self, bindings: &'a Bindings) -> Names<'a> {
+        self.pad.map_or(Names::Keys(bindings), Names::Pad)
+    }
+
     /// The view starts out this way, and what is held down now is no order.
     pub fn look_along(&mut self, yaw: u16) {
         (self.yaw, self.pitch) = (f32::from(yaw) / 65_536.0 * TAU, 0.0);
@@ -211,7 +215,10 @@ pub fn plugin(app: &mut App) {
     let scripted = options.scripted();
     let wrecks = options.breaks.then(default);
     let bursts = options.bursts;
+    let pretends = options.pad.then_some(Make::PlayStation);
     let controls = Controls {
+        pretends,
+        pad: pretends,
         wrecks,
         bursts,
         hews: options.hews.then(default),
@@ -233,16 +240,24 @@ fn set_up_pads(mut pads: Query<&mut GamepadSettings, Added<GamepadSettings>>) {
     }
 }
 
-/// The menu starts play, which hides the mouse. Escape, Start or losing the window pauses.
+/// The menu starts play, which hides the mouse. Escape, Start or losing the window pauses, and so does a gamepad that goes
+/// while it is played with: its battery is empty, or somebody pulled the cable.
 fn start_or_pause(
     mut controls: ResMut<Controls>,
     mut window: Option<Single<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
     mut focus: MessageReader<WindowFocused>,
+    mut comings: MessageReader<GamepadConnectionEvent>,
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
     loading: Res<Loading>,
 ) {
     let lost_focus = focus.read().any(|event| !event.focused);
+    let mut lost_pad = false;
+    for coming in comings.read() {
+        lost_pad = coming.disconnected();
+        controls.lost_pad &= lost_pad;
+    }
+    lost_pad &= controls.on_pad() && pads.is_empty();
     if controls.scripted {
         return;
     }
@@ -251,7 +266,8 @@ fn start_or_pause(
     if controls.playing {
         controls.begin = false;
         let ends = std::mem::take(&mut controls.end);
-        controls.playing = !(keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::Start) || lost_focus || ends);
+        controls.playing = !(keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::Start) || lost_focus || lost_pad || ends);
+        controls.lost_pad = lost_pad;
     } else {
         controls.playing = std::mem::take(&mut controls.begin) && loading.ready;
     }
@@ -283,10 +299,13 @@ fn hold(controls: Res<Controls>, loading: Res<Loading>, mut time: ResMut<Time<Vi
 fn window_keys(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
+    pads: Query<&Gamepad>,
     bindings: Res<Bindings>,
+    time: Res<Time<Real>>,
     mut window: Single<&mut Window, With<PrimaryWindow>>,
     mut sim: ResMut<Sim>,
     mut controls: ResMut<Controls>,
+    mut over: Local<f32>,
 ) {
     if keys.just_pressed(KeyCode::F7) {
         let on = window.present_mode == PresentMode::AutoVsync;
@@ -296,8 +315,12 @@ fn window_keys(
         let windowed = window.mode == WindowMode::Windowed;
         window.mode = if windowed { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
     }
+    // A gamepad has no button of its own for it. It takes the one to climb, once whoever held that has seen how it ended.
+    *over = if sim.battle_over() { *over + time.delta_secs() } else { 0.0 };
+    let again = *over > SEEN && pads.iter().any(|pad| pad.just_pressed(GamepadButton::South));
     // Nobody who is still learning the keys should lose all they have done to one of them.
-    if controls.playing && sim.lesson().is_none() && bindings.tapped(Act::Restart, &keys, &mouse) {
+    if controls.playing && sim.lesson().is_none() && (again || bindings.tapped(Act::Restart, &keys, &mouse)) {
+        *over = 0.0;
         sim.restart();
         (controls.yaw, controls.pitch) = (0.0, 0.0);
     }
@@ -319,10 +342,14 @@ pub(crate) fn read(
         return;
     }
     if keys.get_just_pressed().len() + mouse.get_just_pressed().len() > 0 || motion.delta != Vec2::ZERO {
-        controls.on_pad = false;
-    } else if pads.iter().any(|pad| pad.get_just_pressed().next().is_some() || pad.left_stick().length() > 0.5) {
-        controls.on_pad = true;
+        controls.pad = None;
+    } else if let Some(pad) = pads.iter().find(|pad| {
+        let pushed = [pad.left_stick(), pad.right_stick()].into_iter().any(|stick| stick.length() > IN_USE);
+        pushed || pad.get_just_pressed().next().is_some()
+    }) {
+        controls.pad = Some(Make::of(pad));
     }
+    controls.pad = controls.pretends.or(controls.pad);
     if !controls.playing {
         controls.stick = Vec2::ZERO;
         controls.held = Buttons::default();
@@ -338,18 +365,19 @@ pub(crate) fn read(
     let mut look = -motion.delta * MOUSE_TURN * view.mouse_speed;
     let mut held = Buttons::default();
     let mut tapped = controls.tapped;
-    // The blade strikes with the triggers of both hands, and it sweeps with what is the shoulders' button on a gamepad.
     let blade = sim.player().blade.open();
     let coreless = sim.player().loadout.core().is_none();
-    for act in Act::all() {
-        let Some(button) = act.button().map(|button| match act {
+    let order = |act: Act| {
+        act.button().map(|button| match act {
+            // The blade strikes with the triggers of both hands, and the simulation has its sweep on the shoulders' one.
             Act::LeftHand if blade => Buttons::SHOULDERS,
             // What a mech has on top of its three weapons: its core, or else the guns in its chest.
             Act::Core if coreless => Buttons::GATES,
             _ => button,
-        }) else {
-            continue;
-        };
+        })
+    };
+    for act in Act::all() {
+        let Some(button) = order(act) else { continue };
         if bindings.pressed(act, &keys, &mouse) {
             held = held.with(button);
         }
@@ -361,7 +389,7 @@ pub(crate) fn read(
         tapped = tapped.with(Buttons::SWITCH);
     }
     // The sticks clicked together let a reprisal go. So while there are any, one alone counts when it comes up.
-    let sticks = [GamepadButton::LeftThumb, GamepadButton::RightThumb];
+    let sticks = pads::STICKS.map(|(button, _)| button);
     let together = sim.world.rewards_nerve();
     if together && pads.iter().any(|pad| pad.all_pressed(sticks)) {
         if !std::mem::replace(&mut controls.both_sticks, true) {
@@ -385,7 +413,7 @@ pub(crate) fn read(
         stick += dead_zone(pad.left_stick(), view.pad_dead_zone);
         let push = eased(dead_zone(pad.right_stick(), view.pad_dead_zone), 2.0);
         look += push * Vec2::new(-1.0, PAD_CLIMB) * PAD_TURN * view.pad_speed * time.delta_secs();
-        for &(key, button) in PAD {
+        for (key, button) in pads::BUTTONS.iter().filter_map(|(key, act)| Some((*key, order(*act)?))) {
             if pad.pressed(key) {
                 held = held.with(button);
             }
@@ -481,6 +509,7 @@ mod tests {
             .init_resource::<Loading>()
             .init_resource::<ButtonInput<KeyCode>>()
             .add_message::<WindowFocused>()
+            .add_message::<GamepadConnectionEvent>()
             .add_systems(Update, start_or_pause);
         app.world_mut().resource_mut::<Loading>().ready = true;
         let mut window = Window { resolution: (1600, 900).into(), ..default() };

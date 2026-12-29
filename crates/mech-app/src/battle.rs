@@ -3,7 +3,9 @@
 
 use crate::Draw;
 use crate::aces::billing;
+use crate::bindings::{Act, Bindings};
 use crate::camera::ChaseCamera;
+use crate::controls::Controls;
 use crate::hud::{self, loud, small};
 use crate::letters::BONE;
 use crate::sim::{PLAYER, Shown, Sim, Team};
@@ -100,6 +102,8 @@ fn build(mut commands: Commands) {
 
 fn tell(
     sim: Res<Sim>,
+    controls: Res<Controls>,
+    bindings: Res<Bindings>,
     mut all: Single<&mut Visibility, With<Readouts>>,
     mut bars: Query<(&Piece, &mut Node)>,
     mut words: Query<(&Piece, &mut Text, &mut TextColor)>,
@@ -123,7 +127,10 @@ fn tell(
                 color.set_if_neq(TextColor(if won { OURS } else { THEIRS }));
                 if won { "VICTORY" } else { "DEFEAT" }.into()
             }
-            (Piece::After, Some(_)) => "R  again        Esc  menu".into(),
+            (Piece::After, Some(_)) => {
+                let names = controls.names(&bindings);
+                format!("{}  again        {}  menu", names.or(names.key(Act::Restart), GamepadButton::South), names.pauses())
+            }
             _ => String::new(),
         };
         text.set_if_neq(Text(said));

@@ -429,8 +429,8 @@ fn rumble(
     /// Seconds from one stretch of a held dash's hum to the next. Each lasts a little longer than that.
     const HUM: f32 = 0.1;
     let mut shake = |strong: f32, weak: f32, seconds: f32| {
-        // One that lies on the table while somebody plays with the mouse stays still.
-        if view.rumble == 0.0 || !controls.on_pad {
+        // One that lies on the table while somebody plays with the mouse stays still. On a Mac none can be shaken.
+        if view.rumble == 0.0 || !controls.on_pad() || cfg!(target_os = "macos") {
             return;
         }
         for gamepad in &pads {

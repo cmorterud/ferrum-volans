@@ -393,6 +393,7 @@ fn tell(
     let won = mission.outcome == Some(Outcome::Won);
     let show = show(mission.kind);
     let now = Now { sim: &sim, mission, controls: &controls, bindings: &bindings, fresh: new > 0.0 };
+    let names = controls.names(&bindings);
     for (piece, mut text, mut color, mut node) in &mut words {
         let (said, shade) = match piece {
             // It goes out over its last third.
@@ -406,11 +407,15 @@ fn tell(
             Piece::Verdict if over => ("MISSION FAILED".into(), LOST),
             Piece::Tally if over => (tally(&now), PALE),
             Piece::Next if over && !won && sim.can_go_on() => {
-                let restart = bindings.labels(Act::Restart);
-                (format!("Space / A   go on from the last goal\n{restart}   from the beginning        Esc   menu"), PALE)
+                let (go, menu) = (names.or("Space", GamepadButton::South), names.pauses());
+                // On a gamepad the menu has it.
+                let restart = names.label(Act::Restart).map(|key| format!("{key}   from the beginning        "));
+                (format!("{go}   go on from the last goal\n{}{menu}   menu", restart.unwrap_or_default()), PALE)
             }
-            Piece::Next if over && won => ("Space / A   go on".into(), PALE),
-            Piece::Next if over => ("Space / A   again        Esc   menu".into(), PALE),
+            Piece::Next if over && won => (format!("{}   go on", names.or("Space", GamepadButton::South)), PALE),
+            Piece::Next if over => {
+                (format!("{}   again        {}   menu", names.or("Space", GamepadButton::South), names.pauses()), PALE)
+            }
             _ => default(),
         };
         if !said.is_empty() {

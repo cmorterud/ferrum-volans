@@ -1,4 +1,4 @@
-//! Armor, energy, charge and speed at the foot of the screen, and on F1 the keys and frame times at the edge. The weapons
+//! Armor, energy, charge and speed at the foot of the screen, and on F1 or Create the keys and frame times at the edge. The weapons
 //! stand round it and are in `arms`, and what is said in words is decided in `words`.
 //!
 //! All that a fight shows has the letters and the bone white of the menu, and three places for words: at the top who fights
@@ -11,9 +11,11 @@ use crate::arms::label;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::frame_stats::FrameStats;
-use crate::letters::{BONE, FAINT, PLATE, stencil, typed};
+use crate::hands::Hands;
+use crate::letters::{BONE, FAINT, PLATE, narrow, stencil, typed};
 use crate::loading::Loading;
 use crate::look::{Look, Style};
+use crate::pads::{self, Names};
 use crate::sim::{Fight, PLAYER, Shown, Sim};
 use crate::words::{self, BOOST_OFF, Words};
 use bevy::prelude::*;
@@ -74,7 +76,7 @@ pub fn shadow() -> TextShadow {
 
 /// Letters of this size. The narrow face looks smaller than others of the same size do.
 pub fn small(size: f32) -> (TextFont, TextShadow) {
-    (TextFont { font_size: FontSize::Px((size * 1.15).round()), ..default() }, shadow())
+    (narrow((size * 1.15).round()), shadow())
 }
 
 /// The same for what is called out, in the stencil.
@@ -165,8 +167,9 @@ fn row_across() -> Node {
     Node { position_type: PositionType::Absolute, width: percent(100), justify_content: JustifyContent::Center, ..default() }
 }
 
-/// The list of keys at the edge, for this mech and with the keys that the player picked: those, and beside each what it does.
-fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -> [String; 2] {
+/// The list at the edge, for this mech and with what the player has in hand: the keys they picked, or the buttons of their
+/// gamepad, and beside each what it does.
+fn help(loadout: &Loadout, in_space: bool, commits: bool, names: Names) -> [String; 2] {
     let (ahead, up, down) = if in_space {
         ("fly, and forward is where you look", "straight up", "straight down")
     } else {
@@ -177,42 +180,47 @@ fn help(loadout: &Loadout, in_space: bool, commits: bool, bindings: &Bindings) -
         keys.push(key.to_string());
         all.push(does.to_string());
     };
-    let of = |act, more: &str| format!("{} / {more}", bindings.labels(act));
-    line(&format!("{} / left stick", bindings.moves()), ahead);
-    line("Mouse / right stick", "look and aim");
-    let arms =
-        [(Act::RightHand, Slot::RightHand, "RT"), (Act::LeftHand, Slot::LeftHand, "Y"), (Act::Shoulders, Slot::Shoulders, "X")];
-    for (act, slot, pad) in arms.into_iter().filter(|(_, slot, _)| loadout.weapon(*slot) != Weapon::Bare) {
-        line(&of(act, pad), label(loadout.weapon(slot)).1);
+    let of = |act| names.all(act);
+    line(&names.moves(), ahead);
+    line(if names.on_pad() { "RIGHT STICK" } else { "Mouse" }, "look and aim");
+    let arms = [(Act::RightHand, Slot::RightHand), (Act::LeftHand, Slot::LeftHand), (Act::Shoulders, Slot::Shoulders)];
+    for (act, slot) in arms.into_iter().filter(|(_, slot)| loadout.weapon(*slot) != Weapon::Bare) {
+        line(&of(act), label(loadout.weapon(slot)).1);
     }
-    line(&of(Act::Follow, "R3"), "view follows the target");
-    line(&of(Act::Target, "wheel / D-pad right"), "next target");
+    line(&of(Act::Follow), "view follows the target");
+    let wheel = if names.on_pad() { "" } else { " / wheel" };
+    line(&format!("{}{wheel}", of(Act::Target)), "next target");
     if loadout.has_chest_guns() {
-        line(&of(Act::Chest, "D-pad left"), "open the chest guns, or close them");
+        line(&of(Act::Chest), "open the chest guns, or close them");
     }
     if loadout.core().is_some() {
-        line(&of(Act::Core, "D-pad up"), "spend the core, once it is full");
+        line(&of(Act::Core), "spend the core, once it is full");
     }
-    line(&of(Act::Reprisal, "L3 and R3"), "reprisal, once near misses fill NERVE");
+    line(&of(Act::Reprisal), "reprisal, once near misses fill NERVE");
     if commits {
         line("", "hold it: time slows, aim a dash, then fire a weapon to go");
     }
-    line(&of(Act::Jump, "LB or A"), up);
-    line(&of(Act::Hover, "B"), down);
-    line(&of(Act::Dash, "LT"), "dash where you look, hold to keep burning");
+    line(&of(Act::Jump), up);
+    line(&of(Act::Hover), down);
+    line(&of(Act::Dash), "dash where you look, hold to keep burning");
     line("", "it throws your aim off");
-    line(&of(Act::Afterburner, "RB"), "hold to charge the afterburner, let go to launch");
+    line(&of(Act::Afterburner), "hold to charge the afterburner, let go to launch");
     line("", "just as it is full: a burst. Also in a dash");
     line("", "it goes where you look: up too");
     line("", "press again in flight: cut the engines and glide");
     line("", "dash or pull back to break off");
-    line(&of(Act::Boost, "L3"), "boost on and off");
-    line(&of(Act::Blade, "D-pad down"), "firebrand: far faster and easier to hurt, no guns");
-    line(&of(Act::RightHand, "RT"), "with it: lunge");
-    line(&of(Act::LeftHand, "X"), "with it: sweep, or parry as the settings say");
-    line(&bindings.labels(Act::Hide), "hide everything but the picture");
-    line(&of(Act::FreeCamera, "D-pad up"), "free camera, in free roam");
-    let [restart, next, mute] = [Act::Restart, Act::NextPlace, Act::Mute].map(|act| bindings.labels(act));
+    line(&of(Act::Boost), "boost on and off");
+    line(&of(Act::Blade), "firebrand: far faster and easier to hurt, no guns");
+    line(&of(Act::RightHand), "with it: lunge");
+    line(&of(Act::LeftHand), "with it: sweep, or parry as the settings say");
+    line(names.or(names.key(Act::FreeCamera), pads::FREE_CAMERA), "free camera, in free roam");
+    if let Names::Pad(_) = names {
+        line(names.pauses(), "menu");
+        line(names.or("", GamepadButton::Select), "this list, on and off");
+        return [keys, all].map(|lines| lines.join("\n"));
+    }
+    line(&of(Act::Hide), "hide everything but the picture");
+    let [restart, next, mute] = [Act::Restart, Act::NextPlace, Act::Mute].map(of);
     line(&format!("{restart}    {next}    Esc"), "restart    next arena    menu, and keys in the settings");
     line(&format!("{mute}    -    ="), "sound on and off    quieter    louder");
     line("F1    F2    F3", "this and frame times    tuning    near misses and speed");
@@ -302,18 +310,21 @@ fn words(
     }
     *wait = 0.08;
     let mech = sim.player();
-    let list = help(&mech.loadout, sim.in_space(), sim.world.commits(), &bindings);
+    let names = controls.names(&bindings);
+    let list = help(&mech.loadout, sim.in_space(), sim.world.commits(), names);
     for (piece, mut text) in &mut texts {
         let words = match piece {
             Piece::Speed => format!("{:.0} M/S", shown.player().velocity.length()),
             Piece::State if said.state.words == BOOST_OFF => {
-                let key = if controls.on_pad { "L3" } else { bindings.label(Act::Boost).unwrap_or("NO KEY") };
-                format!("{BOOST_OFF}: PRESS {key}")
+                format!("{BOOST_OFF}: PRESS {}", names.key(Act::Boost))
             }
             Piece::State => said.state.words.to_string(),
             // That hands out the keys one at a time, and its card is where the list would be.
             Piece::Hint | Piece::Keys | Piece::Does if sim.lesson().is_some() => String::new(),
-            Piece::Hint if sim.world.tick < HINTS * TICKS_PER_SECOND as u32 => "F1  ALL THE KEYS".into(),
+            Piece::Hint if sim.world.tick < HINTS * TICKS_PER_SECOND as u32 => {
+                let all = if names.on_pad() { "BUTTONS" } else { "KEYS" };
+                format!("{}  ALL THE {all}", names.or("F1", GamepadButton::Select))
+            }
             Piece::Hint => String::new(),
             Piece::Loading if look.wanted != look.shown && loading.played => "Loading the detailed look".to_string(),
             Piece::Loading => String::new(),
@@ -340,8 +351,16 @@ fn words(
     }
 }
 
-fn shown_or_not(keys: Res<ButtonInput<KeyCode>>, sim: Res<Sim>, mut pieces: Query<(&Piece, &mut Visibility)>) {
-    let turned = keys.just_pressed(KeyCode::F1);
+fn shown_or_not(
+    hands: Hands,
+    (sim, controls): (Res<Sim>, Res<Controls>),
+    mut pieces: Query<(&Piece, &mut Visibility)>,
+    mut scene: Local<bool>,
+) {
+    // The same button skips a scene, which is over by now if it just did.
+    let was = std::mem::replace(&mut *scene, sim.stage.now().is_some());
+    let on_pad = controls.playing && !was && !*scene && hands.tapped(&[], &[GamepadButton::Select]);
+    let turned = on_pad || hands.tapped(&[KeyCode::F1], &[]);
     for (piece, mut visibility) in &mut pieces {
         let show = match piece {
             Piece::Help | Piece::Frames => (*visibility == Visibility::Hidden) == turned,
@@ -358,21 +377,33 @@ fn shown_or_not(keys: Res<ButtonInput<KeyCode>>, sim: Res<Sim>, mut pieces: Quer
 mod tests {
     use super::*;
     use crate::bindings::Key;
+    use crate::pads::Make;
 
     #[test]
     fn f1_brings_the_keys_and_the_frame_times_and_puts_them_away() {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<Controls>()
             .insert_resource(Sim::new(default(), Fight::Duel, default(), &[default(); 2]))
             .add_systems(Update, shown_or_not);
+        app.world_mut().resource_mut::<Controls>().playing = true;
         let hidden = [Piece::Help, Piece::Frames].map(|piece| app.world_mut().spawn((piece, Visibility::Hidden)).id());
         let hint = app.world_mut().spawn((Piece::Hint, Visibility::Inherited)).id();
+        let pad = app.world_mut().spawn(Gamepad::default()).id();
+        let mut on_pad = false;
         let mut after = |press: bool| {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.reset_all();
-            if press {
+            if press && !on_pad {
                 keys.press(KeyCode::F1);
             }
+            let mut pad = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+            pad.digital_mut().reset_all();
+            if press && on_pad {
+                pad.digital_mut().press(GamepadButton::Select);
+            }
+            on_pad |= press;
             app.update();
             [hidden[0], hidden[1], hint].map(|piece| *app.world().get::<Visibility>(piece).unwrap() != Visibility::Hidden)
         };
@@ -400,19 +431,27 @@ mod tests {
     }
 
     #[test]
+    fn with_a_gamepad_the_list_has_nothing_but_its_buttons() {
+        let list = help(&Loadout::default(), false, true, Names::Pad(Make::PlayStation));
+        assert!(says(&list, "R2", "laser cannon") && says(&list, "L1", "plasma, charged"), "{list:?}");
+        assert!(says(&list, "\u{25cb}", "hover on and off, in the air") && says(&list, "OPTIONS", "menu"));
+        assert!(!list[0].contains("NO KEY") && !list[0].contains("F1"), "{list:?}");
+    }
+
+    #[test]
     fn the_keys_on_the_screen_say_what_they_do_with_and_without_gravity() {
         let mut keys = Bindings::default();
-        let [ground, space] = [false, true].map(|in_space| help(&Loadout::default(), in_space, false, &keys));
-        assert!(says(&ground, "C / B", "hover on and off, in the air") && says(&ground, "L-CLICK / RT", "laser cannon"));
-        assert!(says(&space, "C / B", "straight down") && !space[1].contains("hover"));
-        assert!(says(&ground, "R-CLICK / Y", "plasma, charged"), "{ground:?}");
+        let [ground, space] = [false, true].map(|in_space| help(&Loadout::default(), in_space, false, Names::Keys(&keys)));
+        assert!(says(&ground, "C", "hover on and off, in the air") && says(&ground, "L-CLICK", "laser cannon"));
+        assert!(says(&space, "C", "straight down") && !space[1].contains("hover"));
+        assert!(says(&ground, "R-CLICK", "plasma, charged"), "{ground:?}");
         let mut own = Loadout::default();
         own.set(Slot::RightHand, "estoc").unwrap();
         own.set(Slot::Shoulders, "wolfpack").unwrap();
-        let other = help(&own, false, false, &keys);
-        assert!(says(&other, "L-CLICK / RT", "flying cuts, hold"), "{other:?}");
-        assert!(says(&other, "Q / SIDE 1 / X", "pack of drones") && !other[1].contains("missile"));
+        let other = help(&own, false, false, Names::Keys(&keys));
+        assert!(says(&other, "L-CLICK", "flying cuts, hold"), "{other:?}");
+        assert!(says(&other, "Q / SIDE 1", "pack of drones") && !other[1].contains("missile"));
         keys.put(Act::LeftHand, 0, Key::Board(KeyCode::KeyJ));
-        assert!(says(&help(&Loadout::default(), false, false, &keys), "J / Y", "plasma, charged"));
+        assert!(says(&help(&Loadout::default(), false, false, Names::Keys(&keys)), "J", "plasma, charged"));
     }
 }

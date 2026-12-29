@@ -15,6 +15,7 @@ use crate::controls::{Choice, Controls};
 use crate::finish::Finish;
 use crate::hud::small;
 use crate::look::art_shows;
+use crate::pads::Names;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use crate::{Draw, Options};
@@ -234,7 +235,7 @@ fn foresee(world: &SimWorld, bots: &[Bot], order: Input) -> Seen {
 /// Looks at everything that a move could end with, on other threads: with a whole battle in it that takes as long as a
 /// frame or two.
 fn look(sim: &Sim, wish: Input) -> Looking {
-    let weapons = ORDER.into_iter().filter(|slot| arms::called(sim, *slot, None).is_some());
+    let weapons = ORDER.into_iter().filter(|slot| arms::called(sim, *slot, Names::Pad(default())).is_some());
     let blade = sim.player().blade.open();
     let button = |slot: Slot| if blade && slot == Slot::LeftHand { Buttons::SHOULDERS } else { slot.button() };
     let ends = std::iter::once(Buttons::QUICK_BOOST).chain(weapons.map(button));
@@ -561,8 +562,7 @@ fn show(
     mut pieces: Query<(&Piece, &mut Node, &mut Visibility, Option<(&mut Text, &mut TextColor)>)>,
 ) {
     let on = plan.poised && !plan.options.is_empty();
-    let keys = (!controls.on_pad).then_some(&*bindings);
-    let key = |act, pad: &'static str| keys.map_or(pad, |bindings| bindings.label(act).unwrap_or("NO KEY"));
+    let names = controls.names(&bindings);
     for (piece, mut node, mut visibility, text) in &mut pieces {
         if let Piece::All = piece {
             visibility.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
@@ -579,12 +579,12 @@ fn show(
             }
             Piece::Attack(index) => {
                 let called = match ORDER.get(index) {
-                    Some(slot) => arms::called(&sim, *slot, keys),
-                    None => Some(("DASH ONLY", key(Act::Dash, "LT"))),
+                    Some(slot) => arms::called(&sim, *slot, names),
+                    None => Some(("DASH ONLY", names.key(Act::Dash))),
                 };
                 node.display = if called.is_some() { Display::Flex } else { Display::None };
                 // They were looked at in the same order as they stand here, after the dash alone.
-                let before = ORDER.iter().take(index).filter(|slot| arms::called(&sim, **slot, None).is_some()).count();
+                let before = ORDER.iter().take(index).filter(|slot| arms::called(&sim, **slot, names).is_some()).count();
                 let seen = plan.options.get(if index < ORDER.len() { before + 1 } else { 0 });
                 called.zip(seen).map(|((name, key), seen)| {
                     let (comes, color) = outcome(seen);
@@ -594,7 +594,7 @@ fn show(
             Piece::Says => Some(price(&plan.options)),
             Piece::Out => {
                 let waste = sim.world.tuning.commit_waste;
-                Some((format!("{}: CANCEL, COSTS {waste}% NERVE", key(Act::Reprisal, "L3 + R3")), DULL))
+                Some((format!("{}: CANCEL, COSTS {waste}% NERVE", names.key(Act::Reprisal)), DULL))
             }
         };
         if let (Some((words, paint)), Some((mut text, mut color))) = (said, text) {

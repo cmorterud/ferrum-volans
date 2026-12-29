@@ -79,6 +79,7 @@ mod offscreen;
 mod one_pass;
 mod outrush;
 mod pack;
+mod pads;
 mod panel;
 mod passing;
 mod plain_sky;
@@ -107,6 +108,8 @@ mod shots;
 #[cfg(target_os = "macos")]
 mod shut_out;
 mod sim;
+#[cfg(any(target_os = "macos", test))]
+mod sony_pads;
 mod sound;
 mod stemmed;
 mod strikes;
@@ -179,6 +182,8 @@ pub struct Options {
     pub designs: [Option<design::Design>; 2],
     /// Rewards near misses and speed in a scripted run too. Whoever plays has a setting for it.
     pub nerve: bool,
+    /// Names the buttons of a PlayStation controller wherever keys are named, as if one were in use, to have pictures of it.
+    pub pad: bool,
     /// Slows a blade's finishing cuts down in a scripted run too. Whoever plays has a setting for it.
     pub finishes: bool,
     /// Puts down what is heard with the pictures of a scripted run, in `sound.pcm` next to them.
@@ -238,7 +243,7 @@ fn usage() -> String {
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}] [--blades-only]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
@@ -295,6 +300,7 @@ impl Options {
                 "--plain" => options.plain = true,
                 "--nerve" => options.nerve = true,
                 "--finishes" => options.finishes = true,
+                "--pad" => options.pad = true,
                 "--sound" => options.sound = true,
                 "--commit" => options.commit = true,
                 "--breaks" => options.breaks = true,
@@ -576,7 +582,7 @@ fn main() -> AppExit {
         ))
         .add_plugins(sound::plugin);
     #[cfg(target_os = "macos")]
-    app.add_plugins(shut_out::plugin);
+    app.add_plugins((shut_out::plugin, sony_pads::plugin));
     // Last, when everything has put its steps in.
     offscreen::one_after_another(&mut app);
     let exit = app.run();

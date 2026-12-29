@@ -5,6 +5,8 @@
 //! Every page is one list of rows, worked the same way with the mouse, the keys or a gamepad. What
 //! is on the screen is in `screen`, what is behind it in `view`, and the rows that are longer than the screen in `strip`.
 
+#[cfg(test)]
+mod played;
 mod screen;
 pub mod settings;
 mod strip;
@@ -21,6 +23,7 @@ use crate::lesson::Lesson;
 use crate::loading::Loading;
 use crate::look::{Look, Style};
 use crate::mission;
+use crate::pads::Make;
 use crate::record::Record;
 use crate::sim::{Fight, Sim};
 use bevy::ecs::schedule::ScheduleConfigs;
@@ -58,6 +61,8 @@ pub enum Page {
     Settings,
     /// Which key does what in a fight.
     Keys,
+    /// The same for whoever has this gamepad in hand: what each of its buttons does.
+    Pad(Make),
     /// Over a fight that stands still.
     Pause,
     /// After a first flight.
@@ -165,6 +170,7 @@ impl Page {
             Self::Mechs => &MECHS,
             Self::Settings => &SETTINGS,
             Self::Keys => &KEYS,
+            Self::Pad(_) => &[Row::Back],
             Self::Pause if fight.has_levels() => {
                 &[Row::Resume, Row::Level, Row::Restart, Row::YourMech, Row::Settings, Row::Leave]
             }
@@ -254,6 +260,8 @@ pub struct Menu {
     busy: bool,
     /// What came of it.
     said: String,
+    /// The gamepad that the player has in hand, if it isn't the keys or the mouse, for what the pages call the buttons.
+    pad: Option<Make>,
     /// Seconds since the page was opened, and since the place was picked.
     opened: f32,
     picked: f32,
@@ -311,6 +319,7 @@ impl Default for Menu {
             asking: false,
             busy: false,
             said: String::new(),
+            pad: None,
             opened: 0.0,
             picked: 0.0,
             veil: 0.0,
@@ -762,7 +771,7 @@ impl Menu {
             Row::Restart => self.darken(Then::Restart),
             Row::Leave => self.darken(Then::Title),
             Row::Setting(_) => self.turn(row, 1, knobs),
-            Row::Keys => self.turn_page(Page::Keys),
+            Row::Keys => self.turn_page(self.pad.map_or(Page::Keys, Page::Pad)),
             Row::Key(_) => {
                 self.asking = true;
                 self.said.clear();
@@ -850,7 +859,7 @@ impl Menu {
                 self.before_launch(Row::Options);
                 self.cues.push(Sound::Back);
             }
-            Some(Page::Keys) => {
+            Some(Page::Keys | Page::Pad(_)) => {
                 self.open(Page::Settings);
                 self.row = settings::ALL.len();
                 self.cues.push(Sound::Back);
@@ -878,6 +887,7 @@ fn watch(
     mut menu: ResMut<Menu>,
 ) {
     let menu = menu.bypass_change_detection();
+    menu.pad = controls.pad;
     let seconds = time.delta_secs().min(0.1);
     menu.opened += seconds;
     menu.picked += seconds;

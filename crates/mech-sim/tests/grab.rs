@@ -156,7 +156,8 @@ fn a_dash_at_the_last_moment_slips_out_and_is_worth_a_near_miss() {
             assert!(!world.mechs[1].grab.busy() && !world.mechs[0].grab.busy());
         }
         assert_eq!(slipped, 1, "{early}");
-        assert_eq!(world.mechs[1].armor, 2_400);
+        // Its engines may singe them as it goes by.
+        assert!(world.mechs[1].armor > 2_360, "{}", world.mechs[1].armor);
         assert!(world.mechs[1].nerve.charge > 0 || early == 8);
     }
 }
@@ -280,7 +281,8 @@ fn whoever_was_thrown_loses_armor_for_as_long_as_they_skid() {
         world.step(&HANDS_OFF(&world, 0));
         let grab = &world.mechs[1].grab;
         skids += u32::from(grab.scrapes);
-        assert!(world.mechs[1].armor == left || grab.scrapes, "only the ground does that");
+        // The last of it may be what brings them to rest.
+        assert!(world.mechs[1].armor == left || grab.scrapes || !grab.thrown(), "only the ground does that");
         left = world.mechs[1].armor;
     }
     assert!(skids > 20 && left < first - fp_int(25), "{skids} {first} {left}");

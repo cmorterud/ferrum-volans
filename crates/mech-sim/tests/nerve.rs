@@ -151,7 +151,7 @@ fn a_shot_hits_harder_at_speed_and_a_dodge_spoils_that() {
         }
         hit
     };
-    let [standing, boosting, burning] = [0, 78, 300].map(|speed| damage(speed, false));
+    let [standing, boosting, burning] = [0, 78, 330].map(|speed| damage(speed, false));
     let share = |hit: f32| (hit / standing * 100.0).round();
     assert_eq!(standing, 270.0);
     assert!((118.0..123.0).contains(&share(boosting)) && (155.0..161.0).contains(&share(burning)), "{boosting} {burning}");

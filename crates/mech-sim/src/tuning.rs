@@ -91,8 +91,9 @@ tuning! {
         dash_spread = "7", "0" ..= "30" by "0.5" "deg", "AIM: how far shots stray when it is off all the way";
         dash_settle = "0.9", "0.05" ..= "5" by "0.05" "s", "AIM: from off all the way to steady again";
         chain_time = "0.55", "0.05" ..= "5" by "0.05" "s", "CHAIN: a full charge of the afterburner, wound up in a held dash";
-        burn_tap = "61", "10" ..= "100" by "1" "% of full", "AFTERBURNER: speed of a tap. From there it grows slowly at first, and most in the last bit of the charge";
-        burn_surge = "40", "0" ..= "100" by "5" "% faster", "SURGE: how much faster a full charge kicks off. It settles to burn_speed as it burns, and a tap has none of it";
+        burn_tap = "73", "10" ..= "100" by "1" "% of full", "AFTERBURNER: speed of a tap. From there it grows with the charge, the more the longer it is held";
+        burn_even = "50", "0" ..= "100" by "10" "%", "AFTERBURNER: how evenly a longer hold pays. At 100 each moment adds as much as the last, at 0 the end adds the most";
+        burn_surge = "60", "0" ..= "100" by "5" "% faster", "SURGE: how much faster a full charge kicks off. It settles to burn_speed as it burns, and a tap has none of it";
         burst_window = "0.13", "0" ..= "1" by "0.0167" "s", "BURST: let go of a charge this soon after it is full, or half of that before, and the launch is a burst. 0 is never";
         burst_speed = "118", "100" ..= "200" by "1" "% of the usual", "BURST: how fast it launches";
         burst_time = "0.7", "0" ..= "5" by "0.1" "s", "BURST: how long it is that fast";

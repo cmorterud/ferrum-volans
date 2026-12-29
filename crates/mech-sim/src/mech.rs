@@ -476,7 +476,7 @@ impl Mech {
         } else if self.burn_ticks > 0 {
             self.burn(input, stick, tuning);
         } else if let Some(push) = push {
-            self.drift(push, tuning, &mut event);
+            self.drift(push, input, tuning, &mut event);
             if push != Vec3Fp::ZERO && self.boosting {
                 self.spend(per_tick(tuning.space_drain), tuning, &mut event);
             }
@@ -631,9 +631,10 @@ impl Mech {
 
     /// The engines come back by themselves once it is hardly faster than they would carry it.
     fn keep_gliding(&mut self, in_space: bool, tuning: &Tuning) {
-        let climbs = !in_space && self.held.has(Buttons::JUMP);
-        self.gliding &=
-            tuning.dash_holds > 0 && self.boosting && !climbs && self.speed(in_space) > tuning.boost_speed + fp_int(6);
+        self.gliding &= tuning.dash_holds > 0
+            && self.boosting
+            && !self.held.has(Buttons::JUMP)
+            && self.speed(in_space) > tuning.boost_speed + fp_int(6);
     }
 
     /// The velocity a glide makes of `going`: it bleeds off slowly, and `push` bends it a little.
@@ -1130,12 +1131,12 @@ impl Mech {
     }
 
     /// Whether its thrusters lift it.
-    fn climbs(&self) -> bool {
+    pub(crate) fn climbs(&self) -> bool {
         self.held.has(Buttons::JUMP) && self.climb_wait == 0 && !self.burnout
     }
 
     /// One tick of going up on thrusters.
-    fn climb(&mut self, vertical: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) -> Fp {
+    pub(crate) fn climb(&mut self, vertical: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) -> Fp {
         self.climbing = true;
         let (mut drain, mut accel) = (tuning.climb_drain, tuning.climb_accel);
         if tuning.dash_holds > 0 {
@@ -1147,7 +1148,7 @@ impl Mech {
     }
 
     /// The burst that a press for a climb begins with. `jump` is how fast its legs throw it up.
-    fn vault(&mut self, jump: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+    pub(crate) fn vault(&mut self, jump: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         self.vault_ticks = ticks(tuning.vault_time).max(1);
         self.vault_rest = ticks(tuning.vault_rest);
         self.climb_wait = self.vault_ticks;

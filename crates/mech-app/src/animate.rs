@@ -692,8 +692,8 @@ fn exhaust(mech: &mech_sim::Mech, in_space: bool, velocity: Vec3, push: Vec3, ch
         (back - Vec3::Y * 0.3, 0.4 * charge * charge)
     } else if mech.braced() {
         (back - Vec3::Y * 0.15, 0.15 + 0.5 * charge * charge)
-    } else if in_space && !mech.grounded {
-        // It blows against the push, up and down as well, and hardly at all while the mech drifts.
+    } else if in_space && !mech.grounded && !mech.climbing {
+        // It blows against the push, down as well, and hardly at all while the mech drifts.
         let thrust: f32 = mech.thrust.to_num();
         let along = -(velocity * 0.4 + push * 0.5).normalize_or_zero() * thrust;
         (along + (back - Vec3::Y * 0.5) * 0.25, 0.07 + thrust * 0.62)

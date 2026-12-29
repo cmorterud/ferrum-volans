@@ -1476,6 +1476,10 @@ fn pose(
             (engines, view.burn_flame),
             (seconds, fixed.overstep_fraction()),
         );
+        // Whoever has been standing there with a shield up raised it long ago.
+        if mech.guard().is_some() && sim.world.comes_in(*index).is_some_and(|left| left > 0) {
+            act.drive.guard = 1.0;
+        }
         // Where the barrels were a frame ago, moved along with the mech.
         let guns = [false, true].map(|left| body.gun(left).0 - body.at + shown.position);
         let burns = combat.burns(&sim.world, *index, guns, 1.0 - fixed.overstep_fraction());

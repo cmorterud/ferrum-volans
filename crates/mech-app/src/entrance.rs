@@ -17,8 +17,14 @@ use crate::{Draw, Options};
 use bevy::prelude::*;
 use mech_sim::{Ace, Fp, Outcome, Rival, TICKS_PER_SECOND, Vec3Fp, fp_int};
 
-/// Ticks that somebody who has come is still looked at.
-pub const STAYS: i32 = 58;
+/// Ticks that somebody who has come is still looked at. None of them does anything for that long.
+pub const fn stays(ace: Ace) -> i32 {
+    match ace {
+        // The lens goes all the way up a rifle, or waits for a shield to open.
+        Ace::Verdict | Ace::Vigil => 104,
+        _ => 58,
+    }
+}
 /// What the look at whoever turns up is called, for the first of their mechs in a fight and for those after it. Each is
 /// seen once.
 pub const RIVAL: &str = "rival";
@@ -242,7 +248,7 @@ fn comes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
         }
         // Nothing but a shut gate from close by. When it opens there is somebody behind it.
         Ace::Vigil => {
-            let back = smooth((t - 0.7) / 1.1);
+            let back = smooth((t - 0.3) / 0.9);
             let eye = stand.place(17.0 + 17.0 * back, 5.0 * back, 8.0 - 5.2 * back);
             frame(eye, now + Vec3::Y * (8.6 + 0.6 * back), 40.0 + 5.0 * back)
         }
@@ -415,7 +421,7 @@ pub fn cue(sim: &Sim) -> Option<Shot> {
         let before = seconds(left);
         return Some(Shot {
             name: COMES[nth(rival.beaten)],
-            lasts: seconds(left + STAYS),
+            lasts: seconds(left + stays(ace)),
             blends: [0.0; 2],
             plays: Plays::HandsOff,
             view: Box::new(move |scenery, since| own(scenery.shown.0[mech].position, since - before)),

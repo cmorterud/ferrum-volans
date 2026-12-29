@@ -401,7 +401,7 @@ pub static ITEMS: &[Item] = &[
         ("bailiff", "Bailiff"),
         14,
         "Long arms that can hold a gun longer than their mech at the end of one hand. A rail gun is loaded sooner in them and swings to its target faster",
-        changes![rail_reload * "0.9", rail_turn * "1.15", rifle_reload * "0.92", brace_settle * "0.85"],
+        changes![rail_reload * "0.9", rail_turn * "1.15", rifle_reload * "0.92", brace_settle * "0.85", lock_time * "0.95"],
     ),
     //
     part(Fits::Legs, ("strider", "Strider"), 28, "Walks, jumps and lands without fuss", &[]),

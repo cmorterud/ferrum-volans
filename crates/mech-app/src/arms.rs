@@ -729,6 +729,10 @@ mod tests {
                 own.set(slot, item.id).unwrap();
                 let sim = Sim::new(default(), Fight::Duel, default(), &[own, default()]);
                 for slot in Slot::MOUNTS {
+                    if sim.player().loadout.weapon(slot) == Weapon::Bare {
+                        assert!(entry(&sim, Spot::Arm(slot), keys()).is_none(), "{} is no weapon", item.id);
+                        continue;
+                    }
                     let name = named(sim.player().loadout.weapon(slot), slot);
                     assert_eq!(entry(&sim, Spot::Arm(slot), keys()).unwrap().name, name, "{}: {slot:?}", item.id);
                 }

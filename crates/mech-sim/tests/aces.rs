@@ -459,7 +459,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
         "bd3ff65b2135eb34",
         "dc165a15534b2acc",
         "3fdc9a84c6e6d7c6",
-        "1dcf7c1deeb39d56",
+        "020be1739831df97",
     ];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }

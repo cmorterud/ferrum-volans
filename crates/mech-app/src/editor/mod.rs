@@ -1226,7 +1226,7 @@ mod tests {
         // The win counts the next time that somebody comes to the hangar.
         play.app.insert_resource(Record::of_wins_over(Ace::Volans));
         play.open();
-        assert_eq!(locked(&play), ["Cowl"]);
+        assert_eq!(locked(&play), ["Cowl", "Black cap"]);
         to_it(&mut play);
         play.tap(South);
         assert_eq!(play.part(Slot::Head), ["diadem", "diadem"]);
@@ -1235,7 +1235,7 @@ mod tests {
         play.tap(Start);
         play.app.insert_resource(Record::default());
         play.open();
-        assert_eq!(locked(&play), ["Cowl"]);
+        assert_eq!(locked(&play), ["Cowl", "Black cap"]);
         play.tap(DPadLeft);
         play.go(Row::Paint(Paintable::Armor));
         assert!(locked(&play).is_empty());

@@ -69,6 +69,10 @@ impl Line for Udp {
 /// network for a name, which takes a moment.
 pub fn address(typed: &str) -> Result<SocketAddr, String> {
     let typed = typed.trim();
+    // Windows takes nothing for this computer.
+    if typed.is_empty() || typed.starts_with(':') {
+        return Err("there is no address in that".into());
+    }
     let whole = if typed.contains(':') { typed.to_owned() } else { format!("{typed}:{}", crate::wire::PORT) };
     let found = whole.to_socket_addrs().map_err(|why| format!("{typed}: {why}"))?;
     found.into_iter().find(SocketAddr::is_ipv4).ok_or_else(|| format!("{typed} has no address with four numbers"))
@@ -198,7 +202,7 @@ mod tests {
     fn an_address_needs_no_port() {
         assert_eq!(address(" 127.0.0.1 ").unwrap().to_string(), "127.0.0.1:41150");
         assert_eq!(address("10.0.0.7:99").unwrap().port(), 99);
-        assert!(address("").is_err() && address("127.0.0.1:x").is_err());
+        assert!(address(" ").is_err() && address(":5000").is_err() && address("").is_err() && address("127.0.0.1:x").is_err());
     }
 
     #[test]

@@ -25,7 +25,7 @@ impl Vowel {
     }
 
     /// Where a man's mouth and throat ring with it, in Hz.
-    fn rings(self) -> [f32; 3] {
+    pub fn rings(self) -> [f32; 3] {
         match self {
             Self::Ah => [720.0, 1_180.0, 2_620.0],
             Self::Oh => [500.0, 880.0, 2_560.0],
@@ -55,6 +55,11 @@ pub struct Singer {
     pub breath: f32,
     /// How far a long note sways, in hundredths of a half tone.
     pub sways: f32,
+}
+
+impl Singer {
+    pub const MAN: Self = Self { small: 1.0, hard: 1.0, breath: 0.1, sways: 48.0 };
+    pub const WOMAN: Self = Self { small: 1.17, hard: 0.8, breath: 0.14, sways: 42.0 };
 }
 
 /// Half a tone and a half under the note at first, as somebody reaches for it.
@@ -145,7 +150,7 @@ pub fn sing(line: &[Syllable], singer: &Singer, seed: u32) -> Vec<f32> {
                 wants = [380.0, 1_500.0, 2_700.0];
             }
             // Whoever sings loud and high opens the mouth until it rings with the first overtone.
-            wants[0] = wants[0].max((2.02 * hz * singer.hard).min(940.0));
+            wants[0] = wants[0].max((2.02 * hz * singer.hard).min(940.0)).max(1.03 * hz);
             wants[1] = wants[1].max(wants[0] + 300.0);
             for (mouth, want) in mouth.iter_mut().zip(wants) {
                 *mouth += (want - *mouth) * (block / 0.032);

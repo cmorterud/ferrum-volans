@@ -1,5 +1,5 @@
-//! How a mech stands and moves with its firebrand: the guns on its hips, the gills out, and the arm that swings
-//! the blade. What hangs from what is in art/blender/blade.py.
+//! How a mech stands and moves with its firebrand: its hands empty, the gills out, and the arm that swings the blade. What
+//! hangs from what is in art/blender/blade.py, and where its guns go in burnt.rs.
 
 use bevy::prelude::*;
 use std::f32::consts::PI;
@@ -290,7 +290,7 @@ pub(crate) fn inside(base: &str) -> Vec3 {
     if base == "emitter" { Vec3::Y * 2.4 } else { Vec3::NEG_Z * 1.3 }
 }
 
-/// A gun on the hips, next to them: the barrel runs back past the leg. `wide` is how much wider than two legs
+/// A gun on the hips, next to them, while both hands hold what was handed to them: the barrel runs back past the leg. `wide` is how much wider than two legs
 /// the hips are, in metres.
 pub(crate) fn holster(left: bool, wide: f32) -> (Vec3, Quat) {
     let side = if left { -1.0 } else { 1.0 };
@@ -298,9 +298,15 @@ pub(crate) fn holster(left: bool, wide: f32) -> (Vec3, Quat) {
     (at * Vec3::new(side, 1.0, 1.0), Quat::from_rotation_y(-0.1 * side) * Quat::from_rotation_x(-2.84))
 }
 
-/// How far the guns are on their way to the hips, and the arm on its way to the blade.
+/// How far both arms have let go of what they hold, how much of that has burned away, and how far the arm is on its way to
+/// the blade.
 pub(crate) fn stowed(bare: f32) -> f32 {
     smooth(0.0, 0.65, bare)
+}
+
+pub(crate) fn burnt(bare: f32) -> f32 {
+    // A moment is left before the blade is lit in the same hand, and no more, or that looks empty.
+    ((bare - 0.02) / 0.8).clamp(0.0, 1.0)
 }
 
 pub(crate) fn drawn(bare: f32) -> f32 {
@@ -419,5 +425,6 @@ mod tests {
             assert_eq!((out(base, 0.0), swung(base, 0.0), out(base, 1.0)), (0.0, 0.0, 1.0));
         }
         assert_eq!((stowed(0.0), drawn(0.0), stowed(1.0), drawn(1.0)), (0.0, 0.0, 1.0, 1.0));
+        assert_eq!((burnt(0.0), burnt(1.0)), (0.0, 1.0));
     }
 }

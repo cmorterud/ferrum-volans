@@ -6,6 +6,7 @@
 //! limbs.rs.
 
 use crate::{
+    burnt,
     cloak::ClothMaterial,
     loose::Loose,
     mech::{Hanging, Jointed, Mech},
@@ -414,8 +415,7 @@ impl Made<'_, '_> {
                 paint: Paint::Battle(paint.0.clone()),
                 // Lamps and markings are only skin.
                 solid: self.paints.get(&paint.0).is_none_or(|paint| !matches!(paint.extension.settings.kind, 2 | 4)),
-                // Without the flash of the blow that was too much, which would stay.
-                tag: tag.value & 0xff00_ffff,
+                tag: burnt::put_out(tag.value),
             });
             let inner = own().filter_map(|child| self.children.get(*child).ok()).flatten();
             let opened = inner.filter_map(|child| self.opened.get(*child).ok()).map(|(mesh, paint, hot)| Drawn {

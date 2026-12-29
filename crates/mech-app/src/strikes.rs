@@ -765,7 +765,9 @@ fn strike(
     let seconds = time.delta_secs().min(0.05);
     barrels.retain(|(mech, left), heat| {
         *heat -= seconds * 0.42;
-        if let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| drawn.mech == *mech && drawn.present) {
+        // One that is gone for the blade smokes no more.
+        let has_it = sim.world.mechs.get(*mech).is_none_or(|mech| !mech.blade.open());
+        if let Some((_, _, body)) = bodies.iter().find(|(_, drawn, _)| has_it && drawn.mech == *mech && drawn.present) {
             impacts.smolder(&mut fx, body.gun(*left).0, shown.0[*mech].velocity, heat.max(0.0), seconds);
         }
         *heat > 0.0

@@ -2,6 +2,7 @@
 
 use crate::aim::{self, Aims, Bow, Footing, Steady};
 use crate::blade::{self, Held};
+use crate::burnt::{self, Carried, Fire};
 use crate::cloak::{Around, Cut, Drape, Solid, Wash};
 use crate::four::{Footfall, Four, Ground, LEGS, Moment};
 use crate::gate::{self, POSTERN};
@@ -116,7 +117,7 @@ pub struct Drive {
     pub struck: f32,
     /// How much of a storm there is in the cables, 0 to 1.
     pub storm: f32,
-    /// How far the armor is open and the guns are away, 0 to 1, what the arm with the blade does, and how fast
+    /// How far the armor is open and what it held is gone, 0 to 1, what the arm with the blade does, and how fast
     /// the mech goes with it, 0 to 1.
     pub bare: f32,
     /// Its guns are gone for good: they burned off.
@@ -631,6 +632,8 @@ struct Node {
     puffers: Vec<Puffer>,
     /// Which arm it hangs from, 0 the right one and 1 the left. Not the upper arm itself, of which a stump stays.
     arm: Option<usize>,
+    /// Which of the things that its mech holds it is a part of.
+    held: Option<usize>,
     glows: bool,
 }
 
@@ -645,6 +648,8 @@ struct Barrel {
 #[derive(Component, Clone)]
 pub struct Mech {
     nodes: Vec<Node>,
+    /// What is in its hands or strapped to its arms, which is gone while its blade is out.
+    carried: Vec<Carried>,
     pub drive: Drive,
     pub at: Vec3,
     pub turn: Quat,
@@ -918,6 +923,7 @@ impl Mech {
                         swing: p.swing.or_else(|| hangs(&p.name, p.rest, above)),
                         puffers: p.puffers,
                         arm,
+                        held: None,
                         glows: p.glows,
                         name: p.name,
                     });
@@ -937,9 +943,14 @@ impl Mech {
         for n in nodes.iter_mut().filter(|n| knives::row(&n.base).is_some()) {
             n.out = Some(if n.left { Vec3::NEG_X } else { Vec3::X });
         }
+        let chested = nodes.iter().any(|n| n.base.starts_with(BORE));
+        // What is fixed to its back or its chest stays there.
+        let great = !coiled && !chested && !swears;
+        let carried = what_it_holds(&mut nodes, great);
         let mut m = Self {
             coiled,
-            chested: nodes.iter().any(|n| n.base.starts_with(BORE)),
+            carried,
+            chested,
             gated: nodes.iter().any(|n| n.base == POSTERN),
             swears,
             grasp: Grasp::default(),
@@ -1201,7 +1212,12 @@ impl Mech {
             }
         }
         a = self.bowed(n, a);
-        let both = if self.great.is_some() && !self.coiled && !self.chested && !self.swears { 1.0 } else { self.armed };
+        let both = if self.great.is_some() && !self.coiled && !self.chested && !self.swears {
+            // With the blade there is nothing left to turn for.
+            1.0 - blade::stowed(d.bare)
+        } else {
+            self.armed
+        };
         let twist = if self.armed > 0.0 { TWIST } else { self.carry.twist };
         match n.base.as_str() {
             "torso" => a.y += twist * both,
@@ -1823,7 +1839,7 @@ impl Mech {
                 "rack" => self.aim_bolted(i, self.drive.aims.racks, self.drive.aims.racked, 0.6),
                 _ => {}
             }
-            if self.away() > 0.0 {
+            if self.armed > 0.0 {
                 self.hang_up(i);
             }
         }
@@ -1842,7 +1858,16 @@ impl Mech {
             self.couch_the_lance(dt);
         }
         if self.drive.bare > 0.0 || self.sworded {
+            let hand = self.nodes.iter().position(|n| n.name == "hand_R");
+            let was = hand.map(|hand| self.nodes[hand].world);
             self.wield(dt);
+            // Whatever is left in that hand goes along, so that it already points where the blade is going to.
+            if let Some((hand, was)) = hand.zip(was).filter(|_| self.burnt() < 1.0) {
+                let moved = self.nodes[hand].world * was.inverse();
+                for n in self.nodes.iter_mut().filter(|n| n.held.is_some_and(|held| self.carried[held].by == hand)) {
+                    n.world = moved * n.world;
+                }
+            }
         }
         if self.armed > 0.0 {
             self.take_up(dt);
@@ -1959,9 +1984,34 @@ impl Mech {
         }
     }
 
-    /// How far its own guns are on their way to the hips, from 0 to 1.
+    /// How far its arms have let go of its own guns, from 0 to 1.
     fn away(&self) -> f32 {
-        blade::stowed(self.drive.bare).max(smooth(0.0, 0.6, self.armed))
+        blade::stowed(self.drive.bare).max(self.hung())
+    }
+
+    /// How far those are on their way to the hips, which is where they go for whatever else it is handed.
+    fn hung(&self) -> f32 {
+        smooth(0.0, 0.6, self.armed)
+    }
+
+    /// How much of what it holds has burned away for its blade, from 0 to 1.
+    fn burnt(&self) -> f32 {
+        blade::burnt(self.drive.bare)
+    }
+
+    /// Where the hand or the arm is that carries something.
+    fn carries(&self, carried: &Carried) -> Vec3 {
+        self.nodes[carried.by].world.transform_point3(carried.on)
+    }
+
+    /// The fires that run over what it holds, as it draws its blade or puts it away.
+    pub fn fires(&self) -> impl Iterator<Item = Fire> {
+        let done = self.burnt();
+        let burns = self.carried.iter().filter(move |held| {
+            let lost = self.nodes[held.root].arm.is_some_and(|side| self.lost[side]);
+            0.0 < done && done < 1.0 && !lost
+        });
+        burns.map(move |held| held.fire(self.nodes[held.root].world, self.carries(held), done))
     }
 
     /// Whether a gun in a hand hangs on the hips while there is something else in that.
@@ -1975,7 +2025,7 @@ impl Mech {
             return;
         }
         let there = self.on_the_hips(self.nodes[i].left);
-        self.nodes[i].world = mix(self.nodes[i].world, there, self.away());
+        self.nodes[i].world = mix(self.nodes[i].world, there, self.hung());
     }
 
     fn on_the_hips(&self, left: bool) -> Affine3A {
@@ -2149,8 +2199,8 @@ impl Mech {
         let middle = middle(turn);
         let gun = Affine3A::from_rotation_translation(turn, middle);
         // On the way to the hips the hands let go of it. What is built into the mech stays where it is.
-        let built_in = self.coiled || self.chested;
-        let gun = if away > 0.0 && !built_in { mix(gun, self.on_the_hips(false), away) } else { gun };
+        let (built_in, hung) = (self.coiled || self.chested, self.hung());
+        let gun = if hung > 0.0 && !built_in { mix(gun, self.on_the_hips(false), hung) } else { gun };
         self.nodes[great].world = gun;
         for i in 0..self.nodes.len() {
             if self.nodes[i].parent == Some(great) {
@@ -2167,24 +2217,25 @@ impl Mech {
         // A cannon on the shoulder is only held while it aims, and the left arm stays free.
         let (hands, held) = if self.coiled { (1, self.held_up()) } else { (2, 1.0) };
         let grips = if self.coiled { [SHOULDER_GRIP, GRIPS[1]] } else { self.carry.grips };
-        let loose = away.max(1.0 - held);
+        // For the blade the right hand keeps hold of what is left of it.
+        let loose = [if built_in { away } else { hung }, away].map(|away| away.max(1.0 - held));
         if let Some(alone) = self.carry.alone {
             let fist = body.slerp(turn, raised) * self.carry.fists[0];
             let grip = gun.transform_point3(alone.grip.lerp(self.carry.grips[0], raised));
-            self.put_hand(false, grip - fist * FIST, fist, 1.0, body, loose);
+            self.put_hand(false, grip - fist * FIST, fist, 1.0, body, loose[0]);
             // The other is behind its back, and comes out from there when it flies.
             let chest = self.nodes[chest].world;
             let turned = Quat::from_mat3a(&chest.matrix3);
             let flies =
                 self.drive.boost.max(self.drive.launch).max(self.drive.recline).max(self.drive.reaches).max(self.drive.limp);
-            let loose = loose.max(smooth(0.0, 0.7, flies));
+            let loose = loose[1].max(smooth(0.0, 0.7, flies));
             self.put_hand(true, chest.transform_point3(alone.wrist), turned * alone.fist, -1.0, turned, loose);
             return;
         }
         for (left, grip, out) in [(false, grips[0], 1.0), (true, grips[1], -1.0)].into_iter().take(hands) {
             let fist = turn * self.carry.fists[usize::from(left)];
             let wrist = gun.transform_point3(grip) - fist * FIST;
-            self.put_hand(left, wrist, fist, out, body, loose);
+            self.put_hand(left, wrist, fist, out, body, loose[usize::from(left)]);
         }
     }
 
@@ -2204,7 +2255,8 @@ impl Mech {
             let hangs = gate::on_the_arm(left, self.turn.slerp(untwisted, 0.7), self.nodes[fore].world);
             let shut = gate::shut(left, faces, joint.translation.into(), apart);
             let place = mix(hangs, shut, up);
-            self.nodes[leaf].world = if left || away == 0.0 { place } else { mix(place, gate::on_the_back(joint), away) };
+            let hung = self.hung();
+            self.nodes[leaf].world = if left || hung == 0.0 { place } else { mix(place, gate::on_the_back(joint), hung) };
             if up > 0.0 {
                 let (grip, fist) = gate::held(left, shut);
                 self.put_hand(left, grip - fist * FIST, fist, if left { -1.0 } else { 1.0 }, untwisted, 1.0 - up);
@@ -2236,7 +2288,7 @@ impl Mech {
         self.bring_what_arms_carry(on);
     }
 
-    /// Holds a lance where that is to be, with the right hand on it, and hangs it across the back while the hand is full.
+    /// Holds a lance where that is to be, with the right hand on it, and hangs it across the back while both hands are full.
     fn couch_the_lance(&mut self, dt: f32) {
         let fast = self.drive.launch.max(self.drive.boost).max(self.drive.fast).min(1.0);
         self.couch.follow(self.drive.bout, fast, self.drive.orders, dt);
@@ -2251,7 +2303,7 @@ impl Mech {
         let hand = self.nodes.iter().find(|n| n.name == "hand_R").map(|n| n.world);
         let (Some(hand), Some(lance)) = (hand, self.nodes.iter().position(|n| n.base == LANCE)) else { return };
         let slung = Affine3A::from_mat3_translation(chest.matrix3.into(), middle) * lance::on_the_back();
-        self.nodes[lance].world = mix(lance::in_hand(hand, couch.slides), slung, away);
+        self.nodes[lance].world = mix(lance::in_hand(hand, couch.slides), slung, self.hung());
     }
 
     /// What is fixed to an arm goes with it, and `on` is how far a knife points out of its fist as straight as in a blow.
@@ -2588,9 +2640,23 @@ impl Mech {
     /// Every part's name, entity and place. Parts are drawn where the joints put them, so their
     /// entities have no parents of their own.
     pub fn placed(&self) -> impl Iterator<Item = (&str, Entity, Transform)> {
-        let parts = self.nodes.iter().map(|n| {
-            let mut place = Transform::from_matrix(Mat4::from(n.world));
-            place.scale *= if self.drive.unarmed && self.is_weapon(n) { Vec3::ZERO } else { n.bulk };
+        let done = self.burnt();
+        let parts = self.nodes.iter().map(move |n| {
+            let left = self.left_of(n, done);
+            // It shrinks toward the hand that holds it.
+            let shrunk = n.held.filter(|_| 0.0 < left && left < 1.0).map(|held| {
+                let hand = Affine3A::from_translation(self.carries(&self.carried[held]));
+                hand * Affine3A::from_scale(Vec3::splat(left)) * hand.inverse() * n.world
+            });
+            let mut place = Transform::from_matrix(Mat4::from(shrunk.unwrap_or(n.world)));
+            let gone = left == 0.0 || self.drive.unarmed && self.is_weapon(n);
+            place.scale *= if gone {
+                Vec3::ZERO
+            } else if shrunk.is_none() {
+                n.bulk * left
+            } else {
+                n.bulk
+            };
             (n.name.as_str(), n.entity, place)
         });
         let cloak = self.cloak.as_ref().map(|cloak| (CLOAK, cloak.entity, Transform::from_translation(self.at)));
@@ -2653,7 +2719,23 @@ impl Mech {
         comes_with_a_gun || if self.yoked { any(&FANNED) } else { any(&GUNS) }
     }
 
+    /// How large what is left of a part is, if that burns away for the blade.
+    fn left_of(&self, n: &Node, done: f32) -> f32 {
+        if done == 0.0 {
+            return 1.0;
+        }
+        match sleeves::which_link(&n.base) {
+            Some(link) if self.links > 0 => burnt::link(link, self.links, done),
+            _ if n.held.is_some() => burnt::size(done),
+            _ => 1.0,
+        }
+    }
+
     fn is_away(&self, n: &Node) -> bool {
+        // Half burned away is gone as far as anything that hits it is concerned.
+        if self.burnt() > 0.5 && self.left_of(n, 1.0) == 0.0 {
+            return true;
+        }
         if self.drive.unarmed && self.is_weapon(n) {
             return true;
         }
@@ -2680,7 +2762,7 @@ impl Mech {
     /// Leaves a scar where a shot struck. It is given in the world, and stays on the part that was
     /// struck and on the ones it reaches over to.
     pub fn wound(&self, scars: &mut Scars, scar: Scar) {
-        for n in self.nodes.iter().filter(|n| n.scars != 0) {
+        for n in self.nodes.iter().filter(|n| n.scars != 0 && !self.is_away(n)) {
             let (drawn, local) = (n.drawn(), n.drawn().inverse());
             let at = local.transform_point3(scar.at);
             if n.shape.near(at, scar.reach * 0.7) {
@@ -2879,8 +2961,15 @@ impl Mech {
             d.thrust.min(1.0) * 0.7
         };
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u32;
-        let scars = self.nodes.iter().find(|n| n.name == part).map_or(0, |n| n.scars);
-        byte(self.damage(part)) | (byte(heat) << 8) | (byte(self.flash) << 16) | (scars << 24)
+        let node = self.nodes.iter().find(|n| n.name == part);
+        let done = self.burnt();
+        let burns = node.filter(|_| 0.0 < done && done < 1.0).and_then(|n| {
+            let held = &self.carried[n.held.filter(|_| n.arm.is_none_or(|side| !self.lost[side]))?];
+            Some(held.tag(self.nodes[held.root].world, n.drawn(), self.carries(held), done))
+        });
+        byte(self.damage(part))
+            | burns.unwrap_or_else(|| byte(heat) << 8 | burnt::flash(self.flash))
+            | node.map_or(0, |n| n.scars) << 24
     }
 }
 
@@ -2922,6 +3011,47 @@ fn four_legs(nodes: &[Node]) -> Option<(Four, [[usize; 3]; 4])> {
     }
     let hips = nodes[find("pelvis".into())?].rest;
     Some((Four::new(hips, legs.map(|leg| leg.map(|part| nodes[part].rest))), legs))
+}
+
+/// Finds what is in both hands and on both arms, and says of every part whether it belongs to that. `great` is whether a
+/// weapon for both hands is one that they hold.
+fn what_it_holds(nodes: &mut [Node], great: bool) -> Vec<Carried> {
+    let find = |name: &str| nodes.iter().position(|n| n.name == name);
+    let (hands, arms) = (["hand_R", "hand_L"].map(find), ["forearm_R", "forearm_L"].map(find));
+    let mut all: Vec<Carried> = Vec::new();
+    for i in 0..nodes.len() {
+        let (n, side) = (&nodes[i], usize::from(nodes[i].left));
+        // The blade itself, a sword that is all of an arm and a hose that is a hand are no such thing.
+        let in_hand = n.parent.is_some() && hands.contains(&n.parent) && !["emitter", CUP, SPOUT].contains(&n.base.as_str());
+        let by = if in_hand {
+            n.parent.map(|hand| (hand, FIST))
+        } else if great && n.name == GREAT {
+            hands[0].map(|hand| (hand, FIST))
+        } else if [BULWARK, POSTERN].contains(&n.base.as_str()) {
+            arms[side].map(|arm| (arm, burnt::STRAPPED))
+        } else {
+            None
+        };
+        let held = if let Some((by, on)) = by {
+            all.push(Carried { root: i, by, on, low: Vec3::splat(f32::MAX), high: Vec3::splat(f32::MIN) });
+            Some(all.len() - 1)
+        } else {
+            n.parent.and_then(|up| nodes[up].held)
+        };
+        nodes[i].held = held;
+        let Some((held, (low, high))) = held.map(|held| &mut all[held]).zip(nodes[i].shape.bounds()) else { continue };
+        let (mut off, mut at) = (Vec3::ZERO, i);
+        while at != held.root {
+            off += nodes[at].rest;
+            at = nodes[at].parent.expect("it hangs from there");
+        }
+        (held.low, held.high) = (held.low.min(low + off), held.high.max(high + off));
+    }
+    // One without a surface is nowhere.
+    for held in all.iter_mut().filter(|held| held.low.x > held.high.x) {
+        (held.low, held.high) = (Vec3::ZERO, Vec3::ZERO);
+    }
+    all
 }
 
 /// The gun that an arm points, if it has one there. What both hands hold is aimed by itself: see [`Mech::hold`].
@@ -3035,6 +3165,79 @@ mod tests {
         assert!(lancer.lanced);
         for held in ["lance", "rotary", "barrels", "gun"] {
             assert!(lancer.nodes.iter().all(|n| n.base != held), "it has a {held} as well");
+        }
+    }
+
+    /// Every weapon for the hands that has a model, with whether anything of it is gone while the blade is out. The others are
+    /// built into a chest or a shoulder, or are the hand itself.
+    const HELD: [(&str, bool); 32] = [
+        ("lance", true),
+        ("rotary", true),
+        ("thresher", true),
+        ("chandelier", true),
+        ("bellringer", true),
+        ("daybreaker", true),
+        ("sunspear", true),
+        ("floodgate", true),
+        ("millstone", true),
+        ("plumbline", true),
+        ("landslide", true),
+        ("solstice", true),
+        ("stormglass", true),
+        ("loom", true),
+        ("volute", false),
+        ("epitaph", false),
+        ("brood", false),
+        ("estoc", false),
+        ("gaffer", true),
+        ("entourage", false),
+        ("vow", false),
+        ("foregone", true),
+        ("lychgate", true),
+        ("misericords", true),
+        ("precedence", true),
+        ("seawall_gun", true),
+        ("crosscurrent_gun", true),
+        ("carapace_gun", true),
+        ("cloudburst_gun", true),
+        ("skipjack_gun", true),
+        ("marlin_gun", true),
+        ("groundswell_gun", true),
+    ];
+
+    #[test]
+    fn what_it_holds_is_gone_while_its_blade_is_out_and_comes_back() {
+        for (item, goes) in HELD {
+            let mut mech = crate::bare::body(&Kit { right_hand: item, left_hand: item, ..Kit::default() });
+            assert_eq!(!mech.carried.is_empty(), goes, "{item}");
+            let mut pose = |bare: f32| {
+                mech.drive.bare = bare;
+                (0..60).for_each(|_| mech.step(1.0 / 60.0));
+                let sizes: Vec<_> = mech.placed().map(|(_, _, place)| place.scale.max_element()).collect();
+                let held: Vec<_> = mech.nodes.iter().zip(sizes).filter(|(n, _)| n.held.is_some()).collect();
+                let (all, none) = (held.iter().all(|(_, size)| *size > 0.9), held.iter().all(|(_, size)| *size == 0.0));
+                (all, none, mech.fires().count(), mech.carried.len())
+            };
+            let (all, _, fires, _) = pose(0.0);
+            assert!(all && fires == 0, "{item} is there");
+            let (all, _, fires, things) = pose(0.3);
+            assert!(all && fires == things, "{item} burns in {fires} of {things} places");
+            let (_, none, fires, _) = pose(1.0);
+            assert!(none && fires == 0, "{item} is gone");
+            let (all, _, fires, _) = pose(0.0);
+            assert!(all && fires == 0, "{item} is back");
+        }
+    }
+
+    /// A tag has no room for a place further out, and the fire would begin somewhere on the way there.
+    #[test]
+    fn no_part_of_what_it_holds_is_too_long_to_burn() {
+        for (item, _) in HELD {
+            let mech = crate::bare::body(&Kit { right_hand: item, left_hand: item, ..Kit::default() });
+            for n in &mech.nodes {
+                let Some((held, (low, high))) = n.held.map(|held| &mech.carried[held]).zip(n.shape.bounds()) else { continue };
+                assert!(held.reaches(low) && held.reaches(high), "{item}, {}: {low} to {high}", n.name);
+            }
         }
     }
 

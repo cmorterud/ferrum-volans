@@ -2,7 +2,7 @@
 // plates that break off, scorching, bare metal, hot edges, and engine parts that glow.
 //
 // Each part carries one number, its tag: damage, heat, hit flash, and which list of wounds is its own,
-// a byte each.
+// a byte each. While what a mech holds burns away for its blade, the two in the middle tell where the fire is.
 
 import bevy_pbr::render::mesh_functions;
 
@@ -81,22 +81,37 @@ const PER_PART: u32 = 16u;
 const ACROSS: f32 = 40.0;
 
 fn tag_damage(tag: u32) -> f32 { return f32(tag & 255u) / 255.0; }
-fn tag_heat(tag: u32) -> f32 { return f32((tag >> 8u) & 255u) / 255.0; }
-fn tag_flash(tag: u32) -> f32 { return f32((tag >> 16u) & 255u) / 255.0; }
+fn tag_burns(tag: u32) -> bool { return (tag & 0x800000u) != 0u; }
+fn tag_heat(tag: u32) -> f32 { return select(f32((tag >> 8u) & 255u) / 255.0, 0.0, tag_burns(tag)); }
+fn tag_flash(tag: u32) -> f32 { return select(f32((tag >> 16u) & 127u) / 127.0, 0.0, tag_burns(tag)); }
+// The two fronts of the fire along the part. This matches burnt.rs.
+fn fronts(tag: u32) -> vec2<f32> { return vec2(f32((tag >> 8u) & 127u), f32((tag >> 16u) & 127u)) * (40.0 / 127.0) - 26.0; }
+// Whether they go up and down it, and not along the way it points.
+fn upright(tag: u32) -> bool { return (tag & 0x8000u) != 0u; }
 
 @vertex
 fn vertex(v: Vertex) -> VertexOutput {
     var out: VertexOutput;
     let vert = decompress_vertex(v, v.instance_index);
     let world_from_local = mesh_functions::get_world_from_local(v.instance_index);
+    let tag = mesh_functions::get_tag(v.instance_index);
     var p = vert.position;
 @if(VERTEX_COLORS) {
     // A plate past what it can stand shrinks to nothing, taking its bolts and markings along.
-    if tag_damage(mesh_functions::get_tag(v.instance_index)) > vert.color.a * 2.0 {
+    if tag_damage(tag) > vert.color.a * 2.0 {
         p = vec3(0.0);
     }
     out.color = vert.color;
 }
+    if tag_burns(tag) {
+        // What the fire has passed lies flat against it, and closes the end.
+        let fire = fronts(tag);
+        if upright(tag) {
+            p.y = clamp(p.y, fire.x, max(fire.x, fire.y));
+        } else {
+            p.z = clamp(p.z, fire.x, max(fire.x, fire.y));
+        }
+    }
     out.world_position = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(p, 1.0));
     out.position = position_world_to_clip(out.world_position.xyz);
 @if(PREPASS_PIPELINE && UNCLIPPED_DEPTH_ORTHO_EMULATION) {
@@ -274,6 +289,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         pbr.N = normalize(pbr.N + turn * marks.bump);
     }
     light += vec3(9.0, 6.0, 3.5) * tag_flash(tag) * (0.3 + 0.7 * noise(local * 2.0));
+    if tag_burns(tag) {
+        // White at the edge, and red a little ahead of that.
+        let fire = fronts(tag);
+        let along = select(local.z, local.y, upright(tag));
+        let far = max(min(along - fire.x, fire.y - along), 0.0) + 0.7 * noise(local * 2.6 + globals.time * 9.0);
+        light += vec3(2.6, 0.4, 0.05) * smoothstep(2.8, 0.7, far) + vec3(8.0, 4.4, 1.5) * smoothstep(1.7, 0.4, far)
+            + vec3(9.0, 11.0, 12.0) * smoothstep(0.75, 0.2, far);
+    }
 
     pbr.material.base_color = vec4(color, alpha);
     pbr.material.perceptual_roughness = clamp(rough, 0.06, 1.0);

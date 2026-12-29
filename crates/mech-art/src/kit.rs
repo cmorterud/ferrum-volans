@@ -68,6 +68,7 @@ pub(crate) const APART: &[(&str, &[&str])] = &[
     ("penitent", &["cowl", "sackcloth", "penance", "pilgrim", "censer", "vow", "litany"]),
     ("verdict", &["blackcap", "tribunal", "bailiff", "gown", "adjournment", "foregone", "mantle"]),
     ("vigil", &["sallet", "gatehouse", "wardens", "footings", "curfew", "lychgate", "vespers"]),
+    ("cinder", &["cresset", "athanor", "brands", "ashwalk", "flue", "misericords", "brazier"]),
     ("seawall", &["seawall_head", "seawall_torso", "seawall_arms", "seawall_legs", "seawall_engines", "seawall_gun"]),
     (
         "crosscurrent",

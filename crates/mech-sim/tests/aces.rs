@@ -170,9 +170,9 @@ fn each_ace_fights_in_a_way_of_their_own() {
     let of = |ace: Option<Ace>, made: Loadout| fights(ace, made, Level::Normal, 24, 90);
     let bot = of(None, Loadout::default());
     let all = Ace::ALL.map(|ace| of(Some(ace), Loadout::default()));
-    let [marrow, odile, hush, _, merrin, patience, volans, penitent, verdict, vigil] = all;
+    let [marrow, odile, hush, _, merrin, patience, volans, penitent, verdict, vigil, cinder] = all;
     let told = format!(
-        "bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}\nvolans {volans:?}\npenitent {penitent:?}\nverdict {verdict:?}\nvigil {vigil:?}"
+        "bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}\nvolans {volans:?}\npenitent {penitent:?}\nverdict {verdict:?}\nvigil {vigil:?}\ncinder {cinder:?}"
     );
     // Made of the same parts, so that it is all in how they fight.
     assert!(marrow.charges() > bot.charges() * 1.6 && marrow.charges() > odile.charges() * 2.0, "{told}");
@@ -192,6 +192,8 @@ fn each_ace_fights_in_a_way_of_their_own() {
     assert!(verdict.charges() == 0.0, "{told}");
     // On the ground for all of it, and never in a hurry. That it only ever comes on has a test of its own.
     assert!(vigil.grounded() > bot.grounded() * 1.1 && vigil.charges() == 0.0, "{told}");
+    // Right at whoever it is.
+    assert!(cinder.distance() < bot.distance() * 0.85, "{told}");
 }
 
 /// A duel in which the player does this and nothing else, and what the ace's side fired at which tick.
@@ -492,16 +494,17 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
     assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
     // On every machine. A new number is fine once it is known why it moved.
     let known = [
-        "7a5037f92e251e82",
-        "a2c99548eb63a5dc",
-        "3301001c344bffb2",
-        "2cc68b8b0601a03b",
-        "bc397bc87e819249",
-        "df07dc24012993e1",
+        "8a11b92aa3185d02",
+        "3720dd5f34238a9c",
+        "4e565f485d1bf572",
+        "99a3bf9ea40708fb",
+        "c247add4de78ba09",
+        "2a8b0a09a1f66e21",
         "bcef0238b968d539",
-        "feef9dbdeb67f667",
+        "1f97b88b40c37c87",
         "808d29289b21c955",
         "897a81ca66f06086",
+        "c8db8a96dc064024",
     ];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }

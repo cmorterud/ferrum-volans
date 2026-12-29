@@ -126,6 +126,16 @@ impl Manner {
                 steers: if turned { 190 } else { 130 },
                 ..plain
             },
+            Some(Ace::Cinder) => Self {
+                range: fp_int(22),
+                comes_in: fp_int(300),
+                breaks_off: false,
+                climbs: 0,
+                slides: 0,
+                dodges: 30,
+                waits: 0,
+                ..plain
+            },
             Some(Ace::Penitent) => Self {
                 range: fp_int(30),
                 comes_in: fp_int(260),
@@ -216,6 +226,7 @@ impl Bot {
             Ace::Penitent => self.keep_faith(world, me, far, input),
             Ace::Verdict => self.pass_sentence(world, me, turned, input),
             Ace::Vigil => self.stand_watch(world, me, target, turned, input),
+            Ace::Cinder => self.burn_down(world, me, far, turned, input),
         }
         self.mind.burning = world.mechs[me].burn_ticks > 0;
     }
@@ -753,6 +764,41 @@ impl Bot {
         };
         input.buttons = input.buttons.without(Buttons::JUMP);
         self.stand_firm();
+    }
+
+    /// Cinder. It runs at whoever it is and strikes, and strikes again. After a few of those it has to stand and let the heat
+    /// out, and that is the time to hurt it. Only that what hurts it also makes it faster.
+    fn burn_down(&mut self, world: &World, me: usize, far: Fp, turned: bool, input: &mut Input) {
+        let mech = &world.mechs[me];
+        // Blows in a row, and ticks that it stands there after them.
+        let (blows, cools) = if turned { (4, 105) } else { (3, 120) };
+        let raised = world.reaping(me).is_some_and(|reaping| !matches!(reaping.stage, Stage::Rests(_)));
+        if self.mind.raised && !raised {
+            self.mind.blows += 1;
+        }
+        self.mind.raised = raised;
+        if self.mind.blows >= blows {
+            (self.mind.spent, self.mind.blows) = (cools, 0);
+        }
+        if self.mind.spent > 0 {
+            (input.move_right, input.move_forward) = (0, 0);
+            input.buttons = Buttons::default();
+            self.stand_firm();
+            return;
+        }
+        if self.climbs_over(&world.tuning) || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
+            return;
+        }
+        // In a slight curve, now this way and now that.
+        input.move_forward = if far < 14 { 0 } else { 127 };
+        input.move_right = if far < 90 { 0 } else { input.move_right / 3 };
+        input.buttons = input.buttons.without(Buttons::JUMP);
+        let whole = world.tuning_of(me).energy_max;
+        let rested = self.mind.rest == 0 && mech.quick_cooldown == 0 && mech.energy > mul(whole, Fp::lit("0.35"));
+        if !raised && rested && far > 120 && far < 340 {
+            self.burst(&world.tuning, (0, 127), 40, input);
+            self.mind.rest = if turned { 45 } else { 80 } + self.roll(40);
+        }
     }
 
     /// Penitent. It never gets out of anything's way. Sealed, it walks straight at whoever it is. Once it has drawn it

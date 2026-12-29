@@ -570,6 +570,8 @@ struct Act {
     lies: f32,
     /// How it stands while it drags its blade through something, and how far it has got into that, from 0 to 1.
     drags: (Quat, f32),
+    /// How far the tiles over a fire are lifted, from 0 to 1.
+    embers: f32,
     /// Seconds that the spines on its back stay open because they have fired, and how far.
     fanned: f32,
     fans: f32,
@@ -1093,6 +1095,18 @@ impl Act {
         }
     }
 
+    /// Tiles lie flat over a fire that has only just been fed, and lift as it catches. A blow fans it, and whoever `comes` and
+    /// still has so many ticks to go is burning all over until they stand there.
+    fn kindle(&mut self, kindled: f32, comes: Option<i32>, reaping: Option<Reaping>, seconds: f32) {
+        let burns = match (comes, reaping.map(|reaping| reaping.stage)) {
+            (Some(left), _) if left > -24 => 1.0,
+            (_, Some(mech_sim::Stage::Flashes(_) | mech_sim::Stage::Comes(_))) => 0.35 + 0.65 * kindled.sqrt(),
+            _ => 0.12 + 0.88 * kindled.powf(0.8),
+        };
+        toward(&mut self.embers, burns, 7.0, if comes.is_some() { 2.0 } else { 1.0 }, seconds);
+        self.drive.scales = self.embers;
+    }
+
     /// Spines, shield, visor, air brakes and scales, for those that have them. `going` is how it moves in its own
     /// directions, 1 for its top speed, and `hot` how hot its engines are.
     fn move_parts(&mut self, mech: &mech_sim::Mech, rig: &Rig, engines: &MechEngines, going: Vec3, (hot, seconds): (f32, f32)) {
@@ -1454,6 +1468,9 @@ fn pose(
         act.grapple(mech, grab::reaches(&sim.world, *index), seconds);
         if greatsword::has_one(mech) {
             act.swing_sword(sim.world.reaping(*index), sim.world.vow(*index), seconds);
+        }
+        if rig.body.ember_speed > 0 {
+            act.kindle(mech.kindled(&rig.body).to_num(), sim.world.comes_in(*index), sim.world.reaping(*index), seconds);
         }
         let turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb + act.flung);
         let ripping = sim.world.rips(*index);

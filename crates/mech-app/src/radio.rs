@@ -111,6 +111,7 @@ impl Voice {
                 Ace::Penitent => 0.78,
                 Ace::Verdict => 0.96,
                 Ace::Vigil => 0.8,
+                Ace::Cinder => 1.04,
             },
         }
     }

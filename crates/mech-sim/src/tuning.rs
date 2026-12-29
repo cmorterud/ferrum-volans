@@ -543,6 +543,7 @@ tuning! {
         sword_rift_speed = "300", "20" ..= "1000" by "10" "m/s", "CLEAVE: how fast that runs";
         sword_rift_reach = "240", "10" ..= "1000" by "10" "m", "CLEAVE: how far it runs";
         sword_guard = "40", "0" ..= "100" by "5" "%", "GREATSWORD: what gets past the blade of a hit from ahead, from when it is raised until it has struck";
+        sword_kind = "0", "0" ..= "2" by "1" "", "GREATSWORD: 0 is one for both hands, 1 a long knife in each, 2 a lance";
         sword_reload = "1.2", "0.1" ..= "30" by "0.1" "s", "GREATSWORD: from one blow until it can be raised again";
     }
     twin {
@@ -596,6 +597,8 @@ tuning! {
         visor_time = "0.5", "0" ..= "5" by "0.05" "s", "VISOR: how long to aim at somebody until it drops";
         scale_speed = "0", "0" ..= "100" by "1" "%", "SCALES: how much faster it boosts with its engines as hot as they get";
         scale_refill = "0", "0" ..= "300" by "5" "%", "SCALES: how much sooner its tank refills then";
+        ember_speed = "0", "0" ..= "100" by "1" "%", "EMBERS: how much faster it boosts once there is nothing left of its armor";
+        ember_sooner = "0", "0" ..= "300" by "5" "%", "EMBERS: how much sooner its tank refills and its blades are up again then";
         scale_weak = "0", "0" ..= "100" by "1" "%", "SCALES: how much more a hit does then";
     }
     blade {

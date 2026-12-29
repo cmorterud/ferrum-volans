@@ -704,7 +704,7 @@ fn strike(
                 }
             }
             EventKind::Hammered { at, direction, reach }
-            | EventKind::Reaped { at, direction, reach, stroke: Stroke::Sweep | Stroke::Hook } => {
+            | EventKind::Reaped { at, direction, reach, stroke: Stroke::Sweep | Stroke::Hook | Stroke::Shear } => {
                 let near = |(_, drawn, _): &(_, &art::Drawn, _)| drawn.mech == event.mech;
                 let Some((_, _, body)) = bodies.iter().find(near) else { continue };
                 let (from, way) = (body.at + vec3(at) - vec3(sim.world.mechs[event.mech].position), vec3(direction));

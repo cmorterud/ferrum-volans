@@ -452,6 +452,10 @@ impl Director {
                         let rustle = [(Sound::Whip, 1.0, 0.5), (Sound::GatesOpen, 0.6, 1.8), (Sound::Crackle, 0.6, 0.7)];
                         return rustle.map(|(sound, level, pitch)| place(sound).level(level).pitch(pitch)).into();
                     }
+                    // Two long blades, drawn along each other.
+                    Weapon::Greatsword if world.rig(event.mech).weapons[usize::from(mount)].sword_kind == 1 => {
+                        return vec![place(Sound::Clash).level(0.5).pitch(1.5), place(Sound::Vent).level(0.6).pitch(1.2)];
+                    }
                     // A great weight is lifted, slowly, and something like a bell is struck far off.
                     Weapon::Greatsword => {
                         return vec![place(Sound::GatesOpen).level(0.8).pitch(0.6), place(Sound::Clash).level(0.55).pitch(0.36)];
@@ -502,6 +506,8 @@ impl Director {
                 ],
                 Stroke::Hook => vec![place(Sound::Whip).level(1.2).pitch(0.5), place(Sound::Crash).level(0.5).pitch(0.8)],
                 Stroke::Slam => vec![place(Sound::Crash).level(1.2).pitch(0.5), place(Sound::Rubble).pitch(0.7)],
+                Stroke::Stab => vec![place(Sound::Whip).pitch(0.95), place(Sound::Slash).level(0.8).pitch(1.15)],
+                Stroke::Shear => vec![place(Sound::Slash).level(1.2).pitch(0.95), place(Sound::Clash).level(0.6).pitch(1.2)],
             },
             // Four locks, one iron case, and then a bell.
             EventKind::SealsBroke => vec![

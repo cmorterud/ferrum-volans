@@ -8,11 +8,13 @@ use crate::combat::{self, Combat, Paint, Particle, Quads, Sides, spark};
 use crate::sim::{Happened, Shown, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::{greatsword::Bout, mech::Mech as Body};
-use mech_sim::{EventKind, Fp, Mech, Reaping, Slot, Stage, Stroke, TICKS_PER_SECOND, Vow, Weapon};
+use mech_sim::{EventKind, Fp, Mech, Reaping, Rig, Slot, Stage, Stroke, TICKS_PER_SECOND, Vow, Weapon};
 use std::collections::VecDeque;
 
 /// Seconds that a wake stays in the air, and that a crack in the ground glows.
 const LINGERS: f32 = 0.3;
+/// How long a sword is from where its blade begins. A shorter blade has less of everything.
+const LONG: f32 = 12.0;
 const COOLS: f32 = 2.6;
 /// How far apart the corners of a crack are, how far each is off its line, and how many there can be.
 const STEP: f32 = 7.0;
@@ -23,10 +25,11 @@ const SLAM: f32 = 58.0;
 /// What a mech throws up as its fists or its sword go into the ground.
 const EARTH: Vec3 = Vec3::new(0.16, 0.14, 0.12);
 
-/// Where every sword has just been, and where the ground is split.
+/// Where every sword and every long knife has just been, those of the right hand and of the left one, and where the ground is
+/// split.
 #[derive(Resource, Default)]
 pub struct Wakes {
-    each: Vec<VecDeque<Slice>>,
+    each: Vec<[VecDeque<Slice>; 2]>,
     cracks: Vec<Crack>,
 }
 
@@ -69,6 +72,8 @@ pub(crate) fn bout_of(reaping: Option<Reaping>) -> Bout {
         Stroke::Cleave => Bout::Cleave(part),
         Stroke::Hook => Bout::Hook(part),
         Stroke::Slam => Bout::Slam(part),
+        Stroke::Stab => Bout::Stab(part),
+        Stroke::Shear => Bout::Shear(part),
     }
 }
 
@@ -85,6 +90,11 @@ pub(crate) fn glow_of(reaping: Option<Reaping>) -> f32 {
 /// Whether its engines throw it at somebody for a blow.
 pub(crate) fn lunges(reaping: Option<Reaping>) -> bool {
     reaping.is_some_and(|reaping| matches!(reaping.stage, Stage::Comes(_)) && reaping.stroke != Stroke::Slam)
+}
+
+/// Whether what these triggers are for is a long knife in each hand, and not one sword for both.
+pub(crate) fn has_knives(rig: &Rig) -> bool {
+    rig.weapons[Slot::RightHand.mount()].sword_kind == 1
 }
 
 /// Whether what it carries is a sword of this kind.
@@ -106,25 +116,44 @@ fn trace(
         return;
     }
     let wakes = &mut *wakes;
-    wakes.each.resize_with(sim.world.mechs.len(), VecDeque::new);
-    for (index, wake) in wakes.each.iter_mut().enumerate() {
-        wake.iter_mut().for_each(|slice| slice.age += seconds);
-        while wake.front().is_some_and(|slice| slice.age > LINGERS) {
-            wake.pop_front();
+    wakes.each.resize_with(sim.world.mechs.len(), default);
+    for (index, hands) in wakes.each.iter_mut().enumerate() {
+        for wake in hands.iter_mut() {
+            wake.iter_mut().for_each(|slice| slice.age += seconds);
+            while wake.front().is_some_and(|slice| slice.age > LINGERS) {
+                wake.pop_front();
+            }
         }
         let mech = &sim.world.mechs[index];
         if !has_one(mech) || !mech.alive() {
-            wake.clear();
+            hands.iter_mut().for_each(VecDeque::clear);
             continue;
         }
         let body = bodies.iter().find(|(drawn, _)| drawn.mech == index && drawn.present);
-        let Some((root, tip, _)) = body.and_then(|(_, body)| body.greatsword()) else { continue };
-        let way = |root: Vec3, tip: Vec3| (tip - root).normalize_or(Vec3::Y);
-        let turned = wake.back().map_or(0.0, |last| way(last.root, last.tip).angle_between(way(root, tip)) / seconds);
+        let blades = body.map_or([None; 2], |(_, body)| body.blades());
         // Brought back it is no danger to anybody, and shouldn't look like it.
-        let back = matches!(sim.world.reaping(index), Some(Reaping { stage: Stage::Rests(done), .. }) if done > Fp::lit("0.45"));
-        let hard = if back { 0.0 } else { ((turned - 3.0) / 9.0).clamp(0.0, 1.0) };
-        wake.push_back(Slice { root, tip, hard, age: 0.0 });
+        let reaping = sim.world.reaping(index);
+        let back = matches!(reaping, Some(Reaping { stage: Stage::Rests(done), .. }) if done > Fp::lit("0.45"));
+        // Knives swing at the ends of its arms as it runs, and only one of them stabs.
+        let knives = has_knives(&sim.world.rig(index));
+        for (left, (wake, blade)) in hands.iter_mut().zip(blades).enumerate() {
+            let Some((root, tip, _)) = blade else { continue };
+            let way = |root: Vec3, tip: Vec3| (tip - root).normalize_or(Vec3::Y);
+            let turned = wake.back().map_or(0.0, |last| way(last.root, last.tip).angle_between(way(root, tip)) / seconds);
+            let struck = |reaping: Reaping| match (reaping.stage, reaping.stroke) {
+                (Stage::Comes(_) | Stage::Rests(_), Stroke::Stab) => left == 0,
+                (Stage::Comes(_) | Stage::Rests(_), _) => true,
+                _ => false,
+            };
+            let idle = knives && !reaping.is_some_and(struck);
+            let hard = match reaping {
+                _ if back || idle => 0.0,
+                // The point goes straight ahead, so it hardly turns.
+                Some(Reaping { stroke: Stroke::Stab, .. }) => 0.8,
+                _ => ((turned - 3.0) / 9.0).clamp(0.0, 1.0),
+            };
+            wake.push_back(Slice { root, tip, hard, age: 0.0 });
+        }
     }
     wakes.cracks.retain_mut(|crack| {
         crack.age += seconds;
@@ -241,16 +270,18 @@ fn smooth(from: f32, to: f32, at: f32) -> f32 {
 /// Everything of it that glows.
 pub(crate) fn draw(
     (wakes, sim): (&Wakes, &Sim),
-    bodies: impl Iterator<Item = (usize, Vec3, [Vec3; 2], Option<(Vec3, Vec3, Vec3)>)>,
+    bodies: impl Iterator<Item = (usize, Vec3, [Vec3; 2], [Option<(Vec3, Vec3, Vec3)>; 2])>,
     hot_of: impl Fn(usize) -> Vec3,
     view: &Transform,
     glow: &mut Quads,
 ) {
-    for (index, wake) in wakes.each.iter().enumerate().filter(|(_, wake)| wake.len() > 1) {
-        draw_wake(wake, hot_of(index), view, glow);
+    for (index, hands) in wakes.each.iter().enumerate() {
+        for wake in hands.iter().filter(|wake| wake.len() > 1) {
+            draw_wake(wake, hot_of(index), view, glow);
+        }
     }
     draw_cracks(&wakes.cracks, &hot_of, view, glow);
-    for (index, at, fists, sword) in bodies {
+    for (index, at, fists, blades) in bodies {
         let (hot, reaping) = (hot_of(index), sim.world.reaping(index));
         if let Some(Vow::Breaks(_)) = sim.world.vow(index) {
             for fist in fists {
@@ -258,8 +289,7 @@ pub(crate) fn draw(
             }
         }
         let Some(Reaping { stroke, stage }) = reaping else { continue };
-        let slot = if matches!(stroke, Stroke::Sweep | Stroke::Hook) { Slot::RightHand } else { Slot::LeftHand };
-        let way = vec3(sim.world.mechs[index].sights[slot.mount()]).with_y(0.0).normalize_or_zero();
+        let way = vec3(sim.world.mechs[index].sights[stroke.slot().mount()]).with_y(0.0).normalize_or_zero();
         let done = match stage {
             Stage::Flashes(done) => done.to_num::<f32>(),
             Stage::Comes(_) => 1.0,
@@ -267,14 +297,11 @@ pub(crate) fn draw(
         };
         // A star that is there at once and goes out slowly.
         let flash = if matches!(stage, Stage::Comes(_)) { 0.25 } else { 1.0 - 0.6 * smooth(0.2, 1.0, done) };
-        match sword {
-            Some((root, tip, edge)) => gleam((root, tip, edge), hot, (flash, done), view, glow),
-            None => {
-                for (hand, fist) in fists.into_iter().enumerate() {
-                    if hand == 0 || stroke == Stroke::Slam {
-                        star(fist, 1.0, hot, flash, view, glow);
-                    }
-                }
+        for (hand, (fist, blade)) in fists.into_iter().zip(blades).enumerate() {
+            match blade {
+                Some(blade) if hand == 0 || stroke == Stroke::Shear => gleam(blade, hot, (flash, done), view, glow),
+                None if stroke == Stroke::Slam || hand == 0 => star(fist, 1.0, hot, flash, view, glow),
+                _ => {}
             }
         }
         let floor = |at: Vec3| at.with_y(art::floor_under(sim, at) + 0.4);
@@ -287,6 +314,14 @@ pub(crate) fn draw(
                     (floor(at + way * (12.0 + far * share)), 0.75 - 0.3 * share, (hot * (1.1 - 0.7 * share)).extend(1.0))
                 };
                 glow.ribbon(&(0..=12).map(point).collect::<Vec<_>>(), view);
+            }
+            // Where the point is going, a little above the ground as that is all there is to it.
+            Stroke::Stab if matches!(stage, Stage::Flashes(_)) => {
+                if let Some((_, tip, _)) = blades[0] {
+                    let far = 70.0 * smooth(0.0, 0.6, done);
+                    let paint: Paint = (hot * 0.8 * (1.0 - 0.6 * done)).extend(1.0);
+                    glow.stripe(tip, tip + way * far, (0.45, 0.1), (0.5, 0.9), view, (paint, paint * 0.1));
+                }
             }
             // A ring runs out to where it still strikes.
             Stroke::Slam => {
@@ -314,14 +349,16 @@ fn star(at: Vec3, size: f32, hot: Vec3, strong: f32, view: &Transform, glow: &mu
 
 /// Its edge lights up from the hilt to the point, with a star running ahead of that.
 fn gleam((root, tip, edge): (Vec3, Vec3, Vec3), hot: Vec3, (flash, done): (f32, f32), view: &Transform, glow: &mut Quads) {
-    let on_edge = |share: f32| root.lerp(tip, share) + edge * 1.25;
+    let size = (root.distance(tip) / LONG).min(1.0);
+    let on_edge = |share: f32| root.lerp(tip, share) + edge * 1.25 * size * size;
     let runs = smooth(0.0, 0.45, done);
     let color: Paint = (hot * 1.4 * flash).extend(1.0);
     let end = on_edge(runs);
-    glow.stripe(on_edge(0.0), end, (0.9, 1.7), (0.4, 0.6), view, (color * 0.3, color));
-    glow.stripe(on_edge(0.0), end, (0.25, 0.4), (0.4, 0.6), view, (Vec4::splat(2.0 * flash), Vec4::splat(7.0 * flash)));
-    glow.stripe(root, root.lerp(tip, runs), (4.0, 5.0), (0.3, 0.7), view, (color * 0.05, color * 0.12));
-    star(end, 1.25, hot, flash, view, glow);
+    let wide = |from: f32, to: f32| (from * size, to * size);
+    glow.stripe(on_edge(0.0), end, wide(0.9, 1.7), (0.4, 0.6), view, (color * 0.3, color));
+    glow.stripe(on_edge(0.0), end, wide(0.25, 0.4), (0.4, 0.6), view, (Vec4::splat(2.0 * flash), Vec4::splat(7.0 * flash)));
+    glow.stripe(root, root.lerp(tip, runs), wide(4.0, 5.0), (0.3, 0.7), view, (color * 0.05, color * 0.12));
+    star(end, 1.25 * size.max(0.7), hot, flash, view, glow);
 }
 
 /// A sheet of heat behind the outer part of the blade, brightest where the point went.

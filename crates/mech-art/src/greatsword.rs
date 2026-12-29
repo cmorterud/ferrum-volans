@@ -42,6 +42,10 @@ pub enum Bout {
     Hook(f32),
     /// Both fists into the ground.
     Slam(f32),
+    /// The long knife in the right hand, straight ahead.
+    Stab(f32),
+    /// Both of them, from far out on each side until they lie across each other in front.
+    Shear(f32),
 }
 
 /// Where a hand or a hilt is, and how it is turned.
@@ -83,12 +87,14 @@ impl Grasp {
 
 impl Bout {
     /// How far the blow itself is done, and how far it has come to rest after that, both 0 to 1.
-    fn done(self) -> (f32, f32) {
+    pub(crate) fn done(self) -> (f32, f32) {
         let (part, from, to) = match self {
             Self::Rest => return (0.0, 0.0),
             Self::Sweep(part) => (part, 2.98, 3.4),
             Self::Cleave(part) => (part, 2.96, 3.24),
             Self::Hook(part) => (part, 2.85, 3.15),
+            Self::Stab(part) => (part, 2.75, 3.05),
+            Self::Shear(part) => (part, 2.9, 3.3),
             // This one doesn't go anywhere first, so it is known when it lands.
             Self::Slam(part) => (part, 1.7, 2.95),
         };
@@ -100,7 +106,12 @@ impl Bout {
     fn raised(self) -> f32 {
         match self {
             Self::Rest => 0.0,
-            Self::Sweep(part) | Self::Cleave(part) | Self::Hook(part) | Self::Slam(part) => smooth(0.0, 0.8, part),
+            Self::Sweep(part)
+            | Self::Cleave(part)
+            | Self::Hook(part)
+            | Self::Slam(part)
+            | Self::Stab(part)
+            | Self::Shear(part) => smooth(0.0, 0.8, part),
         }
     }
 
@@ -152,6 +163,8 @@ impl Bout {
             Self::Cleave(_) => ((-10.0, 15.0, 0.1), (4.0, -38.0, 0.85)),
             Self::Hook(_) => ((-48.0, 2.0, 0.3), (46.0, -18.0, 0.45)),
             Self::Slam(_) => ((0.0, 18.0, 0.05), (0.0, -58.0, 1.0)),
+            Self::Stab(_) => ((-44.0, 2.0, 0.35), (44.0, -20.0, 0.5)),
+            Self::Shear(_) => ((0.0, 10.0, 0.25), (0.0, -26.0, 0.6)),
         };
         if self == Self::Rest {
             return from;
@@ -170,7 +183,7 @@ impl Bout {
         self.done().0 > 0.0 && self.done().1 < 0.1
     }
 
-    fn haste(self) -> f32 {
+    pub(crate) fn haste(self) -> f32 {
         let (done, rests) = self.done();
         match self {
             Self::Rest => 8.0,

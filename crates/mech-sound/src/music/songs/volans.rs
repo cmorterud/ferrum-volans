@@ -65,7 +65,7 @@ const COMES: &str = "
     11:8A 14:6A _:2 | 12:6A 7:10A | 5:4A 9:4A 12:8A | 15:6A 12:10A | 10:4A 14:4A 17:8A | 20:8A 15:8A | 17:8A 12:8A |
     14:8A 11:8A | 7:14A _:2";
 
-const DIVA: Singer = Singer { small: 1.2, hard: 0.9, breath: 0.06, sways: 62.0 };
+const DIVA: Singer = Singer { small: 1.2, hard: 0.9, breath: 0.06, sways: 62.0, ..Singer::MAN };
 
 impl Page<'_> {
     fn volans_trumpets(&mut self) {

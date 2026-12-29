@@ -52,8 +52,8 @@ const HOOK: &str = "
     10:2 14:2 17:2 22:2 10:2 14:2 17:2 22:2 | 10:2 14:2 17:2 22:2 17:2 14:2 10:2 5:2";
 
 /// The one who goes first, and the one who does as she does.
-const ONE: Singer = Singer { small: 1.17, hard: 0.85, breath: 0.12, sways: 22.0 };
-const TWO: Singer = Singer { small: 1.24, hard: 0.6, breath: 0.24, sways: 22.0 };
+const ONE: Singer = Singer { small: 1.17, hard: 0.85, breath: 0.12, sways: 22.0, rough: 0.15, ..Singer::MAN };
+const TWO: Singer = Singer { small: 1.24, hard: 0.6, breath: 0.24, sways: 22.0, rough: 0.15, ..Singer::MAN };
 /// Half a second, in sixteenths.
 const LATE: f32 = 4.0;
 

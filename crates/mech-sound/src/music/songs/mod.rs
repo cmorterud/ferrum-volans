@@ -260,6 +260,7 @@ mod tests {
             hard: number("HARD", from.hard),
             breath: number("BREATH", from.breath),
             sways: number("SWAYS", from.sways),
+            rough: number("ROUGH", 0.0),
         };
         let solo = |solo: Solo| solo.play(&syllables, 5);
         let mut all = match who.as_str() {
@@ -279,6 +280,43 @@ mod tests {
         super::super::parts::even(&mut all, 0.8);
         let bytes: Vec<_> = all.iter().flat_map(|sample| sample.to_le_bytes()).collect();
         std::fs::write(get("OUT").expect("where to"), bytes).expect("written");
+    }
+
+    /// Writes every instrument by itself, a short line on each: `OUT=folder cargo test --release -p mech-sound
+    /// every_instrument -- --ignored`, 48 kHz.
+    #[test]
+    #[ignore = "a tool"]
+    fn every_instrument() {
+        use super::super::band::Voice::*;
+        let folder = std::env::var("OUT").expect("where to");
+        let write = |name: String, sounds: &[(f32, Vec<f32>)]| {
+            let long = sounds.iter().map(|(at, clip)| (at * RATE) as usize + clip.len()).max().expect("some");
+            let mut all = vec![0.0_f32; long];
+            for (at, clip) in sounds {
+                all[(at * RATE) as usize..].iter_mut().zip(clip).for_each(|(sum, sample)| *sum += sample);
+            }
+            super::super::parts::even(&mut all, 0.8);
+            let bytes: Vec<_> = all.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+            std::fs::write(format!("{folder}/{name}.f32").to_lowercase(), bytes).expect("written");
+        };
+        for (voice, low) in
+            [(Bell, 61), (Harp, 59), (Pizz, 50), (Quill, 62), (Reeds, 57), (Swarm, 55), (Organ, 49), (Strings, 60)]
+        {
+            let line = [0, 3, 7, 12, 10, 7, 5, 3, 7, 12, 15, 12];
+            let sounds: Vec<_> = line
+                .iter()
+                .enumerate()
+                .map(|(index, note)| {
+                    let apart = if voice == Bell { 1.6 } else { 0.4 };
+                    (index as f32 * apart, voice.play((low + note) as f32, 0.38, index as u32))
+                })
+                .collect();
+            write(format!("{voice:?}"), &sounds);
+        }
+        for drum in [Drum::Clap, Drum::Stomp, Drum::Knock, Drum::Thump, Drum::Tick] {
+            let sounds: Vec<_> = (0..12).map(|index| (index as f32 * 0.45, drum.play(index % 4 * 3))).collect();
+            write(format!("{drum:?}"), &sounds);
+        }
     }
 
     /// Writes down every note of every song: `OUT=folder cargo test --release -p mech-sound every_note -- --ignored`.

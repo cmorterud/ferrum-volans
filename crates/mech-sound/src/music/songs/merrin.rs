@@ -64,7 +64,7 @@ const TEASES: &str = "
 
 /// Whoever is there, on a "la".
 const COMPANY: [(f32, f32); 6] = [(1.17, 0.0), (1.02, -0.6), (1.22, 0.55), (0.96, 0.8), (1.12, -0.85), (1.06, 0.3)];
-const MERRY: Singer = Singer { small: 1.1, hard: 0.75, breath: 0.16, sways: 20.0 };
+const MERRY: Singer = Singer { small: 1.1, hard: 0.75, breath: 0.16, sways: 20.0, rough: 0.18, ..Singer::MAN };
 
 impl Page<'_> {
     fn merrin_whistles(&mut self) {
@@ -127,8 +127,8 @@ impl Page<'_> {
         self.chords_at(Voice::Pizz, 0..16, &["......X...x."], (24, 1.5), put(0.6, 0.3, 0.6, 0.3));
         // "Hey!"
         for bar in [7, 15, 23, 31, 39] {
-            let who = Singer { hard: 1.0, breath: 0.3, sways: 0.0, ..MERRY };
-            self.crowd(bar, "_:6 16:3E _:3", 12, (who, 70 + bar), &COMPANY[1..], put(0.36, 0.0, 0.0, 0.35));
+            let who = Singer { hard: 1.0, breath: 0.3, sways: 0.0, rough: 0.4, ..MERRY };
+            self.crowd(bar, "_:6 16:4A _:2", 12, (who, 70 + bar), &COMPANY[1..], put(0.36, 0.0, 0.0, 0.35));
         }
         self.over(40..48);
     }

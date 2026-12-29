@@ -33,10 +33,10 @@ const SONG: Song = Song {
 
 const SHOUTS: &str = "
     12:2A 12:2A 12:2A 15:2A 19:8A | 20:2A 19:2e 15:2a 13:2e 12:8A | 13:2A 13:2A 13:2A 17:2A 20:8A |
-    22:4A 20:4e 19:8A | 17:2A 17:2A 17:2A 20:2A 24:8A | 25:4A 24:4e 20:8A | 19:3E _:13 | _:16";
+    22:4A 20:4e 19:8A | 17:2A 17:2A 17:2A 20:2A 24:8A | 25:4A 24:4e 20:8A | 19:4A _:12 | _:16";
 const AGAIN: &str = "
     12:2A 12:2A 12:2A 15:2A 19:8A | 22:4A 20:4e 19:8A | 20:2A 20:2A 20:2A 24:2A 25:8A |
-    24:2A 22:6A 19:8A | 24:12A 20:4e | 26:8A 22:8A | 24:3E _:13 | _:16";
+    24:2A 22:6A 19:8A | 24:12A 20:4e | 26:8A 22:8A | 24:4A _:12 | _:16";
 /// All of them at half the pace, arm in arm.
 const HALF: &str = "
     12:10O 13:2e 12:4o | 15:16O | 13:10O 12:2e 10:4o | 8:14O _:2 | 12:10O 15:2e 17:4o | 19:16O | 20:8A 17:4e 15:4a |
@@ -59,7 +59,7 @@ const HUMS: &str = "
 
 /// Seven who have breath left for it, all of them hoarse.
 const GANG: [(f32, f32); 7] = [(1.0, 0.0), (0.94, -0.75), (1.05, 0.75), (0.9, -0.4), (1.08, 0.4), (0.97, -1.0), (1.02, 1.0)];
-const HOARSE: Singer = Singer { hard: 1.0, breath: 0.34, sways: 12.0, ..Singer::MAN };
+const HOARSE: Singer = Singer { hard: 1.0, breath: 0.34, sways: 12.0, rough: 0.45, ..Singer::MAN };
 
 /// Where nothing is: from the second beat of the seventh bar, two seconds.
 const NOTHING: [(f32, f32); 2] = [(6.0, 8.0), (14.0, 16.0)];
@@ -133,7 +133,7 @@ impl Page<'_> {
         self.tune(Voice::Lead, 24, SLEEPLESS, 12, put(1.0, 0.0, 0.5, 0.35));
         // "Hey", on the other side of the beat.
         for bar in 24..31 {
-            self.crowd(bar, "_:4 19:2E _:6 19:2E _:2", 0, (HOARSE, 30 + bar), &GANG[1..5], put(0.28, 0.0, 0.0, 0.3));
+            self.crowd(bar, "_:4 19:4A _:4 19:3A _:1", 0, (HOARSE, 30 + bar), &GANG[1..5], put(0.28, 0.0, 0.0, 0.3));
         }
         self.marrow_nothing();
     }
@@ -166,7 +166,7 @@ impl Page<'_> {
         self.tune(Voice::Trombones, 8, WAITS, 0, put(0.7, 0.0, 0.8, 0.4));
         self.tune(Voice::Horns, 8, WAITS, 12, put(0.5, 0.2, 0.8, 0.5));
         for bar in [9, 11, 13] {
-            self.crowd(bar, "_:8 12:2E _:2 12:2E _:2", 0, (HOARSE, 50 + bar), &GANG[..5], put(0.26, 0.0, 0.0, 0.4));
+            self.crowd(bar, "_:8 12:3A _:1 12:3A _:1", 0, (HOARSE, 50 + bar), &GANG[..5], put(0.26, 0.0, 0.0, 0.4));
         }
         for bar in [7, 15] {
             self.dim(self.first(bar), self.first(bar + 1) - 1.0, 0.0);

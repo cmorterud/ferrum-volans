@@ -274,11 +274,11 @@ impl Voice {
             Self::Organ => organ(hz, seconds, seed),
             Self::Drone => drone(hz, seconds, seed),
             Self::Bell => bell(hz, seed),
-            Self::Harp => string(hz, seconds + 1.4, seed, (3_600.0, 2.2, 0.3)),
-            Self::Pizz => string(hz, 0.5, seed, (1_900.0, 0.22, 0.5)),
+            Self::Harp => string(hz, seconds + 1.4, seed, (3_600.0, 2.2, 0.3, 0.22)),
+            Self::Pizz => string(hz, 0.5, seed, (1_900.0, 0.22, 0.5, 0.3)),
             Self::Quill => {
-                let mut out = string(hz, seconds + 0.12, seed, (11_000.0, 1.3, 0.09));
-                for (sample, over) in out.iter_mut().zip(string(hz * 2.0, seconds + 0.12, seed + 3, (11_000.0, 0.9, 0.12))) {
+                let mut out = string(hz, seconds + 0.12, seed, (16_000.0, 1.2, 0.07, 0.05));
+                for (sample, over) in out.iter_mut().zip(string(hz * 2.0, seconds + 0.12, seed + 3, (16_000.0, 0.8, 0.1, 0.05))) {
                     *sample += 0.6 * over;
                 }
                 out
@@ -502,11 +502,11 @@ fn bell(hz: f32, seed: u32) -> Vec<f32> {
     out
 }
 
-/// One string that is plucked: how bright that is, how many seconds it rings, and where along it that happens.
-fn string(hz: f32, seconds: f32, seed: u32, (bright, rings, at): (f32, f32, f32)) -> Vec<f32> {
+/// One string that is plucked: how bright that is, how many seconds it rings, where along it that happens, and how soon
+/// it goes dull.
+fn string(hz: f32, seconds: f32, seed: u32, (bright, rings, at, damp): (f32, f32, f32, f32)) -> Vec<f32> {
     let mut noise = seeded(seed);
     let around = RATE / hz;
-    let damp = 0.22;
     let whole = (around - damp) as usize;
     let part = around - damp - whole as f32;
     let mut line = vec![0.0_f32; whole + 2];
@@ -852,16 +852,19 @@ impl Drum {
                 drive(&mut out, 2.4);
             }
             Self::Clap => {
-                let [mut palm, mut top] = [Sieve::default(); 2];
-                let (palm_at, top_at) = (pitch(1_250.0 * tune, RATE), pitch(2_900.0, RATE));
-                let late: [f32; 7] = std::array::from_fn(|index| if index == 0 { 0.0 } else { noise.between(0.0, 0.022) });
-                for (index, sample) in out.iter_mut().enumerate() {
-                    let age = index as f32 / RATE;
-                    let hands: f32 = late.iter().filter(|late| age >= **late).map(|late| (-(age - late) / 0.005).exp()).sum();
-                    let hiss = noise.next() * (0.7 * hands + 0.35 * (-age / 0.055).exp());
-                    *sample = 1.5 * palm.run(hiss, palm_at, 0.5).band + 0.8 * top.run(hiss, top_at, 0.9).band;
+                for hands in 0..9 {
+                    let late = if hands == 0 { 0.0 } else { noise.between(0.0, 0.034) };
+                    let (level, at) = (noise.between(0.5, 1.0), pitch(noise.between(950.0, 2_300.0), RATE));
+                    let (mut palm, mut low) = (Sieve::default(), Sieve::default());
+                    let low_at = pitch(700.0, RATE);
+                    for (index, sample) in out.iter_mut().skip((late * RATE) as usize).enumerate() {
+                        let age = index as f32 / RATE;
+                        let hiss = noise.next() * ((-age / 0.0035).exp() + 0.12 * (-age / 0.03).exp());
+                        let made = palm.run(hiss, at, 0.55);
+                        *sample += level * low.run(made.band + 0.25 * made.high, low_at, 1.2).high;
+                    }
                 }
-                drive(&mut out, 1.6);
+                drive(&mut out, 1.1);
             }
             Self::Stomp => {
                 for (part, level) in [1.0, 0.8, 0.8, 0.6].into_iter().enumerate() {
@@ -878,13 +881,15 @@ impl Drum {
                 drive(&mut out, 1.9);
             }
             Self::Knock => {
-                let wood = [(1.0, 1.0, 0.09), (1.62, 0.7, 0.07), (2.45, 0.5, 0.05), (3.9, 0.35, 0.03), (6.1, 0.2, 0.015)];
+                let wood = [(1.0, 1.0, 0.03), (1.73, 0.8, 0.022), (2.61, 0.6, 0.016), (4.2, 0.4, 0.01), (6.7, 0.25, 0.006)];
+                let (mut planks, planks_at) = (Sieve::default(), pitch(620.0 * tune, RATE));
                 for (index, sample) in out.iter_mut().enumerate() {
                     let age = index as f32 / RATE;
                     let struck = sines(age, &wood, 142.0 * tune, 0.0) * (age / 0.0006).min(1.0);
                     // The room behind it.
-                    let hollow = 0.5 * (TAU * 71.0 * tune * age).sin() * (-age / 0.16).exp() * (age / 0.01).min(1.0);
-                    *sample = struck + hollow + 0.7 * noise.next() * (-age / 0.003).exp();
+                    let hollow = 0.45 * (TAU * 83.0 * tune * age).sin() * (-age / 0.05).exp() * (age / 0.006).min(1.0);
+                    let thud = 2.2 * planks.run(noise.next(), planks_at, 0.7).band * (-age / 0.012).exp();
+                    *sample = struck + hollow + thud;
                 }
                 drive(&mut out, 1.7);
             }

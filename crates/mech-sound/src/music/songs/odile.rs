@@ -63,7 +63,7 @@ const TURNS: &str = "
     7:4A 10:2a 15:6A | 14:4A 12:2a 10:6A | 12:4A 9:2a 5:6A | 9:4A 12:2a 17:6A | 15:4A 14:2a 10:6A | 7:4A 10:2a 15:6A |
     14:6A 10:6a | 14:9A _:3";
 
-const HER: Singer = Singer { small: 1.13, hard: 0.72, breath: 0.17, sways: 40.0 };
+const HER: Singer = Singer { small: 1.13, hard: 0.72, breath: 0.17, sways: 40.0, rough: 0.05, ..Singer::MAN };
 
 impl Page<'_> {
     fn odile_sings(&mut self) {

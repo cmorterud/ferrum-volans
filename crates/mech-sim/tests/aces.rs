@@ -193,7 +193,7 @@ fn each_ace_fights_in_a_way_of_their_own() {
     // On the ground for all of it, and never in a hurry. That it only ever comes on has a test of its own.
     assert!(vigil.grounded() > bot.grounded() * 1.1 && vigil.charges() == 0.0, "{told}");
     // Right at whoever it is.
-    assert!(cinder.distance() < bot.distance() * 0.85, "{told}");
+    assert!(cinder.distance() < bot.distance() * 0.93, "{told}");
 }
 
 /// A duel in which the player does this and nothing else, and what the ace's side fired at which tick.

@@ -25,7 +25,7 @@ impl Vowel {
     }
 
     /// Where a man's mouth and throat ring with it, in Hz.
-    fn rings(self) -> [f32; 3] {
+    pub fn rings(self) -> [f32; 3] {
         match self {
             Self::Ah => [720.0, 1_180.0, 2_620.0],
             Self::Oh => [500.0, 880.0, 2_560.0],
@@ -55,6 +55,8 @@ pub struct Singer {
     pub breath: f32,
     /// How far a long note sways, in hundredths of a half tone.
     pub sways: f32,
+    /// 0 is a voice that sings, 1 one that has been shouting all day.
+    pub rough: f32,
 }
 
 /// Half a tone and a half under the note at first, as somebody reaches for it.
@@ -116,7 +118,12 @@ pub fn sing(line: &[Syllable], singer: &Singer, seed: u32) -> Vec<f32> {
             let note = line[index];
             let (age, left) = (now - note.at, note.at + note.long - now);
             let quick = TAU * 6.5;
-            speed += (quick * quick * (note.key - at) - 1.7 * quick * speed) * block;
+            // Whoever shouts lets go of a note before it is over.
+            let falls = 2.5
+                * singer.rough
+                * (1.0 - left / 0.09).clamp(0.0, 1.0)
+                * f32::from(u8::from(!touches(index) || note.long < 0.3));
+            speed += (quick * quick * (note.key - falls - at) - 1.7 * quick * speed) * block;
             at += speed * block;
             // A long note stands still first and then begins to sway, further and further.
             let long = ((note.long - 0.35) / 0.5).clamp(0.0, 1.0);
@@ -145,7 +152,7 @@ pub fn sing(line: &[Syllable], singer: &Singer, seed: u32) -> Vec<f32> {
                 wants = [380.0, 1_500.0, 2_700.0];
             }
             // Whoever sings loud and high opens the mouth until it rings with the first overtone.
-            wants[0] = wants[0].max((2.02 * hz * singer.hard).min(940.0));
+            wants[0] = wants[0].max((2.02 * hz * singer.hard).min(940.0)).max(1.03 * hz);
             wants[1] = wants[1].max(wants[0] + 300.0);
             for (mouth, want) in mouth.iter_mut().zip(wants) {
                 *mouth += (want - *mouth) * (block / 0.032);
@@ -169,9 +176,10 @@ pub fn sing(line: &[Syllable], singer: &Singer, seed: u32) -> Vec<f32> {
         if phase >= 1.0 {
             phase -= 1.0;
             period += 1;
-            jolt = 0.008 * noise.next();
+            jolt = (0.008 + 0.05 * singer.rough) * noise.next();
             // No two are the same, and when it is pushed every second one is less.
-            shake = 1.0 + 0.03 * noise.next() - if period.is_multiple_of(2) { 0.1 * push * push } else { 0.0 };
+            shake = 1.0 + (0.03 + 0.35 * singer.rough) * noise.next()
+                - if period.is_multiple_of(2) { 0.1 * push * push } else { 0.0 };
         }
         let shuts = 0.035 - 0.027 * push;
         let throat = if phase < open {

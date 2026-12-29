@@ -4,6 +4,7 @@
 use super::band::{Drum, Voice};
 use super::parts::{Hall, RATE, Sieve, Wide, halve, pitch};
 use super::score::{Chord, Note, REST, Score, Theme};
+use super::songs::chords;
 use crate::dsp::Noise;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -32,10 +33,11 @@ impl Layer {
     /// How many bars until it starts over.
     fn bars(self, score: &Score) -> u32 {
         match self {
-            Self::Drive | Self::Drums if score.song.is_some() => 32,
+            Self::Slow => 8,
+            Self::Pulse if let Some(song) = score.song => song.winds,
+            _ if let Some(song) = score.song => song.bars,
             Self::Air | Self::Brass | Self::Peak => 32,
             Self::Pulse | Self::Drive | Self::Drums => 16,
-            Self::Slow => 8,
         }
     }
 
@@ -52,16 +54,8 @@ impl Layer {
 
     /// How loud it is meant to be by itself, as ears weigh it, in dB.
     fn loud(self, score: &Score) -> f32 {
-        if score.song.is_some() {
-            return match self {
-                Self::Air => -24.0,
-                Self::Pulse => -19.5,
-                Self::Drive => -19.5,
-                Self::Drums => -18.5,
-                Self::Brass => -19.5,
-                Self::Peak => -26.0,
-                Self::Slow => -29.0,
-            };
+        if let Some(level) = score.song.and_then(|song| song.loud.get(self as usize)) {
+            return *level;
         }
         match self {
             Self::Air => -27.0,
@@ -133,6 +127,8 @@ pub struct Suite {
     /// Samples in a bar, and beats in one.
     pub bar: u32,
     pub beats: u32,
+    /// How many bars until all of its layers start over together.
+    pub round: u32,
     pub layers: Vec<Tape>,
     pub stings: Vec<Tape>,
 }
@@ -145,13 +141,14 @@ impl Suite {
         let layer = |layer: Layer| {
             let mut page = Page::new(score, bar, layer.bars(score), None, layer as u32 + 1);
             let is_song = score.song.is_some();
+            if let Some(song) = score.song {
+                if layer == Layer::Pulse && !song.before.is_empty() {
+                    page.chords_are(song.before);
+                }
+                (song.plays)(&mut page, layer);
+            }
             match layer {
-                Layer::Air if is_song => page.song_air(),
-                Layer::Pulse if is_song => page.song_winds(),
-                Layer::Drive if is_song => page.song_drive(),
-                Layer::Drums if is_song => page.song_drums(),
-                Layer::Brass if is_song => page.song_lead(),
-                Layer::Peak if is_song => page.song_peak(),
+                _ if is_song => {}
                 Layer::Air => page.air(),
                 Layer::Pulse => page.pulse(),
                 Layer::Drive => page.drive(),
@@ -174,9 +171,14 @@ impl Suite {
             page.finish(hall, (push, floor), layer.loud(score), layer.is_dull(score))
         };
         let sting = |sting: Sting| {
-            let (bars, rings) = sting.bars(bar as f32 / RATE);
+            let (mut bars, rings) = sting.bars(bar as f32 / RATE);
+            let ends = score.song.and_then(|song| song.ends).filter(|_| sting == Sting::Won);
+            bars = ends.map_or(bars, |(bars, _)| bars);
             let mut page = Page::new(score, bar, bars, Some(rings), 40 + sting as u32);
-            page.sting(sting);
+            match ends {
+                Some((_, plays)) => plays(&mut page),
+                None => page.sting(sting),
+            }
             page.finish((3.4, 4_000.0), (0.5, 38.0), sting.loud(), false)
         };
         // Nobody waits for it, so half of the machine is left alone. The longest go first.
@@ -196,7 +198,14 @@ impl Suite {
         made.sort_by_key(|(part, _)| part.map_or_else(|sting| Layer::ALL.len() + sting as usize, |layer| layer as usize));
         let mut layers: Vec<_> = made.into_iter().map(|(_, tape)| tape).collect();
         let stings = layers.split_off(Layer::ALL.len());
-        Self { theme, is_song: score.song.is_some(), bar, beats: score.steps / 4, layers, stings }
+        let beats = score.song.map_or(score.steps / 4, |song| song.beats);
+        let round = score.song.map_or(32, |song| {
+            (song.bars..)
+                .step_by(song.bars as usize)
+                .find(|bars| bars.is_multiple_of(song.winds))
+                .expect("both go into their product")
+        });
+        Self { theme, is_song: score.song.is_some(), bar, beats, round, layers, stings }
     }
 
     pub fn layer(&self, layer: Layer) -> &Tape {
@@ -205,6 +214,20 @@ impl Suite {
 
     pub fn sting(&self, sting: Sting) -> &Tape {
         &self.stings[sting as usize]
+    }
+
+    /// How many bars it winds itself up for, and how many it has once it has opened.
+    pub fn winds(&self) -> u32 {
+        self.long(Layer::Pulse)
+    }
+
+    pub fn bars(&self) -> u32 {
+        self.long(Layer::Brass)
+    }
+
+    fn long(&self, layer: Layer) -> u32 {
+        let tape = self.layer(layer);
+        (tape.samples.len() as u32 * tape.every).div_ceil(self.bar)
     }
 
     /// How much memory it takes.
@@ -236,6 +259,7 @@ impl Put {
 /// One layer as it is being played.
 pub struct Page<'a> {
     pub score: &'a Score,
+    chords: Vec<Chord>,
     pub bars: u32,
     /// Samples a sixteenth.
     pub step: f32,
@@ -250,6 +274,9 @@ pub struct Page<'a> {
     notes: BTreeMap<(Voice, i32, u32, u32), Wide>,
     hits: BTreeMap<(Drum, u32), Wide>,
     turn: u32,
+    /// Who plays which note from when on and for how long, for whoever wants to read it back.
+    #[cfg(test)]
+    pub written: Vec<(String, f32, i32, f32, f32)>,
 }
 
 /// How long it goes on past the end for what still sounds, in seconds.
@@ -262,6 +289,7 @@ impl<'a> Page<'a> {
         let whole = end + if rings.is_none() { (TAIL * RATE) as usize } else { 0 };
         Self {
             score,
+            chords: score.song.map_or_else(|| score.chords.to_vec(), |song| chords(song.chords)),
             bars,
             step: bar as f32 / score.steps as f32,
             loops: rings.is_none(),
@@ -273,14 +301,18 @@ impl<'a> Page<'a> {
             notes: BTreeMap::new(),
             hits: BTreeMap::new(),
             turn: seed,
+            #[cfg(test)]
+            written: Vec::new(),
         }
     }
 
     pub fn chord(&self, bar: u32) -> Chord {
-        if let Some(song) = self.score.song {
-            return song.chords[bar as usize % 32];
-        }
-        self.score.chords[bar as usize % 16]
+        self.chords[bar as usize % self.chords.len()]
+    }
+
+    /// For what is played over other chords than the rest.
+    pub fn chords_are(&mut self, line: &str) {
+        self.chords = chords(line);
     }
 
     fn lay(near: &mut Wide, far: &mut Wide, clip: &Wide, at: usize, put: Put) {
@@ -301,6 +333,8 @@ impl<'a> Page<'a> {
     /// `at` and `long` are in sixteenths, from the start.
     pub fn note(&mut self, voice: Voice, at: f32, note: i32, long: f32, put: Put) {
         self.turn = self.turn.wrapping_add(1);
+        #[cfg(test)]
+        self.written.push((format!("{voice:?}"), at, note, long, put.level));
         let take = self.turn % if long > 6.0 { 1 } else { 3 };
         let key = (voice, note, (long * 8.0) as u32, take);
         let seconds = long * self.step / RATE;
@@ -573,6 +607,38 @@ impl<'a> Page<'a> {
         }
     }
 
+    /// Takes everything down to so much of itself between two moments, in sixteenths. What the hall still has rings on.
+    pub fn dim(&mut self, from: f32, to: f32, left: f32) {
+        self.shape(from, to, |age, rest| {
+            let edge = (age.min(rest) / 0.006).clamp(0.0, 1.0);
+            1.0 + (left - 1.0) * edge
+        });
+    }
+
+    /// Gives way to a foot on every so many sixteenths, and swells back up behind it.
+    pub fn pump(&mut self, from: f32, to: f32, every: f32, left: f32) {
+        let mut at = from;
+        while at < to {
+            let long = every * self.step / RATE;
+            self.shape(at, at + every, |age, _| {
+                let back = (age / long * 1.25).clamp(0.0, 1.0);
+                left + (1.0 - left) * back * back * (3.0 - 2.0 * back)
+            });
+            at += every;
+        }
+    }
+
+    /// `by` is given the seconds since the start and until the end.
+    fn shape(&mut self, from: f32, to: f32, by: impl Fn(f32, f32) -> f32) {
+        let (from, to) = ((from * self.step) as usize, (to * self.step) as usize);
+        for index in from..to.min(self.near.len()) {
+            let level = by((index - from) as f32 / RATE, (to - index) as f32 / RATE);
+            for side in [&mut self.near.left, &mut self.near.right, &mut self.far.left, &mut self.far.right] {
+                side[index] *= level;
+            }
+        }
+    }
+
     /// High strings over the theme: whichever note of the chord is nearest to where they are.
     pub fn descant(&mut self, bars: std::ops::Range<u32>) {
         let steps = self.score.steps as f32;
@@ -585,7 +651,7 @@ impl<'a> Page<'a> {
         }
     }
 
-    fn slow(&mut self) {
+    pub fn slow(&mut self) {
         let (steps, tonic) = (self.score.steps, self.score.tonic);
         self.note(Voice::Drone, 0.0, tonic, (8 * steps) as f32 * 0.93, put(0.4, 0.0, 0.8, 0.3));
         for bar in 0..self.bars {
@@ -600,7 +666,7 @@ impl<'a> Page<'a> {
 
     fn sting(&mut self, sting: Sting) {
         let (tonic, steps) = (self.score.tonic, self.score.steps as f32);
-        let chord = self.score.chords[0];
+        let chord = if self.score.song.is_some() { self.score.chords[0] } else { self.chord(0) };
         // Everybody together, for as long as that.
         let all = |page: &mut Self, at: f32, notes: [i32; 3], long: f32, level: f32| {
             for note in notes {
@@ -654,7 +720,7 @@ impl<'a> Page<'a> {
     /// Nothing but the key's own note and its fifth, in every octave there is, and all that can be struck.
     fn strike(&mut self) {
         // A song opens on another chord than its own.
-        let root = self.score.chords[0].root;
+        let root = self.chord(0).root;
         let tonic = self.score.tonic + if root > 5 { root - 12 } else { root };
         let long = self.score.steps as f32 * 1.7;
         for (note, level) in [(-12, 1.0), (0, 1.0), (7, 0.6), (12, 0.6)] {

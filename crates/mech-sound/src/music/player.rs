@@ -44,8 +44,6 @@ impl MusicLevel {
 /// How often it looks at what it is meant to be, in samples.
 const EVERY: u32 = 32;
 const LAYERS: usize = Layer::ALL.len();
-/// As many bars as the longest layer has.
-const ROUND: u64 = 32;
 /// From this heat on it is a fight.
 const FIGHT: f32 = 1.5;
 /// A fight that begins after so many seconds of none starts the theme from its first bar.
@@ -127,7 +125,7 @@ struct Rise {
 }
 
 /// From this heat on a song opens.
-const OPENS: f32 = 2.4;
+pub(super) const OPENS: f32 = 2.4;
 
 /// Which layers belong to a heat. A song winds itself up until it opens, and then all of that is over.
 fn layers(heat: f32, song: bool) -> [f32; LAYERS] {
@@ -310,7 +308,7 @@ impl Player {
             && comes.is_none_or(far)
         {
             // Both halves of the theme begin at home.
-            let half = ROUND as u32 / 2;
+            let half = suite.round / 2;
             let first = self.at < f64::from(half * suite.bar);
             self.jump = jump(Some(Sting::Turn), if first { half } else { 0 });
         }
@@ -332,8 +330,8 @@ impl Player {
                 }
             }
         }
-        if self.at >= (ROUND * u64::from(suite.bar)) as f64 {
-            self.at -= (ROUND * u64::from(suite.bar)) as f64;
+        if self.at >= f64::from(suite.round * suite.bar) {
+            self.at -= f64::from(suite.round * suite.bar);
         }
         if let Some(jump) = self.jump.filter(|jump| jump.due && self.held <= 0.0) {
             self.jump = None;
@@ -708,7 +706,7 @@ mod tests {
         let silent = |theme| {
             let tape = || Tape { samples: vec![[0; 2]; 64], every: 1, level: 1.0 };
             let (layers, stings) = ((0..LAYERS).map(|_| tape()).collect(), Sting::ALL.map(|_| tape()).into());
-            Arc::new(Suite { theme, is_song: false, bar: 64, beats: 4, layers, stings })
+            Arc::new(Suite { theme, is_song: false, bar: 64, beats: 4, round: 32, layers, stings })
         };
         let mut player = Player::new(RATE);
         for &theme in Theme::ALL {
@@ -724,7 +722,8 @@ mod tests {
         assert!(suite.bytes() < 50_000_000, "{theme:?}: {}", suite.bytes());
         for (tape, layer) in suite.layers.iter().zip(Layer::ALL) {
             let bars = tape.samples.len() as f64 * f64::from(tape.every) / f64::from(suite.bar);
-            assert!([8.0, 16.0, 32.0].contains(&bars), "{theme:?} {layer:?}: {bars}");
+            // All of them begin anew together.
+            assert!(bars >= 4.0 && f64::from(suite.round) % bars == 0.0, "{theme:?} {layer:?}: {bars}");
             let most = tape.samples.iter().flatten().map(|sample| f32::from(*sample).abs()).fold(0.0, f32::max) * tape.level;
             assert!((0.02..0.6).contains(&most), "{theme:?} {layer:?}: {most}");
         }

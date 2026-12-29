@@ -293,14 +293,17 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   those up and down, which costs about 0.4 % of a processor core. What comes in does so on the first beat of a bar, what goes waits for the end of
   a phrase, and a fight starts the theme from its first bar. `conductor.rs` listens to the simulation and says how heated it is: 0 for
   nobody near, 1 for somebody who hasn't fired yet, 2 for a fight, 3 for near misses, great speed and armor that is nearly gone.
-  A new theme is a `Theme`, a `Score` and a line in `Theme::of`.
+  A new song is a `Theme`, a `Score` with its `Song`, and a line in `Theme::of`.
   A mission asks for more than that with `music` in its `Show`: how heated it is at least and at most, and how many seconds are
   left until something comes down. All of it leads up to that and stops right before. `sound/wish.rs` has the words for it, and
   `cargo test -p mech-app what_the_music_does -- --ignored --nocapture` writes down what it does in a flight of each mission.
-  The final duel has a song in place of a theme, `song.rs`. Below a heat of 2.4 it winds itself up over one low note for as long as
-  that takes, and it opens on whatever moment takes it past that. `singer.rs` is the voice in it, which has no words: a throat that
-  opens and shuts, and rings whose pitch moves as a mouth does. A mission asks for it with `Wish::plays`, and with `Wish::soon` a
-  while before, since it takes a few seconds to work out.
+  The eight rivals and the final duel have songs in place of a theme, each in a file of its own in `songs`, with its own number of
+  bars, beats, instruments and last words. Below a heat of 2.4 a song winds itself up for as long as that takes, and it opens on
+  whatever moment takes it past that. With a rival that is when half of their armor is gone, and it stays open for as long as both
+  stand. A line is written as notes and sixteenths with the vowel to sing (`7:4A 5:2 _:2 |`), and `songs/mod.rs` has the words for
+  who takes it: one voice, a crowd, or the fiddle, whistle, trumpet and machine of `solo.rs`. `singer.rs` is the voice, which has no
+  words: a throat that opens and shuts, and rings whose pitch moves as a mouth does. A mission asks for a song that isn't its
+  rival's with `Wish::plays`, and with `Wish::soon` a while before, since it takes a few seconds to work out.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.

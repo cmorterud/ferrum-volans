@@ -10,8 +10,8 @@ use crate::knives::turned;
 use bevy::{math::Affine3A, prelude::*};
 use std::f32::consts::PI;
 
-/// Whatever has one of these holds it like this.
-pub(crate) const LANCE: &str = "lance";
+/// Whatever has one of these holds it like this. mech.glb has a piece called `lance` already.
+pub(crate) const LANCE: &str = "pike";
 /// A standard, folded down along the back.
 pub(crate) const MAST: &str = "mast";
 /// Where the head of it begins and ends, from the middle of the right fist.

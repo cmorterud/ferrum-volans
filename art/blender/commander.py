@@ -5,7 +5,7 @@ something to order they swing out and up over its shoulders with their lamps lit
 Its legs are under a long coat that is cut away in front, and there are fringes on its shoulders. Its helm is shut but for one
 slot across and one down.
 
-The pieces are called by their items in crates/mech-sim/src/parts.rs: `precedence` is the lance, `ensigns` the standards,
+The pieces are called by their items in crates/mech-sim/src/parts.rs: `precedence` is the lance (its piece is called `pike`, as the default mech has a piece called `lance`), `ensigns` the standards,
 and the head, torso, arms, legs and engines are `armet`, `tabard`, `epaulets`, `parade` and `cortege`. How the lance is held,
 and how the standards (`mast`) go up, is in crates/mech-art/src/lance.rs.
 """
@@ -328,5 +328,5 @@ def build_parts():
                 else:
                     above = "parade/pelvis" if parent == "pelvis" else "torso"
                 parts.append(mirrored(build, f"{item}/{build.__name__}_{letter}", pivot, above, side))
-    parts.append(mirrored(lance, "precedence/lance_R", FIST, "hand_R", 1))
+    parts.append(mirrored(lance, "precedence/pike_R", FIST, "hand_R", 1))
     return parts

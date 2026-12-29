@@ -3024,6 +3024,19 @@ fn place(part: &str) -> usize {
 mod tests {
     use super::*;
     use crate::aim::Burn;
+    use crate::kit::Kit;
+
+    #[test]
+    fn a_lance_leaves_the_other_hand_empty() {
+        let plain = crate::bare::body(&Kit::default());
+        assert!(!plain.lanced && !plain.knifed && !plain.swears);
+        let arms = Kit { right_hand: "precedence", left_hand: "precedence", ..Kit::default() };
+        let lancer = crate::bare::body(&arms);
+        assert!(lancer.lanced);
+        for held in ["lance", "rotary", "barrels", "gun"] {
+            assert!(lancer.nodes.iter().all(|n| n.base != held), "it has a {held} as well");
+        }
+    }
 
     #[test]
     fn parts_belong_to_the_place_that_is_hit() {

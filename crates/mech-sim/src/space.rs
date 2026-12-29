@@ -214,7 +214,13 @@ pub(crate) fn pilot(world: &World, me: usize, target: &Unit, sees: bool, mut inp
         return steer(input, (middle - from).normalized());
     }
     let way = arena.feel_ahead(&world.props, from, from + want.scaled(AHEAD), AHEAD, me);
-    if (way - want.normalized()).length_squared() < Fp::lit("0.01") { input } else { steer(input, way) }
+    if (way - want.normalized()).length_squared() < Fp::lit("0.01") {
+        return input;
+    }
+    // A burst up is for going over something, and not for each small bend round it: it throws the aim off.
+    let bursts = input.buttons.has(Buttons::JUMP) || way.y > Fp::lit("0.7");
+    let round = steer(input, way);
+    if bursts { round } else { Input { buttons: round.buttons.without(Buttons::JUMP), ..round } }
 }
 
 impl Mech {

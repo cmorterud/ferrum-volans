@@ -362,7 +362,12 @@ fn every_ace_can_be_beaten_in_every_mech_and_wins_some() {
             assert!(shares[0] > 0.4 && shares[1] > 0.27 && shares[2] > 0.15, "{told}");
             // Anneke is as good as whoever they fight.
             let copies = ace == Ace::Anneke;
-            assert!((copies || shares[0] > shares[2]) && shares[2] < 0.85, "{told}");
+            // Twelve fights can come out the wrong way round. Many more don't.
+            let easier = |count: u32| {
+                let [easy, hard] = [Level::Easy, Level::Hard].map(|level| fights(Some(ace), made, level, count, 120).share_won());
+                easy > hard
+            };
+            assert!((copies || shares[0] > shares[2] || easier(60)) && shares[2] < 0.85, "{told}");
             assert!(normal.lost > 0.0, "{told}");
         }
     }

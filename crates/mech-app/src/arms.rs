@@ -286,7 +286,8 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                     let gathers = state.windup > 0 || mech.joins();
                     (cells[usize::from(slot == Slot::LeftHand)], if gathers { Color::WHITE } else { color })
                 }
-                Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
+                // Some have another round in them, which is there sooner.
+                Weapon::Rail => (loaded(state.wait, if state.left > 0 { own.rail_next } else { own.rail_reload }), color),
                 Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
                 Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),
                 Weapon::Fan => (loaded(state.wait, own.fan_reload), color),
@@ -325,6 +326,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let ready = state.wait == 0 && state.left == 0 && mech.beam.is_none();
             // It says when to let go.
             let ready = ready || matches!(weapon, Weapon::Downpour | Weapon::Slug) && state.wait == 0;
+            let ready = ready || weapon == Weapon::Rail && state.wait == 0 && mech.beam.is_none();
             let ready = ready || weapon == Weapon::Coil && mech.is_wound_up();
             let fills = weapon == Weapon::Hammer && state.windup > 0
                 || matches!(weapon, Weapon::Swell | Weapon::Brace) && state.left > 0 && state.windup == 0;

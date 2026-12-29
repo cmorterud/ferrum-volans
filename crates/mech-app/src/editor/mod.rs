@@ -1208,9 +1208,9 @@ mod tests {
             let choices = play.editor().choices(play.designs());
             choices.into_iter().filter(|choice| choice.locked.is_some()).map(|choice| choice.name).collect::<Vec<_>>()
         };
-        assert_eq!(locked(&play), ["Volans", "Penitent"]);
+        assert_eq!(locked(&play), ["Volans", "Penitent", "Verdict"]);
         play.go(Row::Part(Slot::Head));
-        assert_eq!(locked(&play), ["Diadem", "Cowl"]);
+        assert_eq!(locked(&play), ["Diadem", "Cowl", "Black cap"]);
         let to_it = |play: &mut Play| {
             play.tap(DPadRight);
             while play.part(Slot::Head)[0] != "diadem" {

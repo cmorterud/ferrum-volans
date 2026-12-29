@@ -54,6 +54,11 @@ fn no_two_of_them_come_alike() {
         (begins.y, begins.flat().length(), until_they_fight(&mut world))
     };
     let (marrow, hush, patience) = (seen(Ace::Marrow), seen(Ace::Hush), seen(Ace::Patience));
+    let verdict = seen(Ace::Verdict);
+    assert!(
+        verdict.0 < 1 && verdict.1 < 1 && verdict.2 > hush.2 + 30,
+        "so was Verdict, who has to be looked at for longer: {verdict:?}"
+    );
     let (merrin, volans, penitent) = (seen(Ace::Merrin), seen(Ace::Volans), seen(Ace::Penitent));
     assert!(marrow.1 > marrow.0 * 4, "Marrow comes in low: {marrow:?}");
     assert!(hush.0 < 1 && hush.1 < 1, "Hush was there all along: {hush:?}");

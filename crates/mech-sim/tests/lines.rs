@@ -84,6 +84,51 @@ fn whoever_moves_at_the_last_moment_is_off_the_line() {
 }
 
 #[test]
+fn one_with_two_rounds_fires_both_and_then_loads_for_long() {
+    let mut world = facing("foregone", 300, Vec::new());
+    let seen = fire(&mut world, (60, 900), 900, stands);
+    let shots: Vec<u32> = seen.iter().filter(|(_, kind)| PIERCED(kind)).map(|(tick, _)| *tick).collect();
+    let own = &world.rig(0).weapons[0];
+    let ticks = |seconds: Fp| (seconds.to_num::<f64>() * 60.0).round() as u32;
+    assert!(shots.len() >= 3, "{shots:?}");
+    let (soon, late) = (shots[1] - shots[0], shots[2] - shots[1]);
+    let charge = ticks(own.rail_charge);
+    assert!(soon.abs_diff(charge + ticks(own.rail_next)) < 3 && late.abs_diff(charge + ticks(own.rail_reload)) < 3, "{shots:?}");
+    assert!(late > soon * 2, "{shots:?}");
+}
+
+#[test]
+fn a_braced_mech_charges_sooner_and_the_line_stands_still_as_long() {
+    let after = |braces: bool| {
+        let mut world = facing("foregone", 300, Vec::new());
+        let (mut began, mut last, mut still) = (None, Vec3Fp::ZERO, 0);
+        for tick in 0..400 {
+            let mut buttons = if braces { Buttons::LEFT_HAND } else { Buttons::default() };
+            if tick >= 120 {
+                buttons = buttons.with(Buttons::RIGHT_HAND);
+            }
+            // Its target never stops moving.
+            let yaw = mech_sim::math::yaw_of((world.mechs[1].position - world.mechs[0].position).flat());
+            world.step(&[Input { yaw, buttons, ..Input::default() }, Input { yaw: 0x8000, move_right: 127, ..Input::default() }]);
+            if let Some(way) = world.mechs[0].beam {
+                began = began.or(Some(tick));
+                still = if way == last { still + 1 } else { 0 };
+                last = way;
+            }
+            if world.events.iter().any(|event| PIERCED(&event.kind)) {
+                return (tick - began.unwrap(), still, hurt(&world) > 0.0);
+            }
+        }
+        panic!("it never fired")
+    };
+    let (standing, braced) = (after(false), after(true));
+    assert!(braced.0 * 10 < standing.0 * 7, "{standing:?} {braced:?}");
+    assert!(standing.1 >= 9 && standing.1 == braced.1, "{standing:?} {braced:?}");
+    // It pointed at where that one would be by then.
+    assert!(standing.2 && braced.2, "{standing:?} {braced:?}");
+}
+
+#[test]
 fn lightning_strikes_what_is_locked_and_drains_it() {
     let mut world = facing("stormglass", 200, Vec::new());
     let full = world.mechs[1].energy;

@@ -41,6 +41,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("wrecklight", include_str!("../../../designs/wrecklight.toml")),
     ("volans", include_str!("../../../designs/volans.toml")),
     ("penitent", include_str!("../../../designs/penitent.toml")),
+    ("verdict", include_str!("../../../designs/verdict.toml")),
     ("seawall", include_str!("../../../designs/seawall.toml")),
     ("groundswell", include_str!("../../../designs/groundswell.toml")),
     ("carapace", include_str!("../../../designs/carapace.toml")),
@@ -218,7 +219,8 @@ pub fn hired(role: Role) -> Design {
 }
 
 /// Those among them whose every piece was made for them, around one idea.
-const SIGNATURE: &[&str] = &["Ammonite", "Hermit", "Thumbsplitter", "Man-o'-War", "Fiddler", "Wrecklight", "Volans", "Penitent"];
+const SIGNATURE: &[&str] =
+    &["Ammonite", "Hermit", "Thumbsplitter", "Man-o'-War", "Fiddler", "Wrecklight", "Volans", "Penitent", "Verdict"];
 
 /// The designs that come with the game. A ready-made mech is one of them once it has a model of its own. Until then it
 /// can only be asked for by name.

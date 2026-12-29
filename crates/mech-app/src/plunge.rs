@@ -6,6 +6,7 @@ use crate::Options;
 use crate::aces::billing;
 use crate::bindings::{self, Bindings};
 use crate::camera::ChaseCamera;
+use crate::campaign;
 use crate::combat::Combat;
 use crate::controls::Controls;
 use crate::finish::Finish;
@@ -647,7 +648,12 @@ fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
 fn told(choice: Choice, since: f32) -> (String, f32, String, f32) {
     let shows = |from: f32, to: f32| over(from, from + 1.0, since) * (1.0 - over(to - 1.0, to, since));
     // Everybody whom the war had a name for, and nobody of them is a name in it any more.
-    let names: Vec<String> = Ace::ALL.iter().map(|ace| billing(*ace).name.to_uppercase()).chain(["YOU".into()]).collect();
+    let names: Vec<String> = Ace::ALL
+        .iter()
+        .filter(|ace| campaign::LIST.iter().any(|(listed, _)| listed == *ace))
+        .map(|ace| billing(*ace).name.to_uppercase())
+        .chain(["YOU".into()])
+        .collect();
     let names: Vec<String> = names.chunks(3).map(|row| row.join("     ")).collect();
     let parts: &[(f32, f32, String)] = &match choice {
         Choice::PowerDown => [

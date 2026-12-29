@@ -169,9 +169,10 @@ fn each_ace_fights_in_a_way_of_their_own() {
     // With half as many, one lucky fight more or less is enough to blur who is who.
     let of = |ace: Option<Ace>, made: Loadout| fights(ace, made, Level::Normal, 24, 90);
     let bot = of(None, Loadout::default());
-    let [marrow, odile, hush, _, merrin, patience, volans, penitent] = Ace::ALL.map(|ace| of(Some(ace), Loadout::default()));
+    let all = Ace::ALL.map(|ace| of(Some(ace), Loadout::default()));
+    let [marrow, odile, hush, _, merrin, patience, volans, penitent, verdict] = all;
     let told = format!(
-        "bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}\nvolans {volans:?}\npenitent {penitent:?}"
+        "bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}\nvolans {volans:?}\npenitent {penitent:?}\nverdict {verdict:?}"
     );
     // Made of the same parts, so that it is all in how they fight.
     assert!(marrow.charges() > bot.charges() * 1.6 && marrow.charges() > odile.charges() * 2.0, "{told}");
@@ -186,6 +187,9 @@ fn each_ace_fights_in_a_way_of_their_own() {
     assert!(volans.between() > 0.72 && bot.between() < 0.6 && volans.grounded() > bot.grounded() * 1.08, "{told}");
     // Straight at them, on its feet unless they are up in the air.
     assert!(penitent.distance() < bot.distance() && penitent.grounded() > bot.grounded() * 1.1, "{told}");
+    // On its feet as well, but a long way off, and never in a hurry.
+    assert!(verdict.distance() > penitent.distance() * 1.3 && verdict.grounded() > bot.grounded() * 1.1, "{told}");
+    assert!(verdict.charges() == 0.0, "{told}");
 }
 
 /// A duel in which the player does this and nothing else, and what the ace's side fired at which tick.
@@ -252,6 +256,64 @@ fn merrin_comes_down_when_the_tank_is_empty_and_holds_their_fire_there() {
         landed += u32::from(world.mechs[1].grounded && world.mechs[1].alive());
     });
     assert!(landed > 300 && f64::from(landed) / 60.0 < look.there / 2.0, "{landed} {look:?}");
+}
+
+#[test]
+fn verdict_braces_before_every_shot_and_fires_two_from_one_stance_once_half_of_it_is_gone() {
+    // Shots in each of its stances, and the ticks at which it fired.
+    let fires = |hurt: bool| {
+        let tuning = Tuning { acts_on: Fp::ONE, ..Tuning::default() };
+        let mut world = World::new(Place::Colony.arena(), tuning, 2);
+        world.cast(1, Ace::Verdict, &forms(Ace::Verdict), 0);
+        let mut bot = Bot::new(3, 0x8000);
+        let (mut stances, mut shots) = (Vec::new(), Vec::new());
+        for tick in 0..40 * 60 {
+            let input = bot.think(&world, 1);
+            world.mechs[0].armor = fp_int(2_000);
+            if hurt && world.rival(1).unwrap().arrives == 0 {
+                world.mechs[1].armor = world.tuning_of(1).armor_max / 3;
+            }
+            let was = world.mechs[1].steadied(&world.rig(1));
+            world.step(&[Input::default(), input]);
+            let is = world.mechs[1].steadied(&world.rig(1));
+            if was == 0 && is > 0 {
+                stances.push(0);
+            }
+            if world.events.iter().any(|event| event.mech == 1 && matches!(event.kind, EventKind::Pierced { .. })) {
+                assert_eq!(was, 1, "it fires without its collar up at {tick}");
+                *stances.last_mut().unwrap() += 1;
+                shots.push(tick);
+            }
+        }
+        (stances, shots)
+    };
+    let (stances, shots) = fires(false);
+    assert!(shots.len() >= 4 && stances.iter().all(|shots| *shots <= 1), "{stances:?} {shots:?}");
+    let (stances, shots) = fires(true);
+    assert!(shots.len() >= 4 && stances.iter().filter(|shots| **shots == 2).count() >= 2, "{stances:?} {shots:?}");
+}
+
+#[test]
+fn a_wall_is_no_way_out_once_verdict_has_made_up_its_mind() {
+    let mut world = World::new(Place::Colony.arena(), Tuning::default(), 2);
+    world.cast(1, Ace::Verdict, &forms(Ace::Verdict), 0);
+    let mut bot = Bot::new(3, 0x8000);
+    while world.mechs[1].beam.is_none() {
+        let input = bot.think(&world, 1);
+        world.step(&[Input::default(), input]);
+        assert!(world.tick < 20 * 60, "it never aims");
+    }
+    let between = (world.mechs[0].position + world.mechs[1].position).scaled(Fp::ONE / 2);
+    let half = Vec3Fp::ints(15, 0, 15);
+    std::sync::Arc::make_mut(&mut world.arena)
+        .solids
+        .push(mech_sim::Solid { min: between - half, max: between + half + Vec3Fp::ints(0, 60, 0) });
+    let whole = world.mechs[0].armor;
+    for _ in 0..120 {
+        let input = bot.think(&world, 1);
+        world.step(&[Input::default(), input]);
+    }
+    assert!(world.mechs[0].armor < whole, "it changed its mind");
 }
 
 #[test]
@@ -397,6 +459,7 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
         "bd3ff65b2135eb34",
         "dc165a15534b2acc",
         "3fdc9a84c6e6d7c6",
+        "1dcf7c1deeb39d56",
     ];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }

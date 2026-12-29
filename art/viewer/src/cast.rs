@@ -8,6 +8,7 @@
 //! `-hook` and `-slam` are its blows, with how far they are in percent up to 400, such as `-sweep320`.
 //! `shot moving` has the five parts that move, all awake, `-rest` with all of them shut, `-launch` and `-dash` with what its spines
 //! do then, and `-behind` or `-left` after any of those.
+//! `shot verdict` aims with its collar down, `-carried` has its rifle beside it and `-steady` its collar up. `-walks` and `-flying` too.
 //! `-blade`, `-lunge` and `-cut` show it with its firebrand.
 
 use bevy::prelude::*;
@@ -269,6 +270,26 @@ pub fn look(name: &str) -> Option<Look> {
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
+        "verdict" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.0052, 0.0056, 0.0068),
+                accent: Vec3::new(0.04, 0.008, 0.008),
+                bone: Vec3::new(0.32, 0.31, 0.28),
+                sensor: Vec3::new(9.0, 0.9, 0.35),
+                wear: 0.3,
+                ..LIONFISH
+            },
+            Kit {
+                head: "blackcap",
+                torso: "tribunal",
+                arms: "bailiff",
+                legs: "gown",
+                engines: "adjournment",
+                right_hand: "foregone",
+                left_hand: "foregone",
+                shoulders: "mantle",
+            },
+        )),
         "marlin" => Some(ready_made(
             Livery {
                 armor: Vec3::new(0.018, 0.038, 0.088),
@@ -454,7 +475,7 @@ pub fn pose(name: &str, m: &mut Mech) {
             (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
         }
     }
-    if let Some(does) = name.strip_prefix("marlin").or(name.strip_prefix("groundswell")) {
+    if let Some(does) = ["marlin", "groundswell", "verdict"].iter().find_map(|long| name.strip_prefix(long)) {
         let is = |what: &str| does.contains(what);
         let aims = f32::from(!is("-carried") && !is("-flying"));
         m.drive = Drive { heat: 0.25, aim: aims, great: Some(Vec3::NEG_Z), ..default() };

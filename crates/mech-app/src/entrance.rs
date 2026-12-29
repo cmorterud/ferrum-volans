@@ -234,6 +234,12 @@ fn comes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
             let at = (stand.at.with_y(stand.ground) + Vec3::Y * 15.0).lerp(chest(now), smooth((t + 0.12) / 0.22));
             Frame { shakes: quake(t, 1.0), ..frame(stand.place(66.0 - 30.0 * near, 9.0, 2.8), at, 46.0) }
         }
+        // From the hem of the gown all the way up, and there is a lot of it. By then the collar is open.
+        Ace::Verdict => {
+            let up = smooth((t + 0.5) / 2.0);
+            let eye = stand.place(24.0 + 9.0 * up, 9.0 - 3.0 * up, 2.2 + 5.5 * up);
+            frame(eye, now + Vec3::Y * (2.5 + 13.5 * up), 40.0 + 4.0 * up)
+        }
     }
 }
 
@@ -273,6 +279,8 @@ fn goes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
             let shakes = quake(t - 2.0, 0.8) * 0.8;
             Frame { shakes, ..frame(stand.place(36.0, 10.0, 2.4), chest(now), 48.0) }
         }
+        // All there is to see in the end is its back.
+        Ace::Verdict => frame(stand.place(34.0, 7.0, 3.0), chest(now) + Vec3::Y * 1.5, 44.0 - 12.0 * smooth((t - 1.8) / 2.0)),
     }
 }
 
@@ -287,6 +295,7 @@ fn lasts(ace: Ace) -> f32 {
         Ace::Patience => 4.3,
         Ace::Volans => 3.3,
         Ace::Penitent => 3.6,
+        Ace::Verdict => 3.9,
     }
 }
 
@@ -300,6 +309,7 @@ fn ahead_of(ace: Ace) -> f32 {
         Ace::Merrin => 1.7,
         Ace::Patience | Ace::Volans => 2.4,
         Ace::Penitent => 0.7,
+        Ace::Verdict => 0.6,
     }
 }
 

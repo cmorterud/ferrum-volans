@@ -22,8 +22,11 @@ jobs:
           cd tools/pad-probe
           clang -fobjc-arc device.m -o device -framework Foundation -framework IOKit -lz
           clang -fobjc-arc listen.m -o listen -framework AppKit -framework GameController -framework IOKit
+          codesign -s - -f --entitlements ents.plist device
+          codesign -d --entitlements - device || true
           for how in usb bt; do
             echo "=== $how"
-            sudo ./device $how 12 > device-$how.txt 2>&1 &
-            sleep 1; ./listen 10 2>&1 | head -80; wait; echo "--- device"; head -30 device-$how.txt
+            sudo ./device $how 12 > device-$how.txt 2>&1 || echo "device ended with $?" >> device-$how.txt &
+            sleep 1; ./listen 10 2>&1 | head -80; wait; echo "--- device"; head -40 device-$how.txt
           done
+          log show --last 2m --predicate 'process == "amfid" or eventMessage contains "device"' 2>/dev/null | grep -i "amfi\|entitle" | tail -15 || true

@@ -3189,7 +3189,7 @@ mod tests {
         ("epitaph", false),
         ("brood", false),
         ("estoc", false),
-        ("gaffer", false),
+        ("gaffer", true),
         ("entourage", false),
         ("vow", false),
         ("foregone", true),

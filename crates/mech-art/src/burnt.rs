@@ -93,8 +93,9 @@ impl Carried {
 
 /// How large what is left of it is. The last of it is drawn into the hand.
 pub(crate) fn size(done: f32) -> f32 {
-    let last = ((done - 0.72) / 0.28).clamp(0.0, 1.0);
-    1.0 - last * last
+    // Counted from the end, so that in the end it is nothing at all, and not a crumb.
+    let left = ((1.0 - done) / 0.28).clamp(0.0, 1.0);
+    left * (2.0 - left)
 }
 
 /// How large a link is of a belt that leads to a gun. They go one after another, from the gun on.

@@ -305,7 +305,8 @@ pub(crate) fn stowed(bare: f32) -> f32 {
 }
 
 pub(crate) fn burnt(bare: f32) -> f32 {
-    ((bare - 0.02) / 0.6).clamp(0.0, 1.0)
+    // A moment is left before the blade is lit in the same hand, and no more, or that looks empty.
+    ((bare - 0.02) / 0.8).clamp(0.0, 1.0)
 }
 
 pub(crate) fn drawn(bare: f32) -> f32 {

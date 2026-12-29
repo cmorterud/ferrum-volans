@@ -1,0 +1,32 @@
+# The second. It was put together from what they found.
+name = "Blaze"
+
+[parts]
+head = "cresset"
+torso = "athanor"
+arms = "brands"
+legs = "ashwalk"
+engines = "flue"
+right_hand = "misericords"
+shoulders = "brazier"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+core = "floodtide"
+
+[paint]
+armor = "#201f22"
+accent = "#5a2c1a"
+bone = "#6e655c"
+sensor = "#ff8f42"
+flame = "#ff6a24"
+shots = "#ff7a2c"
+wear = 0.5
+weather = "soot"
+finish = "matte"
+
+[marks]
+emblem = "comet"
+emblem_on = "chest"
+name = "Cinder"
+number = 2
+color = "#8a7f74"

@@ -2035,7 +2035,7 @@ pub(crate) fn draw(
     let swords = guns.iter().filter(|(drawn, _)| look.shown == Style::Art && drawn.present);
     let swords =
         swords.filter(|(drawn, _)| sim.world.mechs.get(drawn.mech).is_some_and(|mech| mech.alive() && greatsword::has_one(mech)));
-    let swords = swords.map(|(drawn, body)| (drawn.mech, body.at, body.fists(), body.greatsword()));
+    let swords = swords.map(|(drawn, body)| (drawn.mech, body.at, body.fists(), body.blades()));
     greatsword::draw((&wakes, &sim), swords, |unit| sides.right_hand(unit).hot, view, &mut glow);
     firebrand::draw(&edges, |unit| sides.right_hand(unit).hot, now, view, &mut glow);
     rip::draw(&seams, now, view, &mut glow);

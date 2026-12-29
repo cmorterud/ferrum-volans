@@ -43,6 +43,9 @@ const LOW: [[i32; 3]; 12] = [
 /// And straight down.
 const HIGH: [[i32; 3]; 5] = [[0, 0, 1_000], [160, 0, 1_000], [0, 200, 980], [0, -200, 980], [420, 0, 900]];
 
+/// Down out of the sky at a slant, as something falls that burns.
+const SLANT: [[i32; 3]; 5] = [[620, 0, 560], [560, 260, 560], [560, -260, 560], [380, 0, 760], [0, 0, 900]];
+
 /// The same where nobody can see how short it is.
 const NEAR: [[i32; 3]; 3] = [[0, 0, 330], [70, 0, 330], [0, 90, 330]];
 
@@ -61,6 +64,8 @@ impl Ace {
             Self::Verdict => 130,
             // And for the gate to open.
             Self::Vigil => 125,
+            // And for every tile to have lifted, and lain down again.
+            Self::Cinder => 120,
             Self::Merrin | Self::Hush | Self::Patience => 64,
             // They fall from above like anybody.
             Self::Odile | Self::Anneke => 74,
@@ -76,6 +81,7 @@ impl Ace {
             Self::Patience | Self::Volans | Self::Penitent => 320,
             Self::Verdict => 280,
             Self::Vigil => 300,
+            Self::Cinder => 270,
             _ => LEAVES,
         }
     }
@@ -93,6 +99,7 @@ impl Ace {
             Self::Penitent => Some(120),
             Self::Verdict => Some(110),
             Self::Vigil => Some(170),
+            Self::Cinder => Some(135),
         }
     }
 }
@@ -150,6 +157,15 @@ impl World {
             Ace::Volans if self.mission.is_none() => (start, down(12), Path { ways: &NEAR, shortest: 150, ..straight }),
             Ace::Volans => (start, down(12), Path { shortest: 195, ..straight }),
             Ace::Penitent => (start + Vec3Fp::up(fp_int(6)), down(165), Path { fast: fp_int(800), ..straight }),
+            Ace::Cinder => {
+                // It slides on for a bit once it is down.
+                let ahead = |by: i32| Vec3Fp::ZERO.with_flat(forward(yaw).scaled(fp_int(by)));
+                (
+                    start + Vec3Fp::up(fp_int(4)) - ahead(22),
+                    down(80) + ahead(70),
+                    Path { ways: &SLANT, fast: fp_int(620), ..Path::default() },
+                )
+            }
             Ace::Patience => return self.walk_in(mech, start, yaw),
             // They have been standing there, and let themselves be seen.
             Ace::Verdict | Ace::Vigil => {
@@ -318,6 +334,16 @@ impl World {
                 own.stand(-to_them);
             }
             Ace::Verdict => own.leave(-to_them, fp_int(190), fp_int(46), fp_int(95)),
+            // It has burnt out. Then there is a spark left after all, and it goes, low and trailing fire.
+            Ace::Cinder if since < 60 => own.stand(to_them),
+            Ace::Cinder if since < sets_off => {
+                own.turns = 520;
+                own.face(-to_them);
+                own.mech.burn_ticks = 0;
+                let pace = if since > 85 { fp_int(16) } else { Fp::ZERO };
+                own.walk(forward(own.mech.body_yaw), pace);
+            }
+            Ace::Cinder => own.burn(-to_them, fp_int(340), fp_int(24), fp_int(170)),
             // Even now it only goes forward: on past whoever beat it, behind its gate, and then up.
             Ace::Vigil => {
                 own.shut();

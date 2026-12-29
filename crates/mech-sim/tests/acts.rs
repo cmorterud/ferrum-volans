@@ -56,6 +56,8 @@ fn no_two_of_them_come_alike() {
     let (marrow, hush, patience) = (seen(Ace::Marrow), seen(Ace::Hush), seen(Ace::Patience));
     let vigil = seen(Ace::Vigil);
     assert!(vigil.0 < 1 && vigil.1 < 1, "Vigil has been there for longer than that: {vigil:?}");
+    let cinder = seen(Ace::Cinder);
+    assert!(cinder.0 > 200 && cinder.1 > 200, "Cinder falls at a slant: {cinder:?}");
     let verdict = seen(Ace::Verdict);
     assert!(
         verdict.0 < 1 && verdict.1 < 1 && verdict.2 > hush.2 + 30,

@@ -1,0 +1,32 @@
+# There is more scorch than armor on it by now.
+name = "White heat"
+
+[parts]
+head = "cresset"
+torso = "athanor"
+arms = "brands"
+legs = "ashwalk"
+engines = "flue"
+right_hand = "misericords"
+shoulders = "brazier"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+core = "molt"
+
+[paint]
+armor = "#1c1b1d"
+accent = "#6e3218"
+bone = "#6e655c"
+sensor = "#ff8f42"
+flame = "#ff6a24"
+shots = "#ff7a2c"
+wear = 0.7
+weather = "soot"
+finish = "matte"
+
+[marks]
+emblem = "comet"
+emblem_on = "chest"
+name = "Cinder"
+number = 3
+color = "#8a7f74"

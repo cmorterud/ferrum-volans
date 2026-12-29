@@ -7,6 +7,7 @@
 use crate::Draw;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
+use crate::greatsword;
 use crate::hud::{self, small};
 use crate::letters::{BONE, DARK};
 use crate::sim::{PLAYER, Sim};
@@ -108,9 +109,12 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
     }
 }
 
-/// The first of those, as the trigger of this place has it: a sword that both fire strikes in two ways.
-fn named(weapon: Weapon, slot: Slot) -> &'static str {
+/// The first of those, as the trigger of this place has it: a sword that both fire strikes in two ways, and so do two
+/// `knives`.
+fn named(weapon: Weapon, slot: Slot, knives: bool) -> &'static str {
     match (weapon, slot) {
+        (Weapon::Greatsword, Slot::RightHand) if knives => "STAB",
+        (Weapon::Greatsword, _) if knives => "SHEAR",
         (Weapon::Greatsword, Slot::RightHand) => "SWEEP",
         (Weapon::Greatsword, _) => "CLEAVE",
         _ => label(weapon).0,
@@ -201,7 +205,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let own = &rig.weapons[slot.mount()];
             let (name, color) = match (weapon, sim.world.looks_like(PLAYER, weapon)) {
                 (Weapon::Scatter, Weapon::Cannon) => ("BOLTS", label(Weapon::Cannon).2),
-                _ => (named(weapon, slot), label(weapon).2),
+                _ => (named(weapon, slot, greatsword::has_knives(&rig)), label(weapon).2),
             };
             let up = || sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
             // White is for what fills up while its trigger is held.
@@ -728,18 +732,20 @@ mod tests {
                 let mut own = mech_sim::Loadout::default();
                 own.set(slot, item.id).unwrap();
                 let sim = Sim::new(default(), Fight::Duel, default(), &[own, default()]);
+                let knives = item.id == "misericords";
                 for slot in Slot::MOUNTS {
                     if sim.player().loadout.weapon(slot) == Weapon::Bare {
                         assert!(entry(&sim, Spot::Arm(slot), keys()).is_none(), "{} is no weapon", item.id);
                         continue;
                     }
-                    let name = named(sim.player().loadout.weapon(slot), slot);
+                    let name = named(sim.player().loadout.weapon(slot), slot, knives);
                     assert_eq!(entry(&sim, Spot::Arm(slot), keys()).unwrap().name, name, "{}: {slot:?}", item.id);
                 }
                 // A weapon for both hands is another one in each.
                 if let (Some(right), Some(left)) = (item.fires, item.also_fires) {
                     let names = [Slot::RightHand, Slot::LeftHand].map(|slot| entry(&sim, Spot::Arm(slot), keys()).unwrap().name);
-                    assert_eq!(names, [named(right, Slot::RightHand), named(left, Slot::LeftHand)], "{}", item.id);
+                    let expected = [named(right, Slot::RightHand, knives), named(left, Slot::LeftHand, knives)];
+                    assert_eq!(names, expected, "{}", item.id);
                 }
             }
         }

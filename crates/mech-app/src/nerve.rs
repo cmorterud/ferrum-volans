@@ -315,7 +315,7 @@ fn name_key(
     mut name: Single<&mut Text, With<KeyName>>,
     mut does: Single<&mut Text, (With<KeyDoes>, Without<KeyName>)>,
 ) {
-    let words = if controls.on_pad { "L3 + R3" } else { bindings.label(Act::Reprisal).unwrap_or("NO KEY") };
+    let words = controls.names(&bindings).key(Act::Reprisal);
     if name.0 != words {
         name.0 = words.into();
     }

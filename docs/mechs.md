@@ -6,13 +6,13 @@ The ready-made mechs, and every part of one that you build yourself. Back to the
 
 A mech is a part or weapon in each of eight slots, and room for two small fittings and a core. Heavier ones speed up, turn and stop slower, and hits shove them less.
 
-Pick **Hangar** at the end of the list of mechs, which Tab opens from the menu, or Y on a gamepad: a second Tab goes on to the
+Pick **Hangar** at the end of the list of mechs, which Tab opens from the menu, or △ (Y) on a gamepad: a second Tab goes on to the
 hangar. Whatever you change there is what you fly from then on, and a pause leads straight back to it. It opens on the finished mechs, each with a word on
 what it is like. Take one as it is, or as a start. What the mech has is on the left, and what could go there is on the right, each
 with its kind and one line about it. Point at a choice to try it. Five bars show what it makes of the whole mech: armor, speed, dash,
-energy and firepower. Under the list are the few things you would notice in a fight, better (green) and worse (red). F, or Y on a
-gamepad, shows every number instead. T, or X, narrows the list to one type, such as light parts or guns, and so does a click on it.
-Click, Enter or A fits a choice. Q and E, or the bumpers, go to the bot's mech.
+energy and firepower. Under the list are the few things you would notice in a fight, better (green) and worse (red). F, or △ (Y) on a
+gamepad, shows every number instead. T, or □ (X), narrows the list to one type, such as light parts or guns, and so does a click on it.
+Click, Enter or ✕ (A) fits a choice. Q and E, or the bumpers, go to the bot's mech.
 Left turns to the next page. One has the paint, which goes on the whole mech or on one part of it by itself. One has the
 marks: a number, a name, an emblem, and a mark on the right arm for every fight you won. The name can be picked or typed,
 and it is shown when the mech arrives. One has what can be bolted onto it, and a cloak. The last one has poses, and saves pictures without the lists to `garage/pictures/`.

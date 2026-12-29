@@ -179,11 +179,11 @@ reprisal. Then:
   steady, and nothing you press changes the move until it is over. It costs the whole nerve.
 - The reprisal's key again calls it off, and so does running out of time. That costs half your nerve. Nothing goes off by itself.
 
-| | Keyboard and mouse | Gamepad |
+| | Keyboard and mouse | PlayStation / Xbox |
 |---|---|---|
 | Slow time | hold V | hold L3 and R3 |
-| Go, ending with the right hand, left hand, shoulders | left click, right click, Q | RT, Y, X |
-| Go without an attack | Shift | LT |
+| Go, ending with the right hand, left hand, shoulders | left click, right click, Q | R2, L1, □ / RT, LB, X |
+| Go without an attack | Shift | L2 / LT |
 | Call it off | V | L3 and R3 |
 
 It works in every kind of fight, for whoever has "Nerve and speed" on in the settings. On the [practice range](#practice-range)

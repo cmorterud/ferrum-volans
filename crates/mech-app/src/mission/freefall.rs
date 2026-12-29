@@ -76,17 +76,16 @@ fn patience(world: &World) -> Option<Bar> {
 /// How many are awake, and before that what the keys do in the shell, since nothing of it is as in a fight.
 fn state(now: &Now) -> Said {
     let world = &now.sim.world;
-    let key = |act: Act, pad: &'static str| if now.controls.on_pad { pad } else { now.bindings.label(act).unwrap_or("?") };
+    let names = now.controls.names(now.bindings);
     if world.can_break_out() {
         let height = world.mechs[0].position.y.to_num::<f32>();
-        return (format!("{height:.0} m        {}   break out", key(Act::Jump, "LB")), GOLD);
+        return (format!("{height:.0} m        {}   break out", names.key(Act::Jump)), GOLD);
     }
     if !world.in_the_shell() || world.tick > (TEACHES * TICKS_PER_SECOND) as u32 {
         let awake = freefall::awake(world);
         return (if awake > 0 { format!("{awake} awake") } else { default() }, if awake > 5 { GOLD } else { PALE });
     }
-    let moves = if now.controls.on_pad { "left stick".into() } else { now.bindings.moves() };
-    (format!("{moves}   steer        {}   jerk it aside", key(Act::Dash, "LT")), PALE)
+    (format!("{}   steer        {}   jerk it aside", names.moves(), names.key(Act::Dash)), PALE)
 }
 
 /// What goes on in the sky over the plain. The war on the ground, the flak and the shells are in `freefall.rs`, as they

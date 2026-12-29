@@ -11,6 +11,7 @@ use crate::combat::Combat;
 use crate::controls::Controls;
 use crate::finish::Finish;
 use crate::hud::small;
+use crate::letters;
 use crate::look::{Look, Style};
 use crate::menu::{self, Menu};
 use crate::scene::Sky;
@@ -579,7 +580,7 @@ fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     let stencil = fonts.add(Font::from_bytes(include_bytes!("../assets/fonts/SairaStencilOne-Regular.ttf").to_vec()));
     let large = |size: f32| {
         let shadow = TextShadow { offset: Vec2::splat(2.0), color: Color::srgba(0.0, 0.0, 0.0, 0.8) };
-        (TextFont { font: stencil.clone().into(), font_size: FontSize::Px(size), ..default() }, shadow)
+        (letters::faced(stencil.clone(), size), shadow)
     };
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
     let across = |top: f32| Node {
@@ -686,7 +687,7 @@ fn say(
     let Some(plunge) = plunge else { return };
     let part = fixed.overstep_fraction();
     let t = seconds(plunge, part);
-    let key = |act: bindings::Act, pad: &'static str| if controls.on_pad { pad } else { bindings.label(act).unwrap_or("?") };
+    let names = controls.names(&bindings);
     let ace = sim.world.duel_with().and_then(|(rival, _)| sim.world.rival(rival)).map(|rival| billing(rival.ace));
     let named = if plunge.act == Act::Opens {
         over(TO_RIVAL, TO_RIVAL + 0.3, t) * (1.0 - over(TO_PLAYER - 0.3, TO_PLAYER, t))
@@ -714,20 +715,20 @@ fn say(
             Line::Open if stands_open(&sim.world) => ("OPEN".into(), GOLD, 0.9),
             Line::Strike if plunge.rushes().is_some() && !plunge.struck => {
                 let now = plunge.is_the_moment(&sim.world.tuning);
-                let strike = key(bindings::Act::RightHand, "RT");
+                let strike = names.key(bindings::Act::RightHand);
                 if now { (format!("{strike}   STRIKE"), Color::WHITE, 1.0) } else { ("WAIT".into(), GOLD, 0.8) }
             }
             Line::Order if asks => ("TO ALL PILOTS, ON ALL SIDES".into(), GOLD, over(0.2, 1.0, t)),
             Line::Asks if asks => ("This is the last order. Power down your mech.".into(), PALE, over(0.8, 1.8, t)),
             Line::Answer(index) if asks => {
-                let act = [(bindings::Act::Blade, "D-pad down"), (bindings::Act::Afterburner, "right bumper")][*index];
-                (format!("hold {}   {}", key(act.0, act.1), ["power down", "fly on"][*index]), PALE, over(2.0, 3.0, t))
+                let act = [bindings::Act::Blade, bindings::Act::Afterburner][*index];
+                (format!("hold {}   {}", names.key(act), ["power down", "fly on"][*index]), PALE, over(2.0, 3.0, t))
             }
             Line::Told => (ended.0.clone(), PALE, ended.1),
             Line::Last => (ended.2.clone(), PALE, ended.3),
             Line::Skip if matches!(plunge.act, Act::Opens | Act::Turns | Act::Falls) && !options.scripted() => {
                 let from = if plunge.act == Act::Falls { 2.0 } else { 0.7 };
-                (format!("{}   skip", key(bindings::Act::Jump, "A")), PALE, 0.55 * over(from, from + 0.5, t))
+                (format!("{}   skip", names.key(bindings::Act::Jump)), PALE, 0.55 * over(from, from + 0.5, t))
             }
             _ => (String::new(), PALE, 0.0),
         };

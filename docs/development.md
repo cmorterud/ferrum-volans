@@ -338,7 +338,8 @@ cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when
 Fixed-point math and the basics of the sound are adapted from `calculus-belli` and the gamepad sticks from `bellum-magnum`, both by
 the same author and under the same license. The menu's letters are
 [Saira Stencil One and Saira Condensed](https://github.com/Omnibus-Type/Saira) by Omnibus-Type, under the Open Font License, which is
-next to them in `crates/mech-app/assets/fonts`.
+next to them in `crates/mech-app/assets/fonts`. The signs on a PlayStation controller, which those lack, are in `PadSigns.ttf` beside them. It is our own, and
+`tools/fonts/pad_signs.py` makes it.
 
 ## Checks on a pull request
 

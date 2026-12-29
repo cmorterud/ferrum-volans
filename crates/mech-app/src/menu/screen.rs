@@ -9,10 +9,13 @@ use crate::NAME;
 use crate::aces::billing;
 use crate::bindings::{Act, Bindings, Key};
 use crate::campaign::{self, Best, Campaign, Mark, MissionWon};
+use crate::controls::Controls;
 use crate::design::Designs;
 use crate::interface::Cover;
 use crate::letters::{BONE, DARK, FAINT, Letters, ORANGE, PLATE, PLATE_LIT};
+use crate::pads::{self, Make};
 use crate::sim::Fight;
+use GamepadButton::{East, LeftTrigger, North, RightTrigger2, South};
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use bevy::ui::UiTransform;
@@ -170,6 +173,9 @@ struct Shows {
     /// What is written on the player's mech, if anything is.
     own_name: Option<String>,
     settings: Vec<Reading>,
+    /// The gamepad in the player's hands, and whether one has gone in the middle of the fight.
+    pad: Option<Make>,
+    lost_pad: bool,
     /// The keys, which of a row's two is in use, whether it waits for another, and what came of that.
     keys: Option<(Bindings, usize, bool, String)>,
 }
@@ -211,6 +217,11 @@ impl Board {
 }
 
 impl Shows {
+    /// A key, or the button that does the same.
+    fn is(&self, key: &'static str, button: GamepadButton) -> &'static str {
+        self.pad.map_or(key, |make| make.sign(button))
+    }
+
     fn rows(&self) -> &'static [Row] {
         self.page.rows(self.fight, self.flown)
     }
@@ -295,15 +306,19 @@ fn picked(shows: &Shows) -> String {
 }
 
 /// The same for what a duel is fought with.
-fn weapons(sabers: bool, parries: bool) -> (&'static str, &'static str) {
-    match (sabers, parries) {
-        (false, _) => ("All weapons", "Everything that both mechs carry"),
-        (true, true) => ("Blades only", "No guns for either of you. Blades never go out, and right click parries"),
-        (true, false) => (
-            "Blades only",
-            "No guns for either of you, and blades never go out. To parry, set Blade strikes in the settings to Lunge and parry",
-        ),
-    }
+fn weapons(shows: &Shows) -> (&'static str, String) {
+    let about = match (shows.sabers, shows.parries) {
+        (false, _) => return ("All weapons", "Everything that both mechs carry".into()),
+        (true, true) => {
+            let parries = shows.is("right click", LeftTrigger);
+            format!("No guns for either of you. Blades never go out, and {parries} parries")
+        }
+        (true, false) => {
+            "No guns for either of you, and blades never go out. To parry, set Blade strikes in the settings to Lunge and parry"
+                .into()
+        }
+    };
+    ("Blades only", about)
 }
 
 fn draw(
@@ -312,6 +327,7 @@ fn draw(
     editor: Res<crate::editor::Editor>,
     designs: Res<Designs>,
     knobs: Knobs,
+    controls: Res<Controls>,
     letters: Res<Letters>,
     pictures: Res<Pictures>,
     old: Query<Entity, With<Shown>>,
@@ -344,6 +360,8 @@ fn draw(
             Page::Settings => settings::ALL.iter().map(|(setting, _)| knobs.read(*setting)).collect(),
             _ => Vec::new(),
         },
+        pad: menu.pad,
+        lost_pad: controls.lost_pad,
         keys: (page == Page::Keys).then(|| (knobs.bindings.clone(), menu.slot, menu.is_asking(), menu.said.clone())),
     });
     if *before == now {
@@ -373,6 +391,7 @@ fn draw(
             Page::Mission => mission(page, letters, &shows, &pictures),
             Page::Settings => settings_page(page, letters, &shows),
             Page::Keys => keys_page(page, letters, &shows),
+            Page::Pad(make) => buttons_page(page, letters, &shows, make),
             Page::Pause => pause(page, letters, &shows),
             Page::Flown => flown(page, letters, &shows),
             Page::Won => won(page, letters, &shows),
@@ -411,7 +430,7 @@ fn shade(shows: &Shows) -> BackgroundGradient {
         Page::Starting if shows.flight.is_some() => vec![up(0.62, 34.0)],
         Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
         Page::Settings => vec![left(0.95, 160.0)],
-        Page::Keys => vec![left(0.95, 160.0)],
+        Page::Keys | Page::Pad(_) => vec![left(0.95, 160.0)],
         Page::Pause | Page::Flown => vec![left(0.94, 72.0)],
         Page::Mechs => vec![left(0.94, 62.0)],
         Page::Won => vec![left(0.94, 72.0), right()],
@@ -467,6 +486,10 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
             "Everything stands still"
         };
         top.spawn((words(format!("{against}. {still}."), FAINT, 0.05), letters.plain(24.0)));
+        if shows.lost_pad {
+            let gone = "The controller has gone. Connect it again, or go on with the keys and the mouse.";
+            top.spawn((words(gone, ORANGE, 0.05), letters.strong(24.0)));
+        }
     });
     page.spawn(column(20.0)).with_children(|low| {
         rows(low, letters, shows, 0.08);
@@ -529,6 +552,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Restart if shows.page == Page::Flown => ("Fly again", "All of it, from the beginning".into()),
         Row::Restart => ("Restart", "From the beginning, in the same place".into()),
         Row::Leave => ("Main menu", "Leave this place".into()),
+        Row::Keys if shows.pad.is_some() => ("", "What every button does in a fight".into()),
         Row::Keys => ("", "Pick your own key for everything in a fight".into()),
         Row::AsNew => ("Reset all", "Puts every key back to what it is in a new game".into()),
         Row::Back if shows.page == Page::Options => ("Back", "All of it is kept for the next time".into()),
@@ -537,14 +561,16 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
             let (_, name, about) = level(shows.level, if shows.page == Page::Pause { shows.now } else { shows.fight });
             (name, about.into())
         }
-        Row::Weapons => ("Weapons", weapons(shows.sabers, shows.parries).1.into()),
+        Row::Weapons => ("Weapons", weapons(shows).1),
         Row::Rival => ("Enemy", rival(shows).1),
         Row::Army => ("Enemy army", army(shows.army).1.into()),
         Row::Target => {
             let (_, name, about) = target(shows.target);
             (name, about.into())
         }
-        Row::Place if shows.page == Page::FreePlay => ("Place", format!("Enter shows all {} of them", Place::ALL.len())),
+        Row::Place if shows.page == Page::FreePlay => {
+            ("Place", format!("{} shows all {} of them", shows.is("Enter", South), Place::ALL.len()))
+        }
         Row::Fight => ("Fight", kind(shows.fight).1),
         Row::Options => {
             let about = match shows.fight {
@@ -624,15 +650,17 @@ fn row_of_words(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize
 /// What the row in use is for, and which keys there are.
 fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let row = shows.rows().get(shows.row).map_or(String::new(), |row| called(*row, shows).1);
+    let (pick, back) = (shows.is("Enter", South), shows.is("Esc", East));
     let keys = match shows.page {
-        Page::Title => "Enter or A  pick",
-        Page::Pause => "Enter or A  pick        Esc or B  resume",
-        Page::Mechs => "Enter or A  fly this one        Tab or Y  hangar        Esc or B  back",
-        Page::Flown | Page::Won => "Enter or A  pick        Esc or B  main menu",
-        Page::FreePlay => "Enter or A  pick        Left and right  change        Esc or B  back",
-        Page::Places => "Left and right  look at them        Enter or A  pick        Esc or B  back",
-        Page::Mission => "Left and right  other missions        Enter or A  launch        Esc or B  back",
-        _ => "Left and right  change        Esc or B  back",
+        Page::Title => format!("{pick}  pick"),
+        Page::Pause => format!("{pick}  pick        {back}  resume"),
+        Page::Mechs => format!("{pick}  fly this one        {}  hangar        {back}  back", shows.is("Tab", North)),
+        Page::Flown | Page::Won => format!("{pick}  pick        {back}  main menu"),
+        Page::FreePlay => format!("{pick}  pick        Left and right  change        {back}  back"),
+        Page::Places => format!("Left and right  look at them        {pick}  pick        {back}  back"),
+        Page::Mission => format!("Left and right  other missions        {pick}  launch        {back}  back"),
+        Page::Pad(_) => format!("{back}  back"),
+        _ => format!("Left and right  change        {back}  back"),
     };
     under.spawn(column(6.0)).with_children(|foot| {
         // Where any row has something to say there is always room for it, so that nothing on the page moves.
@@ -686,7 +714,7 @@ fn options(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
                     Row::Rival => ("Enemy", rival(shows).0, true),
                     Row::Army => ("Enemy army", army(shows.army).0, true),
                     Row::Level => ("Difficulty", level(shows.level, shows.fight).0, true),
-                    Row::Weapons => ("Weapons", weapons(shows.sabers, shows.parries).0, true),
+                    Row::Weapons => ("Weapons", weapons(shows).0, true),
                     Row::Target => ("Target", target(shows.target).0, true),
                     Row::FirstFlight => ("First flight", "Learn the moves again", false),
                     _ => {
@@ -861,7 +889,11 @@ fn mechs(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         top.spawn((words(about, BONE.with_alpha(0.86), 0.0), letters.plain(24.0), narrow));
         top.spawn(Node { height: px(6), ..default() });
         let does = mech.map_or([""; 3], |mech| mech.prize.does);
-        for (key, does) in ["Left click", "Right click", "Speed"].into_iter().zip(does).filter(|(_, does)| !does.is_empty()) {
+        for (key, does) in [shows.is("Left click", RightTrigger2), shows.is("Right click", LeftTrigger), "Speed"]
+            .into_iter()
+            .zip(does)
+            .filter(|(_, does)| !does.is_empty())
+        {
             top.spawn(Node { column_gap: px(14), ..default() }).with_children(|line| {
                 line.spawn((words(key, FAINT, 0.0), letters.plain(21.0), Node { width: px(96), ..default() }));
                 line.spawn((words(does, BONE, 0.0), letters.strong(21.0)));
@@ -1222,7 +1254,7 @@ fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Sho
                     });
                 }
             });
-            way_to_keys(list, letters, settings::ALL.len(), 0.28);
+            way_to_keys(list, letters, settings::ALL.len(), shows.pad.is_some(), 0.28);
             list.spawn(Node { height: px(6), ..default() });
             row_of_words(list, letters, settings::ALL.len() + 1, "Back", 0.3);
         });
@@ -1231,7 +1263,7 @@ fn settings_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Sho
 }
 
 /// The line that leads to the page with the keys.
-fn way_to_keys(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, after: f32) {
+fn way_to_keys(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, on_pad: bool, after: f32) {
     let part = Part::new(On::Row(index), after);
     let line = Node {
         width: px(COLUMN),
@@ -1245,7 +1277,7 @@ fn way_to_keys(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize,
         |line| {
             line.spawn((Text::new("Keys and buttons"), ink(), Node { width: px(216), ..default() }));
             let middle = (TextLayout::justify(Justify::Center), Node { width: px(220), ..default() });
-            line.spawn((Text::new("Change them"), ink(), middle));
+            line.spawn((Text::new(if on_pad { "Show them" } else { "Change them" }), ink(), middle));
         },
     );
 }
@@ -1284,6 +1316,49 @@ fn keys_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) 
             foot.spawn((words(if about.is_empty() { " " } else { about }, color, 0.0), letters.plain(21.0)));
             foot.spawn((words(keys, FAINT, 0.24), letters.plain(17.0)));
         });
+    });
+}
+
+/// What each button does, in two columns of short groups.
+fn buttons_page(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, make: Make) {
+    page.spawn((words("CONTROLLER", BONE, 0.0), letters.name(84.0)));
+    page.spawn(column(16.0)).with_children(|low| {
+        low.spawn(Node { column_gap: px(24), ..default() }).with_children(|columns| {
+            for (at, groups) in pads::layout(make).chunks(2).enumerate() {
+                columns.spawn(column(3.0)).with_children(|list| {
+                    let mut after = 0.05 + at as f32 * 0.06;
+                    for (group, name) in groups.iter().enumerate() {
+                        if group > 0 {
+                            list.spawn(Node { height: px(12), ..default() });
+                        }
+                        for (sign, does) in name {
+                            after += 0.02;
+                            line_of_buttons(list, letters, sign, does, after);
+                        }
+                    }
+                });
+            }
+        });
+        rows(low, letters, shows, 0.3);
+        foot(low, letters, shows);
+    });
+}
+
+fn line_of_buttons(list: &mut ChildSpawnerCommands, letters: &Letters, sign: &str, does: &str, after: f32) {
+    let line = Node { width: px(COLUMN), height: px(LINE), align_items: AlignItems::Center, column_gap: px(16), ..default() };
+    let fill = Part::new(On::Never, after).fill(PLATE.with_alpha(0.94), PLATE.with_alpha(0.94));
+    list.spawn((line, fill, BackgroundColor(NOTHING))).with_children(|line| {
+        let chip = Node {
+            width: px(132),
+            height: px(LINE - 8.0),
+            margin: UiRect::left(px(4)),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        };
+        let fill = Part::new(On::Never, after).fill(BONE.with_alpha(0.1), BONE.with_alpha(0.1));
+        line.spawn((chip, fill, BackgroundColor(NOTHING))).with_child((words(sign, BONE, after), letters.strong(22.0)));
+        line.spawn((words(does, BONE.with_alpha(0.86), after), letters.plain(21.0)));
     });
 }
 
@@ -1589,6 +1664,8 @@ mod tests {
             rebuilds: false,
             army: Army::Mixed,
             settings: Vec::new(),
+            pad: None,
+            lost_pad: false,
             keys: None,
         };
         let mission = Fight::Mission(MissionKind::Landfall);

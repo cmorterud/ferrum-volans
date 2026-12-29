@@ -9,6 +9,7 @@ use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::hud::{self, small};
 use crate::letters::{BONE, DARK};
+use crate::pads::Names;
 use crate::sim::{PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
 use crate::words::{self, Words};
@@ -117,28 +118,27 @@ fn named(weapon: Weapon, slot: Slot) -> &'static str {
     }
 }
 
-/// The key for a place in the row, or without `bindings` its button on a gamepad. `blade` says whether the guns are put away for it.
-fn key(spot: Spot, bindings: Option<&Bindings>, blade: bool) -> Option<&'static str> {
-    let (act, pad) = match spot {
-        Spot::Arm(Slot::RightHand) => (Act::RightHand, "RT"),
-        Spot::Arm(Slot::LeftHand) => (Act::LeftHand, if blade { "X" } else { "Y" }),
-        Spot::Arm(_) => (Act::Shoulders, "X"),
-        Spot::Blade => (Act::Blade, "DOWN"),
-        Spot::Core => (Act::Core, "UP"),
-        Spot::Chest => (Act::Chest, "LEFT"),
+/// The key or the button for a place in the row.
+fn key(spot: Spot, names: Names) -> Option<&'static str> {
+    names.label(match spot {
+        Spot::Arm(Slot::RightHand) => Act::RightHand,
+        Spot::Arm(Slot::LeftHand) => Act::LeftHand,
+        Spot::Arm(_) => Act::Shoulders,
+        Spot::Blade => Act::Blade,
+        Spot::Core => Act::Core,
+        Spot::Chest => Act::Chest,
         Spot::Flares => return None,
-    };
-    bindings.map_or(Some(pad), |bindings| bindings.label(act))
+    })
 }
 
-/// What pulling this trigger is called now, and the key for it. Without `bindings` it is the button on a gamepad.
-pub fn called(sim: &Sim, slot: Slot, bindings: Option<&Bindings>) -> Option<(&'static str, &'static str)> {
-    let entry = entry(sim, Spot::Arm(slot), bindings)?;
+/// What pulling this trigger is called now, and the key for it.
+pub fn called(sim: &Sim, slot: Slot, names: Names) -> Option<(&'static str, &'static str)> {
+    let entry = entry(sim, Spot::Arm(slot), names)?;
     Some((entry.name, entry.key.unwrap_or("NO KEY")))
 }
 
 /// What the player's mech has there, if it has anything.
-fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
+fn entry(sim: &Sim, spot: Spot, names: Names) -> Option<Entry> {
     let mech = sim.player();
     let rig = sim.world.rig(PLAYER);
     // Whoever has fallen in a duel of blades holds none, but no guns either.
@@ -376,7 +376,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
         }
     };
     let able = mech.alive() && mech.stagger_ticks == 0;
-    Some(Entry { name, key: key(spot, bindings, blade), color, full: full.clamp(0.0, 1.0), ready, tells: tells && able })
+    Some(Entry { name, key: key(spot, names), color, full: full.clamp(0.0, 1.0), ready, tells: tells && able })
 }
 
 /// Whether something is about to hit the player, or a gun glows for them.
@@ -573,7 +573,7 @@ fn show(
     mut flash: Local<[f32; SPOTS.len()]>,
     mut before: Local<[bool; SPOTS.len()]>,
 ) {
-    let entries = SPOTS.map(|spot| entry(&sim, spot, (!controls.on_pad).then_some(&*bindings)));
+    let entries = SPOTS.map(|spot| entry(&sim, spot, controls.names(&bindings)));
     let seconds = time.delta_secs();
     for (at, entry) in entries.iter().enumerate() {
         let ready = entry.is_some_and(|entry| entry.ready);
@@ -688,8 +688,8 @@ mod tests {
     static AS_NEW: LazyLock<Bindings> = LazyLock::new(Bindings::default);
 
     /// The keys as they are in a new game.
-    fn keys() -> Option<&'static Bindings> {
-        Some(&AS_NEW)
+    fn keys() -> Names<'static> {
+        Names::Keys(&AS_NEW)
     }
 
     fn facing(design: &str) -> Sim {
@@ -750,7 +750,7 @@ mod tests {
         for (design, spots) in [("gatekeeper", vec![Spot::Chest]), ("undertow", vec![Spot::Core]), ("standard", vec![])] {
             let sim = facing(design);
             for spot in SPOTS.into_iter().take(3).chain(spots) {
-                let [keys, pad] = [keys(), None].map(|keys| entry(&sim, spot, keys).unwrap());
+                let [keys, pad] = [keys(), Names::Pad(default())].map(|keys| entry(&sim, spot, keys).unwrap());
                 assert!(keys.key.is_some() && pad.key.is_some() && keys.key != pad.key, "{design}: {spot:?}");
             }
         }
@@ -765,7 +765,8 @@ mod tests {
         hold(&mut sim, Buttons::default(), 60);
         assert_eq!(names(&sim)[..4], ["LUNGE", "SWEEP", "", "FIREBRAND"]);
         assert!(entry(&sim, Spot::Arm(Slot::RightHand), keys()).unwrap().ready);
-        assert_eq!([keys(), None].map(|keys| entry(&sim, SPOTS[1], keys).unwrap().key), [Some("R-CLICK"), Some("X")]);
+        let both = [keys(), Names::Pad(default())];
+        assert_eq!(both.map(|names| entry(&sim, SPOTS[1], names).unwrap().key), [Some("R-CLICK"), Some("LB")]);
         assert!(entry(&sim, Spot::Blade, keys()).unwrap().full < 1.0, "it heats up");
     }
 

@@ -10,6 +10,9 @@ mod hush;
 mod marrow;
 mod merrin;
 mod odile;
+mod patience;
+mod penitent;
+mod volans;
 
 pub use anneke::ANNEKE;
 pub use daybreak::DAYBREAK;
@@ -17,6 +20,9 @@ pub use hush::HUSH;
 pub use marrow::MARROW;
 pub use merrin::MERRIN;
 pub use odile::ODILE;
+pub use patience::PATIENCE;
+pub use penitent::PENITENT;
+pub use volans::VOLANS;
 
 use super::band::{Drum, Voice};
 use super::parts::RATE;

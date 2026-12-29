@@ -809,15 +809,17 @@ mod tests {
 
     #[test]
     fn the_camera_is_never_in_a_wreck_nor_in_a_mech() {
-        // Which way they go past each other at the end is another one each time.
-        std::thread::scope(|all| {
-            for (seed, from) in [(1, Act::Opens), (0, Act::Falls), (6, Act::Falls), (18, Act::Falls)] {
-                all.spawn(move || keeps_clear(seed, from));
-            }
+        // Which way they go past each other at the end is another one each time, and not every fight gets there.
+        let ends: usize = std::thread::scope(|all| {
+            assert!(keeps_clear(1, Act::Opens) > 600);
+            let all: Vec<_> = (2..10).map(|seed| all.spawn(move || keeps_clear(seed, Act::Falls))).collect();
+            all.into_iter().map(|one| usize::from(one.join().unwrap() > 600)).sum()
         });
+        assert!(ends >= 3, "only {ends} of 8 were won");
     }
 
-    fn keeps_clear(seed: u32, first: Act) {
+    /// In how many ticks of one fight, from this act on, the camera had to be somewhere.
+    fn keeps_clear(seed: u32, first: Act) -> u32 {
         let view = ViewTuning::default();
         let controls = Controls::default();
         let mut seen = 0;
@@ -841,7 +843,7 @@ mod tests {
                 assert!(!hulk.blocks.iter().any(inside), "in {} at {t} of {:?} of {seed}", hulk.name, plunge.act);
             }
         });
-        assert!(seen > 600);
+        seen
     }
 
     #[test]

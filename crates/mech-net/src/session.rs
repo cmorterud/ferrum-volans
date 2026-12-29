@@ -109,6 +109,16 @@ impl Session {
         self.own.0 + self.own.1.len() as u32
     }
 
+    /// The last that is known of what the other one does.
+    pub fn theirs(&self) -> Input {
+        self.last
+    }
+
+    /// How many ticks later than it is pressed something of ours counts.
+    pub fn delay(&self) -> u32 {
+        self.said() - self.duel().tick
+    }
+
     /// Whether it has to wait for the other one.
     pub fn waits(&self) -> bool {
         self.duel().tick >= self.known() + BACK || (self.said() - self.heard) as usize >= UNHEARD
@@ -337,13 +347,14 @@ mod tests {
         for late in [0, 1, 3, 9, 14] {
             let (sides, said, _) = over_a_line(late, 3_000);
             let mut plain = duel();
-            for tick in 0..sides[0].certain().tick.max(sides[1].certain().tick) as usize {
+            let most = sides[0].certain().tick.max(sides[1].certain().tick) as usize;
+            for (tick, (one, other)) in said[0].iter().zip(&said[1]).enumerate().take(most) {
                 for side in &sides {
                     if side.certain().tick == tick as u32 {
                         assert_eq!(side.certain().checksum(), plain.checksum(), "{late} ticks late, at {tick}");
                     }
                 }
-                plain.step([said[0][tick], said[1][tick]]);
+                plain.step([*one, *other]);
             }
             let (tick, sum) = sides[0].latest_sum().unwrap();
             assert!(tick > 2_900 && sides[1].agrees(tick, sum) == Some(true));
@@ -362,9 +373,9 @@ mod tests {
             let counts = |event: &&Event| is_final(event.kind) && last;
             really.extend(plain.world.mirrored().events.iter().filter(counts).copied());
             seen.extend(one.world.events.iter().filter(counts).copied());
-            let gone = |mech: usize| one.world.events.iter().any(|event| {
-                event.mech == mech && matches!(event.kind, EventKind::Destroyed { .. })
-            });
+            let gone = |mech: usize| {
+                one.world.events.iter().any(|event| event.mech == mech && matches!(event.kind, EventKind::Destroyed { .. }))
+            };
             if tick > 0 {
                 for mech in [0, 1] {
                     let (was, is) = (shown[tick - 1].world.mechs[mech].alive(), one.world.mechs[mech].alive());
@@ -386,8 +397,8 @@ mod tests {
             let (_, said, shown) = over_a_line(late, 6_000);
             let mut plain = duel();
             let mut really = 0;
-            for tick in 0..shown.len() {
-                plain.step([said[0][tick], said[1][tick]]);
+            for (one, other) in said[0].iter().zip(&said[1]).take(shown.len()) {
+                plain.step([*one, *other]);
                 really += plain.world.events.len();
             }
             let told: usize = shown.iter().map(|one| one.world.events.len()).sum();

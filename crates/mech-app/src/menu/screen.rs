@@ -266,6 +266,7 @@ fn kind(fight: Fight) -> (&'static str, String) {
         Fight::Battle { full, light } => ("Battle", format!("{full} full mechs and {light} light ones on each side")),
         Fight::Practice => ("Practice", "A target that never attacks".into()),
         Fight::Lesson => ("First flight", "Learn the moves".into()),
+        Fight::Online => ("Online duel", "Against somebody at another copy of the game".into()),
         Fight::Roam => ("Free roam", "Nobody else is there, so take a look around".into()),
         Fight::Mission(_) | Fight::Hunt(_) => ("Mission", view::briefing(fight).name.into()),
     }
@@ -453,13 +454,19 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         Fight::Battle { full, light } => format!("{full} full mechs and {light} light ones on each side"),
         Fight::Practice => format!("Practice range, with the {} as the target", shows.designs[1]),
         Fight::Lesson => "First flight".into(),
+        Fight::Online => "Online duel".into(),
         Fight::Roam => "Free roam".into(),
         Fight::Mission(_) => "Mission".into(),
         Fight::Hunt(_) => "Hunt".into(),
     };
     page.spawn(column(10.0)).with_children(|top| {
         top.spawn((words(name.to_uppercase(), BONE, 0.0), letters.name(84.0)));
-        top.spawn((words(format!("{against}. Everything stands still."), FAINT, 0.05), letters.plain(24.0)));
+        let still = if shows.now == Fight::Online {
+            "The fight goes on, and your mech just stands there"
+        } else {
+            "Everything stands still"
+        };
+        top.spawn((words(format!("{against}. {still}."), FAINT, 0.05), letters.plain(24.0)));
     });
     page.spawn(column(20.0)).with_children(|low| {
         rows(low, letters, shows, 0.08);
@@ -1585,7 +1592,7 @@ mod tests {
             keys: None,
         };
         let mission = Fight::Mission(MissionKind::Landfall);
-        let paused = [Fight::Duel, Fight::Practice, Fight::Lesson, mission].map(|fight| (Page::Pause, fight));
+        let paused = [Fight::Duel, Fight::Practice, Fight::Lesson, Fight::Online, mission].map(|fight| (Page::Pause, fight));
         for (page, fight) in paused.into_iter().chain([
             (Page::Title, Fight::Duel),
             (Page::Flown, Fight::Lesson),

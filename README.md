@@ -100,6 +100,7 @@ A gamepad works too, and you can change any key of a fight in the settings.
 | [Missions](docs/missions.md) | The campaign, one mission at a time. Spoilers! |
 | [Arenas](docs/arenas.md) | The ten places, and what is dangerous in each |
 | [Battles](docs/battles.md) | How large battles work, and the light mechs in them |
+| [Online duels](docs/online.md) | A prototype: two people at two computers |
 | [Settings](docs/settings.md) | Graphics, and what to do after a crash |
 
 | For people who want to change it | |

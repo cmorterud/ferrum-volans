@@ -3711,6 +3711,7 @@ dependencies = [
  "block2 0.6.2",
  "cpal 0.18.2",
  "mech-art",
+ "mech-net",
  "mech-sim",
  "mech-sound",
  "objc2 0.6.5",

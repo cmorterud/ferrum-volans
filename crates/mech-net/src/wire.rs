@@ -63,19 +63,45 @@ pub struct Play {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
     /// The guest knocks. `token` is a number that only they know, and `pass` what the host gave them for it, or 0.
-    Knock { print: u64, token: u64, pass: u64, who: Pilot },
+    Knock {
+        print: u64,
+        token: u64,
+        pass: u64,
+        who: Pilot,
+    },
     /// The host has them knock again with this, to see that they are where they say they are.
-    Pass { token: u64, pass: u64 },
+    Pass {
+        token: u64,
+        pass: u64,
+    },
     /// They are in. `session` is on everything that is sent from now on.
-    Welcome { token: u64, session: u64, rules: Rules, who: Pilot },
+    Welcome {
+        token: u64,
+        session: u64,
+        rules: Rules,
+        who: Pilot,
+    },
     /// They are not.
-    Refused { token: u64, why: Reason },
+    Refused {
+        token: u64,
+        why: Reason,
+    },
     /// The sender has everything loaded and can begin.
-    Ready { session: u64 },
+    Ready {
+        session: u64,
+    },
     /// The sender is still there, and still loading.
-    Loading { session: u64 },
-    Play { session: u64, play: Play },
-    Bye { session: u64, why: Reason },
+    Loading {
+        session: u64,
+    },
+    Play {
+        session: u64,
+        play: Play,
+    },
+    Bye {
+        session: u64,
+        why: Reason,
+    },
 }
 
 /// A name that can be shown: a few plain letters. Nothing of what else somebody sends gets onto the screen.

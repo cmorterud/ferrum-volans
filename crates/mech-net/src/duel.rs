@@ -27,7 +27,8 @@ impl Rules {
     /// Everything that whoever plays has on. Nobody's own settings count, or the two would play different games.
     pub fn tuning(&self) -> Tuning {
         let on = fp_int(1);
-        let all = Tuning { nerve_on: on, commit_on: on, grab_on: on, joust_on: on, topple_on: on, limb_on: on, ..Tuning::default() };
+        let all =
+            Tuning { nerve_on: on, commit_on: on, grab_on: on, joust_on: on, topple_on: on, limb_on: on, ..Tuning::default() };
         all.with_strikes(self.strikes)
     }
 

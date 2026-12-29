@@ -84,9 +84,11 @@ fn check(copies: &[Copy<Rough>; 2], delay: usize, rules: Rules) {
         for (fight, _) in fights.iter().zip(ticks).filter(|(_, at)| *at as usize == tick) {
             assert_eq!(fight.certain().checksum(), plain.checksum(), "at {tick}");
         }
-        plain.step([0, 1].map(|seat| {
-            tick.checked_sub(delay).map_or(rest[seat], |at| copies[seat].said.get(at).copied().unwrap_or_default())
-        }));
+        plain.step(
+            [0, 1].map(|seat| {
+                tick.checked_sub(delay).map_or(rest[seat], |at| copies[seat].said.get(at).copied().unwrap_or_default())
+            }),
+        );
     }
 }
 

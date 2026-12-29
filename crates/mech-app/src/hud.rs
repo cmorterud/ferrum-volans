@@ -14,6 +14,7 @@ use crate::frame_stats::FrameStats;
 use crate::letters::{BONE, FAINT, PLATE, stencil, typed};
 use crate::loading::Loading;
 use crate::look::{Look, Style};
+use crate::online::{self, Online};
 use crate::sim::{Fight, PLAYER, Shown, Sim};
 use crate::words::{self, BOOST_OFF, Words};
 use bevy::prelude::*;
@@ -292,6 +293,7 @@ fn words(
     said: Res<Words>,
     (stats, look, loading): (Res<FrameStats>, Res<Look>, Res<Loading>),
     (bindings, controls): (Res<Bindings>, Res<Controls>),
+    online: Option<Res<Online>>,
     mut texts: Query<(&Piece, &mut Text)>,
     mut wait: Local<f32>,
 ) {
@@ -327,6 +329,7 @@ fn words(
             Piece::Score => {
                 let lost: u16 = sim.world.mechs[1..].iter().map(|mech| mech.kills).sum();
                 let who = sim.ace().map_or("BOT", |rival| billing(rival.ace).name).to_uppercase();
+                let who = online::against(online.as_deref()).filter(|_| sim.far.is_some()).unwrap_or(who);
                 format!("YOU  {} : {lost}  {who}", mech.kills)
             }
             Piece::Keys => list[0].clone(),

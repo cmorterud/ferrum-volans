@@ -139,6 +139,13 @@ impl<L: Line> Link<L> {
         self.rules
     }
 
+    /// Another mech or other rules, for as long as nobody has been told of them.
+    pub fn offer(&mut self, me: Pilot, rules: Rules) {
+        if self.stage == Stage::Alone {
+            (self.me, self.rules) = (me, rules);
+        }
+    }
+
     pub fn me(&self) -> &Pilot {
         &self.me
     }

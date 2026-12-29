@@ -81,12 +81,21 @@ Without a graphics card of your own, run "Film the trailer" by hand in the Actio
 | Path | What it holds |
 | --- | --- |
 | `crates/mech-sim` | The simulation. 60 ticks a second, fixed-point, no floats, no clocks, no drawing. |
+| `crates/mech-net` | A [duel over a network](online.md): what two copies send each other, and how both keep the same fight. No clocks and no drawing, so that tests play it over a bad line in no time. |
 | `crates/mech-art` | The look: models, materials, sky and effects. It draws what it is told and decides nothing. |
 | `crates/mech-sound` | Every sound, made in code, and the mixing. It listens to the simulation and has no audio files. |
 | `crates/mech-app` | The game around it, on [Bevy](https://bevy.org): window, input, drawing, and the way to the speakers. |
 
 The same inputs always give the same `World::checksum`, on every machine. `World` can be cloned and
-stepped again from the copy. That keeps rollback netcode possible without deciding on it now.
+stepped again from the copy, which is what `mech-net` does whenever the other pilot did something else than it took them to do.
+
+- In a duel over a network the player is still the first mech of the world that the game draws, on both sides:
+  `World::mirrored` in `mech-sim/src/mirror.rs` swaps the two seats. **Whatever is new in a `World` and says whose it is, by the number of a
+  mech, has to be swapped there too.** `mech-sim/tests/mirror.rs` plays fights that way round and compares.
+- What can't be taken back once it was seen, such as somebody going down, is only told once it is certain: `is_final` in
+  `mech-net/src/session.rs`. A new event of that kind goes in there.
+- Two copies only play each other if `mech_net::fingerprint` is the same for both. It comes from a short fight, so whatever changes how
+  a fight goes changes it by itself.
 
 - A number that changes how a mech moves or fights goes in `mech-sim/src/tuning.rs`. The panel, the saved file
   and the tests over extreme values pick it up from there.

@@ -7,7 +7,7 @@ use crate::duel::Rules;
 use mech_sim::{Buttons, Input, Loadout, Place, Strikes};
 
 /// Goes up with every change to what is sent.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Where somebody waits for the other one, unless they say otherwise.
 pub const PORT: u16 = 41_150;
 /// Nothing that is sent is longer than this, which fits every way without being cut into pieces.

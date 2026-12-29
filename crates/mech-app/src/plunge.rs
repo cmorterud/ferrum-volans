@@ -380,7 +380,12 @@ fn shot(plunge: &Plunge, t: f32, [me, other]: [Vec3; 2], home: Shot, after: f32,
         // Round whoever is left, and further and further off, until the sun comes up behind them.
         _ => {
             let morning = Vec3::new(0.42, -0.05, -0.91).normalize();
-            let turn = (1.0 - smooth(after / 11.0)) * 1.9;
+            let met = vec3(plunge.line());
+            // It comes round from the side that the one who is out of it doesn't fly past on: that is behind the player at
+            // first, and then on the side where they met.
+            let clear = |turn: f32| (Quat::from_rotation_y(turn) * -morning).dot(met + met.cross(Vec3::Y));
+            let start = if clear(1.9) > clear(-1.9) { 1.9 } else { -1.9 };
+            let turn = (1.0 - smooth(after / 11.0)) * start;
             let back = Quat::from_rotation_y(turn) * -morning;
             let far = 34.0 + 34.0 * over(1.0, 8.0, after) - 14.0 * over(8.0, 12.0, after);
             let from = me + back * far + Vec3::Y * (2.0 + 7.0 * over(0.0, 8.0, after)) + back.cross(Vec3::Y) * 9.0;
@@ -804,11 +809,22 @@ mod tests {
 
     #[test]
     fn the_camera_is_never_in_a_wreck_nor_in_a_mech() {
+        // Which way they go past each other at the end is another one each time, and not every fight gets there.
+        let ends: usize = std::thread::scope(|all| {
+            assert!(keeps_clear(1, Act::Opens) > 600);
+            let all: Vec<_> = (2..10).map(|seed| all.spawn(move || keeps_clear(seed, Act::Falls))).collect();
+            all.into_iter().map(|one| usize::from(one.join().unwrap() > 600)).sum()
+        });
+        assert!(ends >= 3, "only {ends} of 8 were won");
+    }
+
+    /// In how many ticks of one fight, from this act on, the camera had to be somewhere.
+    fn keeps_clear(seed: u32, first: Act) -> u32 {
         let view = ViewTuning::default();
         let controls = Controls::default();
         let mut seen = 0;
-        follow(1, |sim| {
-            let Some(plunge) = sim.world.plunge().filter(|plunge| plunge.leads()) else { return };
+        follow(seed, |sim| {
+            let Some(plunge) = sim.world.plunge().filter(|plunge| plunge.leads() && plunge.act >= first) else { return };
             seen += 1;
             let both = [0, 1].map(|who| vec3(sim.world.mechs[who].position));
             let home = usual(&view, &controls, both[0]);
@@ -816,7 +832,7 @@ mod tests {
             let shot = shot(plunge, t, both, home, t, None);
             assert!(shot.from.is_finite() && shot.from.distance(shot.to) > 1.0);
             for at in both {
-                assert!(shot.from.distance(at + CHEST) > 14.0, "{:?} at {t}", plunge.act);
+                assert!(shot.from.distance(at + CHEST) > 14.0, "{:?} at {t} of {seed}", plunge.act);
             }
             for hulk in &sim.world.arena.hulks {
                 // Not where it would be looked at from the inside.
@@ -824,10 +840,10 @@ mod tests {
                 let own = Vec3::from(hulk.axes.map(|axis| vec3(axis).dot(own)));
                 let inside =
                     |block: &mech_sim::Solid| own.cmpgt(vec3(block.min) - 2.0).all() && own.cmplt(vec3(block.max) + 2.0).all();
-                assert!(!hulk.blocks.iter().any(inside), "in {} at {t} of {:?}", hulk.name, plunge.act);
+                assert!(!hulk.blocks.iter().any(inside), "in {} at {t} of {:?} of {seed}", hulk.name, plunge.act);
             }
         });
-        assert!(seen > 600);
+        seen
     }
 
     #[test]

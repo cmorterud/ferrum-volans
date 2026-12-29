@@ -1,16 +1,18 @@
 //! Open space in place of ground: nothing falls, and whoever isn't standing on a wreck flies.
 //!
-//! The stick pushes the way the mech looks, up and down included, and the buttons that climb and hover on
-//! the ground push straight up and down. The mech always stays upright, so up is up for everybody. Flying is
-//! as good as free, but what has got going keeps going: letting go only slows it gently, and a heavy mech
-//! takes longer over every change. Quick boosts and the afterburner cost what they always do.
+//! The stick pushes the way the mech looks, up and down included. The button that climbs does here what it does
+//! over ground: a burst straight up, and a fast climb for as long as it is held. The one that hovers pushes gently
+//! down. The mech always stays upright, so up is up for everybody. Flying is as good as free, but what has got going
+//! keeps going: letting go only slows it gently, and a heavy mech takes longer over every change. Bursts up, quick
+//! boosts and the afterburner cost what they always do, and what is left of a burst up goes soon, so that a tap is a
+//! step up of a known height.
 //!
 //! On the deck of a wreck that floats level it stands, walks and skates as on any ground.
 //!
 //! y still begins at 0: play is between there and the arena's ceiling, with nothing under it.
 
 use crate::arena::Arena;
-use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, wide_mul};
+use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, fp_int, mul, per_tick, wide_mul};
 use crate::mech::{self, Buttons, Input, Mech, look, stick_direction};
 use crate::props::PropState;
 use crate::tuning::Tuning;
@@ -179,9 +181,11 @@ pub(crate) fn pilot(world: &World, me: usize, target: &Unit, sees: bool, mut inp
         return input;
     }
     let tuning = &world.tuning;
-    // It thinks of climbing only. Down is as good, and it leaves its height to the fight.
+    // It thinks of climbing only. Down is as good, and it leaves its height to the fight. But up is twice as fast, and
+    // so that they don't all end up at the top it only goes there from the lower half.
     let beat = world.tick / 90 + me as u32 * 3;
-    if input.buttons.has(Buttons::JUMP) && beat.is_multiple_of(2) {
+    let high = mech.position.y > arena.ceiling / 2;
+    if input.buttons.has(Buttons::JUMP) && (high || beat.is_multiple_of(2)) {
         input.buttons = input.buttons.without(Buttons::JUMP).with(Buttons::HOVER);
     }
     // So is a dodge that goes up or down as well as aside.
@@ -210,25 +214,38 @@ pub(crate) fn pilot(world: &World, me: usize, target: &Unit, sees: bool, mut inp
         return steer(input, (middle - from).normalized());
     }
     let way = arena.feel_ahead(&world.props, from, from + want.scaled(AHEAD), AHEAD, me);
-    if (way - want.normalized()).length_squared() < Fp::lit("0.01") { input } else { steer(input, way) }
+    if (way - want.normalized()).length_squared() < Fp::lit("0.01") {
+        return input;
+    }
+    // A burst up is for going over something, and not for each small bend round it: it throws the aim off.
+    let bursts = input.buttons.has(Buttons::JUMP) || way.y > Fp::lit("0.7");
+    let round = steer(input, way);
+    if bursts { round } else { Input { buttons: round.buttons.without(Buttons::JUMP), ..round } }
 }
 
 impl Mech {
-    /// Moves a mech that flies in open space: thrust in any direction, and nothing that pulls it down.
-    pub(crate) fn drift(&mut self, push: Vec3Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+    /// Moves a mech that flies in open space: thrust in any direction, and nothing that pulls it down. `push` is the
+    /// way that `input` tells it to go.
+    pub(crate) fn drift(&mut self, push: Vec3Fp, input: Input, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         (self.hovering, self.climbing, self.ledge_grace) = (false, false, 0);
-        let going = self.velocity;
-        if self.quick_ticks > 0 {
-            let speed = mul(tuning.quick_speed, self.heat_share(tuning)).max(self.carried);
-            self.velocity = toward(going, self.dash_way().scaled(speed), per_tick(self.quick_kick(tuning)));
-            return;
-        }
-        if self.dash_ticks > 0 {
-            self.velocity = self.dash(going, push, tuning, event);
+        if self.quick_ticks > 0 || self.dash_ticks > 0 {
+            self.burst_up(tuning, event);
+            let going = self.velocity;
+            let next = if self.quick_ticks > 0 {
+                let speed = mul(tuning.quick_speed, self.heat_share(tuning)).max(self.carried);
+                toward(going, self.dash_way().scaled(speed), per_tick(self.quick_kick(tuning)))
+            } else {
+                self.dash(going, push, tuning, event)
+            };
+            // A burst up holds its speed on top of the dash, which takes over what is left of it.
+            let least = if self.vault_ticks > 0 { going.y } else { next.y };
+            self.velocity = Vec3Fp { y: next.y.max(least), ..next };
+            self.flung = false;
             return;
         }
         if self.gliding {
-            self.velocity = Self::glide(going, push, tuning.glide_brake / 3, tuning);
+            self.velocity = Self::glide(self.velocity, push, tuning.glide_brake / 3, tuning);
+            self.flung = false;
             return;
         }
         let top = if self.braced() {
@@ -238,6 +255,11 @@ impl Mech {
         } else {
             tuning.walk_speed
         };
+        // While the climb sees to up and down, the rest is for going along only.
+        let stick = self::push(Input { buttons: input.buttons.without(Buttons::JUMP), ..input }, tuning);
+        let rises = self.rise(mul(stick.y, top), tuning, event);
+        let level = |way: Vec3Fp| Vec3Fp::ZERO.with_flat(way.flat());
+        let (going, push) = if rises { (level(self.velocity), level(stick)) } else { (self.velocity, push) };
         let speed = going.length();
         let extra = speed > tuning.boost_speed.max(top);
         self.coasting &= extra;
@@ -255,7 +277,52 @@ impl Mech {
         if self.stagger_ticks > 0 {
             rate = mul(rate, tuning.landing_grip / 100);
         }
-        self.velocity = toward(going, push.scaled(top), per_tick(rate));
+        let next = toward(going, push.scaled(top), per_tick(rate));
+        self.velocity = if rises { self.velocity.with_flat(next.flat()) } else { next };
+    }
+
+    /// A dash that goes up has just begun, or is about to.
+    fn dashes_up(&self) -> bool {
+        (self.quick_ticks > 0 || self.quick_windup > 0) && self.quick_rise > 0
+    }
+
+    /// Starts a burst up on a press for one, and goes on with one that is under way. False if there is none.
+    fn burst_up(&mut self, tuning: &Tuning, event: &mut impl FnMut(EventKind)) -> bool {
+        if self.dashes_up() {
+            // That press was for the dash.
+            self.jump_pressed = 0;
+        }
+        if tuning.dash_holds > 0 && self.jump_pressed > 0 && self.vault_rest == 0 && !self.burnout {
+            self.jump_pressed = 0;
+            let jump = self.jump_speed(tuning);
+            self.vault(jump, tuning, event);
+        }
+        self.climbing = self.vault_ticks > 0;
+        self.climbing
+    }
+
+    /// Sees to its way up while it bursts or climbs, and until what is left of that is gone. Then it is false, and
+    /// up is a way like any other. `leans` is how fast the stick alone would take it up.
+    fn rise(&mut self, leans: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) -> bool {
+        if tuning.dash_holds == 0 || self.braced() {
+            self.flung = false;
+            return false;
+        }
+        if self.burst_up(tuning, event) {
+            return true;
+        }
+        let sinks = self.held.has(Buttons::HOVER);
+        if self.climbs() && !sinks && !self.dashes_up() {
+            self.velocity.y = self.climb(self.velocity.y, tuning, event);
+            return true;
+        }
+        let up = if sinks { leans } else { leans.max(tuning.jump_speed / 2) };
+        self.flung &= self.velocity.y > up;
+        if self.flung {
+            let rate = if self.coasting { tuning.burn_coast_brake } else { tuning.quick_brake };
+            self.velocity.y = approach(self.velocity.y, up, per_tick(rate));
+        }
+        self.flung
     }
 }
 

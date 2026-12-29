@@ -48,9 +48,13 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
 
 ## Without gravity
 
-In the drift every mech floats, and flying costs no energy. Up on the screen is always the same way, so you can't lose it.
+In the drift, and in the missions out in space, every mech floats, and flying costs no energy. Up on the screen is always the
+same way, so you can't lose it.
 
-- You fly where you look: forward goes up when you look up. Space goes straight up, and C straight down.
+- You fly where you look: forward goes up when you look up.
+- Space is the same [burst up and fast climb](controls.md#dash) as anywhere, and costs the same. Nothing brings you back down,
+  so a tap is a step of about 35 m, and you hang there after it. Hold C to sink gently, which is free and good for small
+  corrections. With an empty tank Space still floats you up, slowly.
 - Let go, and you **drift on** and slow down gently. A heavy mech takes clearly longer to turn and to stop than a light one.
 - A **dash** goes the way you push, up and down too, and costs energy as anywhere. So does the **afterburner**.
 - Light mechs fly there, round the wrecks, as slowly as they walk elsewhere. They still never dash.

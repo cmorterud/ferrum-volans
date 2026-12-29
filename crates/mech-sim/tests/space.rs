@@ -1,6 +1,6 @@
 //! Flying in open space: as good as free, slow to stop, and with an end to it.
 
-use mech_sim::{Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Slot, Tuning, Vec3Fp, World, fp_int};
+use mech_sim::{Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Place, Slot, Tuning, Vec3Fp, World, fp_int};
 
 /// A mech on its own, high up in the middle of the field with nothing near it on the way to -z or up.
 fn world() -> World {
@@ -59,10 +59,135 @@ fn it_flies_where_it_looks_and_up_and_down() {
     };
     let steep = went(Input { pitch: 0x1000, ..AHEAD });
     assert!(steep.y > 20 && steep.z < -40, "looking up and flying ahead: {steep:?}");
-    let up = went(Input { buttons: Buttons::JUMP, ..Input::default() });
     let down = went(Input { buttons: Buttons::HOVER, ..Input::default() });
-    assert!(up.y > 25 && down.y < -25, "{up:?} and {down:?}");
-    assert_eq!(up.y, -down.y, "neither way is easier");
+    assert!(down.y < -25, "{down:?}");
+}
+
+const UP: Input = Input { move_forward: 0, move_right: 0, yaw: 0, pitch: 0, buttons: Buttons::JUMP };
+
+/// The same button over ground: as fast, for as much.
+#[test]
+fn up_is_the_same_burst_and_climb_as_over_ground() {
+    let climb = |mut world: World| {
+        world.mechs[0].position.y = fp_int(440);
+        let (from, full) = (world.mechs[0].position.y, world.tuning.energy_max);
+        let mut fastest = Fp::ZERO;
+        fly(&mut world, 1, UP);
+        assert!(world.events.iter().any(|event| event.kind == EventKind::Vaulted));
+        for _ in 0..60 {
+            fly(&mut world, 1, UP);
+            fastest = fastest.max(world.mechs[0].velocity.y);
+        }
+        let mech = &world.mechs[0];
+        assert!(mech.climbing);
+        (mech.position.y - from, mech.velocity.y, fastest, full - mech.energy)
+    };
+    let mut over_ground = World::new(Arena::flat(16_000), Tuning::default(), 2);
+    (over_ground.mechs[0].position, over_ground.mechs[0].grounded) = (Vec3Fp::ZERO, false);
+    let (here, there) = (climb(world()), climb(over_ground));
+    println!("{here:?} here, {there:?} over ground");
+    assert_eq!(here, there);
+    assert!(here.0 > 95, "only {} m up", here.0);
+}
+
+/// Nothing brings it back down, so what a tap comes to has to be small and end soon.
+#[test]
+fn a_tap_up_is_a_step_of_a_known_height() {
+    let mut world = world();
+    let from = world.mechs[0].position;
+    fly(&mut world, 4, UP);
+    fly(&mut world, 86, Input::default());
+    let (up, speed) = (world.mechs[0].position - from, world.mechs[0].velocity.length());
+    println!("{up:?}, and {speed} m/s left");
+    assert!((20..45).contains(&up.y.to_num::<i32>()) && speed < 1, "{up:?} and {speed} m/s");
+    // And down again as gently as anybody likes.
+    let from = world.mechs[0].position.y;
+    fly(&mut world, 20, Input { buttons: Buttons::HOVER, ..Input::default() });
+    fly(&mut world, 120, Input::default());
+    let down = from - world.mechs[0].position.y;
+    assert!((1..20).contains(&down.to_num::<i32>()), "{down} m down");
+}
+
+#[test]
+fn letting_go_of_a_climb_soon_ends_it_and_the_button_down_sooner() {
+    let after = |buttons: Buttons| {
+        let mut world = world();
+        fly(&mut world, 60, UP);
+        let from = world.mechs[0].position.y;
+        let mut top = from;
+        for _ in 0..120 {
+            fly(&mut world, 1, Input { buttons, ..Input::default() });
+            top = top.max(world.mechs[0].position.y);
+        }
+        (top - from).to_num::<i32>()
+    };
+    let (let_go, down) = (after(Buttons::default()), after(Buttons::HOVER));
+    println!("{let_go} m on, {down} m with the button down");
+    assert!((5..30).contains(&let_go) && down < let_go, "{let_go} {down}");
+}
+
+#[test]
+fn it_climbs_while_it_flies_on() {
+    let mut world = world();
+    fly(&mut world, 90, AHEAD);
+    let level = world.mechs[0].velocity;
+    fly(&mut world, 30, Input { buttons: Buttons::JUMP, ..AHEAD });
+    let going = world.mechs[0].velocity;
+    assert!(going.y > 95 && (going.z - level.z).abs() < 2, "{going:?} after {level:?}");
+}
+
+/// Flying is free, so that nobody without energy is stuck.
+#[test]
+fn with_an_empty_tank_it_still_floats_up() {
+    let mut world = world();
+    (world.mechs[0].energy, world.mechs[0].burnout) = (Fp::ZERO, true);
+    fly(&mut world, 1, UP);
+    assert!(world.events.iter().all(|event| event.kind != EventKind::Vaulted));
+    fly(&mut world, 30, UP);
+    let up = world.mechs[0].velocity.y;
+    assert!((10..50).contains(&up.to_num::<i32>()), "{up} m/s");
+}
+
+/// Up and the dash pressed together are one dash straight up, and paid for once.
+#[test]
+fn a_dash_straight_up_is_not_paid_for_twice() {
+    let mut world = world();
+    let full = world.tuning.energy_max;
+    fly(&mut world, 1, Input { buttons: Buttons::JUMP.with(Buttons::QUICK_BOOST), ..Input::default() });
+    let mut fastest = Fp::ZERO;
+    for _ in 0..8 {
+        fly(&mut world, 1, Input::default());
+        fastest = fastest.max(world.mechs[0].velocity.y);
+    }
+    assert!(fastest > 180, "{fastest} m/s");
+    assert_eq!(full - world.mechs[0].energy, world.tuning.quick_cost);
+}
+
+#[test]
+fn a_burst_up_works_in_the_middle_of_a_dash_and_lights_the_engines_of_a_glide() {
+    let mut there = world();
+    fly(&mut there, 40, Input { buttons: Buttons::QUICK_BOOST, ..AHEAD });
+    fly(&mut there, 5, Input { buttons: Buttons::QUICK_BOOST.with(Buttons::JUMP), ..AHEAD });
+    let going = there.mechs[0].velocity;
+    assert!(going.y > 100 && going.z < -100, "{going:?}");
+    let mut there = world();
+    there.mechs[0].velocity = Vec3Fp::ints(0, 0, -200);
+    (there.mechs[0].gliding, there.mechs[0].boosting) = (true, true);
+    fly(&mut there, 2, AHEAD);
+    assert!(there.mechs[0].gliding);
+    fly(&mut there, 5, Input { buttons: Buttons::JUMP, ..AHEAD });
+    assert!(!there.mechs[0].gliding && there.mechs[0].velocity.y > 100);
+}
+
+/// As it was before the dash could be held: a gentle push.
+#[test]
+fn with_the_old_dash_it_floats_up() {
+    let mut world = world();
+    world.tuning.dash_holds = Fp::ZERO;
+    let full = world.tuning.energy_max;
+    fly(&mut world, 60, UP);
+    let mech = &world.mechs[0];
+    assert!(mech.velocity.y > 20 && mech.velocity.y <= 46 && mech.energy == full, "{}", mech.velocity.y);
 }
 
 /// A dodge can go straight up, which it can't anywhere else.
@@ -174,7 +299,7 @@ fn a_battle_here_ends_and_reaches_the_known_checksum() {
     let battle = world.battle.as_ref().unwrap();
     println!("over after {} s, {kills} lost, {:?} left", world.tick / 60, battle.strength);
     assert!(battle.winner.is_some(), "nobody wins");
-    assert_eq!(known, "830c7e657cd80675");
+    assert_eq!(known, "0c935428ed99eaa7");
 }
 
 #[test]

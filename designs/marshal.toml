@@ -1,0 +1,24 @@
+# A commander with a lance and two standards. It believes in order above all, and everything near it fights the better for it.
+name = "Marshal"
+
+[parts]
+head = "armet"
+torso = "tabard"
+arms = "epaulets"
+legs = "parade"
+engines = "cortege"
+right_hand = "precedence"
+shoulders = "ensigns"
+fitting_1 = "gyros"
+fitting_2 = "range_finder"
+
+[paint]
+armor = "#10261f"
+accent = "#8a6c36"
+bone = "#c9c0a6"
+sensor = "#fff0c0"
+flame = "#ffd9a0"
+shots = "#ffd27a"
+wear = 0.25
+weather = "dust"
+finish = "satin"

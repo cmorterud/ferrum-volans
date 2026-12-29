@@ -36,10 +36,12 @@ pub enum Ace {
     Vigil,
     /// Runs at you with a long knife in each hand, and the less is left of it the faster. Then it has to stand and cool.
     Cinder,
+    /// Raises its standards, and a lane is marked out with you in it. Then it comes down that with its lance.
+    Marshal,
 }
 
 impl Ace {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Marrow,
         Self::Odile,
         Self::Hush,
@@ -51,6 +53,7 @@ impl Ace {
         Self::Verdict,
         Self::Vigil,
         Self::Cinder,
+        Self::Marshal,
     ];
 
     /// How well this one plays in a mission of this level. Whoever rains fire from above or from afar makes a coast full of
@@ -74,6 +77,7 @@ impl Ace {
             Self::Verdict => "verdict",
             Self::Vigil => "vigil",
             Self::Cinder => "cinder",
+            Self::Marshal => "marshal",
         }
     }
 

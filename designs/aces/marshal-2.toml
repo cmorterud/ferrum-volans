@@ -1,0 +1,32 @@
+# It has read the report on the last time, and has drawn its conclusions.
+name = "At the gates"
+
+[parts]
+head = "armet"
+torso = "tabard"
+arms = "epaulets"
+legs = "parade"
+engines = "cortege"
+right_hand = "precedence"
+shoulders = "ensigns"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+core = "broadside"
+
+[paint]
+armor = "#0f231d"
+accent = "#8a6c36"
+bone = "#c9c0a6"
+sensor = "#fff0c0"
+flame = "#ffd9a0"
+shots = "#ffd27a"
+wear = 0.35
+weather = "dust"
+finish = "satin"
+
+[marks]
+emblem = "anvil"
+emblem_on = "chest"
+name = "Marshal"
+number = 2
+color = "#c9c0a6"

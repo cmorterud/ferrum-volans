@@ -44,6 +44,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("verdict", include_str!("../../../designs/verdict.toml")),
     ("vigil", include_str!("../../../designs/vigil.toml")),
     ("cinder", include_str!("../../../designs/cinder.toml")),
+    ("marshal", include_str!("../../../designs/marshal.toml")),
     ("seawall", include_str!("../../../designs/seawall.toml")),
     ("groundswell", include_str!("../../../designs/groundswell.toml")),
     ("carapace", include_str!("../../../designs/carapace.toml")),
@@ -235,6 +236,7 @@ const SIGNATURE: &[&str] = &[
     "Verdict",
     "Vigil",
     "Cinder",
+    "Marshal",
 ];
 
 /// The designs that come with the game. A ready-made mech is one of them once it has a model of its own. Until then it

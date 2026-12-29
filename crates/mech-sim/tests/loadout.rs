@@ -578,6 +578,7 @@ fn balance_table() {
             ("(verdict)", common::forms(mech_sim::Ace::Verdict)[0]),
             ("(vigil)", common::forms(mech_sim::Ace::Vigil)[0]),
             ("(cinder)", common::forms(mech_sim::Ace::Cinder)[0]),
+            ("(marshal)", common::forms(mech_sim::Ace::Marshal)[0]),
             ("(cloudburst)", cloudburst()),
             ("(skipjack)", skipjack()),
         ];

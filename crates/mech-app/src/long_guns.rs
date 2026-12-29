@@ -85,7 +85,7 @@ pub fn draw_needle(needle: &Needle, now: f32, hot: Vec3, view: &Transform, glow:
 pub fn draw_sight((from, to): (Vec3, Vec3), nears: Option<f32>, hot: Vec3, view: &Transform, glow: &mut Quads) {
     /// How far off those two begin, in metres.
     const APART: f32 = 9.0;
-    let aside = (to - from).cross(view.translation - from).normalize_or(Vec3::X);
+    let aside = (to - from).cross(Vec3::Y).normalize_or(Vec3::X);
     // `least` is how thin it may look from far away.
     let line = |off: f32, half: f32, least: f32, color: Vec3| {
         let point = |step: i32| {
@@ -98,7 +98,7 @@ pub fn draw_sight((from, to): (Vec3, Vec3), nears: Option<f32>, hot: Vec3, view:
         (0..28).map(point).collect::<Vec<_>>()
     };
     let Some(nears) = nears else {
-        glow.band(&line(0.0, 0.12, 0.0009, hot * 0.4), 0.4, view);
+        glow.band(&line(0.0, 0.16, 0.0013, hot * 0.7), 0.4, view);
         return;
     };
     glow.band(&line(0.0, 0.9, 0.0028, hot * (0.35 + 0.35 * nears)), 0.4, view);

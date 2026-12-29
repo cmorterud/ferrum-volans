@@ -26,10 +26,10 @@ A design can also be picked at the start:
 cargo run --release -- --mech kestrel --rival juggernaut
 ```
 
-There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow`, `highwayman`, `portcrane`, `ammonite`, `hermit`, `thumbsplitter`, `man_o_war`, `fiddler`, `wrecklight`, `volans`, `penitent`, `verdict`, `vigil` and `cinder`, in `designs/`. Copy one, change it, and give
+There are `standard` (the default), `juggernaut`, `kestrel`, `gunsmith`, `lamplighter`, `dray`, `gatekeeper`, `avalanche`, `bellwether`, `surveyor`, `weathervane`, `falconer`, `undertow`, `highwayman`, `portcrane`, `ammonite`, `hermit`, `thumbsplitter`, `man_o_war`, `fiddler`, `wrecklight`, `volans`, `penitent`, `verdict`, `vigil`, `cinder` and `marshal`, in `designs/`. Copy one, change it, and give
 the path of your file instead of a name.
 
-`ammonite`, `hermit`, `thumbsplitter`, `man_o_war`, `fiddler`, `wrecklight`, `volans`, `penitent`, `verdict`, `vigil` and `cinder` are signature mechs: the pieces of each are its own, built around one idea. They can be flown as they are,
+`ammonite`, `hermit`, `thumbsplitter`, `man_o_war`, `fiddler`, `wrecklight`, `volans`, `penitent`, `verdict`, `vigil`, `cinder` and `marshal` are signature mechs: the pieces of each are its own, built around one idea. They can be flown as they are,
 and their pieces go on any other mech too.
 
 ## The ready-made mechs
@@ -93,7 +93,7 @@ time to dash once you see the flash, and from closer in only for those who never
 | `legs` | `strider`; `buttress` opens its calves to stop in half the distance, and a jump right out of that goes higher; `heron` jumps and climbs; `trestle` has four legs, stands firm under the heaviest guns and steps over ledges, but jumps low and turns slowly; `pedestal` has the most armor and the slowest walk; `outrigger` has four long ones that no gun pushes back and that step over low walls, but turns and jumps like a ship; `hobnail` has cleats and a tail, is quick off the mark and hard to push over, but hardly climbs; `pendant` never touches the ground, glides on where others stop and stays in the air for next to nothing; `fleche` leaps off the mark and stops as short, but is easier to stagger; `wader` jumps highest of all and is off at once, on thin legs; `procession` strides twice as fast as others walk, but jumps low; `pilgrim` walks fast, is hard to push over, and climbs badly |
 | `engines` | `tradewind`; `thunderhead` has the spines of a lionfish, which burst open with the afterburner: it steers in that as others do in a dash, but is slower off the mark; `dragonfly` for dashes; `bellows` lifts and climbs; `stokehold` burns long and fills the tank quickly, but is slow to dash again; `catapult` dashes hard and soon again, and burns dirty in the air; `siphon` is strong upward and in the air, and slow to get going on the ground; `coattails` dashes again and again, and climbs badly; `snuffer` has hoods over its flames and hardly drinks, but burns slower; `regalia` fills the tank quickly on the move, and takes its time with dashes and the afterburner; `censer` dashes harder and for longer, but hardly turns in it |
 | `right_hand`, `left_hand` | Lasers `sunspear` and `daybreaker`, plasma `breakwater` and `landslide`, the rotary cannon `millstone`, the shell cannon `bellringer`, the scatter cannon `thresher`, `chandelier`, whose shell opens high up and rains bomblets, `stormglass`, which is lightning, `loom`, a fan of beams, and `floodgate`, a shield. By default `sunspear` and `breakwater`. The beam cannon `solstice` and the rail gun `plumbline` take both hands, and so do `volute`, the coil, `epitaph`, three great guns, `haymaker`, a pair of hammers, `medusa`, a storm on cables, `estoc`, a sword whose cuts fly on, `gaffer`, a harpoon on a line, `entourage`, fourteen spines that shoot needles, `vow`, a greatsword, and `foregone`, a rail gun with two rounds |
-| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones; `brood` with 6 slower ones that stay closer, and for longer; `quiver` with 6 fast, heavy javelins; `falselight`, a decoy lamp; `vestment` with 10 heavy missiles in pairs; `litany` with 6 siege mortars that toll one after another; `vespers` with 4 heavy ones that come down together; `brazier` with 20 hot rockets in two bursts; `mantle`, which is only armor |
+| `shoulders` | `hailstorm` with 16 missiles; `monsoon` with 32; `hammerfall` with 6 great ones; `stampede` with 40 rockets that don't home; `carillon` with 8 siege mortars; `wolfpack` with 6 drones; `brood` with 6 slower ones that stay closer, and for longer; `quiver` with 6 fast, heavy javelins; `falselight`, a decoy lamp; `vestment` with 10 heavy missiles in pairs; `litany` with 6 siege mortars that toll one after another; `vespers` with 4 heavy ones that come down together; `brazier` with 20 hot rockets in two bursts; `ensigns` with 12 shells in two files and a lane between them; `mantle`, which is only armor |
 | `fitting_1`, `fitting_2` | `empty`; `flares`; `gyros` halve recoil and shorten hard landings; `spare_tank` holds a third more energy, and more of it comes back in the air; `range_finder` marks where your shots and the target meet, and locks in a wider cone |
 | `core` | `empty`; `floodtide`; `broadside`; `molt`. What each does is below |
 
@@ -162,6 +162,11 @@ until just after the shot (`guard_gap`), and stops nothing meanwhile.
 left one's a cut with both of them, to be jumped over (`sword_kind`). They hit less hard than `vow` and are ready again in half the time. They go well with
 `athanor`, a torso whose fire burns the brighter the more armor is gone: up to `ember_speed` percent faster, with a tank that refills
 `ember_sooner` percent sooner, and the arms strike sooner as well.
+
+`precedence` is a lance, for one hand but with both triggers. The right hand's is a thrust, the left one's a run of more than 100 m with the point
+ahead, and both are sidestepped. `ensigns` are two standards that go up over the shoulders with every salvo: its shells come down in pairs along
+both sides of the way to the target, `mortar_ranks` metres apart, the nearest first. While they are up, light mechs of the same side within `mortar_rally_reach`
+metres load `mortar_rally` percent sooner.
 
 `falselight` is a lamp that leaves its boom and hangs in the air to one side of you for four and a half seconds. Whoever has you locked
 aims at the lamp instead, and the missiles on their way to you turn to it. Then it bursts, and their lock is gone. They can shoot it

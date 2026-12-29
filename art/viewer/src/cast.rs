@@ -10,6 +10,7 @@
 //! do then, and `-behind` or `-left` after any of those.
 //! `shot verdict` aims with its collar down, `-carried` has its rifle beside it and `-steady` its collar up. `-walks` and `-flying` too.
 //! `shot vigil` has its gate open, `-shut` closed, and `-fires` with the gun out through the seam.
+//! `shot marshal` stands at rest, `-orders` has its standards up, and `-draws`, `-thrust`, `-couched` and `-charge` are its blows.
 //! `shot cinder` has its tiles shut, `-lit` lifted, and `-draws`, `-stab`, `-spreads` and `-shear` are its blows.
 //! `-blade`, `-lunge` and `-cut` show it with its firebrand.
 
@@ -312,6 +313,26 @@ pub fn look(name: &str) -> Option<Look> {
                 shoulders: "vespers",
             },
         )),
+        "marshal" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.0052, 0.0194, 0.0137),
+                accent: Vec3::new(0.253, 0.149, 0.0369),
+                bone: Vec3::new(0.584, 0.527, 0.381),
+                sensor: Vec3::new(8.0, 7.2, 5.0),
+                wear: 0.25,
+                ..LIONFISH
+            },
+            Kit {
+                head: "armet",
+                torso: "tabard",
+                arms: "epaulets",
+                legs: "parade",
+                engines: "cortege",
+                right_hand: "precedence",
+                left_hand: "precedence",
+                shoulders: "ensigns",
+            },
+        )),
         "cinder" => Some(ready_made(
             Livery {
                 armor: Vec3::new(0.0165, 0.0165, 0.019),
@@ -537,6 +558,26 @@ pub fn pose(name: &str, m: &mut Mech) {
         let shut = f32::from(is("-shut") || is("-fires"));
         m.drive = Drive { heat: 0.25, guard: shut, open: f32::from(is("-fires")), great: Some(Vec3::NEG_Z), ..default() };
         m.drive.aim = shut;
+        if is("-walks") {
+            (m.drive.walk, m.drive.stride) = (1.0, 0.3);
+        }
+        if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
+        }
+    }
+    if let Some(does) = name.strip_prefix("marshal") {
+        let is = |what: &str| does.contains(what);
+        let bout = match does {
+            _ if is("-draws") => Bout::Thrust(1.6),
+            _ if is("-thrust") => Bout::Thrust(3.2),
+            _ if is("-couched") => Bout::Charge(2.5),
+            _ if is("-charge") => Bout::Charge(3.3),
+            _ => Bout::Rest,
+        };
+        let up = f32::from(is("-orders"));
+        m.drive = Drive { heat: 0.25, standards: up, orders: up, bout, ..default() };
+        m.drive.glow = if bout == Bout::Rest { 0.16 } else { 1.0 };
         if is("-walks") {
             (m.drive.walk, m.drive.stride) = (1.0, 0.3);
         }

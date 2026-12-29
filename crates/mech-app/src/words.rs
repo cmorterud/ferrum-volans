@@ -211,6 +211,7 @@ fn warning(sim: &Sim) -> (&'static str, bool) {
             Stroke::Slam => "SLAM: JUMP",
             Stroke::Stab => "KNIFE: GO SIDEWAYS",
             Stroke::Shear => "KNIVES: JUMP",
+            Stroke::Thrust | Stroke::Charge => "LANCE: GO SIDEWAYS",
         };
         (words, false)
     } else if alarm.is_some_and(|alarm| alarm.weapon == Weapon::Quill) {

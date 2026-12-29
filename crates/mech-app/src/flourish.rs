@@ -175,7 +175,7 @@ impl Hand<'_> {
 
     fn takes_off(&mut self, ace: Ace) {
         match ace {
-            Ace::Volans | Ace::Hush | Ace::Anneke | Ace::Verdict | Ace::Vigil => {}
+            Ace::Volans | Ace::Hush | Ace::Anneke | Ace::Verdict | Ace::Vigil | Ace::Marshal => {}
             // It is only a spark, and then it isn't.
             Ace::Cinder => {
                 self.sparks(self.feet + Vec3::Y * 9.0, 46, self.velocity * 0.2 + Vec3::Y * 16.0, 58.0);

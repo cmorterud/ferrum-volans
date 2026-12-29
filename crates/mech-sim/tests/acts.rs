@@ -58,6 +58,8 @@ fn no_two_of_them_come_alike() {
     assert!(vigil.0 < 1 && vigil.1 < 1, "Vigil has been there for longer than that: {vigil:?}");
     let cinder = seen(Ace::Cinder);
     assert!(cinder.0 > 200 && cinder.1 > 200, "Cinder falls at a slant: {cinder:?}");
+    let marshal = seen(Ace::Marshal);
+    assert!(marshal.0 < 80 && marshal.1 > 400, "Marshal comes down its lane: {marshal:?}");
     let verdict = seen(Ace::Verdict);
     assert!(
         verdict.0 < 1 && verdict.1 < 1 && verdict.2 > hush.2 + 30,

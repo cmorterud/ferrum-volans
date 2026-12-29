@@ -170,7 +170,7 @@ fn each_ace_fights_in_a_way_of_their_own() {
     let of = |ace: Option<Ace>, made: Loadout| fights(ace, made, Level::Normal, 24, 90);
     let bot = of(None, Loadout::default());
     let all = Ace::ALL.map(|ace| of(Some(ace), Loadout::default()));
-    let [marrow, odile, hush, _, merrin, patience, volans, penitent, verdict, vigil, cinder] = all;
+    let [marrow, odile, hush, _, merrin, patience, volans, penitent, verdict, vigil, cinder, _] = all;
     let told = format!(
         "bot {bot:?}\nmarrow {marrow:?}\nodile {odile:?}\nhush {hush:?}\nmerrin {merrin:?}\npatience {patience:?}\nvolans {volans:?}\npenitent {penitent:?}\nverdict {verdict:?}\nvigil {vigil:?}\ncinder {cinder:?}"
     );
@@ -494,12 +494,13 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
         "ca7149699f3873cd",
         "c83340f049b2bd60",
         "9003941424b0f2a5",
-        "6283ea3bf2b6d474",
+        "092a69814d345a34",
         "dc165a15534b2acc",
-        "14cab3c01170ec66",
+        "1ea4682d34e3f746",
         "020be1739831df97",
-        "e13ae1d90b0c5399",
+        "55afe8e4eccd4e79",
         "1c860255bde1dc33",
+        "25ed7cb3afaf8470",
     ];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }

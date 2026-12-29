@@ -246,6 +246,13 @@ fn comes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
             let eye = stand.place(17.0 + 17.0 * back, 5.0 * back, 8.0 - 5.2 * back);
             frame(eye, now + Vec3::Y * (8.6 + 0.6 * back), 40.0 + 5.0 * back)
         }
+        // Down its own lane and right up to the camera, and up go the lance and both standards.
+        Ace::Marshal => {
+            let up = smooth((t - 0.2) / 1.1);
+            let eye = stand.place(24.0 + 14.0 * up, 10.0 - 2.0 * up, 2.4);
+            let near = (1.0 - eye.distance(now) / 60.0).max(0.0) * (1.0 - up);
+            Frame { shakes: 0.5 * near, ..frame(eye, chest(now) + Vec3::Y * 5.5 * up, 52.0) }
+        }
         // It comes down with everything alight, and once it stands there the tiles close over that one by one.
         Ace::Cinder => {
             let near = smooth((t - 0.1) / 1.2);
@@ -299,6 +306,8 @@ fn goes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
             let near = (1.0 - eye.distance(now) / 40.0).max(0.0);
             Frame { shakes: 0.6 * near, ..frame(eye, chest(now), 46.0 + 12.0 * near) }
         }
+        // A salute, and the lens goes up with it.
+        Ace::Marshal => frame(stand.place(37.0, 8.0, 2.4), chest(now) + Vec3::Y * 4.0, 50.0),
         // Dark, until it lights up once more with its back turned.
         Ace::Cinder => frame(stand.place(33.0, 9.0, 3.2), chest(now), 46.0 - 8.0 * smooth((t - 2.3) / 1.4)),
     }
@@ -318,6 +327,7 @@ fn lasts(ace: Ace) -> f32 {
         Ace::Verdict => 3.9,
         Ace::Vigil => 4.1,
         Ace::Cinder => 3.7,
+        Ace::Marshal => 3.1,
     }
 }
 
@@ -333,6 +343,7 @@ fn ahead_of(ace: Ace) -> f32 {
         Ace::Penitent => 0.7,
         Ace::Verdict | Ace::Vigil => 0.6,
         Ace::Cinder => 1.2,
+        Ace::Marshal => 1.1,
     }
 }
 

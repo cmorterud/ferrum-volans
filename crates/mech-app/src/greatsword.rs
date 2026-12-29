@@ -74,6 +74,8 @@ pub(crate) fn bout_of(reaping: Option<Reaping>) -> Bout {
         Stroke::Slam => Bout::Slam(part),
         Stroke::Stab => Bout::Stab(part),
         Stroke::Shear => Bout::Shear(part),
+        Stroke::Thrust => Bout::Thrust(part),
+        Stroke::Charge => Bout::Charge(part),
     }
 }
 
@@ -92,9 +94,22 @@ pub(crate) fn lunges(reaping: Option<Reaping>) -> bool {
     reaping.is_some_and(|reaping| matches!(reaping.stage, Stage::Comes(_)) && reaping.stroke != Stroke::Slam)
 }
 
-/// Whether what these triggers are for is a long knife in each hand, and not one sword for both.
-pub(crate) fn has_knives(rig: &Rig) -> bool {
-    rig.weapons[Slot::RightHand.mount()].sword_kind == 1
+/// What these triggers are for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Steel {
+    /// One sword for both hands.
+    Sword,
+    /// A long knife in each.
+    Knives,
+    Lance,
+}
+
+pub(crate) fn steel(rig: &Rig) -> Steel {
+    match rig.weapons[Slot::RightHand.mount()].sword_kind.to_num::<i32>() {
+        0 => Steel::Sword,
+        1 => Steel::Knives,
+        _ => Steel::Lance,
+    }
 }
 
 /// Whether what it carries is a sword of this kind.
@@ -134,8 +149,8 @@ fn trace(
         // Brought back it is no danger to anybody, and shouldn't look like it.
         let reaping = sim.world.reaping(index);
         let back = matches!(reaping, Some(Reaping { stage: Stage::Rests(done), .. }) if done > Fp::lit("0.45"));
-        // Knives swing at the ends of its arms as it runs, and only one of them stabs.
-        let knives = has_knives(&sim.world.rig(index));
+        // Knives and lances go about with its arms as it runs, and only one of two knives stabs.
+        let swings = steel(&sim.world.rig(index)) != Steel::Sword;
         for (left, (wake, blade)) in hands.iter_mut().zip(blades).enumerate() {
             let Some((root, tip, _)) = blade else { continue };
             let way = |root: Vec3, tip: Vec3| (tip - root).normalize_or(Vec3::Y);
@@ -145,11 +160,11 @@ fn trace(
                 (Stage::Comes(_) | Stage::Rests(_), _) => true,
                 _ => false,
             };
-            let idle = knives && !reaping.is_some_and(struck);
+            let idle = swings && !reaping.is_some_and(struck);
             let hard = match reaping {
                 _ if back || idle => 0.0,
                 // The point goes straight ahead, so it hardly turns.
-                Some(Reaping { stroke: Stroke::Stab, .. }) => 0.8,
+                Some(Reaping { stroke: Stroke::Stab | Stroke::Thrust | Stroke::Charge, .. }) => 0.8,
                 _ => ((turned - 3.0) / 9.0).clamp(0.0, 1.0),
             };
             wake.push_back(Slice { root, tip, hard, age: 0.0 });
@@ -316,9 +331,10 @@ pub(crate) fn draw(
                 glow.ribbon(&(0..=12).map(point).collect::<Vec<_>>(), view);
             }
             // Where the point is going, a little above the ground as that is all there is to it.
-            Stroke::Stab if matches!(stage, Stage::Flashes(_)) => {
+            Stroke::Stab | Stroke::Thrust | Stroke::Charge if matches!(stage, Stage::Flashes(_)) => {
                 if let Some((_, tip, _)) = blades[0] {
-                    let far = 70.0 * smooth(0.0, 0.6, done);
+                    let long = if stroke == Stroke::Charge { 240.0 } else { 70.0 };
+                    let far = long * smooth(0.0, 0.6, done);
                     let paint: Paint = (hot * 0.8 * (1.0 - 0.6 * done)).extend(1.0);
                     glow.stripe(tip, tip + way * far, (0.45, 0.1), (0.5, 0.9), view, (paint, paint * 0.1));
                 }

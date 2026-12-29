@@ -63,6 +63,10 @@ pub enum Stroke {
     Stab,
     /// Both knives, level and across each other. Jump over them.
     Shear,
+    /// A lance, as far as an arm and a lance reach. Get out of its line.
+    Thrust,
+    /// The same at the end of a long run. Get out of its line in time.
+    Charge,
 }
 
 impl Stroke {
@@ -74,8 +78,8 @@ impl Stroke {
     /// Whose trigger it is.
     pub fn slot(self) -> Slot {
         match self {
-            Self::Sweep | Self::Hook | Self::Stab => Slot::RightHand,
-            Self::Cleave | Self::Slam | Self::Shear => Slot::LeftHand,
+            Self::Sweep | Self::Hook | Self::Stab | Self::Thrust => Slot::RightHand,
+            Self::Cleave | Self::Slam | Self::Shear | Self::Charge => Slot::LeftHand,
         }
     }
 }
@@ -195,6 +199,17 @@ fn swing(stroke: Stroke, own: &Tuning) -> Swing {
             damage: own.sword_cleave,
             ..sweep
         },
+        Stroke::Thrust => Swing { near: part(own.sword_reach, 70), high: fp_int(16), ..sweep },
+        Stroke::Charge => Swing {
+            windup: sweep.windup * 3 / 2,
+            flash: sweep.flash * 3 / 2,
+            speed: part(own.sword_speed, 130),
+            lunge: sweep.lunge * 5 / 2,
+            near: part(own.sword_reach, 60),
+            high: fp_int(16),
+            damage: own.sword_cleave,
+            ..sweep
+        },
         Stroke::Slam => Swing {
             windup: sweep.windup * 5 / 4,
             // There is no way there to give it away, and off the ground takes a moment.
@@ -218,8 +233,14 @@ impl World {
     }
 
     fn stroke(&self, index: usize, slot: Slot) -> Stroke {
-        if self.rigs.get(index).is_some_and(|rig| rig.weapons[slot.mount()].sword_kind == 1) {
-            return if slot == Slot::LeftHand { Stroke::Shear } else { Stroke::Stab };
+        let kind = self.rigs.get(index).map_or(Fp::ZERO, |rig| rig.weapons[slot.mount()].sword_kind);
+        if kind > 0 {
+            return match (kind == 1, slot == Slot::LeftHand) {
+                (true, false) => Stroke::Stab,
+                (true, true) => Stroke::Shear,
+                (false, false) => Stroke::Thrust,
+                (false, true) => Stroke::Charge,
+            };
         }
         match (slot == Slot::LeftHand, self.vow(index).is_none_or(|vow| vow == Vow::Broken)) {
             (false, true) => Stroke::Sweep,
@@ -400,7 +421,7 @@ impl World {
                 Stroke::Sweep => gap == 0 || on >= SWEEPS,
                 Stroke::Hook => gap == 0 || on >= HOOKS,
                 Stroke::Shear => gap == 0 || on >= HOOKS,
-                Stroke::Cleave | Stroke::Stab => {
+                Stroke::Cleave | Stroke::Stab | Stroke::Thrust | Stroke::Charge => {
                     let off = to.flat().dot(Vec2Fp::new(-flat.z, flat.x)).abs();
                     off < unit.size.radius + NARROW && to.flat().dot(flat) > -unit.size.radius
                 }
@@ -484,7 +505,9 @@ impl World {
             let meant = match stroke {
                 Stroke::Slam => true,
                 Stroke::Sweep | Stroke::Shear => off.length() < swing.reach + CLOSE,
-                Stroke::Cleave | Stroke::Hook | Stroke::Stab => to.dot(way) > 0 && off.length() < CLOSE,
+                Stroke::Cleave | Stroke::Hook | Stroke::Stab | Stroke::Thrust | Stroke::Charge => {
+                    to.dot(way) > 0 && off.length() < CLOSE
+                }
             };
             meant.then_some((stroke, true))
         })

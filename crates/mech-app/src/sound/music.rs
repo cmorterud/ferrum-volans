@@ -13,7 +13,7 @@ use mech_sound::music::{Conductor, MusicLevel, Suite, Theme};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
-/// How many themes are kept, the player's own among them. Each takes about 35 MB.
+/// How many themes are kept, the player's own among them. Each takes about 45 MB.
 const KEPT: usize = 3;
 /// How heated the way to a fight is.
 const ON_THE_WAY: f32 = 0.8;
@@ -118,7 +118,11 @@ pub fn conduct(
     // Whoever is on the way is known before they are there.
     let theirs = sim.to_come().map(|(ace, _)| Theme::of(ace)).filter(|theme| *theme != Theme::default());
     let has = |score: &Score, theme| score.ready.iter().any(|suite| suite.theme == theme);
-    let first = if has(&score, Theme::default()) { theirs.unwrap_or_default() } else { Theme::default() };
+    let wish = super::wish::of(&sim.world);
+    // The player's own first, then theirs, then what the mission has in mind.
+    let all = [Some(Theme::default()), theirs, wish.needs()];
+    let first = all.iter().flatten().find(|theme| !has(&score, **theme)).or(all.iter().flatten().last());
+    let first = first.copied().unwrap_or_default();
     // A film has it from the first picture on.
     let wait = options.scripted() && !has(&score, first);
     score.want(first, wait);
@@ -143,7 +147,7 @@ pub fn conduct(
             score.conductor.hear(&sim.world, event);
         }
         let level = score.conductor.level(&sim.world, time.delta_secs());
-        score.level = super::wish::of(&sim.world).change(level);
+        score.level = wish.change(level);
     } else {
         happened.clear();
         score.level = MusicLevel { ended, behind: f32::from(u8::from(paused && ended.is_none())), ..score.level };

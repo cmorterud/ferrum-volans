@@ -2,7 +2,7 @@
 //!
 //!     cargo run --release -p mech-sound --example music -- out
 //!
-//! With `--layers` it writes each layer by itself instead.
+//! With `--layers` it writes each layer by itself instead, and with `--only Volans` nothing but that theme.
 #![allow(clippy::disallowed_types, reason = "it says how long the work takes")]
 
 use mech_sim::{Arena, Bot, Fp, Loadout, TICKS_PER_SECOND, Tuning, World};
@@ -17,10 +17,13 @@ use shared::{RATE, behind, describe, ready, write};
 
 fn main() -> std::io::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let folder = args.iter().find(|arg| !arg.starts_with("--")).map_or("music", |arg| arg);
+    let only = args.iter().position(|arg| arg == "--only").map(|at| at + 1);
+    let folder = args.iter().enumerate().find(|(at, arg)| !arg.starts_with("--") && Some(*at) != only);
+    let folder = folder.map_or("music", |(_, arg)| arg);
+    let only = only.and_then(|at| args.get(at));
     let folder = Path::new(folder);
     std::fs::create_dir_all(folder)?;
-    for &theme in Theme::ALL {
+    for &theme in Theme::ALL.iter().filter(|theme| only.is_none_or(|only| format!("{theme:?}") == *only)) {
         let start = Instant::now();
         let suite = Arc::new(Suite::new(theme));
         println!("{theme:?}: {:.1} s to work out, {:.0} MB", start.elapsed().as_secs_f32(), suite.bytes() as f32 / 1e6);
@@ -64,8 +67,17 @@ fn tour(folder: &Path, suite: &Arc<Suite>) -> std::io::Result<()> {
         ("down", 14.0, 2.0, 0.0),
         ("won", 19.0, 0.0, 0.0),
     ];
+    // A song winds itself up for a while and then opens. It has no other way to begin.
+    let song = [
+        ("winds up", 13.0, 1.5, 0.0),
+        ("opens", 54.0, 3.0, 0.0),
+        ("comes down", 9.0, 0.2, 0.0),
+        ("down", 26.0, 0.2, 0.0),
+        ("won", 19.0, 0.0, 0.0),
+    ];
+    let parts = if suite.is_song { &song[..] } else { &parts[..] };
     let mut turns = 0;
-    for (name, seconds, heat, slow) in parts {
+    for &(name, seconds, heat, slow) in parts {
         let from = samples.len();
         turns += u32::from(name == "peak");
         let ended = (name == "won").then_some(true);

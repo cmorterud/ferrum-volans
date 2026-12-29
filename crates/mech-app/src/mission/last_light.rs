@@ -8,6 +8,7 @@ use crate::sound::Wish;
 use bevy::prelude::*;
 use mech_art::background::{Ends, Group, Path, Traffic, models};
 use mech_sim::{Act, Choice, GUNS_GO, OPENS, RUSHES, THROWN_APART, TICKS_PER_SECOND};
+use mech_sound::music::Theme;
 
 pub(super) const SHOW: Show = Show {
     bar: |world| {
@@ -36,23 +37,34 @@ pub(super) const SHOW: Show = Show {
     ..SHOWN
 };
 
+/// How much armor the rival has left as the fight turns.
+const TURNED: f32 = 0.42;
+/// Eight bars of the song, in ticks: for so long the whole band plays on after the last blow.
+const PLAYS_ON: u32 = 778;
+
 /// Two old enemies with nobody else left. It holds its breath more often than anywhere else, and says the last word with
-/// the last picture.
+/// the last picture. With blades it is a song: it winds itself up until a blow of the player's turns the fight, and opens
+/// with that one.
 fn music(now: &radio::Scene) -> Wish {
     let (wish, world) = (Wish::NONE, now.world);
+    let song = wish.plays(Theme::Daybreak);
     let Some(plunge) = world.plunge() else { return wish };
     if let Some((choice, ticks)) = world.answered() {
-        return wish.strikes(plunge::title(choice) - ticks as f32 / TICKS_PER_SECOND as f32);
+        return song.strikes(plunge::title(choice) - ticks as f32 / TICKS_PER_SECOND as f32);
     }
     let left = |ends: u32| Some(i64::from(ends) - i64::from(plunge.ticks));
     match plunge.act {
         Act::Opens => wish.most(0.4).strikes_in(left(OPENS)),
-        Act::Guns => wish.least(1.8),
-        Act::Turns if plunge.ticks < GUNS_GO => wish.most(0.3).strikes_in(left(GUNS_GO)),
-        Act::Turns => wish.most(1.0).strikes_in(left(GUNS_GO)),
-        Act::Blades => wish.least(2.6),
-        Act::Pass => wish.most(0.2).strikes_in(left(THROWN_APART + RUSHES)),
-        Act::Falls | Act::Order | Act::Done => wish.most(0.3),
+        Act::Guns => wish.least(1.8).soon(Theme::Daybreak),
+        Act::Turns if plunge.ticks < GUNS_GO => wish.most(0.3).strikes_in(left(GUNS_GO)).soon(Theme::Daybreak),
+        Act::Turns => song.least(1.0).most(1.0).strikes_in(left(GUNS_GO)),
+        Act::Blades if now.rival(TURNED) => song.least(3.0),
+        Act::Blades => song.least(1.5).most(2.0),
+        // The band falls silent, and whoever sings goes on alone.
+        Act::Pass => song.most(0.2).strikes_in(left(THROWN_APART + RUSHES)),
+        // It opens once more with the last blow, and half of the way down there is only the voice left.
+        Act::Falls if plunge.ticks < PLAYS_ON => song.least(3.0),
+        Act::Falls | Act::Order | Act::Done => song.most(0.3),
     }
 }
 

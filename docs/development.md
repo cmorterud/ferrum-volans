@@ -297,6 +297,10 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   A mission asks for more than that with `music` in its `Show`: how heated it is at least and at most, and how many seconds are
   left until something comes down. All of it leads up to that and stops right before. `sound/wish.rs` has the words for it, and
   `cargo test -p mech-app what_the_music_does -- --ignored --nocapture` writes down what it does in a flight of each mission.
+  The final duel has a song in place of a theme, `song.rs`. Below a heat of 2.4 it winds itself up over one low note for as long as
+  that takes, and it opens on whatever moment takes it past that. `singer.rs` is the voice in it, which has no words: a throat that
+  opens and shuts, and rings whose pitch moves as a mouth does. A mission asks for it with `Wish::plays`, and with `Wish::soon` a
+  while before, since it takes a few seconds to work out.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.
@@ -306,7 +310,7 @@ cargo test                                          # the simulation, headless, 
 cargo clippy --all-targets -- -D warnings
 cargo run -p mech-sim --example movement_report     # what the tuning adds up to, in seconds and metres
 cargo run --release -p mech-sound --example render -- sounds   # every sound, the engines and a minute of a fight, as WAV files
-cargo run --release -p mech-sound --example music -- music     # the music, from calm to its height; --layers for each part, --fight for a fight to it
+cargo run --release -p mech-sound --example music -- music     # the music, from calm to its height; --layers for each part, --only Volans for one theme, --fight for a fight to it
 cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
 cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
 cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how often each ace loses, in each mech and on each level

@@ -30,8 +30,9 @@ impl Layer {
     pub const ALL: [Self; 7] = [Self::Air, Self::Pulse, Self::Drive, Self::Drums, Self::Brass, Self::Peak, Self::Slow];
 
     /// How many bars until it starts over.
-    fn bars(self) -> u32 {
+    fn bars(self, score: &Score) -> u32 {
         match self {
+            Self::Drive | Self::Drums if score.song.is_some() => 32,
             Self::Air | Self::Brass | Self::Peak => 32,
             Self::Pulse | Self::Drive | Self::Drums => 16,
             Self::Slow => 8,
@@ -39,12 +40,29 @@ impl Layer {
     }
 
     /// Has next to nothing over 12 kHz, so half as many samples do.
-    fn is_dull(self) -> bool {
-        !matches!(self, Self::Drums | Self::Peak)
+    fn is_dull(self, score: &Score) -> bool {
+        match self {
+            Self::Drums => false,
+            Self::Pulse => score.song.is_none(),
+            // A song has its cymbals with the drums.
+            Self::Peak => score.song.is_some(),
+            _ => true,
+        }
     }
 
     /// How loud it is meant to be by itself, as ears weigh it, in dB.
-    fn loud(self) -> f32 {
+    fn loud(self, score: &Score) -> f32 {
+        if score.song.is_some() {
+            return match self {
+                Self::Air => -24.0,
+                Self::Pulse => -19.5,
+                Self::Drive => -19.5,
+                Self::Drums => -18.5,
+                Self::Brass => -19.5,
+                Self::Peak => -26.0,
+                Self::Slow => -29.0,
+            };
+        }
         match self {
             Self::Air => -27.0,
             Self::Pulse => -27.0,
@@ -110,6 +128,8 @@ pub struct Tape {
 /// All of one theme.
 pub struct Suite {
     pub theme: Theme,
+    /// Whether it winds itself up and then opens, once for all of it.
+    pub is_song: bool,
     /// Samples in a bar, and beats in one.
     pub bar: u32,
     pub beats: u32,
@@ -123,8 +143,15 @@ impl Suite {
         let score = Score::of(theme);
         let bar = (score.steps as f32 * 15.0 / score.bpm * RATE / 2.0).round() as u32 * 2;
         let layer = |layer: Layer| {
-            let mut page = Page::new(score, bar, layer.bars(), None, layer as u32 + 1);
+            let mut page = Page::new(score, bar, layer.bars(score), None, layer as u32 + 1);
+            let is_song = score.song.is_some();
             match layer {
+                Layer::Air if is_song => page.song_air(),
+                Layer::Pulse if is_song => page.song_winds(),
+                Layer::Drive if is_song => page.song_drive(),
+                Layer::Drums if is_song => page.song_drums(),
+                Layer::Brass if is_song => page.song_lead(),
+                Layer::Peak if is_song => page.song_peak(),
                 Layer::Air => page.air(),
                 Layer::Pulse => page.pulse(),
                 Layer::Drive => page.drive(),
@@ -135,6 +162,8 @@ impl Suite {
             }
             let (hall, push, floor) = match layer {
                 Layer::Air => ((4.2, 2_600.0), 0.0, 48.0),
+                Layer::Pulse if is_song => ((1.8, 4_200.0), 0.5, 46.0),
+                Layer::Brass if is_song => ((2.2, 4_600.0), 0.2, 90.0),
                 Layer::Slow => ((4.2, 2_600.0), 0.0, 38.0),
                 Layer::Pulse => ((1.7, 3_800.0), 0.0, 62.0),
                 Layer::Drive => ((1.2, 3_000.0), 0.3, 48.0),
@@ -142,7 +171,7 @@ impl Suite {
                 Layer::Brass => ((2.6, 3_400.0), 0.4, 50.0),
                 Layer::Peak => ((2.6, 5_000.0), 0.4, 90.0),
             };
-            page.finish(hall, (push, floor), layer.loud(), layer.is_dull())
+            page.finish(hall, (push, floor), layer.loud(score), layer.is_dull(score))
         };
         let sting = |sting: Sting| {
             let (bars, rings) = sting.bars(bar as f32 / RATE);
@@ -152,7 +181,7 @@ impl Suite {
         };
         // Nobody waits for it, so half of the machine is left alone. The longest go first.
         let mut all: Vec<_> = Layer::ALL.map(Ok).into_iter().chain(Sting::ALL.map(Err)).collect();
-        all.sort_by_key(|part| std::cmp::Reverse(part.map_or(8, |layer: Layer| layer.bars())));
+        all.sort_by_key(|part| std::cmp::Reverse(part.map_or(8, |layer: Layer| layer.bars(score))));
         let threads = std::thread::available_parallelism().map_or(1, |count| count.get() / 2).clamp(1, 4);
         let next = AtomicUsize::new(0);
         let work = || {
@@ -167,7 +196,7 @@ impl Suite {
         made.sort_by_key(|(part, _)| part.map_or_else(|sting| Layer::ALL.len() + sting as usize, |layer| layer as usize));
         let mut layers: Vec<_> = made.into_iter().map(|(_, tape)| tape).collect();
         let stings = layers.split_off(Layer::ALL.len());
-        Self { theme, bar, beats: score.steps / 4, layers, stings }
+        Self { theme, is_song: score.song.is_some(), bar, beats: score.steps / 4, layers, stings }
     }
 
     pub fn layer(&self, layer: Layer) -> &Tape {
@@ -187,14 +216,14 @@ impl Suite {
 /// How a note is placed: how loud, how far to one side from -1 to 1, how wide, and how much of it goes to the
 /// hall.
 #[derive(Copy, Clone)]
-struct Put {
-    level: f32,
-    pan: f32,
-    wide: f32,
-    far: f32,
+pub struct Put {
+    pub level: f32,
+    pub pan: f32,
+    pub wide: f32,
+    pub far: f32,
 }
 
-const fn put(level: f32, pan: f32, wide: f32, far: f32) -> Put {
+pub const fn put(level: f32, pan: f32, wide: f32, far: f32) -> Put {
     Put { level, pan, wide, far }
 }
 
@@ -205,11 +234,11 @@ impl Put {
 }
 
 /// One layer as it is being played.
-struct Page<'a> {
-    score: &'a Score,
-    bars: u32,
+pub struct Page<'a> {
+    pub score: &'a Score,
+    pub bars: u32,
     /// Samples a sixteenth.
-    step: f32,
+    pub step: f32,
     /// Where it starts over. What still sounds past that goes back to the start, or on if it is heard once.
     loops: bool,
     /// Whether what was struck may ring on after the last bar.
@@ -228,7 +257,7 @@ const TAIL: f32 = 6.0;
 
 impl<'a> Page<'a> {
     /// `rings` is how many bars it goes on for after that, if it is heard once.
-    fn new(score: &'a Score, bar: u32, bars: u32, rings: Option<u32>, seed: u32) -> Self {
+    pub fn new(score: &'a Score, bar: u32, bars: u32, rings: Option<u32>, seed: u32) -> Self {
         let end = ((bars + rings.unwrap_or(0)) * bar) as usize;
         let whole = end + if rings.is_none() { (TAIL * RATE) as usize } else { 0 };
         Self {
@@ -247,7 +276,10 @@ impl<'a> Page<'a> {
         }
     }
 
-    fn chord(&self, bar: u32) -> Chord {
+    pub fn chord(&self, bar: u32) -> Chord {
+        if let Some(song) = self.score.song {
+            return song.chords[bar as usize % 32];
+        }
         self.score.chords[bar as usize % 16]
     }
 
@@ -267,7 +299,7 @@ impl<'a> Page<'a> {
     }
 
     /// `at` and `long` are in sixteenths, from the start.
-    fn note(&mut self, voice: Voice, at: f32, note: i32, long: f32, put: Put) {
+    pub fn note(&mut self, voice: Voice, at: f32, note: i32, long: f32, put: Put) {
         self.turn = self.turn.wrapping_add(1);
         let take = self.turn % if long > 6.0 { 1 } else { 3 };
         let key = (voice, note, (long * 8.0) as u32, take);
@@ -284,7 +316,7 @@ impl<'a> Page<'a> {
         Self::lay(&mut self.near, &mut self.far, clip, (at * self.step + late) as usize, put);
     }
 
-    fn hit(&mut self, drum: Drum, at: f32, put: Put) {
+    pub fn hit(&mut self, drum: Drum, at: f32, put: Put) {
         self.turn = self.turn.wrapping_add(1);
         let take = self.turn % 4;
         let clip = self.hits.entry((drum, take)).or_insert_with(|| {
@@ -298,20 +330,29 @@ impl<'a> Page<'a> {
         Self::lay(&mut self.near, &mut self.far, clip, (at * self.step + late) as usize, put);
     }
 
+    /// Something that was made for this one place.
+    pub fn lay_one(&mut self, clip: Vec<f32>, at: usize, put: Put) {
+        let clip = Wide { left: clip.clone(), right: clip };
+        Self::lay(&mut self.near, &mut self.far, &clip, at, Put { wide: 1.0, ..put });
+    }
+
     /// A drum all the way through, from four bars of pattern.
     fn beat(&mut self, drum: Drum, bars: &[&str], put: Put) {
         for bar in 0..self.bars {
-            let pattern = bars[bar as usize % bars.len()];
-            for (step, hard) in strikes(pattern) {
-                // A little to each side in turn, as people stand in a row.
-                let side = if step % 2 == 0 { put.pan } else { -put.pan };
-                self.hit(drum, (bar * self.score.steps) as f32 + step as f32, Put { pan: side, ..put }.times(hard));
-            }
+            self.bar_of(drum, bar, bars[bar as usize % bars.len()], put);
+        }
+    }
+
+    pub fn bar_of(&mut self, drum: Drum, bar: u32, pattern: &str, put: Put) {
+        for (step, hard) in strikes(pattern) {
+            // A little to each side in turn, as people stand in a row.
+            let side = if step % 2 == 0 { put.pan } else { -put.pan };
+            self.hit(drum, (bar * self.score.steps) as f32 + step as f32, Put { pan: side, ..put }.times(hard));
         }
     }
 
     /// A melody from a bar on.
-    fn sing(&mut self, voice: Voice, bar: u32, notes: &[Note], how: (i32, u32), put: Put) {
+    pub fn sing(&mut self, voice: Voice, bar: u32, notes: &[Note], how: (i32, u32), put: Put) {
         self.sing_late(voice, bar, 0, notes, how, put);
     }
 
@@ -329,7 +370,7 @@ impl<'a> Page<'a> {
     }
 
     /// The chords as they come, those that stay held on, with the notes of each as close to the middle as they go.
-    fn hold(&mut self, voice: Voice, bars: std::ops::Range<u32>, around: i32, put: Put) {
+    pub fn hold(&mut self, voice: Voice, bars: std::ops::Range<u32>, around: i32, put: Put) {
         let mut bar = bars.start;
         while bar < bars.end {
             let chord = self.chord(bar);
@@ -398,26 +439,30 @@ impl<'a> Page<'a> {
     }
 
     fn drive(&mut self) {
-        let (steps, tonic) = (self.score.steps, self.score.tonic);
         for bar in 0..self.bars {
-            let root = self.chord(bar).root;
-            // Kept low: a guitar has no room to go down under its lowest string.
-            let root = if root > 7 { root - 12 } else { root };
-            let pattern: Vec<_> = self.score.riff[bar as usize % 4].chars().collect();
-            for (step, letter) in pattern.iter().enumerate() {
-                let Some(up) = letter.to_digit(10) else { continue };
-                let held = pattern[step + 1..].iter().take_while(|next| **next == '_').count();
-                let rest = pattern[step + 1..].iter().take_while(|next| **next == '.').count();
-                let at = (bar * steps) as f32 + step as f32;
-                let note = tonic + self.score.climb(root, up as usize);
-                let accent = if step % 8 == 0 { 1.0 } else { 0.86 };
-                let (voice, long) = match held {
-                    0 => (self.score.drive.0, 1.0 + 0.5 * rest.min(1) as f32),
-                    held => (self.score.drive.1, 1.0 + held as f32),
-                };
-                self.note(voice, at, note, long, put(0.8 * accent, 0.0, 1.0, 0.07));
-                self.note(Voice::Bass, at, note - if note > tonic - 2 { 12 } else { 0 }, long, put(0.9 * accent, 0.0, 1.0, 0.0));
-            }
+            self.riff(bar, self.chord(bar).root, self.score.riff[bar as usize % 4], 1.0);
+        }
+    }
+
+    /// One bar of the guitars and the bass over a root.
+    pub fn riff(&mut self, bar: u32, root: i32, pattern: &str, level: f32) {
+        let (steps, tonic) = (self.score.steps, self.score.tonic);
+        // Kept low: a guitar has no room to go down under its lowest string.
+        let root = if root > 7 { root - 12 } else { root };
+        let pattern: Vec<_> = pattern.chars().collect();
+        for (step, letter) in pattern.iter().enumerate() {
+            let Some(up) = letter.to_digit(10) else { continue };
+            let held = pattern[step + 1..].iter().take_while(|next| **next == '_').count();
+            let rest = pattern[step + 1..].iter().take_while(|next| **next == '.').count();
+            let at = (bar * steps) as f32 + step as f32;
+            let note = tonic + self.score.climb(root, up as usize);
+            let accent = level * if step % 8 == 0 { 1.0 } else { 0.86 };
+            let (voice, long) = match held {
+                0 => (self.score.drive.0, 1.0 + 0.5 * rest.min(1) as f32),
+                held => (self.score.drive.1, 1.0 + held as f32),
+            };
+            self.note(voice, at, note, long, put(0.8 * accent, 0.0, 1.0, 0.07));
+            self.note(Voice::Bass, at, note - if note > tonic - 2 { 12 } else { 0 }, long, put(0.9 * accent, 0.0, 1.0, 0.0));
         }
     }
 
@@ -529,7 +574,7 @@ impl<'a> Page<'a> {
     }
 
     /// High strings over the theme: whichever note of the chord is nearest to where they are.
-    fn descant(&mut self, bars: std::ops::Range<u32>) {
+    pub fn descant(&mut self, bars: std::ops::Range<u32>) {
         let steps = self.score.steps as f32;
         let mut at = self.score.tonic + 43;
         for bar in bars {
@@ -608,7 +653,10 @@ impl<'a> Page<'a> {
 
     /// Nothing but the key's own note and its fifth, in every octave there is, and all that can be struck.
     fn strike(&mut self) {
-        let (tonic, long) = (self.score.tonic, self.score.steps as f32 * 1.7);
+        // A song opens on another chord than its own.
+        let root = self.score.chords[0].root;
+        let tonic = self.score.tonic + if root > 5 { root - 12 } else { root };
+        let long = self.score.steps as f32 * 1.7;
         for (note, level) in [(-12, 1.0), (0, 1.0), (7, 0.6), (12, 0.6)] {
             self.note(Voice::Trombones, 0.0, tonic + note, long, put(level, 0.0, 0.9, 0.7));
         }
@@ -742,7 +790,7 @@ impl<'a> Page<'a> {
 }
 
 /// Where a pattern has something, and how hard.
-fn strikes(pattern: &str) -> impl Iterator<Item = (usize, f32)> {
+pub fn strikes(pattern: &str) -> impl Iterator<Item = (usize, f32)> {
     pattern.chars().enumerate().filter_map(|(step, letter)| match letter {
         'X' => Some((step, 1.0)),
         'x' => Some((step, 0.62)),
@@ -752,7 +800,7 @@ fn strikes(pattern: &str) -> impl Iterator<Item = (usize, f32)> {
 }
 
 /// The same note in the octave that is closest to `around`.
-fn near(note: i32, around: i32) -> i32 {
+pub fn near(note: i32, around: i32) -> i32 {
     around - 6 + (note - around + 6).rem_euclid(12)
 }
 

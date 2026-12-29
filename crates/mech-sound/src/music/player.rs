@@ -1,7 +1,7 @@
 //! Plays a suite: its layers run in step all the time, and are only turned up and down. What comes in does so on
 //! the first beat of a bar.
 
-use super::score::Theme;
+use super::score::{Score, Theme};
 use super::tape::{Layer, Sting, Suite, Tape};
 use crate::BANK_RATE;
 use crate::dsp::{Soft, fade, share};
@@ -24,6 +24,11 @@ pub struct MusicLevel {
 }
 
 impl MusicLevel {
+    /// Whether it is a song, and has opened.
+    pub fn sings(&self) -> bool {
+        Score::of(self.theme).song.is_some() && self.heat >= OPENS && self.ended.is_none()
+    }
+
     /// Whether what all of it leads up to has come down since then.
     pub fn has_struck(&self, before: &Self) -> bool {
         match (before.strikes, self.strikes) {
@@ -121,8 +126,16 @@ struct Rise {
     pace: f32,
 }
 
-/// Which layers belong to a heat.
-fn layers(heat: f32) -> [f32; LAYERS] {
+/// From this heat on a song opens.
+const OPENS: f32 = 2.4;
+
+/// Which layers belong to a heat. A song winds itself up until it opens, and then all of that is over.
+fn layers(heat: f32, song: bool) -> [f32; LAYERS] {
+    if song {
+        let on = |on: bool| f32::from(u8::from(on));
+        let opened = on(heat >= OPENS);
+        return [on(heat < 0.45), on((0.45..OPENS).contains(&heat)), opened, opened, opened, opened, 0.0];
+    }
     let ramp = |from: f32, to: f32| ((heat - from) / (to - from)).clamp(0.0, 1.0);
     [
         1.0 - 0.5 * ramp(1.2, 2.0) - 0.15 * ramp(2.55, 2.85),
@@ -248,8 +261,8 @@ impl Player {
         self.slow = slow;
         self.behind += (level.behind - self.behind) * fade(0.12, 1.0 / every);
         self.open = (1.0 - 0.86 * self.slow.sqrt()) * (1.0 - 0.72 * self.behind);
-        // The last word of it is not talked over by what still burns.
-        let room = if self.rests > 0.0 { room.max(0.95) } else { room };
+        // The last word of it is not talked over by what still burns, and neither is a song that has opened.
+        let room = if self.rests > 0.0 || level.sings() { room.max(0.95) } else { room };
         let loud = room * (1.0 - 0.45 * self.behind);
         self.loud += (loud - self.loud) * if loud < self.loud { fade(0.02, 1.0 / every) } else { fade(0.35, 1.0 / every) };
         self.rests = (self.rests - every).max(0.0);
@@ -263,12 +276,17 @@ impl Player {
         let far = |left: f32| left > SOON;
         let jump = |sting: Option<Sting>, to: u32| Some(Jump { sting, to, due: false });
         let news = level.ended != self.ended;
-        if level.has_struck(&was) && (news || !self.has_just_struck(Sting::Strike, ONE_BLOW)) {
+        // Whatever it was that turned the fight, the song opens with it.
+        let opens = suite.is_song && was.theme == level.theme && was.heat < OPENS && level.heat >= OPENS;
+        if (level.has_struck(&was) || opens) && (news || !self.has_just_struck(Sting::Strike, ONE_BLOW)) {
             // Right now, whatever the beat is.
             let ends = ends.filter(|_| news);
             self.ended = level.ended;
             self.calm = 0.0;
             self.jump = Some(Jump { sting: ends.or(Some(Sting::Strike)), to: 0, due: true });
+        } else if opens {
+            // The blow it opens with has only just been struck, and the band is to be there with it.
+            self.asked = self.wanted(level);
         } else if news && comes.is_none() {
             self.ended = level.ended;
             if ends.is_some() {
@@ -284,6 +302,8 @@ impl Player {
         {
             self.jump = jump((level.heat > 0.8).then_some(Sting::Contact), 0);
         } else if turned
+            // A song isn't sent back to its start in the middle of a line.
+            && !suite.is_song
             && self.jump.is_none()
             && level.ended.is_none()
             && !self.has_just_struck(Sting::Strike, SOON)
@@ -333,7 +353,9 @@ impl Player {
             }
             self.asked = self.wanted(level);
             self.gains = self.asked;
-            self.gains[Layer::Air as usize] = 0.0;
+            if !matches!(self.now.as_ref(), Some(suite) if suite.is_song) {
+                self.gains[Layer::Air as usize] = 0.0;
+            }
         }
         // Whatever leads up to a blow gets more and more room, and right before it there is nothing.
         let room = if self.rise.goal > 0.0 {
@@ -382,7 +404,11 @@ impl Player {
     }
 
     fn wanted(&self, level: &MusicLevel) -> [f32; LAYERS] {
-        if self.rests > 0.0 { [0.0; LAYERS] } else { layers(if level.ended.is_some() { 0.0 } else { level.heat }) }
+        if self.rests > 0.0 {
+            return [0.0; LAYERS];
+        }
+        let is_song = self.now.as_ref().is_some_and(|suite| suite.is_song);
+        layers(if level.ended.is_some() { 0.0 } else { level.heat }, is_song)
     }
 
     /// Whatever is struck gets a moment to itself.
@@ -620,6 +646,31 @@ mod tests {
     }
 
     #[test]
+    fn a_song_opens_with_the_blow_that_turns_the_fight() {
+        let mut player = Player::new(RATE);
+        player.shelve(Arc::new(Suite::new(Theme::Daybreak)));
+        let song = |heat: f32| MusicLevel { theme: Theme::Daybreak, ..at(heat) };
+        run(&mut player, &song(1.5), 0.0, 7.3);
+        let winds = loud(&run(&mut player, &song(1.5), 0.0, 3.0));
+        assert!(player.gain(Layer::Pulse) > 0.9 && player.gain(Layer::Brass) == 0.0);
+        run(&mut player, &song(3.0), 0.0, 0.05);
+        assert_eq!(player.struck(), Some(Sting::Strike));
+        assert!(player.at < f64::from(0.05 * RATE) && player.gain(Layer::Brass) > 0.9 && player.gain(Layer::Pulse) == 0.0);
+        run(&mut player, &song(3.0), 0.0, 3.0);
+        let opened = loud(&run(&mut player, &song(3.0), 0.0, 6.0));
+        assert!(opened > 1.15 * winds, "{winds} {opened}");
+        // A goal in the middle of a line doesn't break it off.
+        let was = player.at;
+        run(&mut player, &MusicLevel { turns: 1, ..song(3.0) }, 0.0, 1.0);
+        assert!((player.at - was - f64::from(RATE)).abs() < 100.0);
+        // With a blow that is known ahead, the band is there a moment after it even if it was asked for a tick late.
+        run(&mut player, &MusicLevel { strikes: Some(0.05), ..song(0.2) }, 0.0, 0.05);
+        run(&mut player, &MusicLevel { strikes: Some(0.0), ..song(0.2) }, 0.0, 1.0 / 60.0);
+        run(&mut player, &song(3.0), 0.0, 0.15);
+        assert!(player.at < f64::from(0.2 * RATE) && player.gain(Layer::Brass) > 0.9, "{}", player.at);
+    }
+
+    #[test]
     fn each_goal_starts_the_theme_anew() {
         let mut player = player();
         run(&mut player, &at(2.0), 0.0, 6.0);
@@ -657,7 +708,7 @@ mod tests {
         let silent = |theme| {
             let tape = || Tape { samples: vec![[0; 2]; 64], every: 1, level: 1.0 };
             let (layers, stings) = ((0..LAYERS).map(|_| tape()).collect(), Sting::ALL.map(|_| tape()).into());
-            Arc::new(Suite { theme, bar: 64, beats: 4, layers, stings })
+            Arc::new(Suite { theme, is_song: false, bar: 64, beats: 4, layers, stings })
         };
         let mut player = Player::new(RATE);
         for &theme in Theme::ALL {
@@ -665,7 +716,7 @@ mod tests {
             player.shelve(silent(theme));
             assert!(player.has(theme) && player.has(Theme::default()), "{theme:?}");
         }
-        assert!(player.has(Theme::Volans) && !player.has(Theme::Marrow));
+        assert!(player.has(Theme::Penitent) && !player.has(Theme::Marrow));
     }
 
     fn is_whole(suite: &Suite) {

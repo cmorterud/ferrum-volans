@@ -48,6 +48,8 @@ struct Sound {
 /// there and back.
 const ENGINES_UNDER_A_VOICE: f32 = 0.45;
 const MUSIC_UNDER_A_VOICE: f32 = 0.6;
+/// The same for a song that has opened: whoever sings in it is heard as well.
+const SONG_UNDER_A_VOICE: f32 = 0.85;
 const HUSHES: f32 = 0.25;
 
 #[derive(Resource, Default)]
@@ -200,14 +202,15 @@ fn play(
         levels.engines[0] = (engine, None);
         levels
     });
+    let music = score.level();
     speakers.set(Levels {
         volume: loudness(view.volume, volume.muted),
         engine_volume: view.engine_volume * under(ENGINES_UNDER_A_VOICE),
         cue_volume: view.warning_volume,
         running: controls.playing || on_the_way.is_some(),
         slow: finish.slows().max(plan.slows()),
-        music: score.level(),
-        music_volume: view.music_volume * under(MUSIC_UNDER_A_VOICE),
+        music,
+        music_volume: view.music_volume * under(if music.sings() { SONG_UNDER_A_VOICE } else { MUSIC_UNDER_A_VOICE }),
         ..on_the_way.unwrap_or_else(|| director.levels(&sim.world, &ears))
     });
     speakers.next_frame(sim.world.tick >= options.from);

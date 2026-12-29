@@ -399,15 +399,9 @@ impl Volley {
                 )
             }
             // The most it can throw back. It goes when the trigger is let go.
-            Weapon::Rifle => (
-                1.0,
-                own.rifle_damage,
-                own.rifle_impact,
-                own.rifle_windup + own.rifle_reload,
-                Fp::ZERO,
-                own.rifle_windup,
-                own.rifle_recoil,
-            ),
+            Weapon::Rifle => {
+                (1.0, own.rifle_damage, own.rifle_impact, own.rifle_reload, Fp::ZERO, own.rifle_windup, own.rifle_recoil)
+            }
             // Charged all the way, by a mech that doesn't brace.
             Weapon::Swell => (
                 (own.swell_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),

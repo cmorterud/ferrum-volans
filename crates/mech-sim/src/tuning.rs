@@ -390,8 +390,8 @@ tuning! {
         guard_fires = "0", "0" ..= "1" by "1" "", "GUARD: 1 lets the other hand fire from behind it";
     }
     rifle {
-        rifle_windup = "0.36", "0" ..= "3" by "0.02" "s", "RIFLE: it glows this long before it fires, which is the warning";
-        rifle_flash = "0.25", "0" ..= "2" by "0.0167" "s", "RIFLE: how long before that it flashes and holds its aim. This is the time to dodge";
+        rifle_windup = "0.52", "0" ..= "3" by "0.02" "s", "RIFLE: it glows this long before it fires, which is the warning";
+        rifle_flash = "0.4", "0" ..= "2" by "0.0167" "s", "RIFLE: how long before that it flashes and holds its aim. This is the time to dodge";
         rifle_reload = "1.2", "0.05" ..= "10" by "0.05" "s", "RIFLE: from one shot to the next";
         rifle_damage = "400", "0" ..= "3000" by "10" "armor", "RIFLE: damage to everybody on the line";
         rifle_impact = "60", "0" ..= "500" by "2" "impact", "RIFLE: how far that goes toward a stagger";

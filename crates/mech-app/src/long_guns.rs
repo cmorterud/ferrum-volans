@@ -79,6 +79,35 @@ pub fn draw_needle(needle: &Needle, now: f32, hot: Vec3, view: &Transform, glow:
     glow.spot(needle.to, 2.6 * bold, view, Vec4::splat(6.0) * left);
 }
 
+/// The line that a rifle is about to shoot along. It is a faint thread for as long as it follows its target. Once it stands
+/// still it is bright, and two more close in on it from both sides, which meet as the shot goes: whoever is on it has until
+/// then to leave. `nears` is how much of that time is over, or nothing before it.
+pub fn draw_sight((from, to): (Vec3, Vec3), nears: Option<f32>, hot: Vec3, view: &Transform, glow: &mut Quads) {
+    /// How far off those two begin, in metres.
+    const APART: f32 = 9.0;
+    let aside = (to - from).cross(Vec3::Y).normalize_or(Vec3::X);
+    // `least` is how thin it may look from far away.
+    let line = |off: f32, half: f32, least: f32, color: Vec3| {
+        let point = |step: i32| {
+            // Close together by the gun, where it is seen from nearby.
+            let share = (step as f32 / 27.0).powi(2);
+            // They leave the barrel together.
+            let at = from.lerp(to, share) + aside * off * (share * 40.0).min(1.0);
+            (at, half.max(view.translation.distance(at) * least), color.extend(1.0))
+        };
+        (0..28).map(point).collect::<Vec<_>>()
+    };
+    let Some(nears) = nears else {
+        glow.band(&line(0.0, 0.16, 0.0013, hot * 0.7), 0.4, view);
+        return;
+    };
+    glow.band(&line(0.0, 0.9, 0.0028, hot * (0.35 + 0.35 * nears)), 0.4, view);
+    glow.band(&line(0.0, 0.25, 0.0012, hot * 0.6 + 2.0), 0.8, view);
+    for side in [-1.0, 1.0] {
+        glow.band(&line(side * APART * (1.0 - nears), 0.16, 0.001, hot * (0.4 + 0.6 * nears)), 0.4, view);
+    }
+}
+
 /// What gathers in front of the cannon: rings of light that are drawn in to its bore one after another, and a hard point in
 /// the middle that swells until it is let go.
 pub fn draw_gathering(at: Vec3, ahead: Vec3, full: f32, hot: Vec3, now: f32, view: &Transform, glow: &mut Quads) {

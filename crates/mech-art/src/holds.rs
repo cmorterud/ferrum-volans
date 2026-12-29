@@ -1,5 +1,6 @@
 //! How a mech carries, aims and steadies a gun that is as long as it is tall. Marlin's rifle has two handles, one behind the
-//! other, and Groundswell's cannon two bars, one on either flank. The pieces are in art/blender/marlin.py and groundswell.py.
+//! other, and Groundswell's cannon a grip at its very end and a post on its left flank, so that no arm lies along it. The pieces
+//! are in art/blender/marlin.py and groundswell.py.
 //!
 //! Verdict's rifle is as long as those and held in one hand, with the arm out along it. The other hand is behind its back. While
 //! there is nothing to aim at it stands on its butt, and the hand rests on the barrel. That one is in art/blender/verdict.py.
@@ -7,6 +8,8 @@
 //! What both hands hold and has none of these pieces is held as the solstice is: see `over_posts` in mech.rs.
 
 use bevy::prelude::*;
+
+use crate::mech::FIST;
 
 /// Half of the bill that clamps a rifle's barrel. Whatever has them is such a rifle.
 pub(crate) const RAIL: &str = "rail";
@@ -35,6 +38,8 @@ pub(crate) struct Hold {
     /// Where the fists close round it, right and then left, and how they are turned there.
     pub grips: [Vec3; 2],
     pub fists: [Quat; 2],
+    /// Where the hollow of its right fist is, from the wrist. The left one mirrors that.
+    pub hollow: Vec3,
     /// How far the chest turns to bring the left shoulder forward for it, in degrees.
     pub twist: f32,
     /// How it is turned while there is nothing to aim at.
@@ -61,6 +66,11 @@ pub(crate) struct Alone {
 }
 
 impl Hold {
+    /// Where a wrist is when its fist closes round `grip` and is turned like this.
+    pub fn wrist(&self, left: bool, grip: Vec3, fist: Quat) -> Vec3 {
+        grip - fist * (self.hollow * Vec3::new(if left { -1.0 } else { 1.0 }, 1.0, 1.0))
+    }
+
     /// How what these pieces make up is held, if it is one of the long guns.
     pub fn of<'a>(mut pieces: impl Iterator<Item = &'a str> + Clone, coiled: bool) -> Option<Self> {
         if pieces.clone().any(|piece| piece.starts_with(RAIL)) {
@@ -77,6 +87,7 @@ impl Hold {
         Self {
             grips: [Vec3::new(0.0, -1.2, 0.0); 2],
             fists: [Quat::from_rotation_x(1.25); 2],
+            hollow: FIST,
             // The side with the rifle comes ahead.
             twist: 24.0,
             carried: toward(Vec3::new(0.05, 1.0, 0.07), Vec3::NEG_Z),
@@ -96,6 +107,7 @@ impl Hold {
         Self {
             grips: [Vec3::new(0.0, -0.95, 0.0), Vec3::new(0.0, -0.95, -3.9)],
             fists: [Quat::from_rotation_x(1.25), Quat::from_rotation_y(-0.5) * Quat::from_rotation_x(1.35)],
+            hollow: FIST,
             twist: -26.0,
             // Across the chest, with its muzzle high over the left shoulder.
             carried: toward(Vec3::new(-0.62, 0.74, -0.26), Vec3::new(0.3, 0.3, -1.0)),
@@ -108,9 +120,10 @@ impl Hold {
 
     fn of_a_cannon() -> Self {
         Self {
-            grips: [Vec3::new(2.75, 0.45, 1.6), Vec3::new(-2.7, 0.55, -3.1)],
-            fists: [Quat::from_rotation_x(1.45), Quat::from_rotation_y(-0.65) * Quat::from_rotation_x(1.45)],
-            twist: -34.0,
+            grips: [Vec3::new(0.0, 0.0, 2.4), Vec3::new(-2.15, 0.3, -1.5)],
+            fists: [Quat::from_rotation_x(1.0), Quat::from_rotation_y(-0.95) * Quat::from_rotation_x(1.35)],
+            hollow: Vec3::new(-0.537, -1.555, -0.16),
+            twist: -42.0,
             // At the hip, with its muzzle a little low.
             carried: toward(Vec3::new(0.05, -0.1, -1.0), Vec3::Y),
             leads: true,
@@ -152,10 +165,11 @@ mod tests {
         for (what, turn, up) in
             [("carried", hold.carried, 0.0), ("aimed", Quat::IDENTITY, 0.0), ("steadied", Quat::IDENTITY, 1.0)]
         {
-            for (side, grip) in [(1.0, hold.grips[0]), (-1.0, hold.grips[1])] {
+            for (left, side) in [(false, 1.0), (true, -1.0)] {
                 let shoulder = turned * (shoulder * Vec3::new(side, 1.0, 1.0));
-                let far = shoulder.distance(gun + hold.shouldered * up + turn * grip);
-                assert!(far < reach + 0.5, "{what}: {side} is {far} m away");
+                let (grip, fist) = (hold.grips[usize::from(left)], turn * hold.fists[usize::from(left)]);
+                let far = shoulder.distance(hold.wrist(left, gun + hold.shouldered * up + turn * grip, fist));
+                assert!(far < reach, "{what}: {side} is {far} m away");
             }
         }
     }
@@ -167,6 +181,6 @@ mod tests {
 
     #[test]
     fn both_hands_reach_the_cannon_however_it_is_held() {
-        both_hands_reach(Hold::of_a_cannon(), Vec3::new(4.35, 12.75, 0.1), 3.57 + 3.45, Vec3::new(5.0, 9.9, -1.0));
+        both_hands_reach(Hold::of_a_cannon(), Vec3::new(4.35, 12.75, 0.1), 3.57 + 3.45, Vec3::new(5.1, 9.9, -3.9));
     }
 }

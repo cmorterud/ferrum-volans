@@ -1,5 +1,6 @@
-"""Groundswell: low, wide, and behind the biggest gun of all. The cannon is longer than three of its strides and as wide at
-its end as at its breech: four rails round a core that is wound with coils, and they light one after another as it charges.
+"""Groundswell: low, wide, and behind the heaviest gun of all. The cannon is as wide at its end as at its breech: four rails
+round a core that is wound with coils, and they light one after another as it charges. All of it is ahead of the right fist,
+which holds it by a grip at its very end, and the left one has a post beside it, so that no arm goes through it.
 
 Umber plates over a dark frame, rust red bands, a turret of a head that hardly shows between the shoulders, and three charge
 cells across the back as tall as that. It is two meters shorter than the standard mech and half as wide again, so its joints
@@ -18,7 +19,7 @@ from ammonite import both
 from cannons import bore, oct8
 from kit import Part, V, basis, mirrored
 from marlin import drum, jet, rivets, slots
-from plates import hand as plated_hand, shell, tasset
+from plates import end_grip, hand as plated_hand, shell, tasset
 
 HIP, KNEE, ANKLE, TOE = V(1.75, 0, 8.35), V(2.75, 0.35, 5.05), V(3.1, -0.3, 1.65), V(3.1, 1.55, 0.6)
 HEEL = V(3.1, -1.35, 1.7)
@@ -28,10 +29,14 @@ NECK = V(0, 0.75, 13.55)
 SIDE, LEAVES = V(2.95, -2.75, 12.5), 6
 NOZZLE = V(0.16, -0.36, -1).normalized()
 CELLS = V(0, -2.2, 12.0)
-# The cannon. Its middle is where it lies at the hip, it points ahead, and up is up.
-GRIP = V(5.0, 1.0, 9.9)
-HOLDS = (V(2.75, -1.6, 0.45), V(-2.7, 3.1, 0.55))
-BREECH, CORE, GATE, END = -7.6, 1.0, 11.0, 19.6
+# The cannon. It turns about a place between both hands, it points ahead, and up is up. HOLDS is what the fists close round, right
+# and left, POST which way the left one's grip stands, and AXIS how high over the right one the bore runs.
+GRIP = V(5.1, 3.9, 9.9)
+HOLDS = (V(0, -2.4, 0), V(-2.15, 1.5, 0.3))
+POST = V(0.18, 0.13, 0.98).normalized()
+AXIS = 0.6
+GRASP = 1.45
+BREECH, CORE, GATE, END = -0.3, 3.9, 10.2, 15.3
 # The pieces that light up one after another as it charges.
 LIGHTS = 8
 
@@ -41,13 +46,13 @@ def oct_(w, h, y, c=0.32):
     return [V(x * w, y, z * h) for x, z in ((1 - c, 1), (1, 1 - c), (1, -1 + c), (1 - c, -1), (-1 + c, -1), (-1, -1 + c), (-1, 1 - c), (-1 + c, 1))]
 
 
-def hoop(p, y, wide, w, h, mat, proud=0.16):
+def hoop(p, y, wide, w, h, mat, proud=0.12):
     """A flat band round it, and the bolts that close it."""
     p.loft([oct_(w - 0.06, h - 0.06, y), oct_(w + proud, h + proud, y + 0.05), oct_(w + proud, h + proud, y + wide - 0.05), oct_(w - 0.06, h - 0.06, y + wide)], mat, tint=0.5)
     for s in (1, -1):
         for z in (0.55, -0.55):
-            p.bolt((s * (w + proud), y + wide / 2, z * h), (s, 0, 0), 0.09)
-            p.bolt((s * 0.55 * w, y + wide / 2, (h + proud) * (1 if z > 0 else -1)), (0, 0, z), 0.09)
+            p.bolt((s * (w + proud), y + wide / 2, z * h), (s, 0, 0), 0.08)
+            p.bolt((s * 0.55 * w, y + wide / 2, (h + proud) * (1 if z > 0 else -1)), (0, 0, z), 0.08)
 
 
 # Legs ------------------------------------------------------------------------------------------
@@ -259,7 +264,7 @@ def forearm(p):
 
 
 def hand(p):
-    plated_hand(p, WRIST + V(0, 0, -0.25), (0.03, 0.1, -1), (-1, 0.0, 0), 1.45, 66, back="armor", thumb=-1)
+    plated_hand(p, WRIST + V(0, 0, -0.25), (0.03, 0.1, -1), (-1, 0.0, 0), GRASP, 66, back="armor", thumb=-1)
 
 
 # Engines ---------------------------------------------------------------------------------------
@@ -295,97 +300,98 @@ def petal(p, i):
 
 
 # The cannon ------------------------------------------------------------------------------------
-def bar(p, side):
-    """What a fist closes round: an upright bar that stands off the cannon's flank between two brackets."""
-    at = HOLDS[0] if side > 0 else HOLDS[1]
-    p.cyl(at + V(0, 0, -0.75), at + V(0, 0, 0.75), 0.2, "steel", 14)
-    for k in range(4):
-        z = -0.45 + 0.3 * k
-        p.cyl(at + V(0, 0, z - 0.08), at + V(0, 0, z + 0.08), 0.25, "recess", 14)
-    for z in (-0.85, 0.85):
-        p.beam(at + V(-side * 0.75, 0, z), at + V(side * 0.18, 0, z), 0.55, 0.26, "dark", 0.05, up=(0, 0, 1))
+def post(p):
+    """What the left fist closes round: a grip that stands off the cannon's flank between two brackets."""
+    at = HOLDS[1]
+    low, high = at - POST * 1.22, at + POST * 1.22
+    p.cyl(low, high, 0.21, "steel", 14)
+    for k in range(5):
+        q = at + POST * (0.3 * k - 0.6)
+        p.cyl(q - POST * 0.09, q + POST * 0.09, 0.25, "recess", 14)
+    for end, z in ((low, -0.72), (high, 0.62)):
+        p.beam(end + V(-0.2, 0, 0), V(-1.15, end.y + 0.1, AXIS + z), 0.62, 0.26, "dark", 0.05, up=(0, 0, 1))
+        p.cyl(end - V(0, 0, 0.2), end + V(0, 0, 0.2), 0.3, "steel", 16)
 
 
 def cannon(p):
     up = (0, 0, 1)
     with p.at(GRIP):
-        # The breech, a block as tall as the mech's own chest.
-        p.loft([oct_(1.2, 1.1, BREECH), oct_(1.75, 1.65, BREECH + 0.4), oct_(2.0, 1.92, BREECH + 5.4), oct_(2.0, 1.92, CORE - 0.4), oct_(1.65, 1.55, CORE)], "armor", tint=0.5)
-        for y, w in ((BREECH + 1.0, 0.7), (BREECH + 4.9, 0.7), (CORE - 1.0, 0.7)):
-            hoop(p, y, w, *(1.84, 1.75) if y < -5 else (2.0, 1.92), "accent")
-        # Behind it closes like a bank vault.
-        p.lathe((0, BREECH + 0.1, 0), (0, BREECH - 0.45, 0), [(0, 1.15, "dark"), (0.12, 1.1, "steel"), (0.2, 0.9, "steel"), (0.2, 0.75, "recess"), (0.28, 0.7, "dark"), (0.5, 0.6, "dark"), (0.55, 0.2, "steel")], "dark", 24)
+        end_grip(p, HOLDS[0], GRASP, BREECH - HOLDS[0].y, -0.3, 1.45, lean=57, wide=0.5, closed=False)
+        post(p)
+    with p.at(GRIP + V(0, 0, AXIS)):
+        # The breech, a block as deep as the mech's own thigh is thick.
+        p.loft([oct_(0.85, 0.85, BREECH), oct_(1.2, 1.2, BREECH + 0.3), oct_(1.36, 1.38, BREECH + 1.0), oct_(1.36, 1.38, CORE - 0.3), oct_(1.12, 1.1, CORE)], "armor", tint=0.5)
+        for y in (BREECH + 0.55, CORE - 0.95):
+            hoop(p, y, 0.55, 1.36, 1.38, "accent")
+        # Behind it closes like a bank vault, over the grip.
+        p.lathe((0, BREECH + 0.1, 0.1), (0, BREECH - 0.3, 0.1), [(0, 0.78, "dark"), (0.1, 0.75, "steel"), (0.16, 0.62, "steel"), (0.16, 0.5, "recess"), (0.22, 0.46, "dark"), (0.36, 0.4, "dark"), (0.4, 0.14, "steel")], "dark", 24)
         for i in range(8):
             a = math.pi * (i + 0.5) / 4
-            p.bolt((1.0 * math.cos(a), BREECH - 0.08, 1.0 * math.sin(a)), (0, -1, 0), 0.09)
+            p.bolt((0.68 * math.cos(a), BREECH - 0.05, 0.1 + 0.68 * math.sin(a)), (0, -1, 0), 0.07)
         for s in (1, -1):
-            # Heavy plates on its flanks, with what cools it between them.
-            for y0, y1 in ((BREECH + 1.9, BREECH + 3.1), (BREECH + 3.35, BREECH + 4.75)):
-                shell(p, (s * 1.86, y0, 0.1), (s * 1.92, y1, 0.1), [(0, 1.9, 0.12, 0.3, 0.0, 0, 0.1), (0.5, 2.0, 0.16, 0.3, 0.0, 0, 0.1), (1, 1.9, 0.12, 0.3, 0.0, 0, 0.1)], "dark", up=(s, 0, 0), tech=0)
-                for z in (-0.65, 0.85):
-                    p.bolt((s * 2.03, (y0 + y1) / 2, z), (s, 0, 0), 0.08)
-            slots(p, (s * 1.95, BREECH + 6.0, 0), (s * 1.95, BREECH + 7.4, 0), 6, 2.0, (0, -0.5, 1), (0, 0, 1), "steel", 0.3)
-            for z in (0.55, -0.75):
-                p.pipe([(s * 1.0, BREECH + 0.4, z), (s * 1.55, BREECH + 0.1, z * 1.2), (s * 1.95, BREECH + 0.9, z * 1.3)], 0.16, "recess", ribs=1)
-        slots(p, (0, BREECH + 2.0, 1.8), (0, BREECH + 4.6, 1.95), 9, 1.3, (0, -0.5, 1), (1, 0, 0), "dark", 0.3)
+            # A heavy plate on each flank, with what cools it ahead of that. The left one is short, where the hand is.
+            y0, y1 = (BREECH + 1.35, BREECH + 2.6)
+            if s > 0:
+                shell(p, (s * 1.26, y0, 0.05), (s * 1.3, y1 + 0.5, 0.05), [(0, 1.45, 0.1, 0.24, 0.0, 0, 0.08), (0.5, 1.55, 0.13, 0.24, 0.0, 0, 0.08), (1, 1.45, 0.1, 0.24, 0.0, 0, 0.08)], "dark", up=(s, 0, 0), tech=0)
+                for z in (-0.5, 0.6):
+                    for y in (y0 + 0.2, y1 + 0.3):
+                        p.bolt((s * 1.42, y, z), (s, 0, 0), 0.07)
+            slots(p, (s * 1.33, CORE - 0.25, 0), (s * 1.24, CORE - 0.02, 0), 2, 1.4, (0, -0.5, 1), (0, 0, 1), "steel", 0.2)
+        slots(p, (0, BREECH + 1.4, 1.36), (0, BREECH + 2.7, 1.36), 6, 0.95, (0, -0.5, 1), (1, 0, 0), "dark", 0.22)
         # The core. What is wound round it are pieces of their own.
-        p.cyl((0, CORE - 0.2, 0), (0, END - 1.6, 0), 1.08, "dark", 24)
+        p.cyl((0, CORE - 0.2, 0), (0, END - 1.2, 0), 0.73, "dark", 24)
         # Four long rails hold it from the breech to the end.
         for x in (1, -1):
             for z in (1, -1):
-                o = V(x * 1.5, 0, z * 1.42)
-                p.beam(o + V(0, CORE - 0.7, 0), o + V(0, GATE, 0), 0.82, 0.82, "armor", 0.13, up=up)
-                p.beam(o + V(0, GATE, 0), o + V(0, END - 1.9, 0), 0.82, 0.82, "armor", 0.13, up=up)
+                o = V(x * 1.03, 0, z * 1.0)
+                p.beam(o + V(0, CORE - 0.5, 0), o + V(0, GATE, 0), 0.56, 0.56, "armor", 0.1, up=up)
+                p.beam(o + V(0, GATE, 0), o + V(0, END - 1.3, 0), 0.56, 0.56, "armor", 0.1, up=up)
                 # Plates let into each, and bolts down its length.
-                for y0, y1 in ((CORE + 0.6, 4.4), (4.9, 9.6), (11.7, 14.0), (14.9, 17.0)):
-                    p.beam(o + V(x * 0.4, y0, 0), o + V(x * 0.4, y1, 0), 0.5, 0.1, "dark" if y0 in (4.9, 14.9) else "armor", 0.03, up=(x, 0, 0))
-                    p.beam(o + V(0, y0, z * 0.4), o + V(0, y1, z * 0.4), 0.5, 0.1, "armor", 0.03, up=(0, 0, z))
-                    rivets(p, o + V(x * 0.46, y0, 0), o + V(x * 0.46, y1, 0), max(2, int((y1 - y0) / 1.0)), (x, 0, 0), 0.06)
-        hoop(p, GATE - 0.4, 0.8, 1.92, 1.84, "accent", 0.2)
-        hoop(p, 14.2, 0.55, 1.92, 1.84, "armor", 0.12)
-        # Cables run along under it, and a sight as long as an arm on top.
-        for x in (0.32, -0.32):
-            p.pipe([(x, CORE - 1.4, -1.9), (x, CORE + 0.6, -1.75), (x, 6.0, -1.7), (x, GATE - 0.3, -1.75)], 0.17, "recess", ribs=1)
-        p.beam((0, -1.0, 2.7), (0, 5.2, 2.7), 0.4, 0.4, "steel", 0.05)
-        for y in (-0.9, 2.1, 5.0):
-            p.beam((0, y, 1.6), (0, y, 2.75), 0.42, 0.42, "dark", 0.05, up=(0, 1, 0))
-        p.lathe((-0.0, 1.2, 3.15), (0, 4.4, 3.15), [(0, 0.24, "recess"), (0.02, 0.3, "steel"), (0.9, 0.3, "dark"), (1.0, 0.24, "dark"), (2.2, 0.24, "dark"), (2.4, 0.36, "dark"), (3.1, 0.36, "dark"), (3.2, 0.3, "recess"), (3.05, 0.24, "sensor"), (3.1, 0.02, "sensor")], "dark", 18)
-        for s in (1, -1):
-            bar(p, s)
+                for y0, y1, mat in ((CORE + 0.35, CORE + 2.3, "armor"), (CORE + 2.6, GATE - 0.65, "dark"), (GATE + 0.55, GATE + 1.75, "armor"), (GATE + 2.4, END - 1.55, "dark")):
+                    p.beam(o + V(x * 0.27, y0, 0), o + V(x * 0.27, y1, 0), 0.34, 0.08, mat, 0.03, up=(x, 0, 0))
+                    p.beam(o + V(0, y0, z * 0.27), o + V(0, y1, z * 0.27), 0.34, 0.08, "armor", 0.03, up=(0, 0, z))
+                    rivets(p, o + V(x * 0.31, y0 + 0.12, 0), o + V(x * 0.31, y1 - 0.12, 0), max(2, int((y1 - y0) / 0.7)), (x, 0, 0), 0.05)
+        hoop(p, GATE - 0.3, 0.6, 1.31, 1.27, "accent", 0.15)
+        hoop(p, GATE + 1.9, 0.4, 1.31, 1.27, "armor", 0.09)
+        # Cables run along under it, and a sight on top.
+        for x in (0.22, -0.22):
+            p.pipe([(x, CORE - 1.6, -1.36), (x, CORE - 0.1, -1.24), (x, 7.0, -1.18), (x, GATE - 0.2, -1.22)], 0.12, "recess", ribs=1)
+        p.beam((0, BREECH + 1.2, 1.88), (0, CORE + 1.9, 1.88), 0.3, 0.28, "steel", 0.05)
+        for y in (BREECH + 1.35, CORE - 0.6, CORE + 1.75):
+            p.beam((0, y, 1.0), (0, y, 1.92), 0.32, 0.32, "dark", 0.05, up=(0, 1, 0))
+        p.lathe((0, BREECH + 2.0, 2.2), (0, BREECH + 5.2, 2.2), [(0, 0.17, "recess"), (0.02, 0.21, "steel"), (0.65, 0.21, "dark"), (0.72, 0.17, "dark"), (1.6, 0.17, "dark"), (1.75, 0.26, "dark"), (2.3, 0.26, "dark"), (2.36, 0.21, "recess"), (2.26, 0.17, "sensor"), (2.3, 0.02, "sensor")], "dark", 18)
         tip(p)
-        p.mark((9, BREECH + 6.7 - 3.95, 0.1), (-1, 0, 0), (0, 0, 1), 1.0, 0.7, "number")
-        p.mark((-9, BREECH + 6.7 - 3.95, 0.1), (1, 0, 0), (0, 0, 1), 1.0, 0.7, "number")
+        p.mark((9, BREECH + 2.2, 0.05), (-1, 0, 0), (0, 0, 1), 0.9, 0.62, "number")
 
 
 def tip(p):
     """The end of it: two collars and one solid block, as thick as the four rails, with a bore a third as wide."""
-    with p.at((0, END - 1.75, 0), base=basis(V(0, 1, 0), (0, 0, 1))):
-        for z, mat in ((0, "accent"), (0.74, "dark")):
-            p.loft([oct8(1.9, 1.82, z), oct8(2.1, 2.02, z + 0.1), oct8(2.1, 2.02, z + 0.52), oct8(1.9, 1.82, z + 0.62)], mat, tint=0.5)
+    with p.at((0, END - 1.25, 0), base=basis(V(0, 1, 0), (0, 0, 1))):
+        for z, mat in ((0, "accent"), (0.52, "dark")):
+            p.loft([oct8(1.3, 1.26, z), oct8(1.44, 1.4, z + 0.07), oct8(1.44, 1.4, z + 0.37), oct8(1.3, 1.26, z + 0.44)], mat, tint=0.5)
             for x in (1, -1):
                 for y in (0.55, -0.55):
-                    p.bolt((x * 2.1, y * 1.8, z + 0.31), (x, 0, 0), 0.09)
-        p.lathe((0, 0, 0), (0, 0, 1), [(0, 1.5, "recess"), (1.6, 1.5, "recess")], "recess", 24)
-        bore(p, 1.46, 2.05, 1.95, 1.5, 0.78, 1.25)
+                    p.bolt((x * 1.44, y * 1.25, z + 0.22), (x, 0, 0), 0.07)
+        p.lathe((0, 0, 0), (0, 0, 1), [(0, 1.02, "recess"), (1.1, 1.02, "recess")], "recess", 24)
+        bore(p, 1.02, 1.42, 1.36, 1.1, 0.55, 0.95)
 
 
 def light_pivot(i):
     """Six lie behind the gate, where the coil is wound close, and two further on, where it is wide."""
-    return GRIP + V(0, CORE + 0.35 + 1.55 * i if i < 6 else (11.7, 15.2)[i - 6], 0)
+    return GRIP + V(0, CORE + 0.2 + 0.96 * i if i < 6 else GATE + (0.42, 2.45)[i - 6], AXIS)
 
 
 def light(p, i):
     """A stretch of the coil: rings of dark steel and what glows between them."""
     at = light_pivot(i)
     if i < 6:
-        turns = 2
-        for k in range(turns):
-            q = at + V(0, 0.76 * k, 0)
-            p.lathe(q, q + V(0, 1, 0), [(0, 1.1, "glow"), (0.24, 1.12, "glow"), (0.26, 1.42, "steel"), (0.34, 1.5, "dark"), (0.62, 1.5, "dark"), (0.7, 1.42, "steel"), (0.72, 1.1, "steel")], "dark", 26)
+        for k in range(2):
+            q = at + V(0, 0.47 * k, 0)
+            p.lathe(q, q + V(0, 1, 0), [(0, 0.75, "glow"), (0.15, 0.76, "glow"), (0.16, 0.95, "steel"), (0.21, 1.0, "dark"), (0.38, 1.0, "dark"), (0.43, 0.95, "steel"), (0.45, 0.75, "steel")], "dark", 26)
     else:
         for k in range(3 if i == 6 else 2):
-            q = at + V(0, 0.8 * k, 0)
-            p.lathe(q, q + V(0, 1, 0), [(0, 1.1, "glow"), (0.26, 1.1, "glow"), (0.28, 1.32, "steel"), (0.66, 1.32, "dark"), (0.74, 1.1, "dark")], "dark", 26)
+            q = at + V(0, 0.5 * k, 0)
+            p.lathe(q, q + V(0, 1, 0), [(0, 0.75, "glow"), (0.17, 0.75, "glow"), (0.18, 0.9, "steel"), (0.4, 0.9, "dark"), (0.46, 0.75, "dark")], "dark", 26)
 
 
 # What there is ---------------------------------------------------------------------------------

@@ -238,6 +238,21 @@ const LAUNCH: &[Joint] = &[
     ("skirt_rear", [6.0, 0.0, 0.0]),
     ("engine", [-26.0, 0.0, 7.0]),
 ];
+/// What the right arm does instead before a launch and in one with a long gun, which is held clear of the knees and then
+/// stretched out ahead.
+const DRAWN_UP: &[Joint] =
+    &[("upper_arm_R", [-6.0, 0.0, 34.0]), ("forearm_R", [74.0, 6.0, 0.0]), ("hand_R", [-36.0, 0.0, -26.0])];
+const SPEARHEAD: &[Joint] =
+    &[("upper_arm_R", [62.0, 0.0, 12.0]), ("forearm_R", [54.0, 0.0, 0.0]), ("hand_R", [-80.0, 0.0, -8.0])];
+/// How much further up and out that arm is while it carries one.
+const BESIDE: &[Joint] = &[("upper_arm", [14.0, 0.0, 15.0]), ("hand", [0.0, 0.0, -15.0])];
+/// How far its muzzle hangs then, in degrees.
+const DIPS: f32 = 3.0;
+/// How far such a gun is bent out of the line of the forearm, from and to, in degrees. Any less and it would lie along it, any
+/// more and its end would go into it.
+const OUTSTRETCHED: (f32, f32) = (12.0, 88.0);
+/// How far such a gun reaches back from the fist at most, in meters.
+const BEHIND: f32 = 1.3;
 const BOOST: &[Joint] = &[
     ("pelvis", [-30.0, 0.0, 0.0]),
     ("torso", [2.0, 0.0, 0.0]),
@@ -572,7 +587,7 @@ const CLEAR: (f32, f32) = (2.9, 1.0);
 const BELLY: Vec3 = Vec3::new(0.0, 6.0, 1.0);
 
 /// The middle of a fist, from the wrist.
-const FIST: Vec3 = Vec3::new(0.0, -0.7, -0.45);
+pub(crate) const FIST: Vec3 = Vec3::new(0.0, -0.7, -0.45);
 /// The size of a piece that is inside the armor.
 const TUCKED: f32 = 0.001;
 
@@ -691,6 +706,8 @@ pub struct Mech {
     barrels: [Option<Barrel>; 2],
     /// Its guns are too big for bent wrists.
     pub(crate) grips: bool,
+    /// The gun in its right hand ends right behind the fist.
+    outstretched: bool,
     /// Which part is a weapon that both hands hold.
     great: Option<usize>,
     /// How both hands hold that.
@@ -842,6 +859,11 @@ impl Node {
         self.world * Affine3A::from_scale(self.bulk)
     }
 
+    /// Whether this is a gun that ends right behind the fist.
+    fn held_by_its_end(&self) -> bool {
+        self.shape.bounds().is_some_and(|(_, high)| high.z < BEHIND)
+    }
+
     /// Whether it only shows while the armor is open.
     fn tucked(&self) -> bool {
         blade::HIDDEN.iter().any(|hidden| self.base.starts_with(hidden))
@@ -964,6 +986,7 @@ impl Mech {
             steady: default(),
             barrels: [false, true].map(|left| barrel_of(&nodes, left)),
             grips: false,
+            outstretched: nodes.iter().any(|n| !n.left && n.base == "gun" && n.held_by_its_end()),
             great: nodes.iter().position(|n| n.name == GREAT),
             carry: Hold::of(nodes.iter().map(|n| n.base.as_str()), nodes.iter().any(|n| n.name == COIL))
                 .unwrap_or_else(over_posts),
@@ -1131,7 +1154,14 @@ impl Mech {
             (LAND, d.land * feet),
         ] {
             if w > 0.0 {
-                a = a.lerp(look_up(pose, &n.name, &n.base, n.left).unwrap_or_default(), w.min(1.0));
+                let look = |pose: &[Joint]| look_up(pose, &n.name, &n.base, n.left);
+                let ahead = match pose {
+                    _ if !self.reaches_out() => None,
+                    CHARGE => look(DRAWN_UP),
+                    LAUNCH => look(SPEARHEAD),
+                    _ => None,
+                };
+                a = a.lerp(ahead.or_else(|| look(pose)).unwrap_or_default(), w.min(1.0));
             }
         }
         if d.walk > 0.0
@@ -1234,6 +1264,19 @@ impl Mech {
         }
         if d.guard > 0.0 && self.shielded {
             a = raised::behind_it(&n.name, a, d.guard);
+        }
+        if self.reaches_out() && !n.left {
+            // It is carried out of the way of the knees and level, or its end would be in the ground whenever the mech bends. But it
+            // tips down before it gets into the arm behind it.
+            let gun = 1.0 - self.away();
+            let carried = gun * (1.0 - self.raised(n));
+            a += look_up(BESIDE, &n.name, &n.base, false).unwrap_or_default() * carried;
+            if n.base == "hand" {
+                let above = std::iter::successors(n.parent, |up| self.nodes[*up].parent);
+                let bent: f32 = above.map(|up| self.nodes[up].angle.x).sum();
+                let level = a.x.lerp(-bent - DIPS, carried);
+                a.x = a.x.lerp(level.clamp(-OUTSTRETCHED.1, -OUTSTRETCHED.0), gun);
+            }
         }
         // In a gun that is worn over the arm the hand can only go along with that.
         if self.links > 0 && n.base == "hand" {
@@ -2183,7 +2226,7 @@ impl Mech {
         }
         for (left, grip, out) in [(false, grips[0], 1.0), (true, grips[1], -1.0)].into_iter().take(hands) {
             let fist = turn * self.carry.fists[usize::from(left)];
-            let wrist = gun.transform_point3(grip) - fist * FIST;
+            let wrist = self.carry.wrist(left, gun.transform_point3(grip), fist);
             self.put_hand(left, wrist, fist, out, body, loose);
         }
     }
@@ -2417,6 +2460,11 @@ impl Mech {
     /// How a gun is turned in a hand at these angles.
     fn level(&self, angle: Vec3) -> Quat {
         self.wrist(angle).inverse() * quat(angle)
+    }
+
+    /// Whether it holds a big gun by its very end, so that all of that is ahead of the fist.
+    fn reaches_out(&self) -> bool {
+        self.grips && self.outstretched
     }
 
     /// How far up the arm the hands are in guns like that.
@@ -2738,6 +2786,25 @@ impl Mech {
         raised::Face::of(&shield.shape, shield.drawn())
     }
 
+    /// Every one of `parts` that is inside one of the pieces in its hands, that piece, how deep it is in there and where, seen from
+    /// the piece. Whatever is no deeper than `least` doesn't count, nor do two parts that both are in its hands, nor what only shows with
+    /// the blade.
+    pub fn clips(&self, parts: fn(&str) -> bool, least: f32) -> Vec<(&str, &str, f32, Vec3)> {
+        let shows = |n: &&Node| !n.tucked() && !n.shape.is_empty();
+        let (held, body): (Vec<_>, Vec<_>) = self.nodes.iter().filter(shows).partition(|n| self.is_weapon(n));
+        let body: Vec<_> = body.into_iter().filter(|n| parts(&n.name)).collect();
+        let mut found = Vec::new();
+        for (held, part) in held.iter().flat_map(|held| body.iter().map(move |part| (held, part))) {
+            let there = held.drawn().inverse() * part.drawn();
+            let into = part.shape.sinks_into(&held.shape, there, least).map(|(deep, at)| (deep, there.transform_point3(at)));
+            // A thin edge can go through a plate that has no corner there.
+            let back = held.shape.sinks_into(&part.shape, there.inverse(), least);
+            let deepest = into.into_iter().chain(back).max_by(|a, b| a.0.total_cmp(&b.0));
+            found.extend(deepest.map(|(deep, at)| (part.name.as_str(), held.name.as_str(), deep, at)));
+        }
+        found
+    }
+
     /// The gun in a hand: the end of its barrel, and where an empty casing leaves it and which way.
     pub fn gun(&self, left: bool) -> (Vec3, (Vec3, Vec3)) {
         let side = if left { -1.0 } else { 1.0 };
@@ -2902,6 +2969,7 @@ fn over_posts() -> Hold {
     Hold {
         grips: GRIPS,
         fists: [Quat::from_rotation_x(0.45); 2],
+        hollow: FIST,
         twist: TWIST,
         carried: quat(Vec3::new(-13.0, 9.0, 0.0)),
         leads: false,

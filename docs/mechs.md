@@ -71,6 +71,11 @@ seconds. It turns after its target, but slowly. Let go sooner and the beam is th
 quarter in it nothing comes. An afterburner puts it out, and so does a stagger. The flash tells you to dash: a step to the side is not
 enough. The numbers are `rifle_*`, `swell_*` and `brace_*` in the tuning panel.
 
+**No arm lies in a gun.** Seawall's rifle and Groundswell's cannon have a grip at their very end, and all the rest is ahead of the fist
+(`end_grip` in `plates.py`). The rifle is carried level and clear of the knees, and leads the way in a launch (`BESIDE`, `DRAWN_UP` and
+`SPEARHEAD` in `mech.rs`), and `holds.rs` says where both hands are on the cannon. The check in `clearance.rs` plays both mechs through
+walks, dashes, launches and shots, and fails if any part of an arm gets into the gun.
+
 **Two beams are as wide as a house**, Seawall's and Groundswell's, and they burn whatever is in that width and not only what is in the
 middle. They bite twelve times a second, so it pays to get out of one, and whoever is behind something solid is safe. Crates, tanks
 and other props go, thin ice breaks, walls that the edge touches melt, and where buildings can break it cuts holes into them. Great

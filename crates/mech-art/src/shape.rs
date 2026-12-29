@@ -2,6 +2,7 @@
 //! cylinder that the simulation checks.
 
 use bevy::{
+    math::Affine3A,
     mesh::{Indices, VertexAttributeValues},
     prelude::*,
 };
@@ -27,6 +28,21 @@ impl Bounds {
 
     fn around(points: impl Iterator<Item = Vec3>) -> Self {
         points.fold(Self::NONE, |b, p| Self { min: b.min.min(p), max: b.max.max(p) })
+    }
+
+    fn has(&self, at: Vec3) -> bool {
+        at.cmpge(self.min).all() && at.cmple(self.max).all()
+    }
+
+    fn touches(&self, other: &Self) -> bool {
+        self.min.cmple(other.max).all() && self.max.cmpge(other.min).all()
+    }
+
+    /// The box around this one after it has gone `there`.
+    fn carried(&self, there: Affine3A) -> Self {
+        let (middle, half) = (there.transform_point3((self.min + self.max) / 2.0), (self.max - self.min) / 2.0);
+        let half = Vec3::from(there.matrix3.abs() * bevy::math::Vec3A::from(half));
+        Self { min: middle - half, max: middle + half }
     }
 
     /// Whether a line from `from` along `way`, no longer than `far`, comes through.
@@ -121,6 +137,72 @@ impl Shape {
         Some(Vec3::new(middle.x + side * (max.x - min.x) * 0.4, min.y.lerp(max.y, 0.8), max.z.lerp(min.z, 0.35)))
     }
 
+    /// The corner of it that is deepest inside `other`, and how deep that is, in meters. `there` is the way from this one's space
+    /// to that one's. Nothing if none is deeper than `least`.
+    pub fn sinks_into(&self, other: &Self, there: Affine3A, least: f32) -> Option<(f32, Vec3)> {
+        let within = other.whole?;
+        let mut deepest = (least, None);
+        // Up to six triangles meet in one corner.
+        let mut known = std::collections::BTreeSet::new();
+        for (triangles, bounds) in self.triangles.chunks(BUNDLE).zip(&self.bundles) {
+            let there_now = bounds.carried(there);
+            let (middle, reach) = ((there_now.min + there_now.max) / 2.0, bounds.min.distance(bounds.max) / 2.0);
+            // Nothing of what is so far outside is in it.
+            if !there_now.touches(&within) || other.further_than(middle, reach).is_some() && !other.is_around(middle) {
+                continue;
+            }
+            for own in triangles.iter().flat_map(|triangle| triangle.corners) {
+                let at = there.transform_point3(own);
+                if within.has(at)
+                    && known.insert(own.to_array().map(f32::to_bits))
+                    && let Some(deep) = other.further_than(at, deepest.0)
+                    && other.is_around(at)
+                {
+                    deepest = (deep, Some(own));
+                }
+            }
+        }
+        deepest.1.map(|own| (deepest.0, own))
+    }
+
+    /// How far its surface is from `at`, if none of it is within `reach`.
+    fn further_than(&self, at: Vec3, reach: f32) -> Option<f32> {
+        let from = |bounds: &Bounds| at.clamp(bounds.min, bounds.max).distance(at);
+        let far = |which: usize| {
+            self.triangles.chunks(BUNDLE).nth(which).into_iter().flatten().map(|t| near(t.corners, at)).fold(f32::MAX, f32::min)
+        };
+        let first = (0..self.bundles.len()).min_by(|a, b| from(&self.bundles[*a]).total_cmp(&from(&self.bundles[*b])))?;
+        let mut nearest = far(first);
+        for (which, bounds) in self.bundles.iter().enumerate() {
+            if nearest <= reach {
+                return None;
+            }
+            if which != first && from(bounds) < nearest {
+                nearest = nearest.min(far(which));
+            }
+        }
+        if nearest <= reach {
+            return None;
+        }
+        Some(nearest)
+    }
+
+    /// Whether `at` is inside of it. It is made of many closed pieces that go through each other, so a line from there has to leave
+    /// more of them than it comes into, and two lines have to agree, since some of the pieces have a gap.
+    fn is_around(&self, at: Vec3) -> bool {
+        [Vec3::new(0.531, 0.789, 0.309), Vec3::new(-0.622, -0.411, 0.667)].into_iter().all(|way| {
+            let per_way = way.recip();
+            let bundles =
+                self.triangles.chunks(BUNDLE).zip(&self.bundles).filter(|(_, bounds)| bounds.meets(at, per_way, f32::MAX));
+            let leaves = |triangle: &Triangle| {
+                let [a, b, c] = triangle.corners;
+                let out = (b - a).cross(c - a).dot(way);
+                meet(triangle.corners, at, way).map_or(0, |_| if out > 0.0 { 1 } else { -1 })
+            };
+            bundles.flat_map(|(triangles, _)| triangles).map(leaves).sum::<i32>() > 0
+        })
+    }
+
     /// Whether any of it may be within `reach` of `at`.
     pub fn near(&self, at: Vec3, reach: f32) -> bool {
         self.whole.is_some_and(|b| at.clamp(b.min, b.max).distance_squared(at) < reach * reach)
@@ -188,10 +270,34 @@ fn meet([a, b, c]: [Vec3; 3], from: Vec3, way: Vec3) -> Option<f32> {
     (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far >= 0.0).then_some(far)
 }
 
+/// How far a point is from a triangle.
+fn near([a, b, c]: [Vec3; 3], at: Vec3) -> f32 {
+    let out = (b - a).cross(c - a);
+    let beside = |from: Vec3, to: Vec3| out.cross(to - from).dot(at - from) < 0.0;
+    if out.length_squared() > 1.0e-12 && !beside(a, b) && !beside(b, c) && !beside(c, a) {
+        return out.normalize().dot(at - a).abs();
+    }
+    let edge = |from: Vec3, to: Vec3| {
+        let along = ((at - from).dot(to - from) / (to - from).length_squared().max(1.0e-12)).clamp(0.0, 1.0);
+        at.distance(from + (to - from) * along)
+    };
+    edge(a, b).min(edge(b, c)).min(edge(c, a))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::fx::Dice;
+
+    #[test]
+    fn a_ball_sinks_into_another_as_deep_as_they_overlap() {
+        let ball = Sphere::new(2.0).mesh().uv(48, 32);
+        let shape = Shape::new([&ball].into_iter());
+        let deep = |far: f32| shape.sinks_into(&shape, Affine3A::from_translation(Vec3::new(far * 0.6, far * 0.8, 0.0)), 0.05);
+        assert!((deep(3.0).unwrap().0 - 1.0).abs() < 0.03, "{:?}", deep(3.0));
+        assert!((deep(1.0).unwrap().0 - 1.0).abs() < 1.05, "{:?}", deep(1.0));
+        assert!(deep(4.1).is_none() && deep(9.0).is_none());
+    }
 
     #[test]
     fn a_line_meets_a_ball_where_it_should_from_anywhere() {

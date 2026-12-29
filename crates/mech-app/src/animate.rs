@@ -119,6 +119,13 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (recruit, animate).chain().in_set(Draw::Mech));
 }
 
+/// Only how two bodies move, for a test without a window: what comes of it is in [`Engines`].
+#[cfg(test)]
+pub(crate) fn rehearse(app: &mut App) {
+    let two = || [Pose::default(), Pose::default()].into();
+    app.insert_resource(Poses(two())).add_systems(Update, animate.after(crate::sim::show).in_set(Draw::Mech));
+}
+
 /// What the blocks of a body are made of, for each side, and its flames.
 #[derive(Resource)]
 struct Blocks {

@@ -1855,6 +1855,9 @@ pub fn flames(bodies: Query<(&Drawn, &Body)>, mut effects: ResMut<Fx>, mut retro
 mod barrels;
 
 #[cfg(test)]
+mod clearance;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::sim::Role;

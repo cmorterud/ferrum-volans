@@ -3,6 +3,8 @@
 //
 //     node probe.mjs <folder with the browser build> <assets> <out folder> [variant ...]
 //
+// A variant's name says what is different in it: slabs128 (at most so many MB of meshes share a buffer), nopull (Metal
+// fetches the corners of triangles itself), few (4 storage textures), dense (a screen like a MacBook's), bare (no probe).
 // It needs Playwright and, unless CHANNEL is empty, Google Chrome. OPTIONS adds options of the game. TICKS is "every from seconds", SIZE the picture's.
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
@@ -12,9 +14,9 @@ import { join, normalize, resolve } from "node:path";
 const { chromium } = createRequire(join(process.cwd(), "package.json"))(process.env.PLAYWRIGHT ?? "playwright-core");
 const [build, assets, out] = process.argv.slice(2, 5).map((path) => resolve(path));
 const wanted = process.argv.slice(5);
-const [every, from, last] = (process.env.TICKS ?? "300 300 11").split(" ");
+const [every, from, last] = (process.env.TICKS ?? "60 60 2").split(" ");
 const [width, height] = (process.env.SIZE ?? "640x400").split("x").map(Number);
-const patience = Number(process.env.PATIENCE ?? 120) * 1000;
+const patience = Number(process.env.PATIENCE ?? 180) * 1000;
 mkdirSync(out, { recursive: true });
 
 function watch(variant) {
@@ -111,13 +113,17 @@ function watch(variant) {
   const copyOld = Object.getPrototypeOf(GPUCommandEncoder.prototype) && GPUCommandEncoder.prototype.copyBufferToBuffer;
   const submitOld = GPUQueue.prototype.submit;
   const differ = (a, b) => { let n = 0, first = -1; const x = new Uint32Array(a.buffer, a.byteOffset, a.length >> 2), y = new Uint32Array(b.buffer, b.byteOffset, b.length >> 2); for (let i = 0; i < y.length; i++) if (x[i] !== y[i]) { n++; if (first < 0) first = i * 4; } return [n, first]; };
+  const piece = 1 << 26;
   async function compare(jobs, tally) {
     const tasks = [];
     // Everything is copied before anything is waited for, so that it is all of one frame.
     for (const [buffer, kept] of buffers) {
-      if (!kept.copy || kept.size > 1 << 28 || !/slab|mesh|sparse|uniform|input/i.test(kept.label)) continue;
-      const size = kept.size & ~3, sent = kept.copy.slice(0, size), got = await read(buffer, 0, size);
-      tasks.push(async () => { const [n, first] = differ(sent, await got.get()); return `${n ? "DIFFERENT" : "same"}: "${kept.label}", ${size} bytes${n ? `, ${n} words, first at ${first}` : ""}`; });
+      if (kept.size >= 1 << 26) say(`"${kept.label}" has ${kept.size} bytes, ${kept.copy ? "compared" : "not compared"}`);
+      if (!kept.copy || !/slab|mesh|sparse|uniform|input/i.test(kept.label)) continue;
+      for (let at = 0; at < kept.size; at += piece) {
+        const size = Math.min(piece, kept.size - at) & ~3, sent = kept.copy.slice(at, at + size), got = await read(buffer, at, size);
+        tasks.push(async () => { const [n, first] = differ(sent, await got.get()); return `${n ? "DIFFERENT" : "same"}: "${kept.label}" from ${at}, ${size} bytes${n ? `, ${n} words, first at ${at + first}` : ""}`; });
+      }
     }
     for (const { name, bound, count } of jobs) {
       const part = (n) => { const r = bound.get(n); return r.buffer ? [r.buffer, r.offset ?? 0, (r.size ?? r.buffer.size - (r.offset ?? 0)) & ~3] : [r, 0, r.size & ~3]; };
@@ -140,7 +146,7 @@ function watch(variant) {
     }
     const said = await Promise.all(tasks.map((task) => task()));
     said.filter((line) => !line.startsWith("same")).forEach(say);
-    say(`frame ${frames}: ${said.filter((line) => line.startsWith("same")).length} buffers are what was sent; ${scattered} places updated one by one; ${JSON.stringify(tally)}`);
+    say(`frame ${frames}: ${said.filter((line) => line.startsWith("same")).length} pieces of buffers are what was sent; ${scattered} places updated one by one; ${JSON.stringify(tally)}`);
   }
   wrap(GPUQueue, "submit", (old) => function (lists) {
     const done = old.call(this, lists);
@@ -168,7 +174,7 @@ for (const variant of wanted.length ? wanted : ["plain"]) {
   console.log(`== ${variant}`);
   const began = Date.now(), log = [];
   const browser = await chromium.launch({ channel: (process.env.CHANNEL ?? "chrome") || undefined, headless: true,
-    args: ["--disable-frame-rate-limit", "--disable-gpu-vsync", ...(process.env.BROWSER_ARGS ?? "").split(" ").filter(Boolean)] });
+    args: [...(variant.includes("nopull") ? ["--disable-dawn-features=metal_enable_vertex_pulling"] : []), "--disable-frame-rate-limit", "--disable-gpu-vsync", ...(process.env.BROWSER_ARGS ?? "").split(" ").filter(Boolean)] });
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: variant.includes("dense") ? 2 : 1, acceptDownloads: true });
   const tab = await context.newPage();
   if (!variant.includes("bare")) await tab.addInitScript(watch, variant);
@@ -182,8 +188,8 @@ for (const variant of wanted.length ? wanted : ["plain"]) {
   });
   tab.on("pageerror", (error) => console.log(`  page error: ${error.message}`));
   tab.on("crash", () => end("the tab crashed"));
-  tab.on("download", (file) => saves.push(file.saveAs(join(out, `probe-${variant}-${file.suggestedFilename()}`))));
-  await tab.goto(`http://127.0.0.1:${server.address().port}/?` + ["--no-vsync", "--autotest", last, "--shots", "pictures", "--every", every, "--from", from, "--only-shots", ...(process.env.OPTIONS ?? "").split(" ").filter(Boolean)].join("+"));
+  tab.on("download", (file) => saves.push(file.saveAs(join(out, `probe-${variant}-${file.suggestedFilename()}`)).catch((e) => console.log(`  not saved: ${e.message}`))));
+  await tab.goto(`http://127.0.0.1:${server.address().port}/?` + ["--no-vsync", "--autotest", last, "--shots", "pictures", "--every", every, "--from", from, "--only-shots", ...(/slabs\d+/.exec(variant) ?? []).map((word) => word.replace("slabs", "--slabs=")), ...(process.env.OPTIONS ?? "").split(" ").filter(Boolean)].join("+"));
   console.log(`  ${await Promise.race([over, new Promise((done) => setTimeout(() => done("too slow"), patience))])}`);
   await Promise.allSettled(saves);
   writeFileSync(join(out, `probe-${variant}.txt`), log.join("\n"));

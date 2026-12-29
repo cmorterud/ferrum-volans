@@ -62,7 +62,7 @@ jobs:
     name: See what Chrome's graphics card holds
     needs: web
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -78,7 +78,7 @@ jobs:
           mkdir ../driver && cd ../driver
           npm init -y > /dev/null && npm install --no-audit --no-fund playwright-core@1 2>&1 | tail -1
           node "$GITHUB_WORKSPACE/scripts/browser/probe.mjs" "$GITHUB_WORKSPACE/web-build" \
-            "$GITHUB_WORKSPACE/crates/mech-art/assets" "$GITHUB_WORKSPACE/compared" normal few dense bare
+            "$GITHUB_WORKSPACE/crates/mech-art/assets" "$GITHUB_WORKSPACE/compared" normal slabs128 slabs128-dense nopull
       - uses: actions/upload-artifact@v7
         if: always()
         with:

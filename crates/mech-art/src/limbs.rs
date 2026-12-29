@@ -98,7 +98,7 @@ impl Surgery<'_, '_> {
         let side = mech.turn * if left { Vec3::NEG_X } else { Vec3::X };
         let thrown = blow.map(|blow| {
             if !gun.is_empty() {
-                // It drops off the hips by itself.
+                // It drops by itself, off the hips or out of a hand that has let go.
                 let hips = gun[0].place.translation;
                 self.throw(body, &gun, root, hips, side, Blow { way: blow.way * 0.4, dice: -blow.dice, ..blow });
             }

@@ -370,10 +370,10 @@ impl Volley {
                 own.cluster_recoil,
             ),
             Weapon::Rail => (
-                1.0,
+                whole(own.rail_rounds),
                 own.rail_damage,
                 own.rail_impact,
-                own.rail_charge + own.rail_reload,
+                (own.rail_charge + own.rail_next) * own.rail_rounds.to_num::<i32>() - own.rail_next + own.rail_reload,
                 Fp::ZERO,
                 own.rail_charge,
                 own.rail_recoil,

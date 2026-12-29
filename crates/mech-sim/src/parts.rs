@@ -145,6 +145,13 @@ pub static ITEMS: &[Item] = &[
         "A bowed head under an iron hood. It sees what is right before it and nothing else, and no blow makes it look up",
         changes![stagger_limit * "1.15", lock_cone * "0.75", lock_time * "0.95"],
     ),
+    part(
+        Fits::Head,
+        ("blackcap", "Black cap"),
+        5,
+        "A narrow black helm with one red eye. It looks at one thing at a time, from very far away, and has made up its mind before you know",
+        changes![lock_range * "1.35", lock_time * "0.85", lock_cone * "0.65"],
+    ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
     part(
@@ -259,6 +266,13 @@ pub static ITEMS: &[Item] = &[
         34,
         "Plain plates laid over one another like a coat that is never taken off. It has been hit before",
         changes![armor_max * "1.18", stagger_limit * "1.15", regen_ground * "0.9", energy_max * "0.95"],
+    ),
+    part(
+        Fits::Torso,
+        ("tribunal", "Tribunal"),
+        25,
+        "Tall black plates that rise into a collar when it braces, and it braces at once. Little of it is made to be hit",
+        changes![brace_settle * "0.7", stagger_limit * "1.08", armor_max * "0.97", energy_max * "1.05"],
     ),
     //
     part(Fits::Arms, ("journeyman", "Journeyman"), 12, "Steady with anything", &[]),
@@ -381,6 +395,13 @@ pub static ITEMS: &[Item] = &[
             armor_max * "1.03",
             turn_speed * "0.9"
         ],
+    ),
+    part(
+        Fits::Arms,
+        ("bailiff", "Bailiff"),
+        14,
+        "Long arms that can hold a gun longer than their mech at the end of one hand. A rail gun is loaded sooner in them and swings to its target faster",
+        changes![rail_reload * "0.9", rail_turn * "1.15", rifle_reload * "0.92", brace_settle * "0.85", lock_time * "0.95"],
     ),
     //
     part(Fits::Legs, ("strider", "Strider"), 28, "Walks, jumps and lands without fuss", &[]),
@@ -547,6 +568,13 @@ pub static ITEMS: &[Item] = &[
             climb_speed * "0.88"
         ],
     ),
+    part(
+        Fits::Legs,
+        ("gown", "Gown"),
+        29,
+        "Long legs behind long black plates that hang down to the ground. They stand and they stride, and have never been seen to run",
+        changes![walk_speed * "1.9", walk_accel * "1.3", brace_speed * "1.4", stagger_time * "0.85", jump_speed * "0.9"],
+    ),
     //
     part(Fits::Engines, ("tradewind", "Tradewind"), 18, "Strong at everything", &[]),
     part(
@@ -662,6 +690,13 @@ pub static ITEMS: &[Item] = &[
             quick_cooldown * "1.15",
             climb_drain * "1.15"
         ],
+    ),
+    part(
+        Fits::Engines,
+        ("adjournment", "Adjournment"),
+        18,
+        "Four slim vents that hold a full tank ready and hardly ever need it. When it does leave, it leaves at once",
+        changes![energy_max * "1.12", quick_speed * "1.08", quick_cooldown * "1.1", regen_boost * "0.92"],
     ),
     //
     weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: a glow, a flash, and one fast, heavy bolt", &[]),
@@ -802,6 +837,24 @@ pub static ITEMS: &[Item] = &[
          beside you: they have to jump. The other brings it down, and the ground splits and runs on ahead: they have to step aside",
         &[],
     ),
+    great_weapon(
+        (Weapon::Rail, Weapon::Brace),
+        ("foregone", "Foregone"),
+        15,
+        "A rail gun longer than its mech, with two rounds in it. Hold it to charge, and one shot goes through walls and everybody behind them. \
+         The other trigger braces you: slow on your feet, but it charges twice as fast. After the second round it loads for a long time",
+        changes![
+            rail_rounds + "1",
+            rail_leads + "0.2",
+            rail_damage * "1.12",
+            rail_impact * "1.3",
+            rail_next * "0.6",
+            rail_reload * "1.1",
+            rail_charge * "1.2",
+            rail_turn * "0.85",
+            brace_sees * "1.4"
+        ],
+    ),
     weapon(
         Weapon::Ward,
         ("floodgate", "Floodgate"),
@@ -887,6 +940,13 @@ pub static ITEMS: &[Item] = &[
             mortar_blast * "1.15",
             mortar_scatter * "0.5"
         ],
+    ),
+    weapon(
+        Weapon::Bare,
+        ("mantle", "Mantle"),
+        6,
+        "A black drape of plates over one shoulder and a high cap on the other. There is no weapon in it: it takes what would have hit you",
+        changes![armor_max * "1.15", stagger_limit * "1.08"],
     ),
     weapon(
         Weapon::Drone,

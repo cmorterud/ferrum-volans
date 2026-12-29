@@ -1,12 +1,21 @@
 //! How a mech carries, aims and steadies a gun that is as long as it is tall. Marlin's rifle has two handles, one behind the
 //! other, and Groundswell's cannon two bars, one on either flank. The pieces are in art/blender/marlin.py and groundswell.py.
 //!
+//! Verdict's rifle is as long as those and held in one hand, with the arm out along it. The other hand is behind its back. While
+//! there is nothing to aim at it stands on its butt, and the hand rests on the barrel. That one is in art/blender/verdict.py.
+//!
 //! What both hands hold and has none of these pieces is held as the solstice is: see `over_posts` in mech.rs.
 
 use bevy::prelude::*;
 
 /// Half of the bill that clamps a rifle's barrel. Whatever has them is such a rifle.
 pub(crate) const RAIL: &str = "rail";
+/// A leaf of a collar that stands up round the head for a shot.
+pub(crate) const COLLAR: &str = "collar";
+/// What throws the empty case out of a rifle for one round at a time. A long gun that has one is held in one hand.
+const BOLT: &str = "bolt";
+/// How far a leaf lies back when the collar is down, in degrees.
+const TURNED_DOWN: f32 = 68.0;
 /// What digs in behind the heels of whoever braces for a cannon.
 pub(crate) const SPADE: &str = "spade";
 /// What a cannon draws on, across the back.
@@ -36,6 +45,19 @@ pub(crate) struct Hold {
     pub shouldered: Vec3,
     /// How far the head leans to the sight then, in degrees.
     pub sights: Vec3,
+    /// How it stands on the ground, if one hand is enough for it.
+    pub alone: Option<Alone>,
+}
+
+/// A gun that one hand holds.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Alone {
+    /// Where the fist is on the gun while that stands beside its mech, and where it is then from where it aims.
+    pub grip: Vec3,
+    pub beside: Vec3,
+    /// Where the other wrist is behind the back, from the middle of the chest's joint, and how that hand is turned.
+    pub wrist: Vec3,
+    pub fist: Quat,
 }
 
 impl Hold {
@@ -44,7 +66,30 @@ impl Hold {
         if pieces.clone().any(|piece| piece.starts_with(RAIL)) {
             return Some(Self::of_a_rifle());
         }
-        (!coiled && pieces.any(|piece| piece == WOUND)).then(Self::of_a_cannon)
+        if !coiled && pieces.clone().any(|piece| piece == WOUND) {
+            return Some(Self::of_a_cannon());
+        }
+        pieces.any(|piece| piece == BOLT).then(Self::of_one_hand)
+    }
+
+    /// How a rifle is held that is aimed with one hand.
+    pub fn of_one_hand() -> Self {
+        Self {
+            grips: [Vec3::new(0.0, -1.2, 0.0); 2],
+            fists: [Quat::from_rotation_x(1.25); 2],
+            // The side with the rifle comes ahead.
+            twist: 24.0,
+            carried: toward(Vec3::new(0.05, 1.0, 0.07), Vec3::NEG_Z),
+            leads: true,
+            shouldered: Vec3::new(0.0, 0.0, 0.25),
+            sights: Vec3::new(-3.0, 0.0, -8.0),
+            alone: Some(Alone {
+                grip: Vec3::new(0.0, 0.0, -5.5),
+                beside: Vec3::new(1.5, -6.2, 2.9),
+                wrist: Vec3::new(0.75, 0.75, 2.15),
+                fist: Quat::from_rotation_y(-0.35) * Quat::from_rotation_z(1.45),
+            }),
+        }
     }
 
     fn of_a_rifle() -> Self {
@@ -57,6 +102,7 @@ impl Hold {
             leads: true,
             shouldered: Vec3::new(-0.35, 2.2, 0.45),
             sights: Vec3::new(-5.0, 0.0, -13.0),
+            alone: None,
         }
     }
 
@@ -70,6 +116,7 @@ impl Hold {
             leads: true,
             shouldered: Vec3::new(-0.1, 0.25, 0.5),
             sights: Vec3::new(-7.0, 0.0, 0.0),
+            alone: None,
         }
     }
 }
@@ -81,6 +128,13 @@ fn toward(way: Vec3, up: Vec3) -> Quat {
 /// How far a rail stands open, in degrees, from how much the rifle is charged and steadied.
 pub(crate) fn parted(charged: f32, steady: f32) -> f32 {
     (STIRS * charged).max(PARTS * steady)
+}
+
+/// How far the leaf `which` of a collar lies back, in degrees. Those behind rise first.
+pub(crate) fn laid_back(which: usize, up: f32) -> f32 {
+    let late = 0.14 * (2 - which.min(2)) as f32;
+    let up = ((up * 1.28 - late).clamp(0.0, 1.0) * std::f32::consts::FRAC_PI_2).sin();
+    TURNED_DOWN * (1.0 - up)
 }
 
 /// How far a spade has swung, in degrees. It comes down fast at the end.

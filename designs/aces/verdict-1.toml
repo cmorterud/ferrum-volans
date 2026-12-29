@@ -1,0 +1,32 @@
+# The plates are polished, and nobody has argued yet.
+name = "Hearing"
+
+[parts]
+head = "blackcap"
+torso = "tribunal"
+arms = "bailiff"
+legs = "gown"
+engines = "adjournment"
+right_hand = "foregone"
+shoulders = "mantle"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+core = "molt"
+
+[paint]
+armor = "#0b0c0f"
+accent = "#3a0d0f"
+bone = "#8f8a7d"
+sensor = "#ff3b24"
+flame = "#ff7a4a"
+shots = "#ff4a30"
+wear = 0.25
+weather = "dry"
+finish = "gloss"
+
+[marks]
+emblem = "summit"
+emblem_on = "both"
+name = "Verdict"
+number = 1
+color = "#8f8a7d"

@@ -49,6 +49,8 @@ impl Theme {
             Ace::Patience => Self::Patience,
             Ace::Volans => Self::Volans,
             Ace::Penitent => Self::Penitent,
+            // Nothing has been written for these yet.
+            Ace::Verdict => Self::StandDown,
         }
     }
 }

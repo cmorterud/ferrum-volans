@@ -1,0 +1,32 @@
+# The same case, a second time. It has not changed its mind.
+name = "Appeal"
+
+[parts]
+head = "blackcap"
+torso = "tribunal"
+arms = "bailiff"
+legs = "gown"
+engines = "adjournment"
+right_hand = "foregone"
+shoulders = "mantle"
+fitting_1 = "spare_tank"
+fitting_2 = "gyros"
+core = "floodtide"
+
+[paint]
+armor = "#0b0c0f"
+accent = "#4a1012"
+bone = "#8f8a7d"
+sensor = "#ff3b24"
+flame = "#ff7a4a"
+shots = "#ff4a30"
+wear = 0.35
+weather = "dry"
+finish = "gloss"
+
+[marks]
+emblem = "summit"
+emblem_on = "both"
+name = "Verdict"
+number = 2
+color = "#8f8a7d"

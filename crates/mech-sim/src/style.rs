@@ -7,6 +7,7 @@
 use crate::aces::Ace;
 use crate::acts::Turn;
 use crate::arena::Solid;
+use crate::beam::LET_GO;
 use crate::bot::{Bot, threatened};
 use crate::combat::Weapon;
 use crate::greatsword::{Stage, Vow};
@@ -101,6 +102,16 @@ impl Manner {
             Some(Ace::Volans) => {
                 Self { range: COURT, comes_in: fp_int(230), breaks_off: false, climbs: 0, slides: 0, gap: 40, ..plain }
             }
+            Some(Ace::Verdict) => Self {
+                range: BENCH,
+                comes_in: Fp::MAX / 2,
+                breaks_off: false,
+                climbs: 0,
+                slides: 0,
+                dodges: 35,
+                waits: 0,
+                ..plain
+            },
             Some(Ace::Penitent) => Self {
                 range: fp_int(30),
                 comes_in: fp_int(260),
@@ -147,6 +158,8 @@ pub(crate) struct Mind {
     /// Was about to strike somebody in the last tick, and how many times it has since it last stood still.
     raised: bool,
     blows: u16,
+    /// Its guns are its own business, and no bot's.
+    holds: bool,
 }
 
 /// What somebody did in one tick, as far as it can be seen from outside.
@@ -164,6 +177,7 @@ impl Bot {
         self.mind.spent = self.mind.spent.saturating_sub(1);
         self.mind.rest = self.mind.rest.saturating_sub(1);
         self.mind.dashes = self.mind.dashes.saturating_sub(1);
+        self.mind.holds = false;
         if matches!(world.turn(me), Turn::Turns(_)) {
             // They stand there while they change, and whoever is quick gets a few shots in.
             self.mind.spent = 2;
@@ -186,6 +200,7 @@ impl Bot {
             Ace::Patience => self.wait_and_see(world, me, far, turned, input),
             Ace::Volans => self.hold_court(world, me, target, if turned { STEPS_DOWN } else { COURT }, input),
             Ace::Penitent => self.keep_faith(world, me, far, input),
+            Ace::Verdict => self.pass_sentence(world, me, turned, input),
         }
         self.mind.burning = world.mechs[me].burn_ticks > 0;
     }
@@ -197,7 +212,7 @@ impl Bot {
 
     /// An ace lets everybody see who has come before it starts, and one whose charge has gone past is busy stopping.
     pub(crate) fn holds_fire(&self, world: &World, me: usize) -> bool {
-        self.is_busy() || world.rival(me).is_some_and(|rival| rival.arrives > 0)
+        self.is_busy() || self.mind.holds || world.rival(me).is_some_and(|rival| rival.arrives > 0)
     }
 
     /// What there is to do for somebody who is still on the way in, or being looked at.
@@ -214,6 +229,10 @@ impl Bot {
             // Not on the ground if it can be helped.
             Ace::Merrin if !world.arrives(me) && mech.velocity.y < 0 && world.tick % 24 > 2 => {
                 input.buttons = input.buttons.with(Buttons::JUMP);
+            }
+            // Up goes the collar, for everybody to see.
+            Ace::Verdict if mech.grounded && world.comes_in(me).is_some_and(|left| left < -10 && left > -100) => {
+                input.buttons = input.buttons.with(Slot::LeftHand.button());
             }
             _ => {}
         }
@@ -591,6 +610,75 @@ impl Bot {
         input.buttons = input.buttons.without(Buttons::JUMP);
     }
 
+    /// Verdict. It walks up and down a long way off, in the open, and thinks. Then it stops: the collar goes up, a line is drawn,
+    /// and one shot goes down it, through whatever is in between. After that it stands there with an empty chamber for a
+    /// moment. Every hit it takes makes up its mind sooner. From half of its armor on both rounds are for the same stance.
+    fn pass_sentence(&mut self, world: &World, me: usize, turned: bool, input: &mut Input) {
+        /// Ticks that it stands there after a shot, and after the last in the chamber.
+        const STANDS: u16 = 40;
+        const LOADS: u16 = 85;
+        /// Armor that a hit has to take to spare it a tick of that.
+        const A_TICK: i32 = 6;
+        /// Ticks that a stance goes on at most.
+        const GIVES_UP: u16 = 240;
+        const BRACES: Buttons = Buttons::LEFT_HAND;
+        const FIRES: Buttons = Buttons::RIGHT_HAND;
+        // Ticks that it walks for between two shots.
+        let thinks = match world.level(me) {
+            Level::Easy => 180,
+            Level::Normal => 125,
+            Level::Hard => 105,
+        };
+        let mech = &world.mechs[me];
+        let gun = &mech.weapons[Slot::RightHand.mount()];
+        let lost = (self.mind.armor - mech.armor).max(Fp::ZERO) / A_TICK;
+        self.mind.armor = mech.armor;
+        self.mind.rest = self.mind.rest.saturating_sub(lost.to_num::<u16>());
+        // With anything else in its hands it only walks like itself.
+        let own = mech.loadout.weapon(Slot::RightHand) == Weapon::Rail && mech.loadout.weapon(Slot::LeftHand) == Weapon::Brace;
+        let charged = mech.beam.is_some();
+        let fired = self.mind.raised && !charged && gun.wait > LET_GO;
+        self.mind.raised = charged;
+        if fired {
+            let empty = gun.left == 0;
+            if empty || !turned {
+                self.mind.strikes = 0;
+                (self.mind.spent, self.mind.rest) = (if empty { LOADS } else { STANDS }, thinks);
+            }
+        }
+        if self.mind.spent > 0 {
+            (input.move_right, input.move_forward) = (0, 0);
+            input.buttons = Buttons::default();
+            self.stand_firm();
+            return;
+        }
+        // None of its shots are anybody's but its own.
+        let aims = self.mind.strikes > 0;
+        if own && (aims || self.mind.rest == 0 && gun.wait < 20 && mech.locked && mech.grounded && mech.stagger_ticks == 0) {
+            self.mind.strikes = if aims { self.mind.strikes - 1 } else { GIVES_UP };
+            if mech.stagger_ticks > 0 {
+                // That is one way to have it reconsider.
+                (self.mind.strikes, self.mind.rest) = (0, thinks / 2);
+            }
+            (input.move_right, input.move_forward) = (0, 0);
+            input.buttons = Buttons::default().with(BRACES);
+            if mech.steadied(&world.rig(me)) == 1 && gun.wait == 0 && self.mind.strikes > 0 {
+                input.buttons = input.buttons.with(FIRES);
+            }
+            self.stand_firm();
+            self.mind.holds = true;
+            return;
+        }
+        self.mind.holds = own;
+        input.buttons = input.buttons.without(Buttons::AFTERBURNER);
+        if self.climbs_over(&world.tuning) || self.has_lost_sight() {
+            return;
+        }
+        // At a walk.
+        (input.move_right, input.move_forward) = (input.move_right / 5 * 3, input.move_forward / 5 * 3);
+        input.buttons = input.buttons.without(Buttons::JUMP);
+    }
+
     /// Penitent. It never gets out of anything's way. Sealed, it walks straight at whoever it is. Once it has drawn it
     /// comes at them three times, one blow after another, and then it stands there with the point of the sword on the
     /// ground, and that is the time to hurt it.
@@ -651,6 +739,9 @@ impl Bot {
 const COURT: Fp = fp_int(130);
 /// And once half of its armor is gone and it comes down to them.
 const STEPS_DOWN: Fp = fp_int(85);
+
+/// How far off Verdict stands.
+const BENCH: Fp = fp_int(230);
 
 /// Moves that way, wherever it looks.
 pub(crate) fn go(input: &mut Input, way: Vec2Fp) {

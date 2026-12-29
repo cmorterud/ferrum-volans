@@ -10,6 +10,7 @@
 //! do then, and `-behind` or `-left` after any of those.
 //! `shot verdict` aims with its collar down, `-carried` has its rifle beside it and `-steady` its collar up. `-walks` and `-flying` too.
 //! `shot vigil` has its gate open, `-shut` closed, and `-fires` with the gun out through the seam.
+//! `shot cinder` has its tiles shut, `-lit` lifted, and `-draws`, `-stab`, `-spreads` and `-shear` are its blows.
 //! `-blade`, `-lunge` and `-cut` show it with its firebrand.
 
 use bevy::prelude::*;
@@ -311,6 +312,26 @@ pub fn look(name: &str) -> Option<Look> {
                 shoulders: "vespers",
             },
         )),
+        "cinder" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.0165, 0.0165, 0.019),
+                accent: Vec3::new(0.069, 0.023, 0.0116),
+                bone: Vec3::new(0.156, 0.13, 0.107),
+                sensor: Vec3::new(9.0, 2.5, 0.5),
+                wear: 0.4,
+                ..LIONFISH
+            },
+            Kit {
+                head: "cresset",
+                torso: "athanor",
+                arms: "brands",
+                legs: "ashwalk",
+                engines: "flue",
+                right_hand: "misericords",
+                left_hand: "misericords",
+                shoulders: "brazier",
+            },
+        )),
         "marlin" => Some(ready_made(
             Livery {
                 armor: Vec3::new(0.018, 0.038, 0.088),
@@ -522,6 +543,25 @@ pub fn pose(name: &str, m: &mut Mech) {
         if is("-flying") {
             (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
             (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
+        }
+    }
+    if let Some(does) = name.strip_prefix("cinder") {
+        let is = |what: &str| does.contains(what);
+        let bout = match does {
+            _ if is("-draws") => Bout::Stab(1.6),
+            _ if is("-stab") => Bout::Stab(3.2),
+            _ if is("-spreads") => Bout::Shear(1.6),
+            _ if is("-shear") => Bout::Shear(3.45),
+            _ => Bout::Rest,
+        };
+        let lit = if is("-lit") || bout != Bout::Rest { 1.0 } else { 0.0 };
+        m.drive = Drive { heat: 0.25, scales: lit, glow: if bout == Bout::Rest { 0.16 } else { 1.0 }, bout, ..default() };
+        if is("-walks") {
+            (m.drive.walk, m.drive.stride) = (1.0, 0.3);
+        }
+        if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            (m.drive.launch, m.drive.thrust, m.drive.heat, m.drive.scales) = (1.0, 1.3, 0.7, 1.0);
         }
     }
     if name.starts_with("carapace") {

@@ -1,0 +1,24 @@
+# A furnace with two knives. It was never meant to come home, and nobody told it to stop. The less is left of it, the brighter it burns.
+name = "Cinder"
+
+[parts]
+head = "cresset"
+torso = "athanor"
+arms = "brands"
+legs = "ashwalk"
+engines = "flue"
+right_hand = "misericords"
+shoulders = "brazier"
+fitting_1 = "gyros"
+fitting_2 = "flares"
+
+[paint]
+armor = "#232326"
+accent = "#4a2a1c"
+bone = "#6e655c"
+sensor = "#ff8f42"
+flame = "#ff6a24"
+shots = "#ff7a2c"
+wear = 0.4
+weather = "soot"
+finish = "matte"

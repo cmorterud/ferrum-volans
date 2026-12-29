@@ -246,6 +246,12 @@ fn comes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
             let eye = stand.place(17.0 + 17.0 * back, 5.0 * back, 8.0 - 5.2 * back);
             frame(eye, now + Vec3::Y * (8.6 + 0.6 * back), 40.0 + 5.0 * back)
         }
+        // It comes down with everything alight, and once it stands there the tiles close over that one by one.
+        Ace::Cinder => {
+            let near = smooth((t - 0.1) / 1.2);
+            let eye = stand.place(48.0 - 20.0 * near, 17.0 - 6.0 * near, 3.0 + 4.0 * near);
+            Frame { shakes: 0.5 * quake(t, 0.8), ..frame(eye, chest(now) + Vec3::Y * 1.2 * near, 50.0 - 8.0 * near) }
+        }
     }
 }
 
@@ -293,6 +299,8 @@ fn goes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
             let near = (1.0 - eye.distance(now) / 40.0).max(0.0);
             Frame { shakes: 0.6 * near, ..frame(eye, chest(now), 46.0 + 12.0 * near) }
         }
+        // Dark, until it lights up once more with its back turned.
+        Ace::Cinder => frame(stand.place(33.0, 9.0, 3.2), chest(now), 46.0 - 8.0 * smooth((t - 2.3) / 1.4)),
     }
 }
 
@@ -309,6 +317,7 @@ fn lasts(ace: Ace) -> f32 {
         Ace::Penitent => 3.6,
         Ace::Verdict => 3.9,
         Ace::Vigil => 4.1,
+        Ace::Cinder => 3.7,
     }
 }
 
@@ -323,6 +332,7 @@ fn ahead_of(ace: Ace) -> f32 {
         Ace::Patience | Ace::Volans => 2.4,
         Ace::Penitent => 0.7,
         Ace::Verdict | Ace::Vigil => 0.6,
+        Ace::Cinder => 1.2,
     }
 }
 

@@ -34,10 +34,12 @@ pub enum Ace {
     Verdict,
     /// Comes on behind a shield that opens only for the gun behind it. It turns slowly, and never steps back.
     Vigil,
+    /// Runs at you with a long knife in each hand, and the less is left of it the faster. Then it has to stand and cool.
+    Cinder,
 }
 
 impl Ace {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Marrow,
         Self::Odile,
         Self::Hush,
@@ -48,6 +50,7 @@ impl Ace {
         Self::Penitent,
         Self::Verdict,
         Self::Vigil,
+        Self::Cinder,
     ];
 
     /// How well this one plays in a mission of this level. Whoever rains fire from above or from afar makes a coast full of
@@ -70,6 +73,7 @@ impl Ace {
             Self::Penitent => "penitent",
             Self::Verdict => "verdict",
             Self::Vigil => "vigil",
+            Self::Cinder => "cinder",
         }
     }
 

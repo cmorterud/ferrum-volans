@@ -154,6 +154,13 @@ pub static ITEMS: &[Item] = &[
     ),
     part(
         Fits::Head,
+        ("cresset", "Cresset"),
+        4,
+        "A low helm, swept back, with three slots in place of a face. It has you the moment it sees you, if you are near enough",
+        changes![lock_time * "0.8", lock_range * "0.88", stagger_time * "0.93"],
+    ),
+    part(
+        Fits::Head,
         ("sallet", "Sallet"),
         6,
         "A small round helm that looks over a high collar. It is not easily startled, and sees who is coming from either side",
@@ -283,6 +290,14 @@ pub static ITEMS: &[Item] = &[
     ),
     part(
         Fits::Torso,
+        ("athanor", "Athanor"),
+        27,
+        "Tiles over a fire that is fed with armor. The less of that is left the wider they lift: it runs faster, its tank refills sooner, \
+         and so does the arm that strikes",
+        changes![armor_max * "0.97", ember_speed + "35", ember_sooner + "80"],
+    ),
+    part(
+        Fits::Torso,
         ("gatehouse", "Gatehouse"),
         43,
         "Walls round a gun port, and little else. It takes more than any other hull does, and there was no room left for a big tank",
@@ -408,6 +423,20 @@ pub static ITEMS: &[Item] = &[
             hammer_draw * "0.9",
             armor_max * "1.03",
             turn_speed * "0.9"
+        ],
+    ),
+    part(
+        Fits::Arms,
+        ("brands", "Brands"),
+        12,
+        "A pipe with a fire in it, and tiles round that. Whatever they swing goes further, and is ready again sooner",
+        changes![
+            sword_speed * "1.12",
+            sword_reload * "0.85",
+            lunge_reach * "1.12",
+            volley_reload * "0.92",
+            turn_speed * "1.06",
+            armor_max * "0.98"
         ],
     ),
     part(
@@ -591,6 +620,13 @@ pub static ITEMS: &[Item] = &[
     ),
     part(
         Fits::Legs,
+        ("ashwalk", "Ashwalk"),
+        22,
+        "Long legs in a scorched coat, made to run and nothing else. They are off at once, and don't like to land",
+        changes![boost_speed * "1.07", boost_accel * "1.2", walk_speed * "1.3", armor_max * "0.95", heavy_landing * "0.9"],
+    ),
+    part(
+        Fits::Legs,
         ("footings", "Footings"),
         38,
         "Legs like the piers of a bridge. Little moves them, not even their own mech when it wants to be quick",
@@ -725,6 +761,13 @@ pub static ITEMS: &[Item] = &[
             quick_cooldown * "1.15",
             climb_drain * "1.15"
         ],
+    ),
+    part(
+        Fits::Engines,
+        ("flue", "Flue"),
+        15,
+        "Two long pipes along the spine, burnt blue. They draw hard: a dash is soon ready again, but in the air the tank fills slowly",
+        changes![quick_cooldown * "0.8", quick_speed * "1.05", regen_air * "0.8"],
     ),
     part(
         Fits::Engines,
@@ -903,6 +946,27 @@ pub static ITEMS: &[Item] = &[
         ],
     ),
     great_weapon(
+        (Weapon::Greatsword, Weapon::Greatsword),
+        ("misericords", "Misericords"),
+        9,
+        "Two long knives, one in each hand. One trigger is a lunge with the point ahead, and the way out of that is to the side. \
+         The other crosses them, level, and that is to be jumped over. They are up again at once, but stop nothing",
+        changes![
+            sword_kind + "1",
+            sword_windup * "0.7",
+            sword_flash * "1.1",
+            sword_speed * "1.4",
+            sword_lunge * "1.2",
+            sword_reach * "0.75",
+            sword_damage * "0.78",
+            sword_cleave * "0.88",
+            sword_impact * "0.5",
+            sword_push * "0.5",
+            sword_reload * "0.5",
+            sword_guard + "60"
+        ],
+    ),
+    great_weapon(
         (Weapon::Rail, Weapon::Brace),
         ("foregone", "Foregone"),
         15,
@@ -1004,6 +1068,22 @@ pub static ITEMS: &[Item] = &[
             mortar_impact * "1.2",
             mortar_blast * "1.15",
             mortar_scatter * "0.5"
+        ],
+    ),
+    weapon(
+        Weapon::Rocket,
+        ("brazier", "Brazier"),
+        8,
+        "Embers from under the tiles of its shoulders: two rolls of ten, wide and hot, and soon ready again",
+        changes![
+            volley_count * "0.5",
+            volley_rolls + "-2",
+            volley_reload * "0.75",
+            volley_damage * "1.45",
+            volley_impact * "1.3",
+            volley_spread * "1.6",
+            volley_speed * "0.85",
+            volley_blast * "1.2"
         ],
     ),
     weapon(

@@ -177,7 +177,8 @@ const BODY: &[(Kind, Felt, fn(&Rig, &Loadout) -> f32)] = &[
     }),
     // What parts that move add once they have.
     (("Boost speed, hot", "m/s", 0, Better::More), felt("Speed", 0.07, "fast when hot", "slow when hot"), |rig, _| {
-        rig.body.boost_speed.to_num::<f32>() * (1.0 + rig.body.scale_speed.to_num::<f32>() / 100.0)
+        let more = rig.body.scale_speed + rig.body.ember_speed;
+        rig.body.boost_speed.to_num::<f32>() * (1.0 + more.to_num::<f32>() / 100.0)
     }),
     (
         ("Damage taken, hot", "%", 0, Better::Less),

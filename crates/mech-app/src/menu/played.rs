@@ -40,7 +40,7 @@ impl Play {
             .add_message::<WindowFocused>()
             .add_message::<crate::sim::Happened>()
             .add_message::<MissionWon>()
-            .add_plugins((controls::plugin, sony_pads::plugin))
+            .add_plugins((controls::plugin, sony_pads::gamepads))
             .add_systems(PreUpdate, (systems(), mission::again, cinema::skip).chain().after(InputSystems))
             .add_systems(FixedUpdate, (crate::sim::step, campaign::count).chain());
         // The bot is there to be fought with, and does nothing about it.

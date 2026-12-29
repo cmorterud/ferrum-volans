@@ -56,14 +56,15 @@ struct Around(Vec<Found>);
 #[derive(Resource, Default)]
 struct Known(Vec<(Entity, Option<usize>, State)>);
 
+#[cfg(target_os = "macos")]
 pub fn plugin(app: &mut App) {
+    app.add_plugins(gamepads).add_systems(PreUpdate, mac::look.before(tell)).add_systems(Update, mac::keep_awake);
+}
+
+/// All of it but where [`Around`] comes from.
+pub fn gamepads(app: &mut App) {
     app.init_resource::<Around>().init_resource::<Known>();
     app.add_systems(PreUpdate, (tell.before(InputSystems), leave_out_twins.after(InputSystems)));
-    #[cfg(target_os = "macos")]
-    {
-        app.add_systems(PreUpdate, mac::look.before(tell));
-        app.add_systems(Update, mac::keep_awake);
-    }
 }
 
 /// Says what is new since the last frame, in the words of the library that Bevy reads gamepads with.
@@ -258,10 +259,10 @@ mod mac {
                     Some(gamepad.rightTrigger()),
                     gamepad.leftThumbstickButton(),
                     gamepad.rightThumbstickButton(),
-                    Some(cross.up()),
-                    Some(cross.down()),
-                    Some(cross.left()),
-                    Some(cross.right()),
+                    None,
+                    None,
+                    None,
+                    None,
                     Some(gamepad.buttonMenu()),
                     gamepad.buttonOptions(),
                 ];
@@ -272,6 +273,14 @@ mod mac {
                     assert!(now.iter().enumerate().all(|(other, value)| (other == at) == (*value > 0.5)), "{at}: {now:?}");
                     button.setValue(0.0);
                 }
+                // Of the cross only the whole of it can be pressed from here.
+                for (at, [x, y]) in [[0.0, 1.0], [0.0, -1.0], [-1.0, 0.0], [1.0, 0.0]].into_iter().enumerate() {
+                    cross.setValueForXAxis_yAxis(x, y);
+                    let now = state(&gamepad).buttons;
+                    let only = |(other, value): (usize, &f32)| (other == at + 10) == (*value > 0.5);
+                    assert!(now.iter().enumerate().all(only), "{at}: {now:?}");
+                }
+                cross.setValueForXAxis_yAxis(0.0, 0.0);
                 gamepad.leftThumbstick().setValueForXAxis_yAxis(0.5, 1.0);
                 gamepad.rightThumbstick().setValueForXAxis_yAxis(-1.0, -0.5);
                 assert_eq!(state(&gamepad).axes, [0.5, 1.0, -1.0, -0.5]);
@@ -295,7 +304,7 @@ mod tests {
 
     fn app() -> App {
         let mut app = App::new();
-        app.add_plugins((InputPlugin, plugin));
+        app.add_plugins((InputPlugin, gamepads));
         app
     }
 

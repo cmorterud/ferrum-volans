@@ -186,3 +186,27 @@ def raked_grip(p, at, k, deck, lean=58):
     p.beam(bow + V(0, -0.06 * k, 0.1 * k), foot, 0.36 * k, 0.24 * k, "steel", 0.05, up=(1, 0, 0))
     p.cyl(bow + V(-0.22 * k, 0, 0), bow + V(0.22 * k, 0, 0), 0.13 * k, "dark", 12)
     p.beam(at + V(0, 0.2 * k, 0.3 * k), at + V(0, 0.5 * k, 0.1 * k), 0.1 * k, 0.12 * k, "steel", 0.02)
+
+
+def end_grip(p, at, k, back, low, high, lean=58, wide=0.36, closed=True):
+    """A grip at the very end of a gun, in a frame like the handle of a saw, for one that must not reach back along the arm that
+    holds it. at: the hollow of the fist, k: how large that is, back, low and high: how far ahead of there the gun begins, and how
+    high its back goes from and to. One that isn't closed has no bow under the fist. Whether the arm comes from above or from behind, there is only the frame in its way."""
+    g = V(0, math.cos(math.radians(lean)), math.sin(math.radians(lean)))
+    at = Vector(at); foot, top = at - g * (0.84 if closed else 0.7) * k, at + g * 0.84 * k
+    p.cyl(foot, top, 0.15 * k, "recess", 12)
+    for t in range(7):
+        q = at + g * k * (t - 3) * 0.16
+        p.cyl(q - g * 0.03 * k, q + g * 0.03 * k, 0.175 * k, "dark", 12)
+    beam = lambda a, b, w, d, mat="steel": p.beam(a, b, w * k, d * k, mat, 0.06, up=(1, 0, 0))
+    # Over the thumb and under the little finger, and from there into the gun.
+    for end, turn, into in ((top, V(0, 0.95, 0.98), high), (foot, V(0, 0.55, -1.12), low))[: 2 if closed else 1]:
+        bend = at + turn * k
+        beam(end - (bend - end).normalized() * 0.1 * k, bend, 0.24, wide)
+        beam(bend + (end - bend).normalized() * 0.08 * k, V(at.x, at.y + back + 0.5, at.z + into), 0.3, wide * 1.25, "dark")
+        p.cyl(end - V(wide * 0.62 * k, 0, 0), end + V(wide * 0.62 * k, 0, 0), 0.19 * k, "steel", 14)
+        p.cyl(bend - V(wide * 0.75 * k, 0, 0), bend + V(wide * 0.75 * k, 0, 0), 0.17 * k, "frame", 14)
+    if not closed:
+        p.cyl(foot - g * 0.05 * k, foot + g * 0.08 * k, 0.24 * k, "steel", 14)
+    # The trigger, in front of the first finger.
+    p.beam(at + V(0, 0.8 * k, 0.95 * k), at + V(0, 0.66 * k, 0.3 * k), 0.12 * k, 0.12 * k, "steel", 0.02)

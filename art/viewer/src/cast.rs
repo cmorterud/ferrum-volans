@@ -469,6 +469,19 @@ pub fn pose(name: &str, m: &mut Mech) {
         // Only the arm with the gun is up. The other one has the shield.
         let far = m.at + Vec3::new(0.0, 9.0, -200.0);
         (m.drive.aims.hands, m.drive.aims.raised) = ([Some(far); 2], [1.0, 0.0]);
+        if name.ends_with("-walks") {
+            m.drive = Drive { walk: 1.0, stride: 1.3, ..default() };
+        }
+        if name.ends_with("-charge") {
+            m.drive = Drive { charge: 1.0, ..default() };
+        }
+        if name.ends_with("-guard") {
+            m.drive.guard = 1.0;
+        }
+        if name.ends_with("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            m.drive = Drive { launch: 1.0, thrust: 1.3, heat: 0.7, ..default() };
+        }
     }
     if name.starts_with("man_o_war") {
         m.drive.aim = if name.ends_with("-throw") { 1.0 } else { 0.0 };

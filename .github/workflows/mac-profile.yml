@@ -1,56 +1,106 @@
 name: Mac profile
 
-# Says what a frame's time goes on when an Apple chip draws it, with `mech-app --profile`. The rented
-# T4 (gpu-profile.yml) can't tell: Apple's chips draw in tiles, and other things are dear on them.
+# ON THIS BRANCH ONLY: times the trial of the game in a browser against the desktop build, in the same fights on the same
+# Mac. Not for merging. main has the real one under this name, which is also why this can be started by hand at all.
 #
-# GitHub's own Mac runner has an M1 whose graphics it lends out to a virtual machine. It costs
-# nothing, and is slower than a real Mac: the shares of a frame are worth reading, not the frame rate.
+# GitHub's Mac is a virtual machine with an M1. Its frame rates say nothing about a real Mac. How much longer the browser
+# takes than the desktop build does say something.
 #
-# It runs only by hand, on any branch: `gh workflow run mac-profile.yml --ref BRANCH`. GitHub gives an account five
-# Macs at a time, and every pull request needs one of them before it can be merged ("Game (macOS)" in ci.yml). A
-# profile keeps one for most of an hour, so time main after a merge rather than a pull request before it. If you
-# give a branch's copy of this several jobs, set `max-parallel: 1`: together they are what kept merges waiting.
-# The tables are in the log of the last step.
+# The repository is public, so a run keeps only frame times, logs and pictures. The browser build goes from one job to the
+# next in the cache, which nobody can download.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# One at a time in the whole repository, whatever the branch. The others wait their turn, and none is dropped.
 concurrency:
   group: mac-profile
   queue: max
 
+env:
+  CARGO_NET_RETRY: 10
+  CARGO_TERM_COLOR: always
+
 jobs:
-  profile:
-    name: Time it on an Apple chip
-    runs-on: macos-15
-    timeout-minutes: 90
+  # Not on the Mac, which others are waiting for.
+  web:
+    name: Build for the browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      key: ${{ steps.made.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # The version comes from rust-toolchain.toml.
+      - id: made
+        uses: actions/cache@v6
+        with:
+          path: web-build
+          key: browser-trial-${{ hashFiles('crates/**/*.rs', 'crates/**/*.wesl', 'vendor/**', 'scripts/browser/trial.patch') }}
+          enableCrossOsArchive: true
+      - name: Build
+        if: steps.made.outputs.cache-hit != 'true'
+        run: |
+          git apply scripts/browser/trial.patch
+          rustup target add wasm32-unknown-unknown
+          cargo build --profile web --target wasm32-unknown-unknown -p mech-app
+          version="$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')"
+          mkdir tool
+          curl -sSfL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/wasm-bindgen-$version-x86_64-unknown-linux-musl.tar.gz" |
+            tar xz --strip-components=1 -C tool
+          tool/wasm-bindgen --target web --no-typescript --remove-name-section --out-dir web-build --out-name mech-app \
+            target/wasm32-unknown-unknown/web/mech-app.wasm
+          ls -la web-build
+
+  compare:
+    name: Time both on an Apple chip
+    needs: web
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: web-build
+          key: ${{ needs.web.outputs.key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      # Before the long build, so that a Mac without what it takes is given back at once.
+      - name: Get what drives Chrome, and see what Chrome draws with
+        run: |
+          mkdir ../driver && cd ../driver
+          npm init -y > /dev/null && npm install --no-audit --no-fund playwright-core@1 2>&1 | tail -1
+          cp "$GITHUB_WORKSPACE/scripts/browser/card.mjs" . && node card.mjs
       - run: rustup show
-      - uses: actions/cache@v6
+      # What the real one on main has built before.
+      - uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             target
           key: mac-profile-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
-      # Optimized, but without the slowest step of a real release, which changes nothing here.
-      - name: Build
+      - name: Build for the desktop
         env:
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: cargo build --locked --release -p mech-app
-      - name: Profile
-        run: scripts/mac_profile.sh target/release/mech-app mac-profile
+      - name: Play the same fights with both
+        timeout-minutes: 45
+        run: |
+          cp scripts/browser/compare.mjs ../driver && cd ../driver
+          node compare.mjs "$GITHUB_WORKSPACE/target/release/mech-app" "$GITHUB_WORKSPACE/web-build" \
+            "$GITHUB_WORKSPACE/crates/mech-art/assets" "$GITHUB_WORKSPACE/compared"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: mac-profile
-          path: mac-profile
-          retention-days: 14
+          name: compared
+          path: |
+            compared/**/*.png
+            compared/*.txt
+          retention-days: 7
+          if-no-files-found: ignore

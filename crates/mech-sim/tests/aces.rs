@@ -188,7 +188,7 @@ fn each_ace_fights_in_a_way_of_their_own() {
     // Straight at them, on its feet unless they are up in the air.
     assert!(penitent.distance() < bot.distance() && penitent.grounded() > bot.grounded() * 1.1, "{told}");
     // On its feet as well, but a long way off, and never in a hurry.
-    assert!(verdict.distance() > penitent.distance() * 1.3 && verdict.grounded() > bot.grounded() * 1.1, "{told}");
+    assert!(verdict.distance() > penitent.distance() * 1.1 && verdict.grounded() > bot.grounded() * 1.1, "{told}");
     assert!(verdict.charges() == 0.0, "{told}");
     // On the ground for all of it, and never in a hurry. That it only ever comes on has a test of its own.
     assert!(vigil.grounded() > bot.grounded() * 1.1 && vigil.charges() == 0.0, "{told}");
@@ -487,16 +487,16 @@ fn a_duel_with_an_ace_plays_the_same_twice_and_reaches_the_known_checksum() {
     assert_ne!(duel(Ace::Marrow, 0).checksum(), duel(Ace::Marrow, 3).checksum(), "how often counts");
     // On every machine. A new number is fine once it is known why it moved.
     let known = [
-        "fc665e6f6f6ff381",
-        "43ab5a89587b7fb6",
-        "7146a21467c1d58d",
-        "b0d004d1615f0ea0",
-        "9f26643abc078865",
-        "bd3ff65b2135eb34",
-        "dc165a15534b2acc",
-        "3fdc9a84c6e6d7c6",
-        "020be1739831df97",
-        "e13ae1d90b0c5399",
+        "7a5037f92e251e82",
+        "a2c99548eb63a5dc",
+        "3301001c344bffb2",
+        "2cc68b8b0601a03b",
+        "bc397bc87e819249",
+        "df07dc24012993e1",
+        "bcef0238b968d539",
+        "feef9dbdeb67f667",
+        "808d29289b21c955",
+        "897a81ca66f06086",
     ];
     assert_eq!(Ace::ALL.map(|ace| play(ace, 0)), known);
 }

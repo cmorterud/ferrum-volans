@@ -60,9 +60,9 @@ place, the mech, the rival and the level picked last are kept in `garage/setting
 The afterburner goes where you look, up included, and steers slowly. A dash breaks out of
 it, and pulling back brakes hard.
 
-How long you hold it decides how fast you go, and the end of the hold is worth the most. A tap gets you to about 240 m/s and
-400 m far. Half a charge is hardly more. A full one, after 0.9 s, kicks off at 560 m/s, tears a cone of vapor out of the air and
-carries you over a kilometre, and it burns hardly longer than a tap does.
+How long you hold it decides how fast you go, and the end of the hold is worth the most. A tap gets you to about 290 m/s and
+500 m far, and two thirds of the hold to 410 m/s and 750 m. A full one, after 0.9 s, kicks off at 640 m/s, tears a cone of
+vapor out of the air and carries you nearly 1,200 m, and it burns hardly longer than a tap does.
 
 The free camera leaves the mech where it is. It flies with the keys or sticks that move and look, up with Space or E and
 down with C (or the triggers), four times as fast with Shift (or R1, RB). The wheel, or the D-pad to the sides, sets its speed.

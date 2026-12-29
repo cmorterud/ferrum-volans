@@ -874,11 +874,13 @@ impl Mech {
         weakest + mul(Fp::ONE - weakest, self.charge)
     }
 
-    /// How far it was wound up past what a tap has, squared: the last bit of a charge is worth the most.
+    /// How far it was wound up past what a tap has, from 0 to 1. The last bit of a charge is worth the most, by how
+    /// much `burn_even` says.
     pub fn full_wind(&self, tuning: &Tuning) -> Fp {
         let least = tuning.burn_least_charge / 100;
         let share = ((self.charge - least).max(Fp::ZERO) / (Fp::ONE - least).max(Fp::DELTA)).min(Fp::ONE);
-        mul(share, share)
+        let even = tuning.burn_even / 100;
+        mul(share, even + mul(Fp::ONE - even, share))
     }
 
     /// How much of the surge that a full charge kicks off with there is right now, from 0 to 1. A tap never has any.

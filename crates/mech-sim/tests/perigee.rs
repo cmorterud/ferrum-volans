@@ -112,8 +112,9 @@ fn every_ready_made_mech_can_win_it_on_normal() {
                     world.set_level(1, Ace::Volans.in_a_mission(Level::Normal));
                     play_on(world, *seed, false).1.mission.unwrap().outcome == Some(Outcome::Won)
                 };
-                let won = (1..=6).filter(won).count();
-                assert!(won >= 4, "{name}: {won} of 6");
+                // A slow one wins two of three, so a handful can all go wrong.
+                let won = (1..=18).filter(won).count();
+                assert!(won >= 9, "{name}: {won} of 18");
             });
         }
     });

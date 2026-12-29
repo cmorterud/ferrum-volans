@@ -462,7 +462,7 @@ fn a_mech_comes_back_as_what_it_was() {
 #[test]
 fn a_fight_between_different_mechs_reaches_the_known_checksum() {
     let sum = |sides| format!("{:016x}", duel(sides, 1, 120).1.checksum());
-    assert_eq!(sum([heavy(), gunner()]), "de7e4758ab46f288");
+    assert_eq!(sum([heavy(), gunner()]), "e75f9c23f0533afb");
     assert_ne!(sum([gunner(), heavy()]), sum([heavy(), gunner()]));
 }
 

@@ -742,7 +742,8 @@ impl Act {
             ((f32::from(ticks) - past) / (whole.to_num::<f32>() * TICKS_PER_SECOND as f32).max(1.0)).clamp(0.0, 1.0)
         };
         d.bare = match blade.stance {
-            Stance::Guns => 0.0,
+            // Beaten or thrown off its feet it lost the blade at once, and its guns still take a moment to come back.
+            Stance::Guns => (d.bare - seconds / 0.35).max(0.0),
             Stance::Drawing => 1.0 - part(blade.shift, own.blade_draw),
             Stance::Drawn => 1.0,
             // One that got too hot stays open for as long as it can.

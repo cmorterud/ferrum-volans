@@ -1927,10 +1927,12 @@ pub(crate) fn draw(
                         draw_bolt((at, at + away), seed, (0.4 + 0.5 * full, 1.0), hot, view, &mut glow);
                     }
                 }
-                // Only a steady one shows its line, and whoever is on it had better leave that.
                 Weapon::Rifle => {
-                    if let Some((_, way)) = sim.world.rifle_line(index) {
-                        draw_aim(at, vec3(way).normalize_or(Vec3::NEG_Z), full, hot, now, view, &mut glow);
+                    if let Some((_, to)) = sim.world.rifle_line(index) {
+                        let own = &sim.world.rig(index).weapons[slot.mount()];
+                        let left = seconds(sim.world.mechs[index].weapons[slot.mount()].windup.into()) + behind;
+                        let nears = gun.flash.then(|| 1.0 - (left / own.rifle_flash.to_num::<f32>()).clamp(0.0, 1.0));
+                        long_guns::draw_sight((at, vec3(to)), nears, hot, view, &mut glow);
                     }
                 }
                 Weapon::Rail => {

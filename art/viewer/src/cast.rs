@@ -12,7 +12,8 @@
 //! `shot vigil` has its gate open, `-shut` closed, and `-fires` with the gun out through the seam.
 //! `shot marshal` stands at rest, `-orders` has its standards up, and `-draws`, `-thrust`, `-couched` and `-charge` are its blows.
 //! `shot cinder` has its tiles shut, `-lit` lifted, and `-draws`, `-stab`, `-spreads` and `-shear` are its blows.
-//! `-blade`, `-lunge` and `-cut` show it with its firebrand.
+//! `-blade`, `-lunge` and `-cut` show it with its firebrand, and `-burns40` so many percent on the way there, as what it holds
+//! burns away. `-left` or `-behind` may follow.
 
 use bevy::prelude::*;
 use mech_art::{
@@ -687,6 +688,11 @@ pub fn pose(name: &str, m: &mut Mech) {
     };
     if let Some(swing) = swing {
         m.drive = Drive { bare: 1.0, heat: 0.7, swing, aim: 0.0, open: 0.0, wound: 0.0, ..m.drive };
+    }
+    let burns = name.split_once("-burns").map(|(_, far)| far.split('-').next().and_then(|far| far.parse::<f32>().ok()));
+    if let Some(far) = burns {
+        let bare = far.expect("how many percent") / 100.0;
+        m.drive = Drive { bare, heat: 0.7 * bare, aim: 0.0, open: 0.0, wound: 0.0, ..m.drive };
     }
     (0..240).for_each(|_| m.step(mech_art::moves::STEP));
 }

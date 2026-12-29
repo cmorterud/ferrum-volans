@@ -14,6 +14,7 @@ use crate::rip;
 use crate::sim::{Happened, PLAYER, Shown, ShownMech, Sim, vec3};
 use bevy::prelude::*;
 use mech_art::blade::{Slash, Swing};
+use mech_art::burnt::Fire;
 use mech_art::mech::Mech as Body;
 use mech_sim::{EventKind, Mech, Stance, Strike, TICKS_PER_SECOND, Tuning, Weapon};
 use std::collections::VecDeque;
@@ -54,6 +55,8 @@ pub struct Edges {
     each: Vec<Edge>,
     gashes: Vec<Gash>,
     grinds: Vec<Grind>,
+    /// What burns away in somebody's hands now, and whose it is.
+    fires: Vec<(usize, Fire)>,
 }
 
 /// Two blades that hold against each other for a moment.
@@ -127,9 +130,10 @@ struct Stroke {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Edges>()
-        .add_systems(Startup, hang_lamps)
-        .add_systems(Update, (trace, react, shine).chain().in_set(Draw::Effects).before(combat::draw).after(art::flames));
+    app.init_resource::<Edges>().add_systems(Startup, hang_lamps).add_systems(
+        Update,
+        (trace, burn_up, react, shine).chain().in_set(Draw::Effects).before(combat::draw).after(art::flames),
+    );
 }
 
 fn hang_lamps(mut commands: Commands) {
@@ -353,6 +357,45 @@ fn trace(
                 let (life, thick) = (0.4 + 0.2 * combat.dice(), 0.34 + 0.12 * combat.dice());
                 combat.add(Particle { drag: 2.2, fall: 26.0, ..spark(root + way * long * share, away, life, thick, hot + 1.2) });
             }
+        }
+    }
+}
+
+/// Sparks that run ahead of the fire from both ends of a gun to the hand that is about to hold a blade, and out of the hand
+/// again as the gun comes back.
+fn burn_up(
+    time: Res<Time>,
+    (sim, shown, look): (Res<Sim>, Res<Shown>, Res<Look>),
+    sides: Sides,
+    bodies: Query<(&Drawn, &Body)>,
+    mut edges: ResMut<Edges>,
+    mut combat: ResMut<Combat>,
+    mut owed: Local<f32>,
+) {
+    const A_SECOND: f32 = 210.0;
+    /// Seconds in which a spark covers most of the way that is left.
+    const RUNS: f32 = 0.16;
+    edges.fires.clear();
+    if look.shown != Style::Art {
+        return;
+    }
+    let burning = bodies.iter().filter(|(drawn, _)| drawn.present && drawn.mech < sim.world.mechs.len());
+    edges.fires.extend(burning.flat_map(|(drawn, body)| body.fires().map(|fire| (drawn.mech, fire))));
+    *owed = if edges.fires.is_empty() { 0.0 } else { (*owed + time.delta_secs() * A_SECOND).min(12.0) };
+    let sparks = owed.floor();
+    *owed -= sparks;
+    for (mech, fire) in &edges.fires {
+        let (hot, carried) = (sides.right_hand(*mech).hot, shown.0[*mech].velocity);
+        let returns = sim.world.mechs[*mech].blade.stance == Stance::Stowing;
+        for step in 0..sparks as usize {
+            let end = fire.ends[usize::from(step % 3 == 2)];
+            let far = fire.to - end;
+            let at = end + combat.scatter() * 1.3;
+            let away = if returns { far.normalize_or_zero() * -24.0 } else { far / RUNS };
+            let velocity = carried + away + combat.scatter() * 11.0;
+            let color = if step % 2 == 0 { hot * 1.2 + 1.0 } else { Vec3::new(5.0, 2.4, 0.8) };
+            let (life, thick) = (if returns { 0.3 } else { RUNS }, 0.26 + 0.1 * combat.dice());
+            combat.add(Particle { drag: 0.6, fall: if returns { 24.0 } else { 0.0 }, ..spark(at, velocity, life, thick, color) });
         }
     }
 }
@@ -654,6 +697,16 @@ pub(crate) fn draw(edges: &Edges, hot_of: impl Fn(usize) -> Vec3, now: f32, view
             streak(at, way * reach * large, 0.5, white * 0.8, view, glow);
         }
     }
+    for (mech, fire) in &edges.fires {
+        // The light of it, in the color of the blade that it becomes, and brightest as all of it comes together.
+        let (color, strong) = (deep(hot_of(*mech)) * 3.0 + 0.4, 0.35 + 0.65 * fire.done);
+        for end in fire.ends {
+            glow.spot(end, 3.4, view, (color * 0.35 * strong).extend(1.0));
+            let whole = (color * 0.5 * strong).extend(1.0);
+            glow.stripe(fire.to, end, (0.9, 0.35), (0.5, 1.0), view, (whole, whole * 0.2));
+        }
+        glow.spot(fire.to, 5.0 * fire.done, view, (color * 0.8 * fire.done).extend(1.0));
+    }
     for gash in &edges.gashes {
         draw_gash(gash, view, glow);
     }
@@ -932,7 +985,7 @@ mod tests {
         };
         let strokes = (0..12).map(|step| stroke(step as f32 * 0.35)).collect();
         let edge = Edge { lit: 1.0, drawn_out: SWEEP, heat: 1.0, flare: 1.0, gathered: 1.0, strokes, warns: 1.0, parries: true };
-        let edges = Edges { each: vec![edge], gashes: Vec::new(), grinds: Vec::new() };
+        let edges = Edges { each: vec![edge], ..default() };
         let mut glow = Quads::default();
         let view = Transform::from_xyz(0.0, 30.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y);
         draw(&edges, |_| Vec3::ONE, 1.0, &view, &mut glow);

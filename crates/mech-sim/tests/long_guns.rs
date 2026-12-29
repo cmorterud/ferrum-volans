@@ -88,7 +88,7 @@ fn a_rifle_that_is_held_steady_shoots_further_and_harder() {
 }
 
 #[test]
-fn a_dash_in_the_flash_gets_out_of_its_line() {
+fn a_dash_a_quarter_of_a_second_into_the_flash_gets_out_of_its_line() {
     let flash = {
         let mut world = range("marlin", 400);
         (0..120).find(|tick| {
@@ -97,7 +97,9 @@ fn a_dash_in_the_flash_gets_out_of_its_line() {
         })
     };
     let flash = flash.unwrap();
-    for (steady, late) in [(false, 5), (true, 5)] {
+    // About as long as people take to answer something they see.
+    let late = 15;
+    for steady in [false, true] {
         let dash = move |tick: u32| {
             let on = (flash + late..flash + late + 20).contains(&tick);
             Input {
@@ -109,6 +111,35 @@ fn a_dash_in_the_flash_gets_out_of_its_line() {
         let (world, seen) = one_shot(400, steady, dash);
         assert!(when(&seen, |kind| matches!(kind, EventKind::Needled { .. })).is_some());
         assert_eq!(hurt(&world), 0.0, "steady: {steady}");
+    }
+}
+
+#[test]
+fn every_shot_shows_its_line_first_and_goes_along_it() {
+    for steady in [false, true] {
+        let stance = if steady { BRACE } else { NONE };
+        let mut world = range("marlin", 400);
+        // Each line that was shown, and whether it had flashed. The other one runs, so that it has something to follow.
+        let (mut lines, mut shot) = (Vec::new(), None);
+        for tick in 0..120 {
+            let fire = if (60..64).contains(&tick) { stance.with(FIRE) } else { stance };
+            world.step(&[press(fire), Input { yaw: 0x8000, move_right: 127, ..Input::default() }]);
+            lines.extend(world.rifle_line(0).map(|(from, to)| (world.flashes(0, Slot::RightHand), from, to)));
+            shot = shot.or(world.events.iter().find_map(|event| match event.kind {
+                EventKind::Needled { from, to, .. } => Some((from, to)),
+                _ => None,
+            }));
+        }
+        let (follows, stands): (Vec<_>, Vec<_>) = lines.iter().partition(|(flashed, ..)| !flashed);
+        let way = |(_, from, to): &(bool, Vec3Fp, Vec3Fp)| (*to - *from).normalized();
+        let off = |one: Vec3Fp, other: Vec3Fp| (one - other).length().to_num::<f64>();
+        assert!(follows.len() >= 5 && off(way(&follows[0]), way(follows.last().unwrap())) > 0.001, "steady: {steady}");
+        // 0.4 s, and one tick less, as the last of them is that of the shot.
+        assert!(stands.len() >= 23, "steady: {steady}, {} ticks", stands.len());
+        let (from, to) = shot.unwrap();
+        let shot = (to - from).normalized();
+        assert!(stands.iter().all(|line| off(way(line), shot) < 0.001), "steady: {steady}");
+        assert!(off(stands[0].2, to) < 5.0, "steady: {steady}, it ends elsewhere");
     }
 }
 

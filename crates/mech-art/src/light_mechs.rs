@@ -1,6 +1,7 @@
 //! The light mechs of a battle, as models. All of a kind share every mesh, and all of a side one paint, so a
 //! crowd of them costs the graphics card hardly more than one.
 
+use crate::burnt;
 use crate::models::Workshop;
 use crate::shadows::{self, Shapes};
 use crate::surfaces::{self, BattleMaterial, LIONFISH, Livery, MECH_PAINTED, RABBLE};
@@ -49,7 +50,7 @@ pub fn corners(points: &[Vec3]) -> Vec<Vec3> {
 /// What [`MeshTag`] says of a piece: how damaged it is, and how bright a hit still flashes on it, each from 0 to 1.
 pub fn tag(damage: f32, flash: f32) -> MeshTag {
     let byte = |share: f32| (share.clamp(0.0, 1.0) * 255.0) as u32;
-    MeshTag::new(byte(damage) | byte(flash) << 16)
+    MeshTag::new(byte(damage) | burnt::flash(flash))
 }
 
 impl Workshop<'_> {

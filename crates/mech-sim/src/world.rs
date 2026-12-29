@@ -865,7 +865,7 @@ impl World {
                         Some(great_shot::burdened(&rig.body))
                     }
                     None if mech.grab.busy() => Some(grab::burdened(&rig.body, &self.tuning)),
-                    None if mech.blade.gathers() => mech.weighed_down(&rig.body),
+                    None if mech.blade.gathers() || mech.blade.blocks() => mech.weighed_down(&rig.body),
                     None => mech.beam.is_some().then(|| rig.braced(mech.loadout.weapon(Slot::RightHand))),
                 };
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
@@ -973,6 +973,7 @@ impl World {
         let paid = self.rewards_nerve() && self.rewards.iter().any(Option::is_some);
         let counts = |group: &str| match group {
             "blade" => blades,
+            "cut" => blades && self.battle.is_some(),
             "heavy" => blades && self.tuning.weighs_strikes(),
             "parry" => blades && self.tuning.parries(),
             "aim" => self.tuning.aim_limits > 0,
@@ -1290,8 +1291,29 @@ impl World {
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
                 if self.tuning.opens_strikers() {
-                    let Weight { heavy, loose, held, parries, again, met, early_parry, hurries, reels, bare, early, stale } =
-                        weight;
+                    let Weight {
+                        heavy,
+                        loose,
+                        held,
+                        parries,
+                        again,
+                        met,
+                        hurried,
+                        press,
+                        blocks,
+                        worn,
+                        mends,
+                        early_parry,
+                        hurries,
+                        reels,
+                        bare,
+                        early,
+                        stale,
+                    } = weight;
+                    if self.tuning.parries() {
+                        sum.fp(*worn);
+                        sum.add(i64::from(*mends) << 4 | i64::from(*hurried) << 3 | i64::from(*blocks) << 2 | *press as i64);
+                    }
                     sum.add(
                         i64::from(*again) << 36
                             | i64::from(*parries) << 20

@@ -605,7 +605,7 @@ tuning! {
         blade_cool = "14", "0.5" ..= "120" by "0.5" "s", "BLADE: how long it takes to cool down, put away";
         blade_ready = "35", "0" ..= "100" by "5" "% of the heat", "BLADE: it can be drawn once there is no more than this left";
         blade_fill = "50", "0" ..= "100" by "5" "% of the tank", "BLADE: energy that it brings when it lights up";
-        blade_relief = "20", "0" ..= "100" by "2" "% of the heat", "BLADE: what cutting a full mech takes off, and a light one a quarter of";
+        blade_relief = "20", "0" ..= "100" by "2" "% of the heat", "BLADE: what cutting a full mech takes off, and a light one that is only in the way a quarter of";
         blade_speed = "145", "100" ..= "300" by "5" "% of the usual", "BLADE: how fast the mech boosts, turns and climbs with its armor open";
         blade_quick = "130", "100" ..= "300" by "5" "% of the usual", "BLADE: how fast it dashes, and how hard it turns in one";
         blade_quick_wait = "60", "10" ..= "100" by "5" "% of the usual", "BLADE: time from one dash to the next";
@@ -651,6 +651,14 @@ tuning! {
         clash_push = "150", "0" ..= "390" by "5" "m/s", "BLADES THAT MEET: how hard both mechs are thrown back";
         clash_wait = "0.5", "0" ..= "5" by "0.05" "s", "BLADES THAT MEET: how long until either can strike again";
     }
+    cut {
+        cut_on = "1", "0" ..= "1" by "1" "", "LIGHT CUT: 1 makes a lunge at a light mech a quick cut that stops there. 0: it flies on through them as if nothing had been there";
+        cut_windup = "0.1", "0" ..= "2" by "0.0167" "s", "LIGHT CUT: from the press to the mech flying at them";
+        cut_stop = "0.0667", "0" ..= "0.5" by "0.0167" "s", "LIGHT CUT: how long the blade catches in what it cuts";
+        cut_next = "0.2", "0" ..= "5" by "0.0167" "s", "LIGHT CUT: how long after it went in until the next strike";
+        cut_glide = "40", "0" ..= "430" by "5" "m/s", "LIGHT CUT: how fast the mech still goes after it";
+        cut_relief = "1", "0" ..= "100" by "0.5" "% of the heat", "LIGHT CUT: what it takes off the blade";
+    }
     heavy {
         heavy_on = "0", "0" ..= "1" by "1" "", "QUICK AND HEAVY STRIKES: 1 makes a lunge that is held down a heavy one, which breaks a guard, and opens up whoever has a quick one caught. 0: only quick ones, which wear a guard down";
         heavy_windup = "0.55", "0.05" ..= "5" by "0.05" "s", "HEAVY STRIKE: how long it is gathered, once it is one. This is the warning";
@@ -686,9 +694,17 @@ tuning! {
         parry_grazes = "30", "0" ..= "200" by "5" "% of the damage", "EASY AND NORMAL: what is left of a strike at somebody who parried it too early";
         parry_spam = "100", "0" ..= "300" by "5" "% of the damage", "PARRY: what a strike does to somebody whose hurried one met nothing, or to anybody who parried nothing against a hard bot";
         parry_opens = "1.1", "0" ..= "5" by "0.05" "s", "PARRY: how long whoever struck reels after it";
-        parry_pays = "160", "0" ..= "500" by "5" "% of the damage", "PARRY: what a strike at them does meanwhile";
+        parry_pays = "190", "0" ..= "500" by "5" "% of the damage", "PARRY: what a strike at them does meanwhile";
         parry_shot = "4", "0" ..= "100" by "1" "% of the heat", "PARRY: what stopping a shot takes off the blade. A strike takes off as much as a cut";
         parry_stop = "0.15", "0" ..= "1" by "0.0167" "s", "PARRY: how long both hang there as the blades meet";
+        parry_answers = "0.05", "0" ..= "2" by "0.0167" "s", "PARRY: from the click to the lunge at whoever reels from one. Everybody else sees it coming for longer";
+        parry_push = "100", "0" ..= "200" by "5" "% of the push", "PARRY: how hard it throws both apart, against what a guard does";
+        block_on = "1", "0" ..= "1" by "1" "", "BLOCK: 1 lets a parry that is held go on as a block, which stops strikes and nothing else, and wears away. 0: it only ends";
+        block_lunge = "34", "0" ..= "200" by "1" "% of it", "BLOCK: what a lunge wears away. Whoever has none left has it broken";
+        block_holds = "8", "0.5" ..= "120" by "0.5" "s", "BLOCK: how long it lasts if it is only held up. That alone doesn't break it, but the next strike does";
+        block_mends = "4", "0.5" ..= "60" by "0.5" "s", "BLOCK: how long all of it takes to come back, while it is down";
+        block_rest = "1", "0" ..= "10" by "0.1" "s", "BLOCK: and how long after it was last up that begins";
+        block_pace = "45", "0" ..= "100" by "5" "% of the speed", "BLOCK: how fast the mech is meanwhile";
         parry_warns = "0.35", "0" ..= "3" by "0.0167" "s", "LUNGE: from the click to the mech flying at somebody who has a blade out too, so that it can be seen coming";
         normal_warns = "0.5", "0" ..= "3" by "0.0167" "s", "NORMAL: the same for a bot";
         easy_warns = "0.65", "0" ..= "3" by "0.0167" "s", "EASY: the same for a bot";
@@ -701,7 +717,7 @@ tuning! {
         normal_reads = "100", "0" ..= "100" by "5" "%", "NORMAL: the same";
         easy_reads = "20", "0" ..= "100" by "5" "%", "EASY: the same";
         parry_rival = "55", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival where strikes can be parried";
-        parry_player = "100", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player there";
+        parry_player = "90", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player there";
         parry_guess = "15", "0" ..= "100" by "5" "%", "How often a bot parries too early, on a guess";
     }
     props {

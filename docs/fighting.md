@@ -47,7 +47,12 @@ breathe, and half a second later the blade catches fire.
   It asks for no aim. It turns after its target only so fast, though, so a dash to the side once it is on its way gets clear of
   it, and whoever hits nothing is left sliding for a moment. With the blade out the **amber corners snap onto an enemy only while a
   lunge would get there**, which reckons with how fast you both move and what is in between. Until then there is just how far off
-  they are.
+  they are. Round a light mech they are smaller.
+- **A lunge at a light mech is a quick cut that stops there.** It winds up in half the time, catches in the mech for a moment, and the
+  next one can follow a quarter of a second later, so you go from one to the next. A full mech gets the whole lunge, straight through
+  whatever light ones are in the way. The numbers are in the `cut` group.
+- **Three lunges in a row are three different cuts**: down from the right, back up from the left, and over the head. Each starts from where
+  the last one ended, and after a pause it is the first one again. That is only looks: they all reach as far, take as long and hit as hard.
 - **Right click sweeps**: a wide cut all round the front, for several light mechs at once. It takes missiles, rockets, shells and drones
   out of the air. If an enemy in front is just out of reach, up to 18 m, the mech steps in and cuts them.
 - **Scenery in its reach is cut in two**, in every arena: masts, containers, low walls and needles of ice, along the
@@ -102,11 +107,18 @@ blade that is only out stops nothing any more:
   the screen says `PARRY`. Whoever clicks as soon as they see that is in time.
 - **Right click holds your blade up across the front**, white and still, for exactly as long as it counts: 0.4 seconds on Normal. A lunge
   that lands meanwhile is turned aside, if you look roughly that way. There is nothing to aim. The blades meet in a flash, both hang there for a moment, and then the other one reels for a second with a sputtering
-  blade while your lock's brackets beat in white and the screen says so. A lunge into that does three times what one does to somebody whose blade is up. It
+  blade while your lock's brackets beat in white and the screen says so. A lunge into that needs hardly any wind-up, whether or not you
+  have let go of the right button, and does almost four times what one does to somebody whose blade is up. It
   gives your blade more time, and so does the parry.
+- **Keep holding right click and it goes on as a block**: the blade stays up, but burns blue again and not white. It stops lunges from the
+  front, and opens nobody. Each one wears away a third of it, the third breaks it, and then you reel
+  for a second. Eight seconds of only holding it up wear it out as well, and then the next strike breaks it. It comes back within four seconds while it is
+  down. The bar of the right button shows what is left. You are at less than half your speed behind it, a dash or a lunge takes it down,
+  and no shot is stopped by it: that takes a parry, or a shield. After a lunge the button has to be pressed again.
 - **Too early is only a graze** against easy and normal enemies, too late is a full hit. Whoever parries nothing with a blade near them
-  has none for half a second, and the next few parries are short ones. So neither button gets anybody far by being hammered or held.
-- **They parry too**, the more surely the more you only click.
+  has none for half a second, unless they go on holding it. For a second and a half the next parries are short ones that only block and open
+  nobody. So neither button gets anybody far by being hammered or held.
+- **They parry too**, the more surely the more you only click. They never hold a block, but some go round yours.
 - **They draw their own blade** if you only keep lunging at their guns. The aces don't, and keep to what they are known for.
 - **Whatever flies can be parried**: bolts, shells, slugs, rockets and missiles from the front, all that come while it lasts. They are
   gone, and don't fly back. What is simply there from one end to the other can't be: beams, the great cannon's too, rails, lightning.
@@ -114,8 +126,8 @@ blade that is only out stops nothing any more:
 - **A button you held for a gun** as the blade came out does nothing until you let go of it, so no parry is wasted on it. A parry
   that has begun is seen through before the blade goes away.
 
-The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100, and
-somebody who only clicks left about 40: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
+The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100,
+somebody who blocks what they see coming and then strikes about 70, somebody who only clicks left about 35, and somebody who only blocks none: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
 
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.
@@ -127,8 +139,8 @@ start. It never burns out and is never put away, and nothing else does anything,
 works in every arena and against every ace, and whoever comes back comes back with it. The view follows your rival until you turn that
 off. What the two buttons do is what `Blade strikes` in the settings says, and this is a good place to try `Lunge and parry`.
 
-With that on, somebody with slow reactions who waits and parries wins about 90 of 100 against the normal bot, and somebody who only
-clicks left about 40: `SABERS=1 cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
+With that on, somebody with slow reactions who waits and parries wins more than 90 of 100 against the normal bot, and somebody who only
+clicks left about 35: `SABERS=1 cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
 
 ## Easy, normal and hard
 

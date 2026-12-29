@@ -164,6 +164,12 @@ fn entry(sim: &Sim, spot: Spot, names: Names) -> Option<Entry> {
             // White as it gathers, as with a gun that is wound up.
             let gathered = mech.blade.gathered(own).filter(|_| slot == Slot::RightHand);
             let (name, color, full) = gathered.map_or((name, color, full), |done| ("HEAVY", Color::WHITE, done.to_num::<f32>()));
+            if mech.blade.blocks() && slot == Slot::LeftHand {
+                // How much of it is left.
+                let worn = mech.blade.weight.worn.to_num::<f32>();
+                let color = Color::srgb(0.65, 0.85, 1.0).mix(&Color::srgb(1.0, 0.16, 0.08), worn * worn);
+                return Some(Entry { name: "BLOCK", key: key(spot, names), color, full: 1.0 - worn, ready: true, tells: false });
+            }
             (name, color, full, ready, tells)
         }
         // Nothing wears it down where one that holds isn't any hotter for it.
@@ -807,6 +813,20 @@ mod tests {
         assert_eq!(row(&sim), ["LUNGE", "SWEEP", "", "GUARD", "", "", ""]);
         sim.world.mechs[PLAYER].blade.heat = Fp::lit("0.75");
         assert_eq!(entry(&sim, Spot::Blade, keys()).unwrap().full, 0.25);
+    }
+
+    #[test]
+    fn a_parry_that_is_held_shows_how_much_of_the_block_is_left() {
+        let tuning = mech_sim::Tuning::default().with_strikes(mech_sim::Strikes::Parry);
+        let mut sim = Sim::new(default(), Fight::Duel, tuning, &[default(); 2]).with_only_sabers(true);
+        let left = |sim: &Sim| entry(sim, Spot::Arm(Slot::LeftHand), keys()).map(|entry| (entry.name, entry.full)).unwrap();
+        hold(&mut sim, Buttons::default(), 5);
+        assert_eq!(left(&sim).0, "PARRY");
+        hold(&mut sim, Buttons::SHOULDERS, 120);
+        let (name, full) = left(&sim);
+        assert!(name == "BLOCK" && full > 0.7 && full < 1.0, "{name} {full}");
+        hold(&mut sim, Buttons::default(), 5);
+        assert_eq!(left(&sim).0, "PARRY");
     }
 
     #[test]

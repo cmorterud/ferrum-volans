@@ -11,13 +11,14 @@
 
 use crate::Options;
 use crate::camera::ChaseCamera;
+use crate::chain::Chains;
 use crate::controls::Controls;
 use crate::foresee::{CutDown, Foresees};
 use crate::look::{Look, Style};
 use crate::sim::{PLAYER, Shown, Sim};
 use crate::view_tuning::ViewTuning;
 use bevy::prelude::*;
-use mech_art::blade::{Swing, severs_at};
+use mech_art::blade::{Slash, Swing, severs_at};
 use mech_art::fx::Fx;
 use mech_art::loose::Loose;
 use mech_art::severed::Slowly;
@@ -74,6 +75,9 @@ const CLOSEST: f32 = 20.0;
 /// How far a cut slants after a lunge and after a sweep, in degrees.
 const LUNGE_SLANTS: f32 = 38.0;
 const SWEEP_SLANTS: f32 = 14.0;
+/// The same for the second and the third of three lunges in a row. The second one comes from below.
+const BACK_SLANTS: f32 = -26.0;
+const OVER_SLANTS: f32 = 48.0;
 
 /// The one that is being shown.
 #[derive(Resource, Default)]
@@ -137,7 +141,8 @@ struct Scene {
 }
 
 impl Scene {
-    fn of(cut: &CutDown) -> Self {
+    /// `slash` is how the lunge ends, if it is one.
+    fn of(cut: &CutDown, slash: Slash) -> Self {
         let flat = (cut.at - cut.from).with_y(0.0);
         let level = flat.normalize_or(Vec3::X);
         let from = cut.at - level * flat.length().clamp(APART.0, APART.1) + Vec3::Y * (cut.from.y - cut.at.y).clamp(-4.0, 5.0);
@@ -145,8 +150,13 @@ impl Scene {
         let ahead = (middle - from - Vec3::Y * SHOULDER).normalize();
         let right = ahead.cross(Vec3::Y).normalize();
         let up = right.cross(ahead);
-        // A lunge comes down from the right, and a sweep round from the left.
-        let (side, slants) = if cut.strike == Some(Strike::Sweep) { (-right, SWEEP_SLANTS) } else { (right, LUNGE_SLANTS) };
+        // Along the way that the arm is drawn back for.
+        let (side, slants) = match (cut.strike, slash) {
+            (Some(Strike::Sweep), _) => (-right, SWEEP_SLANTS),
+            (_, Slash::Down) => (right, LUNGE_SLANTS),
+            (_, Slash::Back) => (-right, BACK_SLANTS),
+            (_, Slash::Over) => (-right, OVER_SLANTS),
+        };
         let slants = slants.to_radians();
         Self { from, middle, ahead, across: side * slants.cos() + up * slants.sin() }
     }
@@ -398,10 +408,16 @@ pub fn look_out(
 }
 
 /// Begins with what is coming, or with what has just come unseen, and carries on with it.
-pub fn run(mut finish: ResMut<Finish>, sim: Res<Sim>, mut shown: ResMut<Shown>, mut time: ResMut<Time<Virtual>>) {
+pub fn run(
+    mut finish: ResMut<Finish>,
+    sim: Res<Sim>,
+    chains: Res<Chains>,
+    mut shown: ResMut<Shown>,
+    mut time: ResMut<Time<Virtual>>,
+) {
     if let (None, Some(coming)) = (&finish.0, &sim.coming) {
         let ahead = coming.ticks as f32 / TICKS_PER_SECOND as f32;
-        let scene = Scene::of(&coming.cut);
+        let scene = Scene::of(&coming.cut, chains.of(coming.cut.by));
         info!("a cut that ends {} is {} ticks away at tick {}", coming.cut.victim, coming.ticks, sim.world.tick);
         finish.0 = Some(Cut {
             of: coming.cut,
@@ -528,13 +544,13 @@ pub fn shown(finish: Res<Finish>) -> bool {
 }
 
 /// Begins a cut that nobody saw coming, when it has already landed.
-pub fn surprised(finish: &mut Finish, foresees: &Foresees, sim: &Sim, shown: &Shown, victim: usize, by: usize) {
+pub fn surprised(finish: &mut Finish, foresees: &Foresees, sim: &Sim, shown: &Shown, slash: Slash, victim: usize, by: usize) {
     if finish.0.is_some() || !foresees.0 || !sim.world.is_mech(victim) || victim != PLAYER && by != PLAYER {
         return;
     }
     let (Some(at), Some(from)) = (shown.0.get(victim), shown.0.get(by)) else { return };
     let of = CutDown { victim, by, strike: sim.world.mechs[by].blade.strike, at: at.position, from: from.position };
-    let scene = Scene::of(&of);
+    let scene = Scene::of(&of, slash);
     finish.0 = Some(Cut {
         of,
         clock: 0.0,
@@ -560,10 +576,17 @@ mod tests {
 
     #[test]
     fn the_blade_goes_through_what_it_cuts_from_one_side_to_the_other() {
-        for (strike, side) in [(Strike::Lunge, 1.0), (Strike::Sweep, -1.0)] {
-            let scene = Scene::of(&cut(strike));
+        let ways = [
+            (Strike::Lunge, Slash::Down, 1.0, 1.0),
+            (Strike::Lunge, Slash::Back, -1.0, -1.0),
+            (Strike::Lunge, Slash::Over, -1.0, 1.0),
+            (Strike::Sweep, Slash::Down, -1.0, 1.0),
+        ];
+        for (strike, slash, side, up) in ways {
+            let scene = Scene::of(&cut(strike), slash);
             let right = scene.ahead.cross(Vec3::Y);
-            assert!(scene.ahead.dot(scene.across).abs() < 1e-3 && scene.across.dot(right) * side > 0.6 && scene.across.y > 0.1);
+            assert!(scene.ahead.dot(scene.across).abs() < 1e-3 && scene.across.dot(right) * side > 0.6);
+            assert!(scene.across.y * up > 0.1, "{slash:?}: {}", scene.across);
             assert!(
                 scene.plane().off(scene.middle).abs() < 1e-3 && scene.plane().off(scene.from + Vec3::Y * SHOULDER).abs() < 0.01
             );
@@ -583,7 +606,7 @@ mod tests {
             ahead: 0.16,
             landed: false,
             tick: 0,
-            scene: Scene::of(&of),
+            scene: Scene::of(&of, Slash::Down),
             views: None,
             heard: 0,
             room: 1.0,

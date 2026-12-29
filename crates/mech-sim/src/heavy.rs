@@ -32,6 +32,16 @@ pub struct Weight {
     pub(crate) again: u16,
     /// That it has met something.
     pub(crate) met: bool,
+    /// That it was a hurried one, which only blocks.
+    pub(crate) hurried: bool,
+    /// What the press that is down now, if it is, has been good for so far.
+    pub(crate) press: Press,
+    /// It is held up as a block, after the moment in which it parries.
+    pub(crate) blocks: bool,
+    /// How much of that has been worn away, up to 1.
+    pub worn: Fp,
+    /// Ticks until it begins to come back.
+    pub(crate) mends: u16,
     /// It has no blade to use now because its parry came too early.
     pub(crate) early_parry: bool,
     /// Ticks for which another parry is a hurried one.
@@ -44,6 +54,17 @@ pub struct Weight {
     pub(crate) early: Option<(Strike, u16)>,
     /// Triggers, for a lunge and for a sweep, that have been down since before the blade was out. They were meant for a gun.
     pub(crate) stale: [bool; 2],
+}
+
+/// One press of the button that parries is good for one parry, and after that for a block.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Press {
+    #[default]
+    Up,
+    /// It has raised its parry.
+    Raised,
+    /// It does nothing any more before it comes up.
+    Spent,
 }
 
 impl Tuning {
@@ -77,11 +98,11 @@ impl Blade {
 }
 
 impl Mech {
-    /// The numbers of a mech that gathers a heavy strike: it goes on, but not as fast.
+    /// The numbers of a mech that gathers a heavy strike, or that blocks: it goes on, but not as fast.
     pub(crate) fn weighed_down(&self, own: &Tuning) -> Option<Tuning> {
-        let share = own.heavy_pace / 100;
+        let share = if self.blade.blocks() { own.block_pace } else { own.heavy_pace } / 100;
         let slower = |speed: Fp| mul(speed, share);
-        self.blade.gathers().then(|| Tuning {
+        (self.blade.gathers() || self.blade.blocks()).then(|| Tuning {
             walk_speed: slower(own.walk_speed),
             boost_speed: slower(own.boost_speed),
             climb_speed: slower(own.climb_speed),
@@ -101,9 +122,11 @@ impl World {
             // With the guns out the same finger is on the left hand's trigger.
             *stale = [stale[0] && has(Buttons::RIGHT_HAND), stale[1] && (has(Buttons::SHOULDERS) || has(Buttons::LEFT_HAND))];
         }
+        let first = !parries || blade.weight.press == Press::Up;
+        let stale = blade.weight.stale;
         if has(Buttons::RIGHT_HAND) && !stale[0] {
             Some(Strike::Lunge)
-        } else if has(Buttons::SHOULDERS) && !stale[1] {
+        } else if has(Buttons::SHOULDERS) && !stale[1] && first {
             Some(Strike::Sweep)
         } else {
             None

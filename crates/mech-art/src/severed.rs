@@ -230,6 +230,8 @@ pub struct Severing {
     pub rooted: bool,
     /// How fast the upper part begins to go over, the way that the blade went, in radians a second.
     pub topples: f32,
+    /// How much faster than usual the halves part, where nobody watches the blade go through.
+    pub parts: f32,
     pub took: Took,
 }
 
@@ -459,6 +461,7 @@ pub fn begin(commands: &mut Commands, bench: &mut Bench, root: Entity, pieces: V
         inside: Inside::Machine,
         rooted: false,
         topples: 0.0,
+        parts: 1.0,
         took: Took::default(),
     };
     (owner, severing)
@@ -718,7 +721,7 @@ fn fall_apart(
         let topples = 0.12 + 0.5 * (1.0 - plane.out.y.abs());
         swing -= plane.out * swing.dot(plane.out);
         let small = (0.02 / (mass / total.max(mass))).clamp(1.0, 2.2);
-        let (free, hard) = severing.slowly.as_ref().map_or((now, 1.0), |slowly| (slowly.lets_go, slowly.hard));
+        let (free, hard) = severing.slowly.as_ref().map_or((now, severing.parts), |slowly| (slowly.lets_go, slowly.hard));
         let velocity = (away * 6.0 * small + swing * if side == 0 { 5.0 } else { -1.2 }) * hard + severing.velocity;
         let spin = plane.out.cross(swing) * if side == 0 { 0.2 } else { -0.08 }
             + away.cross(Vec3::Y) * -topples * small

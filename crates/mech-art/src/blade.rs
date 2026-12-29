@@ -16,20 +16,45 @@ const HUNG: Vec3 = Vec3::new(3.5, -0.1, -1.4);
 /// Where the fist is and which way the blade points as it is held up across the front.
 const GUARDS: (Vec3, Vec3) = (Vec3::new(4.6, 0.8, -3.4), Vec3::new(-0.7, 0.66, -0.28));
 
+/// The ways in which a lunge can end. One after the other they run into each other: each begins where the last one stopped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Slash {
+    /// From high on the right across the front, to low on the left.
+    #[default]
+    Down,
+    /// Back up the way it came, from low on the left to high on the right.
+    Back,
+    /// From over the head on the left down through the front, to low on the right.
+    Over,
+}
+
+impl Slash {
+    pub const ALL: [Self; 3] = [Self::Down, Self::Back, Self::Over];
+
+    fn held(self, done: f32) -> Held {
+        match self {
+            Self::Down => through(done),
+            Self::Back => rising(done),
+            Self::Over => falling(done),
+        }
+    }
+}
+
 /// What the arm with the blade is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Swing {
     /// Held low and to the side.
     #[default]
     Low,
-    /// Drawn back, for a lunge or for a sweep.
-    Raised { lunge: bool },
+    /// Drawn back for a sweep, or for a lunge that ends like this.
+    Raised,
+    Draws(Slash),
     /// Going up high over the head for a heavy strike, from 0 to 1, where it waits.
     Gather(f32),
-    /// Flying at somebody, with the blade held out behind on the right.
-    Lunge,
-    /// The cut that a lunge ends in, down across the front from right to left, from 0 to 1.
-    Through(f32),
+    /// Flying at somebody, with the blade held out where that cut begins.
+    Lunge(Slash),
+    /// The cut that a lunge ends in, from 0 to 1.
+    Through(Slash, f32),
     /// A cut all round the front, from 0 to 1.
     Sweep(f32),
     /// Held up across the front, to catch another blade.
@@ -44,7 +69,13 @@ pub enum Swing {
     /// space, at right angles to each other, and the arm and the blade stay in the plane of the two. Below 0 it is drawn
     /// back for it. `body` is how far the rest of the mech is, which goes first, and `firm` how closely the arm follows, from
     /// 0 to 1.
-    Sever { ahead: Vec3, across: Vec3, done: f32, body: f32, firm: f32 },
+    Sever {
+        ahead: Vec3,
+        across: Vec3,
+        done: f32,
+        body: f32,
+        firm: f32,
+    },
     /// Down through what the mech flies along, and a little behind it.
     Drag,
     /// Into the wall that it flies along on the right, with a stiff arm.
@@ -76,11 +107,13 @@ impl Swing {
                 let fist = Vec3::new(2.5, -4.6, -1.6).lerp(Vec3::new(3.0, -3.6, 2.2), fast);
                 place(fist, Vec3::new(0.7, -0.16, -0.7).lerp(Vec3::new(0.62, 0.02, 0.78), fast), Vec3::Y)
             }
-            Swing::Raised { lunge: true } => place(Vec3::new(2.9, 1.2, 3.0), Vec3::new(0.62, 0.62, 0.48), Vec3::Y),
-            Swing::Raised { lunge: false } => sweeping(0.0),
+            Swing::Draws(Slash::Down) => place(Vec3::new(2.9, 1.2, 3.0), Vec3::new(0.62, 0.62, 0.48), Vec3::Y),
+            // What comes next starts from where the arm is.
+            Swing::Draws(slash) | Swing::Lunge(slash) if slash != Slash::Down => slash.held(0.0),
+            Swing::Raised => sweeping(0.0),
             Swing::Gather(done) => gathering(done),
-            Swing::Lunge => place(Vec3::new(3.6, -0.6, 3.0), Vec3::new(0.9, 0.2, 0.42), Vec3::Y),
-            Swing::Through(done) => through(done),
+            Swing::Draws(_) | Swing::Lunge(_) => place(Vec3::new(3.6, -0.6, 3.0), Vec3::new(0.9, 0.2, 0.42), Vec3::Y),
+            Swing::Through(slash, done) => slash.held(done),
             Swing::Sweep(done) => sweeping(done),
             Swing::Cleave(done) => cleaving(done),
             Swing::Sever { ahead, across, done, .. } => severing(ahead, across, done),
@@ -102,11 +135,14 @@ impl Swing {
     pub(crate) fn twist(self) -> f32 {
         match self {
             Swing::Low => -10.0,
-            Swing::Raised { lunge: true } => -48.0,
+            Swing::Draws(Slash::Down) => -48.0,
+            Swing::Draws(slash) => Swing::Through(slash, 0.0).twist(),
             Swing::Gather(done) => -48.0 + 26.0 * done,
-            Swing::Lunge => -42.0,
-            Swing::Through(done) => -42.0 + 100.0 * done,
-            Swing::Raised { lunge: false } => 52.0,
+            Swing::Lunge(slash) => Swing::Through(slash, 0.0).twist(),
+            Swing::Through(Slash::Down, done) => -42.0 + 100.0 * done,
+            Swing::Through(Slash::Back, done) => 54.0 - 102.0 * done,
+            Swing::Through(Slash::Over, done) => 16.0 - 46.0 * done,
+            Swing::Raised => 52.0,
             Swing::Sweep(done) => 52.0 - 110.0 * done,
             Swing::Cleave(done) => -22.0 + 40.0 * done,
             Swing::Sever { across, body, .. } => across.x.signum() * (-44.0 + 96.0 * body),
@@ -127,6 +163,9 @@ impl Swing {
             }
             // Back, with the right leg behind, until all of it comes down.
             Swing::Gather(done) => (-15.0 * done, -0.7 * done),
+            // The last of three has all of its weight behind it.
+            Swing::Draws(Slash::Over) | Swing::Lunge(Slash::Over) => (-8.0, 0.0),
+            Swing::Through(Slash::Over, done) => (24.0 * done - 8.0, 0.0),
             _ => (0.0, 0.0),
         }
     }
@@ -134,12 +173,12 @@ impl Swing {
     fn haste(self) -> f32 {
         match self {
             Swing::Low => 9.0,
-            Swing::Raised { .. } | Swing::Drag | Swing::Rip | Swing::Gather(_) => 24.0,
-            Swing::Lunge => 34.0,
+            Swing::Raised | Swing::Draws(_) | Swing::Drag | Swing::Rip | Swing::Gather(_) => 24.0,
+            Swing::Lunge(_) => 34.0,
             Swing::Guard | Swing::Thrown(_) => 42.0,
             // Up over the head is a long way, and it takes its time for that.
             Swing::Cleave(0.0) => 20.0,
-            Swing::Through(_) | Swing::Sweep(_) | Swing::Cleave(_) | Swing::Parry(_) => 70.0,
+            Swing::Through(..) | Swing::Sweep(_) | Swing::Cleave(_) | Swing::Parry(_) => 70.0,
             // From wherever it was, until it is exactly where the cut is.
             Swing::Sever { firm, .. } => 9.0 * 45.0_f32.powf(firm),
         }
@@ -181,6 +220,29 @@ fn through(done: f32) -> Held {
     let edge = Vec3::new(-angle.cos(), -0.5, angle.sin());
     let (sin, cos) = (angle * 0.65).sin_cos();
     let fist = Vec3::new(-1.4 - 4.4 * sin, 1.6 - 4.0 * done, -4.4 * cos);
+    Held { fist, turn: Transform::default().looking_to(way, edge).rotation }
+}
+
+/// The same way back, and a little steeper: from low on the left, over the front, to high behind on the right.
+fn rising(done: f32) -> Held {
+    let angle = (0.6 - 1.2 * done) * PI;
+    let way = Vec3::new(-angle.sin(), 1.1 * done - 0.45, -angle.cos());
+    let edge = Vec3::new(angle.cos(), 0.5, -angle.sin());
+    let (sin, cos) = (angle * 0.65).sin_cos();
+    let fist = Vec3::new(-1.4 - 4.4 * sin, 3.8 * done - 2.2, -4.4 * cos);
+    Held { fist, turn: Transform::default().looking_to(way, edge).rotation }
+}
+
+/// From behind over the head, leaning to the left, down through the front to low on the right.
+fn falling(done: f32) -> Held {
+    /// How far from upright, in radians.
+    const LEANS: f32 = 0.56;
+    let angle = (1.02 * done - 0.28) * PI;
+    let (sin, cos) = angle.sin_cos();
+    let lean = Quat::from_rotation_z(LEANS);
+    let (way, edge) = (lean * Vec3::new(0.0, cos, -sin), lean * Vec3::new(0.0, -sin, -cos));
+    let (sin, cos) = (angle * 0.7).sin_cos();
+    let fist = Vec3::new(1.4 * done - 1.6, 5.4 * cos - 0.6, -1.2 - 4.6 * sin);
     Held { fist, turn: Transform::default().looking_to(way, edge).rotation }
 }
 
@@ -276,6 +338,24 @@ mod tests {
     }
 
     #[test]
+    fn each_cut_of_three_begins_where_the_last_one_ended() {
+        let way = |slash: Slash, done| slash.held(done).turn * Vec3::NEG_Z;
+        for (slash, next) in [(Slash::Down, Slash::Back), (Slash::Back, Slash::Over), (Slash::Over, Slash::Down)] {
+            let (ends, begins) = (way(slash, 1.0), way(next, 0.0));
+            // The arm goes the rest of the way over the shoulder as it is drawn back.
+            let far = if next == Slash::Back { 0.3 } else { 1.9 };
+            assert!(ends.angle_between(begins) < far, "{slash:?} ends at {ends}, {next:?} begins at {begins}");
+        }
+        for slash in Slash::ALL {
+            // Through the front, and each across the view from behind, where a stab could not be seen.
+            let ahead = (0..=20).map(|step| way(slash, step as f32 / 20.0)).min_by(|one, other| one.z.total_cmp(&other.z));
+            assert!(ahead.unwrap().z < -0.85, "{slash:?}");
+            let across = way(slash, 1.0) - way(slash, 0.0);
+            assert!(across.xy().length() > 1.2, "{slash:?}: {across}");
+        }
+    }
+
+    #[test]
     fn a_parry_stands_across_the_front_and_never_goes_round_it() {
         let way = |done: f32| Swing::Parry(done).held(0.0).turn * Vec3::NEG_Z;
         assert!(way(0.0).x < -0.5 && way(0.0).y > 0.5, "from the right hand up to the left: {}", way(0.0));
@@ -308,14 +388,17 @@ mod tests {
 
     #[test]
     fn the_arm_can_reach_every_stance() {
-        let swings = [Swing::Low, Swing::Raised { lunge: true }, Swing::Lunge, Swing::Guard, Swing::Drag, Swing::Rip];
+        let swings = [Swing::Low, Swing::Raised, Swing::Guard, Swing::Drag, Swing::Rip];
+        let lunges = Slash::ALL.into_iter().flat_map(|slash| {
+            let through = (0..=10).map(move |step| Swing::Through(slash, step as f32 / 10.0));
+            [Swing::Draws(slash), Swing::Lunge(slash)].into_iter().chain(through)
+        });
         let gathers = (0..=10).map(|step| Swing::Gather(step as f32 / 10.0));
         let (ahead, across) = (Vec3::NEG_Z, Vec3::new(0.8, 0.6, 0.0));
         let done = (0..=10).map(|step| step as f32 / 10.0);
-        for swing in swings.into_iter().chain(gathers).chain(done.flat_map(|done| {
+        for swing in swings.into_iter().chain(lunges).chain(gathers).chain(done.flat_map(|done| {
             [
                 Swing::Sweep(done),
-                Swing::Through(done),
                 Swing::Cleave(done),
                 Swing::Thrown(done),
                 Swing::Parry(done),

@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use mech_art::{
-    blade::Swing,
+    blade::{Slash, Swing},
     coats::{Finish, Pattern, Weather},
     extras::{Antennas, Cables, Cloak, Crest, Extras, Fins, Plates, Skirts},
     kit::{Kit, ZONES},
@@ -15,7 +15,8 @@ use mech_sim::Slot;
 /// How far apart they stand.
 const APART: f32 = 15.0;
 
-const STROKES: [Swing; 5] = [Swing::Low, Swing::Raised { lunge: true }, Swing::Lunge, Swing::Through(0.55), Swing::Sweep(0.7)];
+const STROKES: [Swing; 5] =
+    [Swing::Low, Swing::Draws(Slash::Down), Swing::Lunge(Slash::Down), Swing::Through(Slash::Down, 0.55), Swing::Sweep(0.7)];
 
 /// One mech of a row.
 #[derive(Clone)]

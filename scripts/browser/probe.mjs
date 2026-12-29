@@ -4,7 +4,8 @@
 //     node probe.mjs <folder with the browser build> <assets> <out folder> [variant ...]
 //
 // A variant's name says what is different in it: slabs128 (at most so many MB of meshes share a buffer), nopull (Metal
-// fetches the corners of triangles itself), few (4 storage textures), dense (a screen like a MacBook's), bare (no probe).
+// fetches the corners of triangles itself), base0 and index0 (where a mesh begins is told by where its buffer is bound),
+// plain (the game without its art), few (4 storage textures), dense (a screen like a MacBook's), bare (no probe).
 // It needs Playwright and, unless CHANNEL is empty, Google Chrome. OPTIONS adds options of the game. TICKS is "every from seconds", SIZE the picture's.
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
@@ -94,6 +95,31 @@ function watch(variant) {
       if (view.length >= 8) sizes.set(buffer, new Uint32Array(view.slice(0, 8).buffer));
     }
     return old.call(this, buffer, at, data, start, size);
+  });
+  // The same draws put another way: where a mesh begins is told by where its buffer is bound, not by a number to add.
+  const strides = new WeakMap(), bound = new WeakMap();
+  for (const name of ["createRenderPipeline", "createRenderPipelineAsync"]) {
+    wrap(GPUDevice, name, (old) => function (wish) {
+      const line = old.call(this, wish), stride = [...(wish.vertex.buffers ?? [])].map((one) => one?.arrayStride);
+      if (line instanceof Promise) return line.then((made) => (strides.set(made, stride), made));
+      strides.set(line, stride); return line;
+    });
+  }
+  const now = (pass) => bound.get(pass) ?? bound.set(pass, { corners: [] }).get(pass);
+  const setCorners = GPURenderPassEncoder.prototype.setVertexBuffer, setIndices = GPURenderPassEncoder.prototype.setIndexBuffer;
+  wrap(GPURenderPassEncoder, "setPipeline", (old) => function (line) { now(this).stride = strides.get(line); return old.call(this, line); });
+  wrap(GPURenderPassEncoder, "setVertexBuffer", (old) => function (slot, buffer, at = 0, size) { now(this).corners[slot] = buffer && [buffer, at, size ?? buffer.size - at]; return old.call(this, slot, buffer, at, size); });
+  wrap(GPURenderPassEncoder, "setIndexBuffer", (old) => function (buffer, format, at = 0, size) { now(this).indices = [buffer, format, at, size ?? buffer.size - at]; return old.call(this, buffer, format, at, size); });
+  wrap(GPURenderPassEncoder, "drawIndexed", (old) => function (count, copies = 1, first = 0, base = 0, instance = 0) {
+    const { corners, stride, indices } = now(this);
+    if (base) draws["with a base vertex"] = (draws["with a base vertex"] ?? 0) + 1;
+    const moved = base && variant.includes("base0"), cut = first && variant.includes("index0");
+    if (moved) corners.forEach((one, slot) => one && stride?.[slot] && setCorners.call(this, slot, one[0], one[1] + base * stride[slot], one[2] - base * stride[slot]));
+    const wide = indices?.[1] === "uint32" ? 4 : 2;
+    if (cut) setIndices.call(this, indices[0], indices[1], indices[2] + first * wide, indices[3] - first * wide);
+    old.call(this, count, copies, cut ? 0 : first, moved ? 0 : base, instance);
+    if (moved) corners.forEach((one, slot) => one && stride?.[slot] && setCorners.call(this, slot, ...one));
+    if (cut) setIndices.call(this, ...indices);
   });
   for (const name of ["draw", "drawIndexed", "drawIndirect", "drawIndexedIndirect"]) {
     wrap(GPURenderPassEncoder, name, (old) => function (...all) {
@@ -189,7 +215,7 @@ for (const variant of wanted.length ? wanted : ["plain"]) {
   tab.on("pageerror", (error) => console.log(`  page error: ${error.message}`));
   tab.on("crash", () => end("the tab crashed"));
   tab.on("download", (file) => saves.push(file.saveAs(join(out, `probe-${variant}-${file.suggestedFilename()}`)).catch((e) => console.log(`  not saved: ${e.message}`))));
-  await tab.goto(`http://127.0.0.1:${server.address().port}/?` + ["--no-vsync", "--autotest", last, "--shots", "pictures", "--every", every, "--from", from, "--only-shots", ...(/slabs\d+/.exec(variant) ?? []).map((word) => word.replace("slabs", "--slabs=")), ...(process.env.OPTIONS ?? "").split(" ").filter(Boolean)].join("+"));
+  await tab.goto(`http://127.0.0.1:${server.address().port}/?` + ["--no-vsync", "--autotest", last, "--shots", "pictures", "--every", every, "--from", from, "--only-shots", ...(/slabs\d+/.exec(variant) ?? []).map((word) => word.replace("slabs", "--slabs=")), ...(variant.includes("plain") ? ["--plain"] : []), ...(process.env.OPTIONS ?? "").split(" ").filter(Boolean)].join("+"));
   console.log(`  ${await Promise.race([over, new Promise((done) => setTimeout(() => done("too slow"), patience))])}`);
   await Promise.allSettled(saves);
   writeFileSync(join(out, `probe-${variant}.txt`), log.join("\n"));

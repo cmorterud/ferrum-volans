@@ -78,7 +78,7 @@ jobs:
           mkdir ../driver && cd ../driver
           npm init -y > /dev/null && npm install --no-audit --no-fund playwright-core@1 2>&1 | tail -1
           node "$GITHUB_WORKSPACE/scripts/browser/probe.mjs" "$GITHUB_WORKSPACE/web-build" \
-            "$GITHUB_WORKSPACE/crates/mech-art/assets" "$GITHUB_WORKSPACE/compared" normal slabs128 slabs128-dense nopull
+            "$GITHUB_WORKSPACE/crates/mech-art/assets" "$GITHUB_WORKSPACE/compared" base0 index0 base0-index0 plain
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -46,8 +46,8 @@ fn music(now: &radio::Scene) -> Wish {
         return wish.most(0.8).strikes_in(Some(i64::from(blaze.enters) - i64::from(ENTERS - KICKS)));
     }
     match now.mission.goal().map(|goal| goal.objective) {
-        // Through the fire to the next hall.
-        Some(Objective::Reach(_)) => wish.least(2.9),
+        // Through the fire to the next hall. It is too short for the rival's song to open just for that.
+        Some(Objective::Reach(_)) => wish.least(2.3),
         _ if blaze.is_last() => {
             let ends = blaze.left < 12 * TICKS_PER_SECOND as u32;
             let torn = (blaze.torn > 0).then(|| 1 - i64::from(blaze.torn));

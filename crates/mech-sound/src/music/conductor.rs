@@ -21,6 +21,8 @@ pub struct Conductor {
     heat: f32,
     /// How many goals have been reached.
     turns: u32,
+    /// Whether a rival's song has opened.
+    open: bool,
 }
 
 fn float(value: Fp) -> f32 {
@@ -29,7 +31,7 @@ fn float(value: Fp) -> f32 {
 
 impl Conductor {
     pub fn new(me: usize) -> Self {
-        Self { me, stir: 0.0, thrill: 0.0, heat: 0.0, turns: 0 }
+        Self { me, stir: 0.0, thrill: 0.0, heat: 0.0, turns: 0, open: false }
     }
 
     /// Takes in one thing that happened.
@@ -106,24 +108,33 @@ impl Conductor {
         // It takes a moment to warm up, and longer to cool.
         let toward = if heat > self.heat { 0.25 } else { 2.5 };
         self.heat += (heat - self.heat) * (1.0 - (-seconds / toward).exp());
-        // Whoever wins has the last word.
-        let rival = world.aces().next().filter(|_| ended != Some(true));
+        // Whoever is beaten has the last bars of their own song. After a friend's it is the player who has the last word.
+        let foe = |rival: &Rival| world.side(rival.mech) != world.side(self.me);
+        let rival = world.aces().next().filter(|rival| ended != Some(true) || foe(rival));
         let theme = rival.map_or(Theme::StandDown, |rival| Theme::of(rival.ace));
-        let heat = rival.map_or(self.heat, |rival| self.sings(world, rival));
+        let heat = match rival {
+            Some(rival) => self.sings(world, rival),
+            None => self.heat,
+        };
         MusicLevel { theme, heat, ended, turns: self.turns, ..MusicLevel::default() }
     }
 
     /// A rival has a song, and that is wound up until they have lost half of their armor. Then it opens, and stays so for
     /// as long as both of them stand. With a friend it winds up all the way, unless a mission knows better.
-    fn sings(&self, world: &World, rival: &Rival) -> f32 {
+    fn sings(&mut self, world: &World, rival: &Rival) -> f32 {
         let mech = &world.mechs[rival.mech];
-        if !mech.alive() || !world.mechs[self.me].alive() {
-            return self.heat;
+        if mech.alive() {
+            let half = float(mech.armor) < 0.5 * float(world.tuning_of(rival.mech).armor_max);
+            let sworn = world.vow(rival.mech).is_none_or(|vow| vow == Vow::Sealed);
+            self.open = world.side(rival.mech) != world.side(self.me) && (half || !sworn);
+            // It doesn't close again while they fight.
+            if self.open && world.mechs[self.me].alive() {
+                return self.heat.max(OPENS);
+            }
         }
-        let half = float(mech.armor) < 0.5 * float(world.tuning_of(rival.mech).armor_max);
-        let sworn = world.vow(rival.mech).is_none_or(|vow| vow == Vow::Sealed);
-        let foe = world.side(rival.mech) != world.side(self.me);
-        if foe && (half || !sworn) { self.heat.max(OPENS) } else { self.heat.min(OPENS - 0.1) }
+        // Once it has died away it is over, whatever else goes on.
+        self.open &= self.heat >= OPENS;
+        if self.open { self.heat } else { self.heat.min(OPENS - 0.1) }
     }
 
     /// Another fight begins, and nothing of the last one counts.

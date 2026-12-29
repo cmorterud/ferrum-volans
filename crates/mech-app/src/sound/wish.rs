@@ -147,11 +147,15 @@ mod tests {
             if lie != std::mem::replace(&mut lies, lie) {
                 say("a leg lies there".into());
             }
-            if level.theme == Theme::Daybreak && level.heat > 2.9 && last.heat <= 2.9 {
-                say("the song opens".into());
+            let sings = |level: &MusicLevel| level.theme != Theme::StandDown && level.heat >= 2.4;
+            if sings(&level) != sings(&last) {
+                say(format!("the song {}", if sings(&level) { "opens" } else { "winds up again" }));
             }
             if world.tick.is_multiple_of(5 * TICKS_PER_SECOND as u32) {
-                say(String::new());
+                let share =
+                    |mech: usize| world.mechs[mech].armor.to_num::<f32>() / world.tuning_of(mech).armor_max.to_num::<f32>();
+                let rival = world.aces().next().map(|rival| format!("rival's armor {:.0}%", 100.0 * share(rival.mech)));
+                say(rival.unwrap_or_default());
             }
             heard.levels.push(level);
             last = level;

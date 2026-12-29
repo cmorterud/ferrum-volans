@@ -127,6 +127,68 @@ index bf05915..6c104da 100644
  
  /// Loading and the first shaders are not play.
  const SETTLE: Duration = Duration::from_secs(3);
+diff --git a/crates/mech-app/src/loading.rs b/crates/mech-app/src/loading.rs
+index 53381a9..93a1355 100644
+--- a/crates/mech-app/src/loading.rs
++++ b/crates/mech-app/src/loading.rs
+@@ -6,7 +6,14 @@ use crate::Options;
+ use crate::look::Look;
+ use bevy::prelude::*;
+ use bevy::render::render_resource::{PipelineCache, PipelineDescriptor};
++#[cfg(target_arch = "wasm32")]
++use bevy::render::renderer::RenderQueue;
+ use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
++#[cfg(target_arch = "wasm32")]
++use std::sync::{
++    Arc,
++    atomic::{AtomicBool, Ordering},
++};
+ 
+ /// Frames in a row with nothing left to prepare. One isn't enough: what a frame shows is only
+ /// asked for once it is drawn, and it may ask for more.
+@@ -65,6 +72,42 @@ impl Loading {
+ pub fn plugin(app: &mut App) {
+     app.init_resource::<Loading>().add_systems(First, judge);
+     app.sub_app_mut(RenderApp).add_systems(ExtractSchedule, count);
++    #[cfg(target_arch = "wasm32")]
++    app.sub_app_mut(RenderApp).add_systems(ExtractSchedule, behind.after(count));
++}
++
++/// A browser says that a step is prepared as soon as it is asked for, and prepares it in another process. The first frame of
++/// the game would then stand still until that is done, for whole seconds. So once nothing new has been asked for in a few
++/// frames, this has the card say when it has come this far, and until then one thing is left to prepare.
++#[cfg(target_arch = "wasm32")]
++fn behind(
++    mut main: ResMut<MainWorld>,
++    pipelines: Res<PipelineCache>,
++    queue: Res<RenderQueue>,
++    mut asked: Local<(usize, u32)>,
++    mut reached: Local<Option<Arc<AtomicBool>>>,
++) {
++    /// Frames in which what was asked for is also drawn with.
++    const DRAWN: u32 = 3;
++    let mut loading = main.resource_mut::<Loading>();
++    if loading.ready {
++        *asked = default();
++        return;
++    }
++    let steps = pipelines.pipelines().count();
++    let (known, frames) = &mut *asked;
++    if *known != steps {
++        (*known, *frames, *reached) = (steps, 0, None);
++    }
++    *frames += 1;
++    if *frames == DRAWN {
++        let flag = Arc::new(AtomicBool::new(false));
++        *reached = Some(flag.clone());
++        queue.on_submitted_work_done(move || flag.store(true, Ordering::Relaxed));
++    }
++    if !reached.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed)) {
++        loading.waiting += 1;
++    }
+ }
+ 
+ fn count(mut main: ResMut<MainWorld>, pipelines: Res<PipelineCache>, mut known: Local<usize>) {
 diff --git a/crates/mech-app/src/main.rs b/crates/mech-app/src/main.rs
 index 7989e88..97d1248 100644
 --- a/crates/mech-app/src/main.rs

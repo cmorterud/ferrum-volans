@@ -56,7 +56,10 @@ fn steam(
     let seconds = time.delta_secs().min(0.05);
     let dice = dice.get_or_insert_with(|| Dice(48));
     for (drawn, body) in bodies.iter().filter(|(drawn, _)| drawn.present) {
-        let Some(mech) = sim.world.mechs.get(drawn.mech).filter(|mech| mech.alive() && has_them(mech)) else { continue };
+        let Some(mech) = sim.world.mechs.get(drawn.mech).filter(|mech| mech.alive() && has_them(mech) && !mech.blade.open())
+        else {
+            continue;
+        };
         let Some(pouring) = mech.pouring(&sim.world.rig(drawn.mech)).filter(|pouring| pouring.vents) else { continue };
         let heat: f32 = pouring.heat.to_num();
         for left in [false, true] {

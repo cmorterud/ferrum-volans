@@ -38,8 +38,9 @@ panel says how long, and 0 is never.
 
 ## The firebrand
 
-Every mech has a blade in it, whatever it carries. Tab locks the guns on the hips, the armor swings open to let the engines
-breathe, and half a second later the blade catches fire.
+Every mech has a blade in it, whatever it carries. With Tab the armor swings open to let the engines breathe, whatever it holds
+burns away from both ends into its hands, and half a second later the blade catches fire there. Put the blade away, and guns and
+shield grow back out of the same hands. What is built into a chest, a back or a shoulder stays where it is.
 
 - With it out a mech is **half again as fast**, and its dash is stronger, cheaper and ready sooner. The energy fills up by half
   as the blade lights. Everything that hits it does **60% more damage**, and it can't shoot.

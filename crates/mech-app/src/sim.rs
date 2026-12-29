@@ -93,6 +93,8 @@ impl Fight {
                 Ace::Penitent => "hunt-penitent",
                 Ace::Verdict => "hunt-verdict",
                 Ace::Vigil => "hunt-vigil",
+                Ace::Cinder => "hunt-cinder",
+                Ace::Marshal => "hunt-marshal",
             },
         }
     }
@@ -502,8 +504,8 @@ impl Sim {
     pub fn watching(&self) -> Option<(usize, f32)> {
         let (mech, tick) = (self.fight.lead(1), self.world.tick as f32);
         // Some take longer to get there than others.
-        let whole = match self.world.comes_in(mech) {
-            Some(left) => tick + (left + entrance::STAYS) as f32,
+        let whole = match self.world.comes_in(mech).zip(self.world.rival(mech)) {
+            Some((left, rival)) => tick + (left + entrance::stays(rival.ace)) as f32,
             None if self.world.comes_and_goes() && self.world.rival(mech).is_some() => 0.0,
             None => OPENING as f32,
         };

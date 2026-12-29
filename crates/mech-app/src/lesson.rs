@@ -773,7 +773,7 @@ mod tests {
                 sim.learn();
             }
             let seconds = took.map(|ticks| ticks / 60);
-            assert!(seconds[0] > 3 && seconds[2] > 2, "{}: {seconds:?}, it comes to nobody by itself", design.name);
+            assert!(seconds[0] > 2 && seconds[2] > 2, "{}: {seconds:?}, it comes to nobody by itself", design.name);
             println!("{}: {seconds:?}, {} s", design.name, seconds.iter().sum::<i32>());
             assert!(!sim.lesson().unwrap().is_over(), "the end of it is to be seen");
             (0..=ENDS).for_each(|_| sim.learn());

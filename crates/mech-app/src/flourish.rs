@@ -119,6 +119,16 @@ impl Hand<'_> {
             }
             // What goes on ahead of it is pushed out from under it.
             Ace::Volans if (12..80).contains(&left) && left % 7 == 0 => self.ring(6, 62.0, Vec2::new(3.0, 11.0), 1.2),
+            // It comes in like something that was thrown out of a fire, and glows there for a while.
+            Ace::Cinder if left > 0 && left % 2 == 0 => {
+                let behind = -self.velocity.normalize_or_zero() * 6.0;
+                self.sparks(self.feet + Vec3::Y * 10.0 + behind, 7, self.velocity * 0.25, 24.0);
+                self.cloud(10.0, 3.0, self.velocity * 0.1, Vec2::new(3.0, 11.0), 1.4, (SOOT, 0.6));
+            }
+            Ace::Cinder if (-56..=0).contains(&left) && left % 5 == 0 => {
+                let at = self.feet + Vec3::Y * 11.0 + self.dust.dice.ball() * 4.0;
+                self.sparks(at, 3, Vec3::Y * 17.0, 13.0);
+            }
             Ace::Merrin if (-64..150).contains(&left) && left % 9 == 0 => {
                 self.bolts(3, 30.0);
                 self.combat.flash(self.feet + Vec3::new(9.0, -4.0, 9.0), Vec3::new(0.5, 0.75, 1.0), 2.2e8, 0.2);
@@ -165,7 +175,12 @@ impl Hand<'_> {
 
     fn takes_off(&mut self, ace: Ace) {
         match ace {
-            Ace::Volans | Ace::Hush | Ace::Anneke | Ace::Verdict | Ace::Vigil => {}
+            Ace::Volans | Ace::Hush | Ace::Anneke | Ace::Verdict | Ace::Vigil | Ace::Marshal => {}
+            // It is only a spark, and then it isn't.
+            Ace::Cinder => {
+                self.sparks(self.feet + Vec3::Y * 9.0, 46, self.velocity * 0.2 + Vec3::Y * 16.0, 58.0);
+                self.ring(16, 60.0, Vec2::new(5.0, 18.0), 1.6);
+            }
             Ace::Merrin => {
                 self.bolts(14, 60.0);
                 self.combat.surge(self.feet + Vec3::Y * 9.0, Vec3::ZERO, 70.0, BOLT, 8.0e8);

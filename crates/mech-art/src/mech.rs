@@ -8,6 +8,8 @@ use crate::gate::{self, POSTERN};
 use crate::greatsword::{self, APRON, BAND, Bout, CASE, Grasp, LEFT_GRIP, SADDLE, TRAIN};
 use crate::holds::{self, CELL, COLLAR, Hold, RAIL, SPADE};
 use crate::kit::{GREAT, HOOP, YOKE};
+use crate::knives::{self, Brace, KNIFE};
+use crate::lance::{self, Couch, LANCE, MAST};
 use crate::moving::{self, FLAP, HUB, SCALES, SHIELD, SPINE, VISOR, Worn};
 use crate::puffers::Puffer;
 use crate::raised::{self, BULWARK};
@@ -141,6 +143,9 @@ pub struct Drive {
     pub vow: f32,
     pub bout: Bout,
     pub glow: f32,
+    /// How far its standards are up, and how far it holds its lance up for an order, both 0 to 1.
+    pub standards: f32,
+    pub orders: f32,
     /// For a mech with a tank for each of its guns: how full the right one and the left one are, how far both guns are brought
     /// together for the one stream they join into, and how far their doors stand open after it, all 0 to 1.
     pub cells: [f32; 2],
@@ -706,6 +711,12 @@ pub struct Mech {
     swears: bool,
     grasp: Grasp,
     clear: f32,
+    /// It has a long knife in each hand, and how it holds those out for a blow.
+    knifed: bool,
+    brace: Brace,
+    /// It has a lance in its right hand, and how it holds that.
+    lanced: bool,
+    couch: Couch,
     /// It has a tank on each hip for the gun on that side.
     tanked: bool,
     /// It has a shell of plates that hold up a shield.
@@ -922,12 +933,20 @@ impl Mech {
         if coiled && high_engines {
             nodes.iter_mut().filter(|n| n.base == COIL || n.base == GREAT).for_each(|n| n.rest.z += CLEAR.0);
         }
+        // They lift away from the side of the mech that they lie on.
+        for n in nodes.iter_mut().filter(|n| knives::row(&n.base).is_some()) {
+            n.out = Some(if n.left { Vec3::NEG_X } else { Vec3::X });
+        }
         let mut m = Self {
             coiled,
             chested: nodes.iter().any(|n| n.base.starts_with(BORE)),
             gated: nodes.iter().any(|n| n.base == POSTERN),
             swears,
             grasp: Grasp::default(),
+            knifed: nodes.iter().any(|n| n.base == KNIFE),
+            brace: Brace::default(),
+            lanced: nodes.iter().any(|n| n.base == LANCE),
+            couch: Couch::default(),
             clear: if swears && high_engines { 1.6 } else { 0.0 },
             tanked: nodes.iter().any(|n| n.base.starts_with(DOOR)),
             shelled: nodes.iter().any(|n| n.base.starts_with(SCUTE)),
@@ -1028,6 +1047,7 @@ impl Mech {
         }
         (self.planted, self.swing, self.held) = (other.planted, other.swing, other.held);
         (self.grasp, self.bow, self.steady) = (other.grasp, other.bow, other.steady);
+        (self.brace, self.couch) = (other.brace, other.couch);
         (self.turned, self.chest_turned, self.drums_turned) = (other.turned, other.chest_turned, other.drums_turned);
         self.rotors_turned = other.rotors_turned;
     }
@@ -1053,6 +1073,9 @@ impl Mech {
         }
         if n.base == SHIELD {
             return Vec3::X * d.shield * 100.0;
+        }
+        if let Some(row) = knives::row(&n.base) {
+            return Vec3::X * knives::lifted(row, d.scales);
         }
         if n.base == VISOR {
             return Vec3::X * moving::VISOR_UP * (1.0 - d.visor);
@@ -1139,7 +1162,7 @@ impl Mech {
             a = pose(EMPTY).map_or(a, |down| a.lerp(down, 0.8 * (1.0 - d.bare)));
             a = pose(PRESIDE).map_or(a, |open| a.lerp(open, d.primed));
         }
-        if self.swears {
+        if self.swears || self.knifed || self.lanced {
             a = self.under_a_vow(n, a);
         }
         if self.four.is_some() {
@@ -1158,6 +1181,8 @@ impl Mech {
         let raised = self.raised(n);
         if raised > 0.0
             && !self.swears
+            && !self.knifed
+            && !(self.lanced && n.base != "torso")
             && !self.hammers
             && !self.cabled
             && !self.yoked
@@ -1281,7 +1306,7 @@ impl Mech {
     /// Its head is bowed as long as it keeps its vow, and every blow comes from the hips.
     fn under_a_vow(&self, n: &Node, a: Vec3) -> Vec3 {
         let d = &self.drive;
-        let (twist, back, gives) = d.bout.body(1.0 - d.vow);
+        let (twist, back, gives) = d.bout.body(if self.knifed || self.lanced { 0.0 } else { 1.0 - d.vow });
         let gives = gives * self.planted * (1.0 - d.launch) * (1.0 - d.bare);
         let (twist, back) = (twist * (1.0 - d.bare), back * (1.0 - d.bare));
         match n.base.as_str() {
@@ -1489,7 +1514,11 @@ impl Mech {
             let (stiff, damp) = match n.base.as_str() {
                 // A blow with the blade comes out of the chest.
                 "torso" if (self.drive.bare > 0.5 || self.sworded) && self.drive.swing != blade::Swing::Low => (420.0, 0.8),
-                "pelvis" | "torso" | "thigh" | "shin" | "foot" if self.swears && self.drive.bout.is_struck() => (420.0, 0.85),
+                "pelvis" | "torso" | "thigh" | "shin" | "foot"
+                    if (self.swears || self.knifed || self.lanced) && self.drive.bout.is_struck() =>
+                {
+                    (420.0, 0.85)
+                }
                 // It throws itself back: a dash is over before it would get there otherwise.
                 "pelvis" | "torso" if self.drive.recline > 0.6 => (330.0, 0.74),
                 // Hands that shut on somebody, or throw them, and somebody who is thrown about.
@@ -1806,6 +1835,12 @@ impl Mech {
         if self.gated {
             self.close_the_gate();
         }
+        if self.knifed {
+            self.thrust_knives(dt);
+        }
+        if self.lanced {
+            self.couch_the_lance(dt);
+        }
         if self.drive.bare > 0.0 || self.sworded {
             self.wield(dt);
         }
@@ -2025,6 +2060,22 @@ impl Mech {
         ))
     }
 
+    /// The same for whatever is in its right hand and its left one, if that is a blade: a sword in both of them counts for the
+    /// right.
+    pub fn blades(&self) -> [Option<(Vec3, Vec3, Vec3)>; 2] {
+        let knife = |left: bool| {
+            let knife = self.nodes.iter().find(|n| n.base == KNIFE && n.left == left)?.world;
+            let (root, tip, edge) = knives::blade(left);
+            Some((knife.transform_point3(root), knife.transform_point3(tip), knife.transform_vector3(edge)))
+        };
+        let lance = || {
+            let lance = self.nodes.iter().find(|n| n.base == LANCE)?.world;
+            let (root, tip, edge) = lance::head();
+            Some((lance.transform_point3(root), lance.transform_point3(tip), lance.transform_vector3(edge)))
+        };
+        [self.greatsword().or_else(|| knife(false)).or_else(lance), knife(true)]
+    }
+
     /// The middles of the seals on its case, or of that where they were.
     pub fn seals(&self) -> [Vec3; 4] {
         let sword = self.great.map_or(Affine3A::IDENTITY, |great| self.nodes[great].world);
@@ -2171,6 +2222,51 @@ impl Mech {
         }
     }
 
+    /// Holds both knives out for a blow, and lets the arms go again once that is over.
+    fn thrust_knives(&mut self, dt: f32) {
+        self.brace.follow(self.drive.bout, dt);
+        let Some(chest) = self.nodes.iter().position(|n| n.base == "torso") else { return };
+        let Some(hands) = self.brace.hands.filter(|_| self.brace.on > 0.0) else { return };
+        let middle = self.nodes[chest].world.transform_point3(knives::MIDDLE);
+        let on = smooth(0.0, 1.0, self.brace.on) * (1.0 - self.away());
+        for (left, held) in [(false, hands[0]), (true, hands[1])] {
+            let out = if left { -1.0 } else { 1.0 };
+            self.put_hand(left, middle + self.turn * held.at, self.turn * held.turn, out, self.turn, 1.0 - on);
+        }
+        self.bring_what_arms_carry(on);
+    }
+
+    /// Holds a lance where that is to be, with the right hand on it, and hangs it across the back while the hand is full.
+    fn couch_the_lance(&mut self, dt: f32) {
+        let fast = self.drive.launch.max(self.drive.boost).max(self.drive.fast).min(1.0);
+        self.couch.follow(self.drive.bout, fast, self.drive.orders, dt);
+        let Some(chest) = self.nodes.iter().position(|n| n.base == "torso") else { return };
+        let (chest, couch, away) = (self.nodes[chest].world, self.couch, self.away());
+        let middle = chest.transform_point3(knives::MIDDLE);
+        for (left, held) in [(false, couch.hands[0]), (true, couch.hands[1])] {
+            let out = if left { -1.0 } else { 1.0 };
+            self.put_hand(left, middle + self.turn * held.at, self.turn * held.turn, out, self.turn, away);
+        }
+        self.bring_what_arms_carry(1.0);
+        let hand = self.nodes.iter().find(|n| n.name == "hand_R").map(|n| n.world);
+        let (Some(hand), Some(lance)) = (hand, self.nodes.iter().position(|n| n.base == LANCE)) else { return };
+        let slung = Affine3A::from_mat3_translation(chest.matrix3.into(), middle) * lance::on_the_back();
+        self.nodes[lance].world = mix(lance::in_hand(hand, couch.slides), slung, away);
+    }
+
+    /// What is fixed to an arm goes with it, and `on` is how far a knife points out of its fist as straight as in a blow.
+    fn bring_what_arms_carry(&mut self, on: f32) {
+        for i in 0..self.nodes.len() {
+            let n = &self.nodes[i];
+            let Some(up) = n.parent.map(|up| &self.nodes[up]) else { continue };
+            if ["upper_arm", "forearm", "hand"].contains(&up.base.as_str()) && !["forearm", "hand"].contains(&n.base.as_str()) {
+                let size = Vec3::splat(if n.tucked() { TUCKED } else { 1.0 });
+                let turn = if n.base == KNIFE { self.local(n).slerp(Quat::IDENTITY, on) } else { self.local(n) };
+                self.nodes[i].world = up.world * Affine3A::from_scale_rotation_translation(size, turn, n.rest);
+            }
+        }
+    }
+
     /// Puts a sword where it swings that or on its back, and the hands on it that belong there.
     fn bear(&mut self, sword: usize, dt: f32) {
         let Some(chest) = self.nodes[sword].parent else { return };
@@ -2282,6 +2378,7 @@ impl Mech {
         }
         match n.base.as_str() {
             SHIELD => moving::shield(n.left, n.angle.x / 100.0).1,
+            MAST => lance::raised(n.left, self.drive.standards),
             BAND => {
                 let side = if n.left { 1.0 } else { -1.0 };
                 Quat::from_rotation_y(side * greatsword::PARTS * smooth(0.75, 0.55, self.drive.vow))
@@ -2722,6 +2819,12 @@ impl Mech {
         self.nodes.iter().for_each(|n| scars.heal(n.scars));
     }
 
+    /// Whether this is a tile that lifts, or what one of those lies on.
+    fn lies_over_fire(&self, part: &str) -> bool {
+        let lifts = |n: &Node| knives::row(&n.base).is_some();
+        self.nodes.iter().any(|n| lifts(n) && (n.name == part || n.parent.is_some_and(|up| self.nodes[up].name == part)))
+    }
+
     /// The number each part's shader reads: damage, heat, flash and the list of its scars.
     pub fn tag(&self, part: &str) -> u32 {
         let d = &self.drive;
@@ -2746,6 +2849,13 @@ impl Mech {
             // The grilles inside are as hot as what they are held into.
             d.flaps
         } else if self.scales.is_some() && (part == SCALES || part == "torso") {
+            d.scales
+        } else if part.starts_with(KNIFE) || part.starts_with(LANCE) {
+            d.glow
+        } else if part.starts_with(MAST) {
+            // The lamps are lit once it is up.
+            0.04 + 0.7 * smooth(0.55, 1.0, d.standards)
+        } else if self.lies_over_fire(part) {
             d.scales
         } else if let Some(spine) = moving::which_spine(part.trim_end_matches(['_', 'R', 'L'])) {
             d.heat.max((d.primed * 1.7 - 0.1 * spine as f32).clamp(0.0, 1.0) * 0.8)
@@ -2914,6 +3024,19 @@ fn place(part: &str) -> usize {
 mod tests {
     use super::*;
     use crate::aim::Burn;
+    use crate::kit::Kit;
+
+    #[test]
+    fn a_lance_leaves_the_other_hand_empty() {
+        let plain = crate::bare::body(&Kit::default());
+        assert!(!plain.lanced && !plain.knifed && !plain.swears);
+        let arms = Kit { right_hand: "precedence", left_hand: "precedence", ..Kit::default() };
+        let lancer = crate::bare::body(&arms);
+        assert!(lancer.lanced);
+        for held in ["lance", "rotary", "barrels", "gun"] {
+            assert!(lancer.nodes.iter().all(|n| n.base != held), "it has a {held} as well");
+        }
+    }
 
     #[test]
     fn parts_belong_to_the_place_that_is_hit() {

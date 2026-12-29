@@ -891,8 +891,15 @@ impl Bot {
         let sealed = world.vow(me).is_some_and(|vow| vow != Vow::Broken);
         let first = far < comes;
         // What goes along the ground takes somebody who stands on it, at either end.
-        let second = (up < 9 && mech.grounded || up < 24 && far < 60)
-            && far < if sealed { fp_int(48) } else { own.sword_rift_reach * 9 / 10 };
+        let second = if own.sword_kind == 2 {
+            // With a lance the second one is the long run.
+            far > comes * 2 / 3 && far < comes * 3
+        } else if own.sword_kind == 1 {
+            up.abs() < 9 && far < comes * 2 / 3
+        } else {
+            (up < 9 && mech.grounded || up < 24 && far < 60)
+                && far < if sealed { fp_int(48) } else { own.sword_rift_reach * 9 / 10 }
+        };
         if !first && !second {
             return;
         }

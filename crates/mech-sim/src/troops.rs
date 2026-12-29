@@ -794,7 +794,7 @@ impl Battle {
         }
         // Up to a third more, so that they don't fall into step.
         let troop = &mut self.troops[index];
-        let reload = troop.kind.reload(&tuning);
+        let reload = troop.kind.reload(&tuning) / world.rallied(troop.side, troop.position);
         let reload = reload + mul(reload, Fp::from_bits(i32::from(roll(&mut self.dice)))) / 3;
         troop.gun.wait = ticks(reload).max(1);
         troop.gun.windup = ticks(troop.kind.windup(&tuning)).max(1);

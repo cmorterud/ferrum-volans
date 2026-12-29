@@ -571,6 +571,8 @@ struct Act {
     lies: f32,
     /// How it stands while it drags its blade through something, and how far it has got into that, from 0 to 1.
     drags: (Quat, f32),
+    /// How far the tiles over a fire are lifted, from 0 to 1.
+    embers: f32,
     /// Seconds that the spines on its back stay open because they have fired, and how far.
     fanned: f32,
     fans: f32,
@@ -1094,6 +1096,33 @@ impl Act {
         }
     }
 
+    /// Up go the standards, and the lance with them for as long as it takes everybody to see it.
+    fn order(&mut self, world: &mech_sim::World, index: usize, seconds: f32) {
+        let comes = world.comes_in(index);
+        let shows = comes.is_some_and(|left| (-112..-14).contains(&left));
+        // Beaten, it salutes.
+        let salutes = world.leaves_since(index).is_some_and(|since| since > 26);
+        let up = shows || world.standards(index) > 0;
+        let whole = world.rig(index).weapons[Slot::Shoulders.mount()].mortar_fall.to_num::<f32>() * TICKS_PER_SECOND as f32;
+        let own = world.marked.iter().filter(|mark| usize::from(mark.owner) == index).map(|mark| mark.ticks).min();
+        let orders = shows && comes > Some(-88) || salutes || own.is_some_and(|soonest| f32::from(soonest) > whole * 0.5);
+        let d = &mut self.drive;
+        toward(&mut d.standards, if up { 1.0 } else { 0.0 }, 9.0, 5.0, seconds);
+        toward(&mut d.orders, if orders { 1.0 } else { 0.0 }, 10.0, 6.0, seconds);
+    }
+
+    /// Tiles lie flat over a fire that has only just been fed, and lift as it catches. A blow fans it, and whoever `comes` and
+    /// still has so many ticks to go is burning all over until they stand there.
+    fn kindle(&mut self, kindled: f32, comes: Option<i32>, reaping: Option<Reaping>, seconds: f32) {
+        let burns = match (comes, reaping.map(|reaping| reaping.stage)) {
+            (Some(left), _) if left > -24 => 1.0,
+            (_, Some(mech_sim::Stage::Flashes(_) | mech_sim::Stage::Comes(_))) => 0.35 + 0.65 * kindled.sqrt(),
+            _ => 0.12 + 0.88 * kindled.powf(0.8),
+        };
+        toward(&mut self.embers, burns, 7.0, if comes.is_some() { 2.0 } else { 1.0 }, seconds);
+        self.drive.scales = self.embers;
+    }
+
     /// Spines, shield, visor, air brakes and scales, for those that have them. `going` is how it moves in its own
     /// directions, 1 for its top speed, and `hot` how hot its engines are.
     fn move_parts(&mut self, mech: &mech_sim::Mech, rig: &Rig, engines: &MechEngines, going: Vec3, (hot, seconds): (f32, f32)) {
@@ -1448,6 +1477,10 @@ fn pose(
             (engines, view.burn_flame),
             (seconds, fixed.overstep_fraction()),
         );
+        // Whoever has been standing there with a shield up raised it long ago.
+        if mech.guard().is_some() && sim.world.comes_in(*index).is_some_and(|left| left > 0) {
+            act.drive.guard = 1.0;
+        }
         // Where the barrels were a frame ago, moved along with the mech.
         let guns = [false, true].map(|left| body.gun(left).0 - body.at + shown.position);
         let burns = combat.burns(&sim.world, *index, guns, 1.0 - fixed.overstep_fraction());
@@ -1455,6 +1488,12 @@ fn pose(
         act.grapple(mech, grab::reaches(&sim.world, *index), seconds);
         if greatsword::has_one(mech) {
             act.swing_sword(sim.world.reaping(*index), sim.world.vow(*index), seconds);
+        }
+        if rig.weapons[Slot::Shoulders.mount()].mortar_ranks > 0 {
+            act.order(&sim.world, *index, seconds);
+        }
+        if rig.body.ember_speed > 0 {
+            act.kindle(mech.kindled(&rig.body).to_num(), sim.world.comes_in(*index), sim.world.reaping(*index), seconds);
         }
         let turn = Quat::from_rotation_y(shown.body_yaw) * Quat::from_rotation_x(act.climb + act.flung);
         let ripping = sim.world.rips(*index);

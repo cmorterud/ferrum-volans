@@ -91,8 +91,9 @@ tuning! {
         dash_spread = "7", "0" ..= "30" by "0.5" "deg", "AIM: how far shots stray when it is off all the way";
         dash_settle = "0.9", "0.05" ..= "5" by "0.05" "s", "AIM: from off all the way to steady again";
         chain_time = "0.55", "0.05" ..= "5" by "0.05" "s", "CHAIN: a full charge of the afterburner, wound up in a held dash";
-        burn_tap = "61", "10" ..= "100" by "1" "% of full", "AFTERBURNER: speed of a tap. From there it grows slowly at first, and most in the last bit of the charge";
-        burn_surge = "40", "0" ..= "100" by "5" "% faster", "SURGE: how much faster a full charge kicks off. It settles to burn_speed as it burns, and a tap has none of it";
+        burn_tap = "73", "10" ..= "100" by "1" "% of full", "AFTERBURNER: speed of a tap. From there it grows with the charge, the more the longer it is held";
+        burn_even = "50", "0" ..= "100" by "10" "%", "AFTERBURNER: how evenly a longer hold pays. At 100 each moment adds as much as the last, at 0 the end adds the most";
+        burn_surge = "60", "0" ..= "100" by "5" "% faster", "SURGE: how much faster a full charge kicks off. It settles to burn_speed as it burns, and a tap has none of it";
         burst_window = "0.13", "0" ..= "1" by "0.0167" "s", "BURST: let go of a charge this soon after it is full, or half of that before, and the launch is a burst. 0 is never";
         burst_speed = "118", "100" ..= "200" by "1" "% of the usual", "BURST: how fast it launches";
         burst_time = "0.7", "0" ..= "5" by "0.1" "s", "BURST: how long it is that fast";
@@ -328,6 +329,9 @@ tuning! {
         mortar_reload = "9", "0.5" ..= "60" by "0.5" "s", "MORTARS: from one salvo to the next";
         mortar_fall = "1.6", "0.4" ..= "6" by "0.1" "s", "MORTARS: from a place being marked to the shell landing on it. This is the warning";
         mortar_scatter = "20", "0" ..= "120" by "2" "m", "MORTARS: how far from the target a place can be";
+        mortar_ranks = "0", "0" ..= "120" by "2" "m", "MORTARS: how far apart two files of shells are that come down all along both sides of the way to the target. At 0 they come down round it";
+        mortar_rally = "0", "0" ..= "200" by "5" "%", "STANDARDS: how much sooner light mechs near them load, while they are up";
+        mortar_rally_reach = "160", "0" ..= "600" by "10" "m", "STANDARDS: how near is near";
         mortar_damage = "360", "0" ..= "2000" by "10" "armor", "MORTARS: damage in the middle of the blast";
         mortar_impact = "55", "0" ..= "500" by "1" "impact", "MORTARS: how far that goes toward a stagger";
         mortar_push = "60", "0" ..= "200" by "2" "m/s", "MORTARS: how hard that shoves the target";
@@ -542,6 +546,7 @@ tuning! {
         sword_rift_speed = "300", "20" ..= "1000" by "10" "m/s", "CLEAVE: how fast that runs";
         sword_rift_reach = "240", "10" ..= "1000" by "10" "m", "CLEAVE: how far it runs";
         sword_guard = "40", "0" ..= "100" by "5" "%", "GREATSWORD: what gets past the blade of a hit from ahead, from when it is raised until it has struck";
+        sword_kind = "0", "0" ..= "2" by "1" "", "GREATSWORD: 0 is one for both hands, 1 a long knife in each, 2 a lance";
         sword_reload = "1.2", "0.1" ..= "30" by "0.1" "s", "GREATSWORD: from one blow until it can be raised again";
     }
     twin {
@@ -595,6 +600,8 @@ tuning! {
         visor_time = "0.5", "0" ..= "5" by "0.05" "s", "VISOR: how long to aim at somebody until it drops";
         scale_speed = "0", "0" ..= "100" by "1" "%", "SCALES: how much faster it boosts with its engines as hot as they get";
         scale_refill = "0", "0" ..= "300" by "5" "%", "SCALES: how much sooner its tank refills then";
+        ember_speed = "0", "0" ..= "100" by "1" "%", "EMBERS: how much faster it boosts once there is nothing left of its armor";
+        ember_sooner = "0", "0" ..= "300" by "5" "%", "EMBERS: how much sooner its tank refills and its blades are up again then";
         scale_weak = "0", "0" ..= "100" by "1" "%", "SCALES: how much more a hit does then";
     }
     blade {

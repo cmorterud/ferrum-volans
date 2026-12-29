@@ -50,11 +50,23 @@ impl Mech {
     pub(crate) fn bend(&self, body: &mut Tuning, weapons: &mut [Tuning]) {
         if self.visor_down(body) {
             body.lock_range = mul(body.lock_range, body.visor_range / 100);
-            for weapon in weapons {
+            for weapon in weapons.iter_mut() {
                 for spread in [&param::rotary_spread, &param::scatter_spread, &param::volley_spread] {
                     spread.set(weapon, mul(spread.get(weapon), body.visor_spread / 100));
                 }
             }
+        }
+        let kindled = self.kindled(body);
+        if kindled > 0 {
+            let more = |percent: Fp| Fp::ONE + mul(percent / 100, kindled);
+            let (faster, sooner) = (more(body.ember_speed), more(body.ember_sooner));
+            for value in [&mut body.boost_speed, &mut body.boost_accel, &mut body.air_accel, &mut body.walk_speed] {
+                *value = mul(*value, faster);
+            }
+            for value in [&mut body.regen_ground, &mut body.regen_boost, &mut body.regen_air] {
+                *value = mul(*value, sooner);
+            }
+            weapons.iter_mut().for_each(|weapon| weapon.sword_reload /= sooner);
         }
         if self.heat > 0 && body.scale_speed > 0 {
             let more = |percent: Fp| Fp::ONE + mul(percent / 100, self.heat);
@@ -66,6 +78,14 @@ impl Mech {
                 *value = mul(*value, sooner);
             }
         }
+    }
+
+    /// How far a furnace has caught that burns the brighter the less is left round it, from 0 to 1. `tuning` is its own.
+    pub fn kindled(&self, tuning: &Tuning) -> Fp {
+        if tuning.ember_speed == 0 && tuning.ember_sooner == 0 {
+            return Fp::ZERO;
+        }
+        (Fp::ONE - self.armor / tuning.armor_max.max(Fp::ONE)).clamp(Fp::ZERO, Fp::ONE)
     }
 
     /// Whether it has held its aim for long enough. `tuning` is its own.

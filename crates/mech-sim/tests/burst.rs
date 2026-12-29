@@ -312,5 +312,6 @@ fn whoever_brakes_among_what_they_brought_down_is_not_stuck() {
             }
         }
     }
-    assert!(longest.0 < 50, "{longest:?}");
+    // The deepest building in the city takes about a second at the pace whoever has braked still gets out with.
+    assert!(longest.0 < 65, "{longest:?}");
 }

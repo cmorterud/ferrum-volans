@@ -122,6 +122,75 @@ fn a_cleave_is_stepped_out_of() {
     }
 }
 
+/// The same with a long knife in each hand.
+fn knives(far: i32) -> World {
+    let arena = Arena::new(fp_int(3_000), fp_int(1_000), vec![], [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -far), 0x8000)]);
+    let mut made = Loadout::default();
+    made.set(Slot::RightHand, "misericords").unwrap();
+    World::with_loadouts(arena, Tuning::default(), &[made, Loadout::default()])
+}
+
+#[test]
+fn a_stab_is_stepped_out_of_and_crossed_knives_are_jumped_over() {
+    let blow = |far, button, does: Input| once(&mut knives(far), button, then(7, does));
+    for (button, far) in [(Buttons::RIGHT_HAND, 90), (Buttons::LEFT_HAND, 60)] {
+        let seen = blow(far, button, Input::default());
+        assert!(seen.struck == 1 && seen.hits == 1 && seen.rifts == 0, "{seen:?}");
+        assert!(seen.raised > 10 && seen.flashed >= 12, "{seen:?}");
+    }
+    for side in [127, -127] {
+        let seen = blow(90, Buttons::RIGHT_HAND, dashes(side, 0));
+        assert!(seen.struck == 1 && seen.hits == 0, "a dash to the side: {seen:?}");
+    }
+    let seen = blow(60, Buttons::LEFT_HAND, jumps());
+    assert!(seen.struck == 1 && seen.hits == 0, "a jump: {seen:?}");
+}
+
+/// Both blows of a lance go straight, and so far that nobody gets out of them backwards.
+#[test]
+fn a_lance_is_stepped_out_of_however_far_it_runs() {
+    let lancer = |far: i32| {
+        let spawns = [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -far), 0x8000)];
+        let mut made = Loadout::default();
+        made.set(Slot::RightHand, "precedence").unwrap();
+        World::with_loadouts(
+            Arena::new(fp_int(3_000), fp_int(1_000), vec![], spawns),
+            Tuning::default(),
+            &[made, Loadout::default()],
+        )
+    };
+    for (button, far, late, stroke) in
+        [(Buttons::RIGHT_HAND, 80, 7, Stroke::Thrust), (Buttons::LEFT_HAND, 170, 14, Stroke::Charge)]
+    {
+        let blow = |does: Input| once(&mut lancer(far), button, then(late, does));
+        let seen = blow(Input::default());
+        assert!(seen.struck == 1 && seen.hits == 1 && seen.rifts == 0, "{stroke:?}: {seen:?}");
+        for side in [127, -127] {
+            let seen = blow(dashes(side, 0));
+            assert!(seen.struck == 1 && seen.hits == 0, "{stroke:?}, a dash to the side: {seen:?}");
+        }
+        assert!(!stroke.is_jumped());
+    }
+}
+
+#[test]
+fn a_furnace_runs_faster_the_less_is_left_round_it() {
+    let mut made = Loadout::default();
+    made.set(Slot::Torso, "athanor").unwrap();
+    let arena = Arena::new(fp_int(3_000), fp_int(1_000), vec![], [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(0, 0, -900), 0x8000)]);
+    let mut world = World::with_loadouts(arena, Tuning::default(), &[made, Loadout::default()]);
+    let whole = world.mechs[0].armor;
+    let mut last = Fp::ZERO;
+    for left in [1, 2, 6] {
+        world.mechs[0].armor = whole / left;
+        world.step(&[Input::default(), Input::default()]);
+        let (kindled, fast) = (world.mechs[0].kindled(&world.rig(0).body), world.rig(0).body.boost_speed);
+        assert!(fast > last && (kindled - (Fp::ONE - Fp::ONE / left)).abs() < Fp::lit("0.02"), "{left}: {kindled} {fast}");
+        last = fast;
+    }
+    assert_eq!(world.mechs[1].kindled(&world.rig(1).body), 0);
+}
+
 #[test]
 fn the_split_follows_the_ground_and_ends_at_a_wall() {
     // Over a low step it goes on, and through a wall it doesn't.

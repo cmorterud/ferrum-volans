@@ -86,7 +86,7 @@ mod tests {
     fn what_will_hit_is_bright_and_what_is_for_others_is_dim() {
         let mut seen = [0; 3];
         // Often, because few shots in a battle are for the player.
-        at(Fight::BATTLE, (300..3_600).step_by(10), |app, shots| {
+        at(Fight::BATTLE, (300..3_600).step_by(5), |app, shots| {
             if !app.world().resource::<Sim>().player().alive() {
                 return;
             }
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn a_duel_looks_as_it_always_did() {
         let mut seen = 0;
-        at(Fight::Duel, (200..900).step_by(100), |app, shots| {
+        at(Fight::Duel, (200..1_800).step_by(10), |app, shots| {
             seen += shots.len();
             assert!(shots.iter().all(|(id, ..)| app.world().resource::<Heed>().of(*id) == 1.0));
         });

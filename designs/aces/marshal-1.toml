@@ -1,0 +1,31 @@
+# Everything is polished. It has given this order many times before.
+name = "On parade"
+
+[parts]
+head = "armet"
+torso = "tabard"
+arms = "epaulets"
+legs = "parade"
+engines = "cortege"
+right_hand = "precedence"
+shoulders = "ensigns"
+fitting_1 = "gyros"
+fitting_2 = "range_finder"
+
+[paint]
+armor = "#10261f"
+accent = "#8a6c36"
+bone = "#c9c0a6"
+sensor = "#fff0c0"
+flame = "#ffd9a0"
+shots = "#ffd27a"
+wear = 0.2
+weather = "dust"
+finish = "satin"
+
+[marks]
+emblem = "anvil"
+emblem_on = "chest"
+name = "Marshal"
+number = 1
+color = "#c9c0a6"

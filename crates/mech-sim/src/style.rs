@@ -126,6 +126,26 @@ impl Manner {
                 steers: if turned { 190 } else { 130 },
                 ..plain
             },
+            Some(Ace::Marshal) => Self {
+                range: fp_int(120),
+                comes_in: fp_int(340),
+                breaks_off: false,
+                climbs: 0,
+                slides: 0,
+                dodges: 30,
+                waits: 0,
+                ..plain
+            },
+            Some(Ace::Cinder) => Self {
+                range: fp_int(22),
+                comes_in: fp_int(300),
+                breaks_off: false,
+                climbs: 0,
+                slides: 0,
+                dodges: 30,
+                waits: 0,
+                ..plain
+            },
             Some(Ace::Penitent) => Self {
                 range: fp_int(30),
                 comes_in: fp_int(260),
@@ -216,6 +236,8 @@ impl Bot {
             Ace::Penitent => self.keep_faith(world, me, far, input),
             Ace::Verdict => self.pass_sentence(world, me, turned, input),
             Ace::Vigil => self.stand_watch(world, me, target, turned, input),
+            Ace::Cinder => self.burn_down(world, me, far, turned, input),
+            Ace::Marshal => self.give_orders(world, me, far, turned, input),
         }
         self.mind.burning = world.mechs[me].burn_ticks > 0;
     }
@@ -245,6 +267,8 @@ impl Bot {
             Ace::Merrin if !world.arrives(me) && mech.velocity.y < 0 && world.tick % 24 > 2 => {
                 input.buttons = input.buttons.with(Buttons::JUMP);
             }
+            // Its first order is that everybody look.
+            Ace::Marshal => {}
             // Up goes the collar, for everybody to see.
             Ace::Verdict if mech.grounded && world.comes_in(me).is_some_and(|left| left < -10 && left > -100) => {
                 input.buttons = input.buttons.with(Slot::LeftHand.button());
@@ -753,6 +777,130 @@ impl Bot {
         };
         input.buttons = input.buttons.without(Buttons::JUMP);
         self.stand_firm();
+    }
+
+    /// Marshal. Up go the standards, and two files of shells come down on both sides of whoever it is, from its own feet on.
+    /// It comes down the lane between them behind the first of those. Then everything in it is at rest for a moment, and
+    /// that is the time to hurt it. Whoever comes to it meets the lance as well.
+    fn give_orders(&mut self, world: &World, me: usize, far: Fp, turned: bool, input: &mut Input) {
+        /// As far as it goes in to strike, and as near as it stays otherwise.
+        const NEAR: Fp = fp_int(78);
+        const STAYS: Fp = fp_int(96);
+        let mech = &world.mechs[me];
+        let own =
+            mech.loadout.weapon(Slot::RightHand) == Weapon::Greatsword && mech.loadout.weapon(Slot::Shoulders) == Weapon::Mortar;
+        if !own {
+            return;
+        }
+        // Blows until it stands at rest, and how long.
+        let rests = match world.level(me) {
+            Level::Easy => 125,
+            Level::Normal => 80,
+            Level::Hard => 45,
+        };
+        let (blows, rests) = if turned { (4, rests * 4 / 5) } else { (3, rests) };
+        self.mind.holds = true;
+        let raised = world.reaping(me).is_some_and(|reaping| !matches!(reaping.stage, Stage::Rests(_)));
+        if self.mind.raised && !raised {
+            self.mind.blows += 1;
+        }
+        self.mind.raised = raised;
+        if self.mind.blows >= blows {
+            (self.mind.spent, self.mind.blows) = (rests, 0);
+        }
+        let arrived = world.rival(me).is_none_or(|rival| rival.arrives == 0);
+        if self.mind.spent > 0 || !arrived {
+            (input.move_right, input.move_forward) = (0, 0);
+            input.buttons = Buttons::default();
+            self.stand_firm();
+            return;
+        }
+        if self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 || mech.stagger_ticks > 0 {
+            return;
+        }
+        let lance = mech.weapons[Slot::RightHand.mount()].wait == 0 && !raised;
+        let standards = &mech.weapons[Slot::Shoulders.mount()];
+        let ordered = world.marked.iter().filter(|mark| usize::from(mark.owner) == me).map(|mark| mark.ticks).min();
+        // Between orders it thinks about the next one, the easier it is the longer.
+        let thinks = match world.level(me) {
+            Level::Easy => 100,
+            Level::Normal => 25,
+            Level::Hard => 0,
+        };
+        if let Some(soonest) = ordered {
+            // It stands there with its arm up until they are on the way down.
+            (input.move_right, input.move_forward) = (0, 0);
+            input.buttons = input.buttons.without(Buttons::JUMP).without(Buttons::AFTERBURNER);
+            // It raises the lance this long before the first of them lands. On hard there is less room to get out of its way then.
+            let levels = if world.level(me) == Level::Hard { 84 } else { 58 };
+            if lance && self.mind.rest == 0 && soonest < levels && far < 290 {
+                input.buttons = input.buttons.with(Buttons::LEFT_HAND);
+                self.mind.rest = thinks + self.roll(20);
+            }
+            self.stand_firm();
+            return;
+        }
+        if self.climbs_over(&world.tuning) {
+            return;
+        }
+        input.buttons = input.buttons.without(Buttons::JUMP);
+        if lance && self.mind.rest == 0 && far < NEAR {
+            input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
+            self.mind.rest = thinks;
+        } else if standards.wait == 0
+            && standards.windup == 0
+            && self.mind.rest == 0
+            && !raised
+            && mech.locked
+            && mech.grounded
+            && far < 280
+        {
+            input.buttons = input.buttons.with(Slot::Shoulders.button());
+        }
+        // It keeps its distance, and nobody sees it hurry.
+        input.move_forward = if far > STAYS {
+            127
+        } else if far < NEAR {
+            60
+        } else {
+            0
+        };
+        input.move_right = if far > STAYS { 0 } else { input.move_right.signum() * 70 };
+    }
+
+    /// Cinder. It runs at whoever it is and strikes, and strikes again. After a few of those it has to stand and let the heat
+    /// out, and that is the time to hurt it. Only that what hurts it also makes it faster.
+    fn burn_down(&mut self, world: &World, me: usize, far: Fp, turned: bool, input: &mut Input) {
+        let mech = &world.mechs[me];
+        // Blows in a row, and ticks that it stands there after them.
+        let (blows, cools) = if turned { (4, 105) } else { (3, 120) };
+        let raised = world.reaping(me).is_some_and(|reaping| !matches!(reaping.stage, Stage::Rests(_)));
+        if self.mind.raised && !raised {
+            self.mind.blows += 1;
+        }
+        self.mind.raised = raised;
+        if self.mind.blows >= blows {
+            (self.mind.spent, self.mind.blows) = (cools, 0);
+        }
+        if self.mind.spent > 0 {
+            (input.move_right, input.move_forward) = (0, 0);
+            input.buttons = Buttons::default();
+            self.stand_firm();
+            return;
+        }
+        if self.climbs_over(&world.tuning) || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
+            return;
+        }
+        // In a slight curve, now this way and now that.
+        input.move_forward = if far < 14 { 0 } else { 127 };
+        input.move_right = if far < 90 { 0 } else { input.move_right / 3 };
+        input.buttons = input.buttons.without(Buttons::JUMP);
+        let whole = world.tuning_of(me).energy_max;
+        let rested = self.mind.rest == 0 && mech.quick_cooldown == 0 && mech.energy > mul(whole, Fp::lit("0.35"));
+        if !raised && rested && far > 120 && far < 340 {
+            self.burst(&world.tuning, (0, 127), 40, input);
+            self.mind.rest = if turned { 45 } else { 80 } + self.roll(40);
+        }
     }
 
     /// Penitent. It never gets out of anything's way. Sealed, it walks straight at whoever it is. Once it has drawn it

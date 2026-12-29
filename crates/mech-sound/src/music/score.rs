@@ -50,7 +50,7 @@ impl Theme {
             Ace::Volans => Self::Volans,
             Ace::Penitent => Self::Penitent,
             // Nothing has been written for these yet.
-            Ace::Verdict | Ace::Vigil => Self::StandDown,
+            Ace::Verdict | Ace::Vigil | Ace::Cinder | Ace::Marshal => Self::StandDown,
         }
     }
 }

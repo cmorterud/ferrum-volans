@@ -1,8 +1,8 @@
 //! Listens to the simulation and says how heated the fight is.
 
-use super::player::MusicLevel;
+use super::player::{MusicLevel, OPENS};
 use super::score::Theme;
-use mech_sim::{Event, EventKind, Fp, Outcome, Vec3Fp, World};
+use mech_sim::{Event, EventKind, Fp, Outcome, Rival, Vec3Fp, Vow, World};
 
 /// Nearer than this, in metres, somebody is close enough for a fight to be in the air.
 const NEAR: f32 = 1_100.0;
@@ -109,7 +109,21 @@ impl Conductor {
         // Whoever wins has the last word.
         let rival = world.aces().next().filter(|_| ended != Some(true));
         let theme = rival.map_or(Theme::StandDown, |rival| Theme::of(rival.ace));
-        MusicLevel { theme, heat: self.heat, ended, turns: self.turns, ..MusicLevel::default() }
+        let heat = rival.map_or(self.heat, |rival| self.sings(world, rival));
+        MusicLevel { theme, heat, ended, turns: self.turns, ..MusicLevel::default() }
+    }
+
+    /// A rival has a song, and that is wound up until they have lost half of their armor. Then it opens, and stays so for
+    /// as long as both of them stand. With a friend it winds up all the way, unless a mission knows better.
+    fn sings(&self, world: &World, rival: &Rival) -> f32 {
+        let mech = &world.mechs[rival.mech];
+        if !mech.alive() || !world.mechs[self.me].alive() {
+            return self.heat;
+        }
+        let half = float(mech.armor) < 0.5 * float(world.tuning_of(rival.mech).armor_max);
+        let sworn = world.vow(rival.mech).is_none_or(|vow| vow == Vow::Sealed);
+        let foe = world.side(rival.mech) != world.side(self.me);
+        if foe && (half || !sworn) { self.heat.max(OPENS) } else { self.heat.min(OPENS - 0.1) }
     }
 
     /// Another fight begins, and nothing of the last one counts.

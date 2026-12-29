@@ -39,7 +39,7 @@ const UNDER: &str = "3:6A 5:2a 7:8A | 5:6A 5:2o 2:8O | 3:6A 3:2a 0:4A -4:4o | -1
 const UNDER_THIRD: &str = "8:6A 8:2a 5:8A | 3:6A 5:2a 3:4A 0:4o | 8:4A 3:4a 0:8O | 7:6A 7:2a 11:8A";
 const UNDER_LAST: &str = "12:4A 12:4a 7:8A | 10:10A 5:2o 2:4A | 8:4A 12:4a 8:6A 3:2o | 7:12O _:4";
 
-const OLD: Singer = Singer { small: 0.92, hard: 0.72, breath: 0.2, sways: 34.0, rough: 0.16, ..Singer::MAN };
+const OLD: Singer = Singer { small: 0.92, hard: 0.72, breath: 0.2, sways: 34.0, rough: 0.16 };
 const OTHERS: [(f32, f32); 8] =
     [(0.95, -0.7), (0.9, 0.7), (1.0, -0.35), (0.93, 0.35), (1.04, -1.0), (0.88, 1.0), (0.98, 0.1), (0.91, -0.15)];
 

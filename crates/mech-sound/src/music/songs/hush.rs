@@ -44,7 +44,7 @@ const THIRD: &str = "
 const LAST: &str = "12:4U _:6 7:4U _:6 | 3:4U _:16 | 0:10U _:10 | _:20";
 
 /// Somebody very small who doesn't sway.
-const CHILD: Singer = Singer { small: 1.24, hard: 0.42, breath: 0.4, sways: 9.0, rough: 0.1, ..Singer::MAN };
+const CHILD: Singer = Singer { small: 1.24, hard: 0.42, breath: 0.4, sways: 9.0, rough: 0.1 };
 const LOUD: [(u32, u32); 3] = [(0, 4), (6, 10), (12, 20)];
 /// Two and three and two and three.
 const LIMP: [f32; 4] = [0.0, 4.0, 10.0, 14.0];

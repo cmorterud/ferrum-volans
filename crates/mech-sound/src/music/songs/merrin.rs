@@ -64,7 +64,7 @@ const TEASES: &str = "
 
 /// Whoever is there, on a "la".
 const COMPANY: [(f32, f32); 6] = [(1.17, 0.0), (1.02, -0.6), (1.22, 0.55), (0.96, 0.8), (1.12, -0.85), (1.06, 0.3)];
-const MERRY: Singer = Singer { small: 1.1, hard: 0.75, breath: 0.16, sways: 20.0, rough: 0.18, ..Singer::MAN };
+const MERRY: Singer = Singer { small: 1.1, hard: 0.75, breath: 0.16, sways: 20.0, rough: 0.18 };
 
 impl Page<'_> {
     fn merrin_whistles(&mut self) {

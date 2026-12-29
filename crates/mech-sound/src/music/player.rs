@@ -125,7 +125,7 @@ struct Rise {
 }
 
 /// From this heat on a song opens.
-const OPENS: f32 = 2.4;
+pub(super) const OPENS: f32 = 2.4;
 
 /// Which layers belong to a heat. A song winds itself up until it opens, and then all of that is over.
 fn layers(heat: f32, song: bool) -> [f32; LAYERS] {
@@ -722,7 +722,8 @@ mod tests {
         assert!(suite.bytes() < 50_000_000, "{theme:?}: {}", suite.bytes());
         for (tape, layer) in suite.layers.iter().zip(Layer::ALL) {
             let bars = tape.samples.len() as f64 * f64::from(tape.every) / f64::from(suite.bar);
-            assert!([8.0, 16.0, 32.0].contains(&bars), "{theme:?} {layer:?}: {bars}");
+            // All of them begin anew together.
+            assert!(bars >= 4.0 && f64::from(suite.round) % bars == 0.0, "{theme:?} {layer:?}: {bars}");
             let most = tape.samples.iter().flatten().map(|sample| f32::from(*sample).abs()).fold(0.0, f32::max) * tape.level;
             assert!((0.02..0.6).contains(&most), "{theme:?} {layer:?}: {most}");
         }

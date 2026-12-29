@@ -103,8 +103,8 @@ const PARTS: [Part; 4] = [
 ];
 
 /// Somebody who gives it all there is, and the same one low and close.
-const LEADS: Singer = Singer { small: 1.0, hard: 1.0, breath: 0.1, sways: 48.0, ..Singer::MAN };
-const CLOSE: Singer = Singer { small: 0.98, hard: 0.45, breath: 0.25, sways: 22.0, ..Singer::MAN };
+const LEADS: Singer = Singer { small: 1.0, hard: 1.0, breath: 0.1, sways: 48.0, rough: 0.0 };
+const CLOSE: Singer = Singer { small: 0.98, hard: 0.45, breath: 0.25, sways: 22.0, rough: 0.0 };
 
 impl Page<'_> {
     /// The band's own part of a layer: which eight bars it is in tells what it plays.

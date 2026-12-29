@@ -59,11 +59,6 @@ pub struct Singer {
     pub rough: f32,
 }
 
-impl Singer {
-    pub const MAN: Self = Self { small: 1.0, hard: 1.0, breath: 0.1, sways: 48.0, rough: 0.0 };
-    pub const WOMAN: Self = Self { small: 1.17, hard: 0.8, breath: 0.14, sways: 42.0, rough: 0.0 };
-}
-
 /// Half a tone and a half under the note at first, as somebody reaches for it.
 const REACH: f32 = 1.6;
 /// The throat is worked out at twice the rate, or its snap would fold back down.

@@ -149,10 +149,6 @@ impl Score {
 }
 
 const MINOR: [i32; 7] = [0, 2, 3, 5, 7, 8, 10];
-/// The same with its second note pushed down, which leans on the first.
-const DARK: [i32; 7] = [0, 1, 3, 5, 7, 8, 10];
-/// And with its sixth raised, which lets the air in.
-const LIGHT: [i32; 7] = [0, 2, 3, 5, 7, 9, 10];
 
 /// D minor, with the chord a half tone over it that never lets it rest. Slow giants on fast feet: the great drums
 /// go at half the pace of everything else.
@@ -251,10 +247,14 @@ pub const STAND_DOWN: Score = Score {
 mod tests {
     use super::*;
 
+    /// Songs have none of these, and a test of their own.
+    fn without_songs() -> impl Iterator<Item = (Theme, &'static Score)> {
+        Theme::ALL.iter().map(|&theme| (theme, Score::of(theme))).filter(|(_, score)| score.song.is_none())
+    }
+
     #[test]
     fn every_score_adds_up() {
-        for &theme in Theme::ALL {
-            let score = Score::of(theme);
+        for (theme, score) in without_songs() {
             let patterns = [score.riff, score.great, score.tall, score.snare, score.iron].into_iter().flatten();
             for pattern in patterns.chain(score.bows).chain(score.stabs) {
                 assert_eq!(pattern.len(), score.steps as usize, "{theme:?}: {pattern}");
@@ -270,8 +270,7 @@ mod tests {
     /// A melody may lean on a note that isn't in the chord, but not for long.
     #[test]
     fn melodies_rest_on_their_chords() {
-        for &theme in Theme::ALL {
-            let score = Score::of(theme);
+        for (theme, score) in without_songs() {
             for (name, melody, from) in [("first", score.first, 0), ("second", score.second, 8)] {
                 let (mut at, mut fits, mut all) = (0, 0, 0);
                 for (note, long) in melody.iter().filter(|(note, long)| *note != REST || *long > 0) {

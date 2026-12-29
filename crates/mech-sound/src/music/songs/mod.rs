@@ -32,6 +32,9 @@ use super::solo::Solo;
 use super::tape::{Layer, Page, Put};
 use std::ops::Range;
 
+/// How many bars, and what is played in them.
+pub type Ends = (u32, fn(&mut Page));
+
 /// What a song is made of, next to its key and its pace.
 pub struct Song {
     /// How long it goes on once it has opened, and how long it winds itself up, in bars.
@@ -48,8 +51,9 @@ pub struct Song {
     pub loud: [f32; 6],
     pub plays: fn(&mut Page, Layer),
     /// Its own last words: how many bars, and what is played.
-    pub ends: Option<(u32, fn(&mut Page))>,
+    pub ends: Option<Ends>,
     /// Every line that has to fit the chords, and the bar it starts in. Only looked at by a test.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only a test looks at them"))]
     pub lines: &'static [(u32, &'static str)],
 }
 
@@ -254,12 +258,12 @@ mod tests {
             at += long;
         }
         let who = get("WHO").unwrap_or_default();
-        let from = if who == "woman" { Singer::WOMAN } else { Singer::MAN };
+        let (small, hard, breath, sways) = if who == "woman" { (1.17, 0.8, 0.14, 42.0) } else { (1.0, 1.0, 0.1, 48.0) };
         let singer = Singer {
-            small: number("SMALL", from.small),
-            hard: number("HARD", from.hard),
-            breath: number("BREATH", from.breath),
-            sways: number("SWAYS", from.sways),
+            small: number("SMALL", small),
+            hard: number("HARD", hard),
+            breath: number("BREATH", breath),
+            sways: number("SWAYS", sways),
             rough: number("ROUGH", 0.0),
         };
         let solo = |solo: Solo| solo.play(&syllables, 5);

@@ -56,8 +56,8 @@ const ACROSS: &str = "
 
 /// Monks, more or less.
 const CHOIR: [(f32, f32); 6] = [(1.0, 0.0), (0.95, -0.6), (1.06, 0.6), (0.9, 0.9), (1.03, -0.9), (0.98, 0.25)];
-const PIOUS: Singer = Singer { small: 1.0, hard: 0.55, breath: 0.14, sways: 16.0, rough: 0.22, ..Singer::MAN };
-const DESPERATE: Singer = Singer { small: 1.04, hard: 1.0, breath: 0.16, sways: 55.0, rough: 0.25, ..Singer::MAN };
+const PIOUS: Singer = Singer { small: 1.0, hard: 0.55, breath: 0.14, sways: 16.0, rough: 0.22 };
+const DESPERATE: Singer = Singer { small: 1.04, hard: 1.0, breath: 0.16, sways: 55.0, rough: 0.25 };
 
 impl Page<'_> {
     fn penitent_sings(&mut self) {

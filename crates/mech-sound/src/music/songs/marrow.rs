@@ -59,7 +59,7 @@ const HUMS: &str = "
 
 /// Seven who have breath left for it, all of them hoarse.
 const GANG: [(f32, f32); 7] = [(1.0, 0.0), (0.94, -0.75), (1.05, 0.75), (0.9, -0.4), (1.08, 0.4), (0.97, -1.0), (1.02, 1.0)];
-const HOARSE: Singer = Singer { hard: 1.0, breath: 0.34, sways: 12.0, rough: 0.45, ..Singer::MAN };
+const HOARSE: Singer = Singer { small: 1.0, hard: 1.0, breath: 0.34, sways: 12.0, rough: 0.45 };
 
 /// Where nothing is: from the second beat of the seventh bar, two seconds.
 const NOTHING: [(f32, f32); 2] = [(6.0, 8.0), (14.0, 16.0)];

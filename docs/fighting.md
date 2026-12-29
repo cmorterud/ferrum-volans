@@ -283,7 +283,7 @@ nothing there attacks you.
 
 ## Rival aces
 
-There are nine rivals with a name. For a duel, pick one in the row under the fights, or with `--ace marrow`:
+There are ten rivals with a name. For a duel, pick one in the row under the fights, or with `--ace marrow`:
 
 | | How they fight | Colors |
 |---|---|---|
@@ -296,6 +296,7 @@ There are nine rivals with a name. For a duel, pick one in the row under the fig
 | **Volans** | Never hurries. It walks to a place between you and the middle, so that you end up with your back to the edge, and stands still while the spines on its back open. Their needles ring you from both sides and above, flash, and close: dash at it or straight away from it, never sideways. While it stands there it gets out of nothing's way | Bone and black iron, a lionfish |
 | **Penitent** | Walks straight at you with folded hands and strikes with its fists: go sideways from one, jump when it brings both down. The great sword on its back is sealed. At half its armor the seals burst and it draws, and from then on it comes running, for three blows in a row. The blade flashes before each. Jump over the sweep, step aside from the cleave and the split it tears in the ground. Then it stands with its sword down for two seconds: that is the moment | Black and rust, a coat of iron plates |
 | **Verdict** | Stands a long way off in the open with a rifle longer than itself, walks up and down, and fires hardly at all. Then its collar goes up and a red line reaches for you, a little ahead of you if you keep moving. Once the line stands still the shot is a fifth of a second away: go another way then. A wall is no help, it fires straight through. Every hit you land makes up its mind sooner, a stagger throws it off, and after a shot it stands there for a moment with nothing in its hands to stop you: that is the time to go in | Gloss black and worn silver, a summit |
+| **Vigil** | Walks at you behind a shield as tall as itself and never takes a step back. From the front nothing gets through until the shield has had enough. But its gun is behind that, and the two halves part for as long as it glows and a moment longer: that is when to hit it, and to get out of the way. It turns slowly. Get round it, and there is neither shield nor gun, only four mortar shells on the place where you are | Stone gray and dark blue, a lighthouse |
 
 The level counts for them too: on easy their aim is off and they are slower to act, but the way they fight stays the same. A duel against an ace begins with a
 look at them, which any button cuts short, and there is one in a mission when its rival turns up. A beaten ace isn't destroyed. They
@@ -316,6 +317,7 @@ yours, and then fight in another way:
 | **Volans** | Slowly, on their feet | Comes to you | Rises without bending a knee |
 | **Penitent** | Falls like a stone | Draws the sword | Seals it again |
 | **Verdict** | Was standing there, and lets you look | Fires twice from every stance, and loads for longer after it | Turns its back on you |
+| **Vigil** | A shut gate, which opens | Turns faster, comes on faster, and hardly waits between two shots | Walks on past you behind its shield, and only then up |
 
 `acts_on` at 0 in [F2](development.md#tune-it) leaves all of that out. Scripted runs do unless they are told `--acts`, which also has the rival lose
 half of their armor soon and then the rest: `--ace merrin --acts --autotest 9 --shots DIR --every 6` shows all three. Battles, where
@@ -323,14 +325,14 @@ an ace is one of many, have the ways but not the looks, and Flashover and Breaka
 
 The third is a signature mech in their own colors, mostly with other weapons on its shoulders: Marrow comes in the Thumbsplitter,
 Odile in the Hermit, Hush in the Wrecklight, Anneke in the Fiddler, Merrin in the Man-o'-War and Old Patience in the Ammonite.
-Volans, Penitent and Verdict are ones from the start, and their three mechs differ in what is in them.
+Volans, Penitent, Verdict and Vigil are ones from the start, and their three mechs differ in what is in them.
 Three of them play it their own way. Hush sends the lamp out and strikes from the other side. Anneke answers one shot of yours with all
 three cuts, and comes near enough for them. Old Patience has no shield then: the coil is wound from the start, you can see it glow, and
 it waits for your first shot.
 
-**What an ace alone wears can be won.** The parts of Volans, Penitent and Verdict and their finished mechs are in the hangar from the start,
+**What an ace alone wears can be won.** The parts of Volans, Penitent, Verdict and Vigil and their finished mechs are in the hangar from the start,
 where you can look at them, but they stay locked until you have beaten that one once. The others wear what is in every hangar.
-`--mech volans`, `--mech penitent` and `--mech verdict` fly them without that. In your hands Penitent's sword is out from the start: the seals, the
+`--mech volans`, `--mech penitent`, `--mech verdict` and `--mech vigil` fly them without that. In your hands Penitent's sword is out from the start: the seals, the
 fists and what happens at half its armor are its own.
 
 One of them also turns up in most missions, always the same one there, and in about every other battle, some time after the first half

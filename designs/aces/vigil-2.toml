@@ -1,0 +1,32 @@
+# The second. It was not relieved.
+name = "Second watch"
+
+[parts]
+head = "sallet"
+torso = "gatehouse"
+arms = "wardens"
+legs = "footings"
+engines = "curfew"
+right_hand = "lychgate"
+shoulders = "vespers"
+fitting_1 = "spare_tank"
+fitting_2 = "gyros"
+core = "floodtide"
+
+[paint]
+armor = "#646967"
+accent = "#16294a"
+bone = "#a3a69f"
+sensor = "#bfe4ff"
+flame = "#a8d2ff"
+shots = "#9fd4ff"
+wear = 0.45
+weather = "dust"
+finish = "matte"
+
+[marks]
+emblem = "lighthouse"
+emblem_on = "both"
+name = "Vigil"
+number = 2
+color = "#c9ccc6"

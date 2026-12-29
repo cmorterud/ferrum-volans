@@ -9,7 +9,7 @@ use crate::aces::{ARRIVAL, Ace, LEAVES};
 use crate::arrivals::{Path, WAYS};
 use crate::greatsword::{BREAKS, Vow};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, approach, fp_int, per_tick, turn_toward, yaw_of};
-use crate::mech::{Mech, forward};
+use crate::mech::{Mech, Mount, forward};
 use crate::world::{EventKind, World};
 
 /// Ticks that somebody stands there while they change, and does nothing about whatever hits them.
@@ -59,6 +59,8 @@ impl Ace {
             Self::Penitent => 90,
             // Long enough for the collar to go up.
             Self::Verdict => 130,
+            // And for the gate to open.
+            Self::Vigil => 125,
             Self::Merrin | Self::Hush | Self::Patience => 64,
             // They fall from above like anybody.
             Self::Odile | Self::Anneke => 74,
@@ -73,6 +75,7 @@ impl Ace {
             // They are in no hurry.
             Self::Patience | Self::Volans | Self::Penitent => 320,
             Self::Verdict => 280,
+            Self::Vigil => 300,
             _ => LEAVES,
         }
     }
@@ -89,6 +92,7 @@ impl Ace {
             Self::Volans => Some(40),
             Self::Penitent => Some(120),
             Self::Verdict => Some(110),
+            Self::Vigil => Some(170),
         }
     }
 }
@@ -147,8 +151,8 @@ impl World {
             Ace::Volans => (start, down(12), Path { shortest: 195, ..straight }),
             Ace::Penitent => (start + Vec3Fp::up(fp_int(6)), down(165), Path { fast: fp_int(800), ..straight }),
             Ace::Patience => return self.walk_in(mech, start, yaw),
-            // Has been standing there, and lets itself be seen.
-            Ace::Verdict => {
+            // They have been standing there, and let themselves be seen.
+            Ace::Verdict | Ace::Vigil => {
                 let stands = self.mission.is_none();
                 if stands {
                     self.takes(mech, ace.looks() + 40);
@@ -296,9 +300,7 @@ impl World {
                 own.face(-to_them);
                 own.mech.burn_ticks = 0;
                 let pace = if since > 95 { fp_int(13) } else { Fp::ZERO };
-                let ahead = forward(own.mech.body_yaw).scaled(pace);
-                own.mech.velocity = own.mech.velocity.with_flat(own.mech.velocity.flat().approach(ahead, per_tick(fp_int(20))));
-                own.mech.position = own.mech.position + own.mech.velocity.per_tick();
+                own.walk(forward(own.mech.body_yaw), pace);
             }
             Ace::Patience => own.rise(-to_them, fp_int(320), fp_int(85)),
             Ace::Volans if since < sets_off => own.stand(to_them),
@@ -316,6 +318,19 @@ impl World {
                 own.stand(-to_them);
             }
             Ace::Verdict => own.leave(-to_them, fp_int(190), fp_int(46), fp_int(95)),
+            // Even now it only goes forward: on past whoever beat it, behind its gate, and then up.
+            Ace::Vigil => {
+                own.shut();
+                let ahead = forward(own.mech.body_yaw);
+                if since < 45 {
+                    own.stand(to_them);
+                } else if since < sets_off {
+                    own.mech.burn_ticks = 0;
+                    own.walk(ahead, fp_int(15));
+                } else {
+                    own.leave(ahead, fp_int(110), fp_int(120), fp_int(75));
+                }
+            }
         }
         if self.arena.space.is_none() && ace.sets_off() == Some(since) {
             self.tell(mech, EventKind::TakesOff);
@@ -355,6 +370,20 @@ impl Go<'_> {
         let mech = &mut *self.mech;
         mech.velocity = mech.velocity.with_flat(mech.velocity.flat().approach(Vec2Fp::ZERO, per_tick(fp_int(90))));
         mech.position = mech.position + mech.velocity.per_tick();
+    }
+
+    /// That way at this pace, on foot.
+    fn walk(&mut self, way: Vec2Fp, pace: Fp) {
+        let mech = &mut *self.mech;
+        mech.velocity = mech.velocity.with_flat(mech.velocity.flat().approach(way.scaled(pace), per_tick(fp_int(20))));
+        mech.position = mech.position + mech.velocity.per_tick();
+    }
+
+    /// With its shield up.
+    fn shut(&mut self) {
+        if let Some(slot) = self.mech.guard() {
+            self.mech.weapons[slot.mount()] = Mount { left: 1, ..Mount::default() };
+        }
     }
 
     fn face(&mut self, way: Vec2Fp) {

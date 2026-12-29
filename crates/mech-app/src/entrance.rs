@@ -240,6 +240,12 @@ fn comes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
             let eye = stand.place(24.0 + 9.0 * up, 9.0 - 3.0 * up, 2.2 + 5.5 * up);
             frame(eye, now + Vec3::Y * (2.5 + 13.5 * up), 40.0 + 4.0 * up)
         }
+        // Nothing but a shut gate from close by. When it opens there is somebody behind it.
+        Ace::Vigil => {
+            let back = smooth((t - 0.7) / 1.1);
+            let eye = stand.place(17.0 + 17.0 * back, 5.0 * back, 8.0 - 5.2 * back);
+            frame(eye, now + Vec3::Y * (8.6 + 0.6 * back), 40.0 + 5.0 * back)
+        }
     }
 }
 
@@ -281,6 +287,12 @@ fn goes(ace: Ace, stand: &Stand, now: Vec3, t: f32) -> Frame {
         }
         // All there is to see in the end is its back.
         Ace::Verdict => frame(stand.place(34.0, 7.0, 3.0), chest(now) + Vec3::Y * 1.5, 44.0 - 12.0 * smooth((t - 1.8) / 2.0)),
+        // It comes right by.
+        Ace::Vigil => {
+            let eye = stand.place(44.0, 13.0, 3.0);
+            let near = (1.0 - eye.distance(now) / 40.0).max(0.0);
+            Frame { shakes: 0.6 * near, ..frame(eye, chest(now), 46.0 + 12.0 * near) }
+        }
     }
 }
 
@@ -296,6 +308,7 @@ fn lasts(ace: Ace) -> f32 {
         Ace::Volans => 3.3,
         Ace::Penitent => 3.6,
         Ace::Verdict => 3.9,
+        Ace::Vigil => 4.1,
     }
 }
 
@@ -309,7 +322,7 @@ fn ahead_of(ace: Ace) -> f32 {
         Ace::Merrin => 1.7,
         Ace::Patience | Ace::Volans => 2.4,
         Ace::Penitent => 0.7,
-        Ace::Verdict => 0.6,
+        Ace::Verdict | Ace::Vigil => 0.6,
     }
 }
 

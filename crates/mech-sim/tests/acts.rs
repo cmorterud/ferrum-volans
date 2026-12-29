@@ -54,6 +54,8 @@ fn no_two_of_them_come_alike() {
         (begins.y, begins.flat().length(), until_they_fight(&mut world))
     };
     let (marrow, hush, patience) = (seen(Ace::Marrow), seen(Ace::Hush), seen(Ace::Patience));
+    let vigil = seen(Ace::Vigil);
+    assert!(vigil.0 < 1 && vigil.1 < 1, "Vigil has been there for longer than that: {vigil:?}");
     let verdict = seen(Ace::Verdict);
     assert!(
         verdict.0 < 1 && verdict.1 < 1 && verdict.2 > hush.2 + 30,

@@ -84,6 +84,7 @@ Without a graphics card of your own, run "Film the trailer" by hand in the Actio
 | `crates/mech-net` | A [duel over a network](online.md): what two copies send each other, and how both keep the same fight. No clocks and no drawing, so that tests play it over a bad line in no time. |
 | `crates/mech-art` | The look: models, materials, sky and effects. It draws what it is told and decides nothing. |
 | `crates/mech-sound` | Every sound, made in code, and the mixing. It listens to the simulation and has no audio files. |
+| `crates/mech-speakers` | The same mixing as a small program of its own, for the [browser](#in-a-browser). |
 | `crates/mech-app` | The game around it, on [Bevy](https://bevy.org): window, input, drawing, and the way to the speakers. |
 
 The same inputs always give the same `World::checksum`, on every machine. `World` can be cloned and
@@ -424,3 +425,38 @@ Windows and macOS warn before the first start. The text that goes along says wha
 
 `tools/builds/package.py` packs them, and fails if a file in there says who made the game. `tools/builds/try.sh` then unpacks each on its own system,
 plays a fight without a window and with one, and makes it crash to read the report.
+
+## In a browser
+
+```bash
+scripts/browser/build.sh out
+cd out && python3 -m http.server 8200
+```
+
+Then open <http://localhost:8200/> in Chrome. What stands on the command line of the desktop game stands behind a question mark
+there, with a plus between the words: `http://localhost:8200/?--arena+colony+--battle`. It needs a browser with WebGPU. Only Chrome
+was tried. It is slower than the desktop game, takes about 1 GB of memory, and is not offered anywhere.
+
+The game is the same code. What a browser lacks is made up for in a few places:
+
+- **Threads.** There is only one, so loading stands still for a moment now and then. Our own threads are behind
+  `cfg(not(target_arch = "wasm32"))`.
+- **Files.** Models and pictures come over HTTP (`ROOT` in `mech-art/src/lib.rs`). Settings, designs, records and the campaign go
+  through `mech-app/src/kept.rs`, which keeps them in the page's `localStorage`. **A new file that has to be there next time goes
+  through it too.** Logs and crash reports are not kept.
+- **Clocks.** `std::time::Instant` stops the program there. Use `web_time::Instant`, which is the same thing on a desktop.
+- **Sound.** It takes seconds to work out and must never wait for a frame, so `crates/mech-speakers` does it beside the page: once in
+  a worker, which makes the sounds and the music (`web/making.js`), and once in the browser's audio thread, which mixes them
+  (`web/mixing.js`). `mech-sound/src/parcel.rs` carries what is made from one to the other. A browser plays nothing before the first click.
+- **Frames.** A page can't wait for the graphics card, so `web/pace.js` begins no frame while three are still being drawn.
+  Without it Chrome lets up to 60 pile up, and then the page stands still. While it waits it keeps nudging Chrome, or Chrome is
+  late to notice that a frame is drawn.
+
+Three things in `vendor/bevy_render` are only for this ([why](../vendor/README.md)).
+
+`scripts/browser/start.mjs` starts every arena and mission once and says where Chrome refuses something. It needs no graphics card, so
+run it after a change to shaders, tasks or files.
+
+`.github/workflows/browser.yml`, by hand only, plays it on GitHub's Mac: `compare` plays the same fights with the desktop build and in
+Chrome, with pictures of both, `stutter` says what long frames spend their time on, and `hear` whether anything is heard. The
+scripts are in `scripts/browser` too.

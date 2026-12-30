@@ -16,6 +16,7 @@ mod dsp;
 mod engine;
 mod mixer;
 pub mod music;
+pub mod parcel;
 mod ray;
 mod ship;
 

@@ -4,6 +4,7 @@
 //! for it, so how a mech looks can't change how it plays.
 
 use crate::aces::Guest;
+use crate::kept;
 use crate::sim::Role;
 use bevy::prelude::*;
 use mech_art::coats::{Finish, Pattern, Weather};
@@ -201,7 +202,7 @@ fn kept_at(folder: &Path, name: &str) -> PathBuf {
 /// What was kept under this name, if anything was.
 fn read_kept(folder: &Path, name: &str) -> Result<Option<Design>, String> {
     let path = kept_at(folder, name);
-    match std::fs::read_to_string(&path) {
+    match kept::read(&path) {
         Ok(text) => Design::read(&text).map(Some).map_err(|why| format!("{}: {why}", path.display())),
         Err(why) if why.kind() == ErrorKind::NotFound => Ok(None),
         Err(why) => Err(format!("{}: {why}", path.display())),
@@ -210,9 +211,7 @@ fn read_kept(folder: &Path, name: &str) -> Result<Option<Design>, String> {
 
 fn keep(folder: &Path, name: &str, design: &Design) -> Result<(), String> {
     let path = kept_at(folder, name);
-    std::fs::create_dir_all(folder)
-        .and_then(|()| std::fs::write(&path, design.write()))
-        .map_err(|why| format!("could not save {}: {why}", path.display()))
+    kept::write(&path, &design.write()).map_err(|why| format!("could not save {}: {why}", path.display()))
 }
 
 /// What the bots besides the rival bring to a battle: no two next to each other are alike.

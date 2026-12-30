@@ -156,6 +156,9 @@ impl Page {
     /// learning to fly comes first.
     pub fn rows(self, fight: Fight, flown: bool) -> &'static [Row] {
         match self {
+            // A page in a browser is closed like any other.
+            Self::Title if cfg!(target_arch = "wasm32") && flown => &[Row::Campaign, Row::FreePlay, Row::Settings],
+            Self::Title if cfg!(target_arch = "wasm32") => &[Row::FirstFlight, Row::Campaign, Row::FreePlay, Row::Settings],
             Self::Title if flown => &[Row::Campaign, Row::FreePlay, Row::Settings, Row::Quit],
             Self::Title => &[Row::FirstFlight, Row::Campaign, Row::FreePlay, Row::Settings, Row::Quit],
             Self::FreePlay if fight == Fight::Roam => &[Row::Go, Row::Place, Row::Fight, Row::YourMech],

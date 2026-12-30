@@ -1,7 +1,7 @@
 //! Dashes that go where the view goes, and the burst and the climb that go straight up.
 #![allow(clippy::float_arithmetic)]
 
-use mech_sim::{Arena, Buttons, EventKind, Fp, Input, Mech, Tuning, Vec3Fp, World, fp_int};
+use mech_sim::{Arena, Buttons, EventKind, Fp, Input, Tuning, Vec3Fp, World};
 
 const DASH: Buttons = Buttons::QUICK_BOOST;
 const UP: Buttons = Buttons::JUMP;
@@ -227,16 +227,4 @@ fn a_full_tank_only_goes_so_high() {
         println!("{name}: {metres:.0} m in {seconds:.1} s");
         assert!(name == "afterburner" || metres < 640.0, "{name}: {metres} m");
     }
-}
-
-/// With the old dash everything is level, and nothing bursts.
-#[test]
-fn the_old_dash_knows_none_of_it() {
-    let mut world = on_the_ground();
-    world.tuning.dash_holds = fp_int(0);
-    hold(&mut world, asks(0, 127, 60, DASH), 10);
-    assert!(world.mechs[0].grounded);
-    hold(&mut world, asks(0, 0, 0, UP), 30);
-    let Mech { velocity, .. } = &world.mechs[0];
-    assert!(velocity.y <= 46, "{}", velocity.y);
 }

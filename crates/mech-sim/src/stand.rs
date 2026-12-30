@@ -15,7 +15,7 @@ use crate::giant::{Deck, Frame};
 use crate::loadout::{Loadout, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, ticks, turn_toward, wide_mul, yaw_of};
 use crate::mech::{Input, Mech, forward};
-use crate::mission::{Mission, Objective, Outcome};
+use crate::mission::{Mission, Outcome};
 use crate::surge::{Current, Surge};
 use crate::topple::{Fate, Footing};
 use crate::tuning::Tuning;
@@ -927,14 +927,6 @@ impl World {
     /// Whether the player is on the way up, and nothing that happens down there is theirs any more.
     pub(crate) fn rides_the_lift(&self) -> bool {
         self.stand.is_some() && self.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won))
-    }
-
-    /// What of a last stand is the one to do now.
-    pub fn stand_part(&self) -> Option<Part> {
-        match self.mission.as_ref()?.goal()?.objective {
-            Objective::Stand(part) => Some(part),
-            _ => None,
-        }
     }
 }
 

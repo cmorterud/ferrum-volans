@@ -6,7 +6,7 @@ use mech_sim::{
     Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Slot, Stance, Strikes, TroopKind, Tuning, Vec3Fp, Weapon, World, fp_int,
 };
 
-/// `SET="cut_on=0,cut_next=0.3"` tries other numbers.
+/// `SET="cut_stop=0,cut_next=0.3"` tries other numbers.
 fn tuning() -> Tuning {
     let mut tuning = Tuning::default();
     for pair in std::env::var("SET").unwrap_or_default().split(',').filter(|pair| !pair.is_empty()) {
@@ -314,7 +314,7 @@ fn a_bot_keeps_enough_to_get_away_with() {
     assert_eq!(lunges(20), 0);
 }
 
-/// `cargo test --release -p mech-sim --test blades cuts::one_lunge -- --ignored --nocapture`, with SET="cut_on=0" for the way it was.
+/// `cargo test --release -p mech-sim --test blades cuts::one_lunge -- --ignored --nocapture`, with SET.
 #[test]
 #[ignore = "prints a table"]
 fn one_lunge() {

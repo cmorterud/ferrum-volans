@@ -438,7 +438,7 @@ impl World {
             let fast = self.tuning.troop_trample;
             let velocity = if self.arena.space.is_some() { mech.velocity } else { Vec3Fp::ZERO.with_flat(mech.velocity.flat()) };
             // Whoever lunges has a blade in front, and cuts whom it comes to.
-            let cuts = self.tuning.cut_on > 0 && mech.blade.lunging();
+            let cuts = mech.blade.lunging();
             if !mech.alive() || cuts || velocity.length_squared() < wide_mul(fast, fast) {
                 continue;
             }

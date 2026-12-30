@@ -331,7 +331,7 @@ impl Mech {
 
     /// Its engines are as hot as it takes to push harder.
     pub fn runs_hot(&self, tuning: &Tuning) -> bool {
-        tuning.dash_holds > 0 && self.heat >= tuning.heat_hot / 100
+        self.heat >= tuning.heat_hot / 100
     }
 
     /// What dashes and the afterburner push with, as a share of the usual.
@@ -348,7 +348,7 @@ impl Mech {
     pub fn at_the_moment(&self, tuning: &Tuning) -> bool {
         let window = ticks(tuning.burst_window);
         let nearly = Fp::ONE - Fp::ONE / i32::from(self.charge_ticks(tuning)) * i32::from(window / 2);
-        tuning.dash_holds > 0 && self.charging && window > 0 && self.charge >= nearly && self.full_ticks <= window
+        self.charging && window > 0 && self.charge >= nearly && self.full_ticks <= window
     }
 
     /// Ticks from nothing to a full charge, as it moves now.
@@ -451,7 +451,7 @@ impl Mech {
 
     pub(crate) fn step(&mut self, input: Input, tuning: &Tuning, ground: &mut Ground, mut event: impl FnMut(EventKind)) {
         let bursts = self.quick_ticks > 0;
-        let pressed = self.read_buttons(input, tuning);
+        let pressed = self.read_buttons(input);
         self.press_to_glide(pressed, ground.arena.space.is_some(), tuning, &mut event);
         self.hold_dash(bursts, ground.arena.space.is_some(), tuning, &mut event);
         self.keep_gliding(ground.arena.space.is_some(), tuning);
@@ -512,8 +512,7 @@ impl Mech {
             self.ledge_grace = LEDGE_GRACE;
         }
         if let Some(speed) = contact.landed {
-            let heavy = if tuning.dash_holds > 0 { tuning.vault_lands / 100 } else { Fp::ONE };
-            if speed > mul(tuning.heavy_landing, heavy) && self.burn_ticks == 0 {
+            if speed > mul(tuning.heavy_landing, tuning.vault_lands / 100) && self.burn_ticks == 0 {
                 self.landing_ticks = ticks(tuning.landing_time);
             }
             event(EventKind::Landed { speed });
@@ -526,8 +525,8 @@ impl Mech {
     }
 
     /// A tick in which it doesn't move at all. What is pressed meanwhile is acted on after it.
-    pub(crate) fn hang(&mut self, input: Input, tuning: &Tuning) {
-        self.read_buttons(input, tuning);
+    pub(crate) fn hang(&mut self, input: Input) {
+        self.read_buttons(input);
         self.blade.still -= 1;
         for pressed in [&mut self.quick_pressed, &mut self.jump_pressed] {
             *pressed += u16::from(*pressed > 0);
@@ -535,9 +534,9 @@ impl Mech {
     }
 
     /// Gives those that were pressed just now.
-    pub(crate) fn read_buttons(&mut self, input: Input, tuning: &Tuning) -> Buttons {
+    pub(crate) fn read_buttons(&mut self, input: Input) -> Buttons {
         // Held down, a press that comes too early waits for its turn.
-        let waits = tuning.dash_holds > 0 && self.quick_pressed > 0 && input.buttons.has(Buttons::QUICK_BOOST);
+        let waits = self.quick_pressed > 0 && input.buttons.has(Buttons::QUICK_BOOST);
         for timer in [
             &mut self.quick_ticks,
             &mut self.burn_ticks,
@@ -579,7 +578,7 @@ impl Mech {
     fn press_to_glide(&mut self, pressed: Buttons, in_space: bool, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         let launched = self.burn_ticks > 0 || self.coasting && !self.charging;
         let free = launched && self.boosting && !self.dashing() && !self.gliding && !self.fed();
-        let fast = tuning.dash_holds > 0 && self.speed(in_space) >= tuning.glide_from;
+        let fast = self.speed(in_space) >= tuning.glide_from;
         if pressed.has(Buttons::AFTERBURNER) && free && fast {
             self.cut_engines(event);
         }
@@ -635,10 +634,7 @@ impl Mech {
 
     /// The engines come back by themselves once it is hardly faster than they would carry it.
     fn keep_gliding(&mut self, in_space: bool, tuning: &Tuning) {
-        self.gliding &= tuning.dash_holds > 0
-            && self.boosting
-            && !self.held.has(Buttons::JUMP)
-            && self.speed(in_space) > tuning.boost_speed + fp_int(6);
+        self.gliding &= self.boosting && !self.held.has(Buttons::JUMP) && self.speed(in_space) > tuning.boost_speed + fp_int(6);
     }
 
     /// The velocity a glide makes of `going`: it bleeds off slowly, and `push` bends it a little.
@@ -657,7 +653,7 @@ impl Mech {
     fn hold_dash(&mut self, bursts: bool, in_space: bool, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         let burned = self.dash_ticks > 0;
         let goes_on = (burned || bursts && self.quick_ticks == 0) && self.held.has(Buttons::QUICK_BOOST);
-        if tuning.dash_holds > 0 && goes_on && !self.burnout {
+        if goes_on && !self.burnout {
             self.dash_ticks = self.dash_ticks.saturating_add(1);
             self.landing_ticks = 0;
             self.spend(per_tick(self.lifted(tuning.dash_drain, in_space, tuning)), tuning, event);
@@ -708,7 +704,7 @@ impl Mech {
     /// velocity before it pushed in this tick.
     fn throw_off_aim(&mut self, before: Vec3Fp, tuning: &Tuning) {
         // What was decided on beforehand is steady.
-        if tuning.dash_holds == 0 || self.commit.under_way() {
+        if self.commit.under_way() {
             self.sway = Fp::ZERO;
             return;
         }
@@ -725,10 +721,6 @@ impl Mech {
 
     /// Burning heats the engines, and they cool the rest of the time, fastest while they are cut.
     fn heat_engines(&mut self, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
-        if tuning.dash_holds == 0 {
-            self.heat = Fp::ZERO;
-            return;
-        }
         if self.commit.runs() {
             return;
         }
@@ -753,9 +745,6 @@ impl Mech {
 
     /// How hard one throws it round. Harder out of a full launch, or that would hardly be over when the burst is.
     pub(crate) fn quick_kick(&self, tuning: &Tuning) -> Fp {
-        if tuning.dash_holds == 0 {
-            return tuning.quick_accel;
-        }
         // No faster than this for the product to fit.
         tuning.quick_accel.max(self.velocity.length().min(fp_int(2_000)) * 16)
     }
@@ -779,7 +768,7 @@ impl Mech {
             // The way is chosen at the press. With the stick let go it is straight ahead.
             self.quick_direction = if stick == Vec2Fp::ZERO { forward(input.yaw) } else { stick.normalized() };
             self.quick_rise = Fp::ZERO;
-            if push.is_none() && tuning.dash_holds > 0 && !self.fed() {
+            if push.is_none() && !self.fed() {
                 let way = dash_toward(input, self.grounded, tuning);
                 (self.quick_direction, self.quick_rise) = (way.flat(), way.y);
             }
@@ -805,7 +794,7 @@ impl Mech {
                 (self.burn_ticks, self.burst_ticks) = (0, 0);
                 self.coasting = false;
             }
-            if tuning.dash_holds > 0 && !self.fed() {
+            if !self.fed() {
                 self.heat += tuning.heat_quick / 100;
             }
             event(EventKind::QuickBoost { direction: self.quick_direction });
@@ -893,7 +882,7 @@ impl Mech {
         /// Up to this share of its burn left, all of it is there. Then it goes.
         const WHOLE: Fp = Fp::lit("0.6");
         // Tanks keep it burning for as long as they last, and nothing surges that long.
-        if tuning.dash_holds == 0 || self.burn_ticks == 0 || self.fed() || self.grab.busy() {
+        if self.burn_ticks == 0 || self.fed() || self.grab.busy() {
             return Fp::ZERO;
         }
         let whole = ticks(mul(tuning.burn_time, self.burn_strength(tuning))).max(1);
@@ -903,9 +892,6 @@ impl Mech {
 
     /// How fast a launch with this charge is, this far into its burn.
     pub(crate) fn launch_speed(&self, tuning: &Tuning) -> Fp {
-        if tuning.dash_holds == 0 {
-            return mul(tuning.burn_speed, self.burn_strength(tuning));
-        }
         let tap = tuning.burn_tap / 100;
         let steady = mul(tuning.burn_speed, tap + mul(Fp::ONE - tap, self.full_wind(tuning)));
         mul(steady, Fp::ONE + mul(tuning.burn_surge / 100, self.surge(tuning)))
@@ -1044,8 +1030,6 @@ impl Mech {
             // The faster it still is, the harder it digs in to stop, or a full launch would hardly be over in time.
             if self.coasting {
                 tuning.burn_coast_brake
-            } else if tuning.dash_holds == 0 {
-                tuning.quick_brake
             } else {
                 tuning.quick_brake.max((speed - fp_int(150)).saturating_mul_int(5))
             }
@@ -1066,10 +1050,6 @@ impl Mech {
         if self.landing_ticks > 0 || self.stagger_ticks > 0 {
             rate = mul(rate, tuning.landing_grip / 100);
         }
-        if tuning.dash_holds == 0 && boosting && !self.grounded && stick != Vec2Fp::ZERO {
-            // It used to keep the tank from filling at all. Now it only slows that down.
-            self.spend(per_tick(tuning.air_boost_drain), tuning, event);
-        }
         self.velocity = self.velocity.with_flat(heading.approach(stick.scaled(top), per_tick(rate)));
     }
 
@@ -1081,7 +1061,7 @@ impl Mech {
             return;
         }
         let stands = self.grounded || self.ledge_grace > 0;
-        let vaults = tuning.dash_holds > 0 && self.vault_rest == 0 && !self.burnout;
+        let vaults = self.vault_rest == 0 && !self.burnout;
         if self.jump_pressed > 0 && (stands || vaults) {
             self.jump_pressed = 0;
             self.ledge_grace = 0;
@@ -1100,18 +1080,16 @@ impl Mech {
         if self.grounded {
             return;
         }
-        if tuning.dash_holds > 0 {
-            if self.vault_ticks > 0 {
-                // Nothing pulls at it for as long as it bursts.
-                self.climbing = true;
-                return;
-            }
-            if self.quick_ticks == 0 && self.dash_ticks > 0 && !self.climbs() {
-                // The dash has seen to it.
-                return;
-            }
-            self.bleed_off(tuning);
+        if self.vault_ticks > 0 {
+            // Nothing pulls at it for as long as it bursts.
+            self.climbing = true;
+            return;
         }
+        if self.quick_ticks == 0 && self.dash_ticks > 0 && !self.climbs() {
+            // The dash has seen to it.
+            return;
+        }
+        self.bleed_off(tuning);
         let vertical = self.velocity.y;
         self.velocity.y = if self.quick_ticks > 0 {
             // A quick boost goes its way: a level one stops a fall or a climb for as long as it burns.
@@ -1142,11 +1120,9 @@ impl Mech {
     /// One tick of going up on thrusters.
     pub(crate) fn climb(&mut self, vertical: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) -> Fp {
         self.climbing = true;
-        let (mut drain, mut accel) = (tuning.climb_drain, tuning.climb_accel);
-        if tuning.dash_holds > 0 {
-            (drain, accel) = (mul(drain, tuning.rise_drain / 100), mul(accel, tuning.rise_accel / 100));
-            self.flung = true;
-        }
+        let drain = mul(tuning.climb_drain, tuning.rise_drain / 100);
+        let accel = mul(tuning.climb_accel, tuning.rise_accel / 100);
+        self.flung = true;
         self.spend(per_tick(drain), tuning, event);
         approach(vertical, climb_speed(tuning), per_tick(accel))
     }
@@ -1211,7 +1187,7 @@ impl Mech {
             } else if !self.grounded && in_space {
                 tuning.space_regen
             } else if !self.grounded {
-                let boosts = tuning.dash_holds > 0 && self.boosting && moving && !self.burnout;
+                let boosts = self.boosting && moving && !self.burnout;
                 let takes = if boosts { tuning.air_boost_drain } else { Fp::ZERO };
                 (tuning.regen_air - takes).max(Fp::ZERO)
             } else if self.boosting && moving && !self.burnout {
@@ -1271,7 +1247,7 @@ fn tilt(pitch: i16, tuning: &Tuning) -> i16 {
 
 /// How fast its thrusters lift it at most.
 fn climb_speed(tuning: &Tuning) -> Fp {
-    if tuning.dash_holds > 0 { mul(tuning.climb_speed, tuning.rise_speed / 100) } else { tuning.climb_speed }
+    mul(tuning.climb_speed, tuning.rise_speed / 100)
 }
 
 /// The stick turned to the world, no longer than 1.

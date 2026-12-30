@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the simulation in pieces that run side by side: "short" is everything but the long fights, "long" is those, and
-# "long 1" and "long 2" are the halves of them. Which are long is in long-fights.txt.
+# "long 1", "long 2" and "long 3" are the thirds of them. Which are long is in long-fights.txt.
 #
 # cargo-nextest runs the tests of all programs together, where `cargo test` finishes one program before it begins the next and
 # leaves the processor idle meanwhile. See install-nextest.sh.

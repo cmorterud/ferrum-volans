@@ -818,15 +818,15 @@ impl World {
                 // It falls in its shell: see [`World::ride_down`].
             } else if mech.alive() && mech.grab.hangs() {
                 // In somebody's hands, or thrown: see [`World::carry`].
-                mech.hang_on(input, &self.rigs[index].body);
+                mech.hang_on(input);
             } else if mech.alive() && self.arrivals.iter().any(|arrival| arrival.unit == index) {
                 // Still on the way here: see [`World::fly_them_in`].
-                mech.read_buttons(input, &self.rigs[index].body);
+                mech.read_buttons(input);
             } else if mech.alive() && mech.blade.still > 0 {
                 // A blade just went in: both hang there for an instant, and what was pressed is acted on after it.
-                mech.hang(input, &self.rigs[index].body);
+                mech.hang(input);
             } else if let Some(rip) = self.ruins.rips.iter_mut().find(|rip| usize::from(rip.by) == index && mech.alive()) {
-                mech.rip_along(rip, input, &self.rigs[index].body);
+                mech.rip_along(rip, input);
             } else if mech.alive() {
                 self.arena
                     .vents
@@ -960,8 +960,8 @@ impl World {
     pub fn checksum(&self) -> u64 {
         let mut sum = Checksum::new();
         sum.add(i64::from(self.tick));
-        // The numbers of a held dash mean nothing without it, those of thin ice and of space nothing where there is
-        // none, those of battles nothing in a duel, and those of a weapon nothing if nobody carries it.
+        // The numbers of thin ice and of space mean nothing where there is none, those of battles nothing in a duel, and
+        // those of a weapon nothing if nobody carries it.
         let thin = self.arena.props().iter().any(|prop| prop.kind == PropKind::Crust);
         let carried = |weapon| self.mechs.iter().any(|mech| Slot::MOUNTS.iter().any(|slot| mech.loadout.weapon(*slot) == weapon));
         let flares = self.mechs.iter().any(|mech| mech.loadout.has_flares());
@@ -976,8 +976,6 @@ impl World {
             "cut" => blades && self.battle.is_some(),
             "heavy" => blades && self.tuning.weighs_strikes(),
             "parry" => blades && self.tuning.parries(),
-            "aim" => self.tuning.aim_limits > 0,
-            "dash" => self.tuning.dash_holds > 0,
             "levels" => eased || paid,
             "ice" => thin,
             "space" => self.arena.space.is_some(),
@@ -1037,6 +1035,11 @@ impl World {
             _ => true,
         };
         for param in Tuning::PARAMS.iter().filter(|param| counts(param.group)) {
+            // A switch stood in front of each of these that was always on in the end. It still counts, or every known
+            // checksum would have moved with nothing to see for it.
+            if matches!(param.name, "dash_speed" | "aim_up" | "cut_windup" | "block_lunge") {
+                sum.fp(Fp::ONE);
+            }
             sum.fp(param.get(&self.tuning));
         }
         if eased {
@@ -1352,17 +1355,15 @@ impl World {
             if let Some(left) = tanks {
                 sum.add(i64::from(*left));
             }
-            if self.tuning.dash_holds > 0 {
-                sum.add(i64::from(*dash_ticks));
-                sum.fp(*sway);
-                sum.add(i64::from(*full_ticks));
-                sum.add(i64::from(*burst_ticks));
-                sum.add(i64::from(*gliding));
-                sum.fp(*carried);
-                sum.fp(*heat);
-                sum.add(i64::from(*cut_wait));
-                sum.add(i64::from(*vault_ticks) << 32 | i64::from(*vault_rest) << 16 | i64::from(*flung));
-            }
+            sum.add(i64::from(*dash_ticks));
+            sum.fp(*sway);
+            sum.add(i64::from(*full_ticks));
+            sum.add(i64::from(*burst_ticks));
+            sum.add(i64::from(*gliding));
+            sum.fp(*carried);
+            sum.fp(*heat);
+            sum.add(i64::from(*cut_wait));
+            sum.add(i64::from(*vault_ticks) << 32 | i64::from(*vault_rest) << 16 | i64::from(*flung));
             sum.vec3(*position);
             sum.vec3(*velocity);
             sum.fp(*energy);
@@ -1377,10 +1378,7 @@ impl World {
             sum.add(lock_target.map_or(-1, i64::from));
             sum.fp(quick_direction.x);
             sum.fp(quick_direction.z);
-            // With the old dash it is always 0 where there is ground.
-            if self.arena.space.is_some() || self.tuning.dash_holds > 0 {
-                sum.fp(*quick_rise);
-            }
+            sum.fp(*quick_rise);
             sum.add(i64::from(*aim_pitch));
             sum.add(i64::from(*burn_pitch));
             for flag in [grounded, boosting, hovering, climbing, burnout, charging, coasting, locked] {

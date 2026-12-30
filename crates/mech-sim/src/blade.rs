@@ -528,7 +528,7 @@ impl World {
 
     /// Whether a lunge that comes to this one is only a quick cut that ends there: a light mech, and nobody else.
     pub fn is_cut_lightly(&self, target: usize) -> bool {
-        self.tuning.cut_on > 0 && self.is_troop(target)
+        self.is_troop(target)
     }
 
     /// Whom a strike goes after: the locked enemy if it is near enough, or else the nearest one that is.

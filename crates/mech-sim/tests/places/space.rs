@@ -179,17 +179,6 @@ fn a_burst_up_works_in_the_middle_of_a_dash_and_lights_the_engines_of_a_glide() 
     assert!(!there.mechs[0].gliding && there.mechs[0].velocity.y > 100);
 }
 
-/// As it was before the dash could be held: a gentle push.
-#[test]
-fn with_the_old_dash_it_floats_up() {
-    let mut world = world();
-    world.tuning.dash_holds = Fp::ZERO;
-    let full = world.tuning.energy_max;
-    fly(&mut world, 60, UP);
-    let mech = &world.mechs[0];
-    assert!(mech.velocity.y > 20 && mech.velocity.y <= 46 && mech.energy == full, "{}", mech.velocity.y);
-}
-
 /// A dodge can go straight up, which it can't anywhere else.
 #[test]
 fn a_dodge_goes_any_way() {

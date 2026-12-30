@@ -31,15 +31,17 @@ fn top(world: &World) -> f64 {
 }
 
 #[test]
-fn a_tap_is_the_short_burst_it_always_was() {
-    let path = |holds: i32| {
-        let mut world = flat(1);
-        world.tuning.dash_holds = fp_int(holds);
-        let mut path = go(&mut world, steer(127, 0, true), 4);
-        path.extend(go(&mut world, steer(127, 0, false), 60));
-        (path, world.mechs[0].energy)
-    };
-    assert_eq!(path(1), path(0));
+fn a_tap_is_only_the_burst_that_a_dash_begins_with() {
+    let mut world = flat(1);
+    let whole = world.mechs[0].energy;
+    let mut path = go(&mut world, steer(127, 0, true), 4);
+    let cost = world.tuning.quick_cost;
+    assert_eq!(world.mechs[0].energy, whole - cost, "a tap costs what the burst costs, and nothing for holding it");
+    path.extend(go(&mut world, steer(127, 0, false), 60));
+    let fast = path.iter().filter(|(right, _)| *right > top(&world)).count();
+    assert!((12..=18).contains(&fast), "a quarter of a second, and not {fast} ticks");
+    assert!(path[40..].iter().all(|(right, _)| *right <= 78.0), "it is back to cruising: {path:?}");
+    assert_eq!(world.mechs[0].dash_ticks, 0);
 }
 
 #[test]

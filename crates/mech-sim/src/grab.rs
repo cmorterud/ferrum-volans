@@ -160,8 +160,8 @@ impl Grab {
 
 impl Mech {
     /// One tick in somebody's hands, or in the air after that: only its aim and its buttons still do something.
-    pub(crate) fn hang_on(&mut self, input: Input, tuning: &Tuning) {
-        let pressed = self.read_buttons(input, tuning);
+    pub(crate) fn hang_on(&mut self, input: Input) {
+        let pressed = self.read_buttons(input);
         (self.quick_pressed, self.jump_pressed) = (0, 0);
         (self.aim_yaw, self.aim_pitch) = (input.yaw, input.pitch);
         self.grab.strains = pressed.has(Buttons::QUICK_BOOST);

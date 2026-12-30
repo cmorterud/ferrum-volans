@@ -146,7 +146,7 @@ impl World {
         if !is_held(input) {
             weight.press = Press::Up;
         }
-        weight.blocks = own.block_on > 0 && free && weight.press == Press::Raised && weight.parries == 0;
+        weight.blocks = free && weight.press == Press::Raised && weight.parries == 0;
         if weight.blocks {
             weight.worn = (weight.worn + Fp::ONE / i32::from(ticks(own.block_holds).max(1))).min(Fp::ONE);
             weight.mends = ticks(own.block_rest);
@@ -189,7 +189,7 @@ impl World {
         let tuning = &self.tuning;
         let (bare, calm) = (ticks(tuning.parry_misses), ticks(tuning.parry_misses + tuning.parry_calm));
         // One that is held all the way goes on as a block, and leaves nobody open.
-        let goes_on = tuning.block_on > 0 && weight.press == Press::Raised && is_held(input);
+        let goes_on = weight.press == Press::Raised && is_held(input);
         let faces = !goes_on && self.faces_a_blade(index).is_some();
         let weight = &mut self.mechs[index].blade.weight;
         if faces {

@@ -93,8 +93,6 @@ pub(crate) fn burdened(body: &Tuning) -> Tuning {
     for speed in [&mut body.walk_speed, &mut body.boost_speed, &mut body.climb_speed] {
         *speed = mul(*speed, Fp::lit("0.6"));
     }
-    // Also for whoever plays with the old, short dash.
-    body.dash_holds = Fp::ONE;
     body.dash_speed = body.head_gains + GAINS;
     body.quick_speed = body.dash_speed + fp_int(20);
     // What is up and down is steered.

@@ -120,9 +120,6 @@ fn it_is_told_what_is_too_steep_and_missiles_do_not_care() {
     assert_eq!(range.world.out_of_aim(0), Some(Steep::Low));
     range.world.mechs[0].grounded = false;
     assert_eq!(range.world.out_of_aim(0), None);
-    range.world.tuning.aim_limits = Fp::ZERO;
-    range.world.mechs[0].aim_pitch = 0x3FFF;
-    assert_eq!(range.world.out_of_aim(0), None);
 }
 
 #[test]

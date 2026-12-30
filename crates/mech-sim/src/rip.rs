@@ -9,7 +9,6 @@ use crate::arena::Solid;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, yaw_of};
 use crate::mech::{Buttons, Input, Mech, forward};
 use crate::topple::{Fate, Footing, Landmark, NEAR};
-use crate::tuning::Tuning;
 use crate::units::Size;
 use crate::world::{Checksum, EventKind, World};
 
@@ -115,8 +114,8 @@ impl Rip {
 
 impl Mech {
     /// A tick of it. All that its pilot does meanwhile is to look round.
-    pub(crate) fn rip_along(&mut self, rip: &mut Rip, input: Input, tuning: &Tuning) {
-        self.read_buttons(input, tuning);
+    pub(crate) fn rip_along(&mut self, rip: &mut Rip, input: Input) {
+        self.read_buttons(input);
         self.jump_pressed = 0;
         (self.aim_yaw, self.aim_pitch) = (input.yaw, input.pitch);
         let was = self.position;

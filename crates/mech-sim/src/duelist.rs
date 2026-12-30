@@ -162,7 +162,7 @@ impl Bot {
         let dash = mech.energy > own.energy_max / 4 && mech.quick_cooldown == 0 && mech.quick_ticks == 0;
         // Out of a dash a strike does more, so it starts one just out of reach of a lunge.
         if sight && !dodging && dash && far > mul(own.lunge_reach, Fp::lit("0.75")) && !mech.held.has(Buttons::QUICK_BOOST) {
-            self.dash_off(world, (0, 127), input);
+            self.dash_off((0, 127), input);
         }
         // While it holds its fire it doesn't strike either.
         if self.duelist.patience > 0 || self.lull > 0 {
@@ -272,7 +272,7 @@ impl Bot {
             }
             self.duelist.round = 30 + self.roll(30);
             if dash && !world.mechs[me].held.has(Buttons::QUICK_BOOST) {
-                self.dash_off(world, (self.sideways(), 40), input);
+                self.dash_off((self.sideways(), 40), input);
             }
         }
         self.duelist.round -= 1;
@@ -294,17 +294,15 @@ impl Bot {
         let spent = world.mechs[target].blade.wait > 20 && world.mechs[target].blade.strike != Some(Strike::Lunge);
         let ready = mech.quick_cooldown == 0 && mech.energy > world.tuning_of(me).energy_max / 3;
         if far < 110 && ready && !spent && !mech.held.has(Buttons::QUICK_BOOST) && self.roll(100) < 5 {
-            self.dash_off(world, (input.move_right / 2, -127), input);
+            self.dash_off((input.move_right / 2, -127), input);
         }
     }
 
-    /// Dashes this way, and holds it for a while where that does anything.
-    fn dash_off(&mut self, world: &World, way: (i8, i8), input: &mut Input) {
+    /// Dashes this way, and holds it for a while.
+    fn dash_off(&mut self, way: (i8, i8), input: &mut Input) {
         input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
-        if world.tuning.dash_holds > 0 {
-            let ticks = 18 + self.roll(24);
-            self.dash(way, ticks);
-        }
+        let ticks = 18 + self.roll(24);
+        self.dash(way, ticks);
     }
 }
 

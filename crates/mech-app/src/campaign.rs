@@ -467,6 +467,8 @@ pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let campaign = match (options.as_new(), options.tour.is_some()) {
         (false, _) => Campaign::kept_in(GARAGE.as_ref()),
+        // Whoever learns to fly has won nothing yet.
+        (true, true) if options.flight.is_some_and(|(_, fight)| fight == Fight::Lesson) => Campaign::default(),
         (true, true) => Campaign::up_to(options.won.map_or(numbered(3), |(_, fight)| fight)),
         (true, false) => Campaign::default(),
     };

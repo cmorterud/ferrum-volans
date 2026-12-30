@@ -140,7 +140,11 @@ const GRAZES: f32 = 0.75;
 #[cfg_attr(not(target_os = "linux"), ignore = "checked on Linux")]
 fn neither_guns_over_four_legs_nor_great_fists_go_through_their_own_mech() {
     let tries: [(&str, &[&str], fn(&str) -> bool); 2] = [
-        ("dray", &["stands", "walks", "skates", "flies"], |part| part.starts_with("thigh") || part.starts_with("shin")),
+        (
+            "dray",
+            &["stands", "walks", "skates", "flies", "fires", "fires on the run", "fires in a dash", "fires in the air"],
+            |part| part.starts_with("thigh") || part.starts_with("shin"),
+        ),
         ("thumbsplitter", &["stands", "fires", "fires on the run"], |part| part.starts_with("shoulder")),
     ];
     let mut wrong = Vec::new();

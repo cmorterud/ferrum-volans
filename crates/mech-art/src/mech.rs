@@ -254,6 +254,8 @@ const BESIDE: &[Joint] = &[("upper_arm", [14.0, 0.0, 15.0]), ("hand", [0.0, 0.0,
 /// for each degree that it bends.
 const OVER_KNEES: &[Joint] = &[("upper_arm", [63.0, 0.0, 14.0]), ("forearm", [28.0, 6.0, 0.0]), ("hand", [0.0, 0.0, -10.0])];
 const RISES: f32 = 1.6;
+/// The most of `AIM` that such an arm takes on as it fires. That was made for two legs, and all of it lowers the guns into a knee.
+const LOWERS: f32 = 0.3;
 /// How far its muzzle hangs then, in degrees.
 const DIPS: f32 = 3.0;
 /// How far such a gun is bent out of the line of the forearm, from and to, in degrees. Any less and it would lie along it, any
@@ -1297,7 +1299,8 @@ impl Mech {
             && !(self.chested && n.base != "torso")
             && let Some(b) = look_up(AIM, &n.name, &n.base, n.left)
         {
-            a = a.lerp(b, raised);
+            let over_knees = self.four.is_some() && n.base != "torso";
+            a = a.lerp(b, if over_knees { raised.min(LOWERS) } else { raised });
         }
         for (pose, w) in
             [(JOINED, d.joined), (REACH, d.reaches), (GRIP, d.grips), (HURL, d.hurls), (LIMP, d.limp), (STRAIN, d.locks)]

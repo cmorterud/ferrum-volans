@@ -31,7 +31,7 @@ class Night:
     def run(self, name, picture, **other):
         (self.folder / name).mkdir()
         run = {"name": name, "options": ["--shots", "."], "exit": 0, "stuck": False, "seconds": 5, "ended": "won at tick 6000", "tries": ["won at tick 6000"]}
-        run |= {"errors": [], "warnings": [], "late": [], "panic": None, "loaded": 9.0, "pictures": {}}
+        run |= {"errors": [], "warnings": [], "late": [], "panic": None, "loaded": 9.0, "memory": 3000, "pictures": {}}
         if picture is not None:
             run["pictures"] = {"goal-01-00000": {"tick": 1, "view": other.pop("view", VIEW)}}
             Image.fromarray(picture).save(self.folder / name / "goal-01-00000.jpg", quality=92)

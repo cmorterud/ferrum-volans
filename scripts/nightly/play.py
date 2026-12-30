@@ -87,7 +87,8 @@ def everything(program):
     ]:
         runs.append(fight(name, options, seconds, 300, 1.5))
     for name, options, weight in [("menu", [], 10), ("campaign", ["--campaign"], 6), ("hangar", ["--hangar"], 4), ("settings", ["--settings", "--pad"], 2)]:
-        runs.append({"name": f"tour-{name}", "options": options, "size": MENU, "tour": True, "weight": weight})
+        # They keep more and more places in memory as they go, up to most of what one of GitHub's machines has.
+        runs.append({"name": f"tour-{name}", "options": options, "size": MENU, "tour": True, "alone": True, "weight": weight})
     return runs
 
 
@@ -141,6 +142,22 @@ def read(log):
     return said
 
 
+def wait(game, patience):
+    """Its exit code, or none if it had to be stopped, and the most memory it took in MB, where the system tells."""
+    most, until = 0, time.monotonic() + patience
+    while game.poll() is None:
+        try:
+            most = int(re.search(r"VmHWM:\s+(\d+)", pathlib.Path(f"/proc/{game.pid}/status").read_text())[1]) // 1000
+        except (OSError, TypeError):
+            pass
+        if time.monotonic() > until:
+            game.kill()
+            game.wait()
+            return None, most
+        time.sleep(0.5)
+    return game.returncode, most
+
+
 def play_once(program, run, folder, seed):
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.iterdir():
@@ -151,20 +168,15 @@ def play_once(program, run, folder, seed):
         options += ["--tour" if run.get("tour") else "--shots", "."]
     if seed is not None:
         options += ["--seed", str(seed)]
-    begun, stuck = time.monotonic(), False
+    begun = time.monotonic()
     # One hour is far more than anything takes. A mission that never ends stops itself after LONGEST seconds of play.
     with open(folder / "log.txt", "w") as log:
         game = subprocess.Popen(
             [program, *options], cwd=folder, stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "RUST_LOG": "info", "RUST_BACKTRACE": "1"}
         )
-        try:
-            code = game.wait(timeout=run.get("patience", 3600))
-        except subprocess.TimeoutExpired:
-            game.kill()
-            game.wait()
-            code, stuck = None, True
+        code, memory = wait(game, 3600)
     said = read((folder / "log.txt").read_text(errors="replace"))
-    result = {"name": run["name"], "options": options, "exit": code, "stuck": stuck, "seconds": round(time.monotonic() - begun), "seed": seed, **said}
+    result = {"name": run["name"], "options": options, "exit": code, "stuck": code is None, "seconds": round(time.monotonic() - begun), "memory": memory, "seed": seed, **said}
     for picture in sorted(folder.glob("*.png")):
         # Named by the log in a fight, and by the tour itself elsewhere.
         result["pictures"].setdefault(picture.stem, {})
@@ -187,7 +199,7 @@ def play(program, out, run):
     result["tries"] = tries
     (folder / "run.json").write_text(json.dumps(result, indent=1))
     ended = result["ended"] or ("still there after an hour" if result["stuck"] else f"exit code {result['exit']}")
-    print(f"{run['name']}: {ended}, {len(result['pictures'])} pictures, {result['seconds']} s", flush=True)
+    print(f"{run['name']}: {ended}, {len(result['pictures'])} pictures, {result['seconds']} s, {result['memory']} MB", flush=True)
     if result["exit"] != 0:
         print("\n".join((folder / "log.txt").read_text(errors="replace").splitlines()[-25:]), flush=True)
 
@@ -213,8 +225,11 @@ def main():
         return
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    for run in runs:
+        if run.get("alone"):
+            play(program, out, run)
     with concurrent.futures.ThreadPoolExecutor(args.at_once) as pool:
-        list(pool.map(lambda run: play(program, out, run), runs))
+        list(pool.map(lambda run: play(program, out, run), [run for run in runs if not run.get("alone")]))
     # A game that breaks is told by report.py. This only fails when nothing could be played at all.
     if runs and not list(out.glob("*/run.json")):
         sys.exit("nothing was played")

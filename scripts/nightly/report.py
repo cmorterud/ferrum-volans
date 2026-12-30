@@ -201,6 +201,8 @@ class Report:
         for kind, says in (("warnings", "warns"), ("late", "gets ready only once it is on the screen, so it may show up late")):
             for line in set(run[kind]) - set(last[kind] if last else run[kind]):
                 self.notes.append(f"{spoken(name)} {says}: `{line}`")
+        if last and last["memory"] and run["memory"] > 1.25 * last["memory"]:
+            self.notes.append(f"{spoken(name)} takes {run['memory'] / 1000:.1f} GB of memory, and took {last['memory'] / 1000:.1f}")
         won = [re.match(r"won at tick (\d+)", (one and one["ended"]) or "") for one in (run, last)]
         if all(won):
             now, before = (int(tick[1]) / 60 for tick in won)
@@ -263,9 +265,9 @@ class Report:
                 draws = f"{cost['now']['draws']:.0f}" + (f" (was {cost['before']['draws']:.0f})" if old else "")
                 lines.append(f"| {spoken(name)} | {f'{old:.1f}' if old else '-'} | {now:.1f} | {f'{now / old * 100 - 100:+.0f}%' if old else '-'} | {draws} |")
             lines += ["", "</details>"]
-        lines += ["", "<details><summary>Everything that was played</summary>", "", "| | how it ended | pictures | took |", "|---|---|---:|---:|"]
+        lines += ["", "<details><summary>Everything that was played</summary>", "", "| | how it ended | pictures | took | memory |", "|---|---|---:|---:|---:|"]
         for name, run in self.tonight.items():
-            lines.append(f"| {spoken(name)} | {crashed(run) or run['ended'] or 'played to its end'} | {len(run['pictures'])} | {run['seconds']} s |".replace("\n", " "))
+            lines.append(f"| {spoken(name)} | {crashed(run) or run['ended'] or 'played to its end'} | {len(run['pictures'])} | {run['seconds']} s | {run['memory'] / 1000:.1f} GB |".replace("\n", " "))
         lines += ["", "</details>", "", "How this works: `.github/workflows/nightly.yml` and `scripts/nightly`."]
         (self.page / "README.md").write_text("\n".join(lines) + "\n")
         (self.keep / "state.json").write_text(json.dumps({"commit": commit, "date": today, "broken": since}, indent=1))

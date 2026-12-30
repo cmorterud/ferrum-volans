@@ -2,9 +2,10 @@
 //
 //     node stutter.mjs <folder with the browser build> <assets> <out folder> [kind ...]
 //
-// free: as fast as it goes. player: as somebody sees it, held back by the screen. calm: as player, but no frame begins while
-// two are still being drawn. free-calm: both. With `+profile` it also writes a CPU profile.
-// OPTIONS, SECONDS, SIZE, CHANNEL, BROWSER_ARGS and PLAYWRIGHT are as in compare.mjs. DROP=1 draws nothing.
+// free: as fast as it goes. player: as somebody sees it, held back by the screen. Either can be followed by
+// +calm3: no frame begins while three are still being drawn. It then begins with the screen's next one, or with +now at once.
+// +battle: a battle. +small: 320x200, where the graphics card has little to do. +profile: also writes a CPU profile.
+// SECONDS, SIZE, CHANNEL, BROWSER_ARGS and PLAYWRIGHT are as in compare.mjs. DROP=1 draws nothing.
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
@@ -13,13 +14,13 @@ import { join, normalize, resolve } from "node:path";
 const require = createRequire(join(process.cwd(), "package.json"));
 const { chromium } = require(process.env.PLAYWRIGHT ?? "playwright-core");
 const [build, assets, out] = process.argv.slice(2, 5).map((path) => resolve(path));
-const kinds = process.argv.slice(5).length ? process.argv.slice(5) : ["free", "free+profile", "player", "calm", "free-calm"];
+const kinds = process.argv.slice(5).length ? process.argv.slice(5) : ["free", "player", "player+calm3+now"];
 const [width, height] = (process.env.SIZE ?? "1920x1200").split("x").map(Number);
 const seconds = process.env.SECONDS ?? "30";
 mkdirSync(out, { recursive: true });
 
 const page = `<!doctype html><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{outline:none}</style><body><script>
-const calm = new URLSearchParams(location.hash.slice(1)).has("calm"), drop = ${!!process.env.DROP};
+const calm = Number(/calm(\\d)/.exec(location.hash)?.[1] ?? 1000), now = location.hash.includes("now"), drop = ${!!process.env.DROP};
 window.R = { frames: [], calls: {}, on: false };
 let blocked = {}, underway = 0, queue, waiting;
 const timed = (proto, name) => {
@@ -40,12 +41,12 @@ const raf = window.requestAnimationFrame.bind(window);
 let last = 0;
 window.requestAnimationFrame = (step) => {
   const frame = (at) => {
-    if (calm && underway >= 2) return void (waiting = frame);
+    if (underway >= calm) return void (waiting = frame);
     const from = performance.now(), before = underway;
     blocked = {};
     step(at);
     const to = performance.now();
-    if (queue) { underway++; queue.onSubmittedWorkDone().then(() => { underway--; const w = waiting; waiting = undefined; if (w) raf(w); }); }
+    if (queue) { underway++; queue.onSubmittedWorkDone().then(() => { underway--; const w = waiting; waiting = undefined; if (w) now ? w(performance.now()) : raf(w); }); }
     if (R.on) R.frames.push([from - last, to - from, before, blocked]);
     last = from;
   };
@@ -69,7 +70,7 @@ for (const kind of kinds) {
   if (kind.startsWith("free")) args.push("--disable-frame-rate-limit", "--disable-gpu-vsync");
   // One folder for all, so that only the first has every shader still to prepare.
   const context = await chromium.launchPersistentContext(join(out, "..", "browser-profile"), {
-    channel: (process.env.CHANNEL ?? "chrome") || undefined, headless: true, viewport: { width, height }, args,
+    channel: (process.env.CHANNEL ?? "chrome") || undefined, headless: true, viewport: kind.includes("+small") ? { width: 320, height: 200 } : { width, height }, args,
   });
   const tab = await context.newPage(), session = await context.newCDPSession(tab), lines = [];
   let begin, end;
@@ -82,8 +83,8 @@ for (const kind of kinds) {
     if (/panicked|ERROR/.test(line)) console.log("  " + line.slice(0, 400));
   });
   tab.on("pageerror", (error) => (console.log("  " + error.message), end()));
-  const words = `--arena+colony+--no-vsync+--autotest+${seconds}${process.env.OPTIONS ? "+" + process.env.OPTIONS : ""}`;
-  await tab.goto(`http://127.0.0.1:${server.address().port}/?${words}#${/calm/.test(kind) ? "calm" : ""}`);
+  const words = `--arena+colony+--no-vsync+--autotest+${seconds}${kind.includes("+battle") ? "+--battle" : ""}`;
+  await tab.goto(`http://127.0.0.1:${server.address().port}/?${words}#${kind}`);
   const late = new Promise((done) => setTimeout(done, 240_000));
   await Promise.race([ready, late]);
   await tab.evaluate(() => void (R.on = true));
@@ -106,7 +107,7 @@ for (const kind of kinds) {
   console.log("  waited in all: " + Object.entries(calls).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, took]) => `${name} ${took.toFixed(0)} ms`).join(", "));
   // The gap before a long one was made by the step before it.
   frames.forEach(([gap, , , ], i) => {
-    if (i > 1 && gap > 80 && long.indexOf(frames[i]) < 12) {
+    if (i > 1 && gap > 80 && long.indexOf(frames[i]) < 5) {
       const [, step, before, blocked] = frames[i - 1];
       console.log(`  ${gap.toFixed(0)} ms: the step took ${step.toFixed(0)}, ${before} underway, ${Object.entries(blocked).map(([n, t]) => `${n} ${t.toFixed(0)}`).join(", ") || "no call waited"}`);
     }

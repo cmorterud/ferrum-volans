@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - id: name
         env:
-          KEY: browser-${{ hashFiles('crates/**/*.rs', 'crates/**/*.wesl', 'vendor/**', 'web/**', 'Cargo.*', 'scripts/browser/build.sh') }}
+          KEY: browser-${{ hashFiles('crates/**/*.rs', 'crates/**/*.wesl', 'vendor/**', 'Cargo.*', 'scripts/browser/build.sh') }}
         run: echo "key=$KEY" >> "$GITHUB_OUTPUT"
       - id: made
         uses: actions/cache@v6
@@ -73,10 +73,12 @@ jobs:
           key: ${{ needs.web.outputs.key }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
+      # The page itself may be newer than that build.
+      - run: cp web/* web-build/
       # Before the long build, so that a Mac without what it takes is given back at once.
       - name: Get what drives Chrome, and see what Chrome draws with
         run: |
-          mkdir ../driver && cp scripts/browser/*.mjs ../driver && cd ../driver
+          mkdir ../driver && cp -R scripts/browser/* ../driver && cd ../driver
           npm init -y > /dev/null && npm install --no-audit --no-fund playwright-core@1 2>&1 | tail -1
           node card.mjs
       - run: rustup show

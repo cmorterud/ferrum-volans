@@ -88,9 +88,9 @@ export const watch = (drop) => {
     },
     set: (its) => (ask = its),
   });
-  // A frame that was only put off draws nothing.
+  // A frame that was only put off draws nothing, and the page may send nothing on purpose.
   const send = GPUQueue.prototype.submit;
-  GPUQueue.prototype.submit = function (given) { began = true; return send.call(this, given); };
+  GPUQueue.prototype.submit = function (given) { began ||= given.length > 0; return send.call(this, given); };
 
   const device = GPUAdapter.prototype.requestDevice;
   GPUAdapter.prototype.requestDevice = async function (wish) {

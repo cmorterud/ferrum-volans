@@ -20,6 +20,8 @@ const at = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.floor(sort
 for (const kind of kinds) {
   const context = await chrome(join(out, "..", "browser-profile"), kind.includes("+small") ? [320, 200] : size, kind.startsWith("free") ? FREE : []);
   await context.addInitScript(watch, !!process.env.DROP);
+  const other = /old|apart/.exec(kind)?.[0]; // TRY
+  if (other) await context.route("**/pace.js", (route) => route.fulfill({ path: join(import.meta.dirname, "try", `${other}.js`), contentType: "text/javascript" })); // TRY
   const tab = await context.newPage(), session = await context.newCDPSession(tab), lines = [];
   let begin, end;
   const ready = new Promise((done) => (begin = done)), over = new Promise((done) => (end = done));
@@ -48,8 +50,9 @@ for (const kind of kinds) {
   writeFileSync(join(out, `${kind}.txt`), lines.join("\n"));
   const sorted = (of) => frames.slice(1).map(of).sort((a, b) => a - b);
   const said = (all) => `p50 ${at(all, 0.5).toFixed(1)}, p90 ${at(all, 0.9).toFixed(1)}, p99 ${at(all, 0.99).toFixed(1)}, max ${at(all, 1).toFixed(0)}`;
+  const gaps = frames.slice(1).map(([gap]) => gap), steady = gaps.slice(1).reduce((sum, gap, i) => sum + Math.abs(gap - gaps[i]), 0) / gaps.length;
   const long = frames.slice(1).filter(([gap]) => gap > 80);
-  console.log(`== ${kind}: ${frames.length} frames, ${long.length} over 80 ms\n  between frames ${said(sorted((f) => f[0]))}\n  in the page's step ${said(sorted((f) => f[1]))}\n  of that waiting in calls ${said(sorted((f) => Object.values(f[2]).reduce((a, b) => a + b, 0)))}`);
+  console.log(`== ${kind}: ${frames.length} frames, ${long.length} over 80 ms\n  between frames ${said(sorted((f) => f[0]))}, from one to the next ${steady.toFixed(1)}\n  in the page's step ${said(sorted((f) => f[1]))}\n  of that waiting in calls ${said(sorted((f) => Object.values(f[2]).reduce((a, b) => a + b, 0)))}`);
   const calls = {};
   for (const [, , blocked] of frames) for (const [name, took] of Object.entries(blocked)) calls[name] = (calls[name] ?? 0) + took;
   console.log("  waited in all: " + Object.entries(calls).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, took]) => `${name} ${took.toFixed(0)} ms`).join(", "));

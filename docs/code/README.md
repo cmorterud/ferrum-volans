@@ -73,6 +73,8 @@ Slow time, as in a finishing cut, is only a clock that hands out ticks more slow
 | How a mech is put together, posed and painted | `kit.rs`, `models.rs`, `mech.rs`, `surfaces.rs` in `mech-art` |
 | Smoke, fire, sparks | `fx.rs` and `impacts.rs` in `mech-art` |
 | Sounds and music | `bank.rs`, `director.rs` and `music/` in `mech-sound` |
+| What is kept for the next time | `kept.rs` in `mech-app`, which every file of that kind goes through |
+| The game in a browser | `web/`, `mech-speakers` and `scripts/browser`, and [what to mind](../development.md#in-a-browser) |
 | Designs that come with the game | `designs/` |
 | Scripts that build the models | `art/blender` |
 

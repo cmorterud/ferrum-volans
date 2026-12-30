@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Times what a frame costs the processor in every arena, mission and battle, in two builds that take turns.
 
-    python3 scripts/nightly/cost.py <program> <the program before, or none> <out file> [--part 1/3] [--seconds 40]
+    python3 scripts/nightly/cost.py <program> <the program before, or none> <out file> [--part 1/3] [--only NAME[,NAME...]] [--seconds 40]
 
 It draws nothing and needs no graphics card: scripts/processor_time.sh does the timing and says what that can't tell. The
 machines are shared with others, so a time by itself means little. That is why both builds run on the same machine in turns, and why a
@@ -19,11 +19,11 @@ from play import asked, fits, shares
 
 TIMER = pathlib.Path(__file__).resolve().parent.parent / "processor_time.sh"
 # By how much a fight has to look slower to be timed again.
-LOOKS_SLOWER = 1.06
+LOOKS_SLOWER = 1.04
 
 
 def timed(builds, options, seconds, rounds):
-    """For each build the usual frame of each round in ms, and how many things one frame draws."""
+    """For each build the usual frame of each round in ms, what all threads together did for one, and how many things it draws."""
     with tempfile.TemporaryDirectory() as folder:
         done = subprocess.run(
             [str(TIMER), *builds, "--", str(seconds), *options],
@@ -35,12 +35,13 @@ def timed(builds, options, seconds, rounds):
     if done.returncode or len(rows) != len(builds) * rounds:
         raise RuntimeError((done.stdout + done.stderr)[-1500:])
     of = lambda build, column: [float(row[column]) for row in rows if row[0] == str(build + 1)]
-    return [{"ms": of(build, 3), "slow_ms": of(build, 4), "draws": max(of(build, 6), default=0)} for build in range(len(builds))]
+    # A game from before the option that tells it says "-".
+    told = all(row[7] != "-" for row in rows)
+    return [{"ms": of(build, 3), "busy": of(build, 7) if told else [], "draws": of(build, 6)[0]} for build in range(len(builds))]
 
 
-def ratios(now, before):
-    """How much longer a frame takes now, round by round."""
-    return [one / other for one, other in zip(now["ms"], before["ms"])]
+def looks_slower(now, before):
+    return any(one > LOOKS_SLOWER * other for what in ("ms", "busy") for one, other in zip(now[what], before[what]))
 
 
 def main():
@@ -49,6 +50,7 @@ def main():
     args.add_argument("before")
     args.add_argument("out")
     args.add_argument("--part", default="1/1")
+    args.add_argument("--only")
     args.add_argument("--seconds", type=int, default=40)
     args = args.parse_args()
     builds = [args.program] + ([args.before] if pathlib.Path(args.before).is_file() else [])
@@ -59,20 +61,20 @@ def main():
     part, parts = map(int, args.part.split("/"))
     share = shares([{"name": name, "weight": 1} for name in fights], parts)[part - 1]
     result = {}
-    for name in sorted(run["name"] for run in share):
+    for name in sorted(run["name"] for run in share if not args.only or run["name"] in args.only.split(",")):
         try:
             times = timed(builds, fights[name], args.seconds, 1)
-            if len(builds) == 2 and ratios(*times)[0] > LOOKS_SLOWER:
+            if len(builds) == 2 and looks_slower(*times):
                 again = timed(builds, fights[name], args.seconds, 3)
                 for one, more in zip(times, again):
                     one["ms"] += more["ms"]
-                    one["slow_ms"] += more["slow_ms"]
+                    one["busy"] += more["busy"]
         except RuntimeError as why:
             result[name] = {"failed": str(why)}
             print(f"{name}: could not be timed\n{why}", flush=True)
             continue
         result[name] = {"now": times[0]} | ({"before": times[1]} if len(builds) == 2 else {})
-        told = " and ".join(f"{sum(each['ms']) / len(each['ms']):.1f} ms, {each['draws']:.0f} draws" for each in times)
+        told = " and ".join(f"{each['ms']} ms, {each['busy']} of all threads, {each['draws']:.0f} draws" for each in times)
         print(f"{name}: {told} before" if len(builds) == 2 else f"{name}: {told}", flush=True)
     pathlib.Path(args.out).write_text(json.dumps(result, indent=1))
 

@@ -24,11 +24,12 @@ from PIL import Image
 
 HERE = pathlib.Path(__file__).resolve().parent
 DESIGNS = HERE.parent.parent / "designs"
-SIZE = "640x360"
-# The menu's letters can't be read any smaller than this.
-MENU = "960x540"
+# The least at which all the words of a fight fit on the screen.
+SIZE = "960x540"
 # A fight that takes longer than this many seconds of play is stuck.
 LONGEST = 900
+# What the game says of a slow machine without a graphics card, and not of itself.
+OF_THE_MACHINE = ("a frame took", "force feedback loop took", "only supports software rendering")
 # Ways to fly a mission that are tried when the usual one loses: a change to the balance may cost one pilot the fight.
 OTHER_WAYS = [None, 2, 3]
 
@@ -66,10 +67,8 @@ def everything(program):
     runs += [fight(f"army-{army}", ["--battle", "--enemies", army], 40, 300, 2) for army in ("mixed", "rockets")]
     runs += [fight(f"hunt-{name}", ["--hunt", name], 60, 300, 2) for name in asked(program, "--hunt")]
     runs += [fight(f"rival-{name}", ["--ace", name, "--acts"], 40, 300, 1.5) for name in aces]
-    # Every mech that comes with the game once, two to a fight.
-    designs = sorted(path.stem for path in DESIGNS.glob("*.toml"))
-    for one, other in zip(designs[::2], designs[1::2] + designs[:1]):
-        runs.append(fight(f"mechs-{one}-{other}", ["--mech", one, "--rival", other], 25, 300, 1.2))
+    # The first 20 seconds of a duel are a script that takes a mech through all its moves.
+    runs += [fight(f"mech-{path.stem}", ["--mech", path.stem], 20, 300, 1.2) for path in sorted(DESIGNS.glob("*.toml"))]
     for name, options, seconds in [
         ("blades-only", ["--blades-only"], 40),
         ("blade", ["--blades", "--finishes", "--parry"], 40),
@@ -88,7 +87,7 @@ def everything(program):
         runs.append(fight(name, options, seconds, 300, 1.5))
     for name, options, weight in [("menu", [], 10), ("campaign", ["--campaign"], 6), ("hangar", ["--hangar"], 4), ("settings", ["--settings", "--pad"], 2)]:
         # They keep more and more places in memory as they go, up to most of what one of GitHub's machines has.
-        runs.append({"name": f"tour-{name}", "options": options, "size": MENU, "tour": True, "alone": True, "weight": weight})
+        runs.append({"name": f"tour-{name}", "options": options, "size": SIZE, "tour": True, "alone": True, "weight": weight})
     return runs
 
 
@@ -124,13 +123,12 @@ def read(log):
             said["ended"] = found[1] + found[2]
         elif re.search(r"^\S+\s+ERROR ", line):
             said["errors"].append(plain(line))
-        elif "a frame took" in line:
-            # How long that took says nothing here, where the processor draws.
+        elif any(known in line for known in OF_THE_MACHINE):
             pass
         elif re.search(r"^\S+\s+WARN ", line):
             said["warnings"].append(plain(line))
         elif "panicked at" in line and not said["panic"]:
-            after = log[log.index(line) :].splitlines()[:3]
+            after = log[log.index(line) :].splitlines()[:2]
             said["panic"] = " ".join(after)[:500]
         elif found := re.search(r"prepared in the middle of a game: (.*)", line):
             if "screenshot" not in found[1]:
@@ -197,11 +195,18 @@ def play(program, out, run):
         if not (result["ended"] or "").startswith("lost"):
             break
     result["tries"] = tries
+    result["crash_before"] = None
+    if result["exit"] != 0:
+        # The driver that draws on the processor falls over by itself now and then. The game's own mistakes come again, because every
+        # run is the same.
+        tail = "\n".join((folder / "log.txt").read_text(errors="replace").splitlines()[-25:])
+        print(f"{run['name']}: exit code {result['exit']}, once more\n{tail}", flush=True)
+        again = play_once(program, run, folder, result["seed"])
+        before = result["panic"] or ("never ended" if result["stuck"] else f"exit code {result['exit']}")
+        result = {**again, "tries": tries[:-1] + [again["ended"]], "crash_before": before}
     (folder / "run.json").write_text(json.dumps(result, indent=1))
     ended = result["ended"] or ("still there after an hour" if result["stuck"] else f"exit code {result['exit']}")
     print(f"{run['name']}: {ended}, {len(result['pictures'])} pictures, {result['seconds']} s, {result['memory']} MB", flush=True)
-    if result["exit"] != 0:
-        print("\n".join((folder / "log.txt").read_text(errors="replace").splitlines()[-25:]), flush=True)
 
 
 def main():

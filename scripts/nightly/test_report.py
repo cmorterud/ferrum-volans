@@ -31,7 +31,7 @@ class Night:
     def run(self, name, picture, **other):
         (self.folder / name).mkdir()
         run = {"name": name, "options": ["--shots", "."], "exit": 0, "stuck": False, "seconds": 5, "ended": "won at tick 6000", "tries": ["won at tick 6000"]}
-        run |= {"errors": [], "warnings": [], "late": [], "panic": None, "loaded": 9.0, "memory": 3000, "pictures": {}}
+        run |= {"errors": [], "warnings": [], "late": [], "panic": None, "loaded": 9.0, "crash_before": None, "memory": 3000, "pictures": {}}
         if picture is not None:
             run["pictures"] = {"goal-01-00000": {"tick": 1, "view": other.pop("view", VIEW)}}
             Image.fromarray(picture).save(self.folder / name / "goal-01-00000.jpg", quality=92)
@@ -76,7 +76,7 @@ class Reports(unittest.TestCase):
         self.second.run("mission-landfall", scene(spot=(100, 100)))
         red, page, keep = self.nights()
         self.assertFalse(red)
-        self.assertIn("Looks different: 1 pictures", page)
+        self.assertIn("Looks different: 1 picture of 1", page)
         self.assertIn("mission-landfall-goal-01-00000-tonight.jpg", page)
         red, page, _ = self.report(self.second.folder, keep)
         self.assertNotIn("Looks different", page)
@@ -121,13 +121,31 @@ class Reports(unittest.TestCase):
             night.run("mission-landfall", scene())
         costs = self.at / "costs"
         costs.mkdir()
-        cost = lambda now, before: {"now": {"ms": now, "slow_ms": now, "draws": 9}, "before": {"ms": before, "slow_ms": before, "draws": 9}}
+        cost = lambda now, before: {"now": {"ms": now, "busy": [], "draws": 9}, "before": {"ms": before, "busy": [], "draws": 9}}
         times = {"arena-drum": cost([12, 12, 12, 12], [10, 10, 10, 10]), "arena-forge": cost([12, 10, 10, 12], [10, 10, 10, 10]), "arena-drift": cost([10], [10])}
         (costs / "1.json").write_text(json.dumps(times))
         red, page, _ = self.nights("--costs", costs)
         self.assertTrue(red)
-        self.assertIn("**arena drum** costs the processor 20% more", page)
+        self.assertIn("**arena drum** takes the processor 20% longer", page)
         self.assertIn("1 thing broke", page)
+        # A little in every fight is as good as much in one.
+        (costs / "1.json").write_text(json.dumps({f"arena-{n}": cost([10.4], [10]) for n in range(20)}))
+        red, page, _ = self.report(self.second.folder, None, "--costs", costs)
+        self.assertTrue(red)
+        self.assertIn("**all fights together** cost the processor 4% more", page)
+
+    def test_what_the_wild_player_finds(self):
+        for night in (self.first, self.second):
+            night.run("mission-landfall", scene())
+        log = self.at / "wild.txt"
+        log.write_text("FIRST=7 COUNT=1: it never ends: goal 1, at tick 9 of umbra\nabout 90 fights played\n")
+        red, page, _ = self.nights("--wild", log)
+        self.assertFalse(red)
+        self.assertIn("it never ends", page)
+        log.write_text("FIRST=7 COUNT=1: it crashed: see above, at tick 9 of umbra\nabout 90 fights played\n")
+        self.assertTrue(self.report(self.second.folder, None, "--wild", log)[0])
+        log.write_text("error: could not compile\n")
+        self.assertTrue(self.report(self.second.folder, None, "--wild", log)[0])
 
     def test_a_job_that_failed_is_red_and_loses_no_picture(self):
         self.first.run("mission-landfall", scene())

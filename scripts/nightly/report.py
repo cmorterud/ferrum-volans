@@ -2,6 +2,7 @@
 """Says what broke since the night before, from what play.py and cost.py left, and keeps tonight for tomorrow.
 
     python3 scripts/nightly/report.py --tonight DIR --last DIR --out DIR --commit SHA [--costs DIR] [--elsewhere DIR]
+                                      [--wild FILE]
                                       [--missing-from FILE] [--link URL]
 
 DIR/tonight has one folder for each fight. --last is what this left the night before, if there was one. In --out it leaves
@@ -26,16 +27,21 @@ import numpy
 from PIL import Image
 
 # Pictures are compared in blocks of so many pixels, because a graphics driver may round single ones another way on another processor.
-BLOCK = 8
+BLOCK = 12
 # How far a block's color has to be off, of 255, and which share of the blocks, for a picture to look different.
-OFF = 12
-SHARE = 0.02
+OFF = 14
+SHARE = 0.003
 # Two pictures are of the same moment if the camera and all mechs are within this many meters of where they were.
 NEAR = 0.5
 # A picture is empty if so little is left of the detail it had.
 EMPTY = 0.1
-# How much more a frame has to cost, and in every round at least.
-SLOWER, AT_LEAST = 1.08, 1.03
+# How much more a frame has to cost, and in every round at least. The driver that draws nothing keeps the processor busy itself, with
+# about 30 of the 55 ms that all threads take for a frame, so 5 of a hundred are about 3 ms of the game's own.
+SLOWER, AT_LEAST = 1.05, 1.02
+# The same for the average of all fights together, in which chance evens out.
+ALL_SLOWER = 1.03
+# What the wild player says that needn't be a mistake of the game.
+MAY_BE_FINE = ("it never ends", "can't get away")
 # The most pairs of pictures that the page shows.
 PAIRS = 24
 
@@ -103,12 +109,25 @@ def broken_in(run):
 
 
 def slower(cost):
-    """By how much a frame costs more than before, if that is beyond doubt."""
+    """How a frame costs more than before, if that is beyond doubt."""
     if "before" not in cost:
         return None
-    each = sorted(now / before for now, before in zip(cost["now"]["ms"], cost["before"]["ms"]))
-    middle = each[len(each) // 2]
-    return middle if len(each) > 1 and middle > SLOWER and each[0] > AT_LEAST else None
+    most = None
+    for what, says in (("ms", "takes the processor {} longer to draw a frame"), ("busy", "gives the processor {} more to do for each frame")):
+        each = sorted(now / before for now, before in zip(cost["now"][what], cost["before"][what]))
+        if len(each) > 1 and (middle := each[len(each) // 2]) > SLOWER and each[0] > AT_LEAST and middle > (most or (0,))[0]:
+            most = middle, says.format(f"{middle * 100 - 100:.0f}%")
+    return most and most[1]
+
+
+def together(costs, what):
+    """How much more a frame costs on the average of all fights that were timed in both builds."""
+    each = [sum(cost["now"][what]) / sum(cost["before"][what]) for cost in costs.values() if "before" in cost and cost["before"][what] and cost["now"][what]]
+    return math.exp(sum(map(math.log, each)) / len(each)) if each else None
+
+
+def counted(number, what):
+    return f"{number} {what}{'' if number == 1 else 's'}"
 
 
 def spoken(name):
@@ -120,7 +139,7 @@ class Report:
         self.args, self.broken, self.notes, self.changed = args, [], [], []
         self.tonight, self.last = runs(args.tonight), runs(args.last)
         self.before = json.loads((args.last / "state.json").read_text()) if args.last and (args.last / "state.json").exists() else {}
-        self.compared, self.elsewhen, self.shown = 0, 0, []
+        self.compared, self.elsewhen, self.shown, self.fights = 0, 0, [], None
         self.page, self.keep = args.out / "page", args.out / "keep"
         for folder in (self.page / "pictures", self.keep):
             folder.mkdir(parents=True, exist_ok=True)
@@ -133,14 +152,14 @@ class Report:
         run, last = self.tonight[name], self.last.get(name)
         here, there, keep = self.args.tonight / name, self.args.last and self.args.last / name, self.keep / name
         keep.mkdir(exist_ok=True)
-        most = None
+        most, empty = None, []
         for shot, view in run["pictures"].items():
             new, old = here / f"{shot}.jpg", there / f"{shot}.jpg" if last and shot in last["pictures"] else None
             use = new
             if old and old.exists():
                 pixels, others = picture(new), picture(old)
                 if detail(others) > 4 and detail(pixels) < EMPTY * detail(others):
-                    self.breaks(name, f"empty {shot}", f"shows nothing at `{shot}`", (old, new))
+                    empty.append((shot, old, new))
                     # Or an empty picture would be right tomorrow.
                     use = old
                 elif same_moment(view, last["pictures"][shot]):
@@ -155,6 +174,9 @@ class Report:
                 else:
                     self.elsewhen += 1
             shutil.copyfile(use, keep / f"{shot}.jpg")
+        if empty:
+            shot, old, new = empty[0]
+            self.breaks(name, "empty", f"shows nothing in {counted(len(empty), 'picture')}, first at `{shot}`", (old, new))
         if most:
             self.shown.append((*most, name))
         if not run["pictures"] and last:
@@ -192,8 +214,25 @@ class Report:
         for name, cost in self.costs.items():
             if "failed" in cost:
                 self.breaks(name, "cost", "could not be timed: `" + cost["failed"].strip().splitlines()[-1][:200] + "`")
-            elif by := slower(cost):
-                self.breaks(name, "slower", f"costs the processor {by * 100 - 100:.0f}% more for each frame")
+            elif what := slower(cost):
+                self.breaks(name, "slower", what)
+        self.all = {what: together(self.costs, what) for what in ("ms", "busy")}
+        if len(self.costs) >= 10 and (most := max(by or 1 for by in self.all.values())) > ALL_SLOWER:
+            self.breaks("all fights together", "slower", f"cost the processor {most * 100 - 100:.0f}% more for each frame")
+
+        if self.args.wild:
+            self.wild(self.args.wild.read_text(errors="replace"))
+
+    def wild(self, log):
+        """What came of pressing any button at any moment: crates/mech-sim/tests/wild.rs. Other fights each night, so what it finds can be old."""
+        self.fights = re.search(r"about (\d+) fights played", log)
+        if not self.fights:
+            self.breaks("wild play", "job", "did not get to its end")
+        for number, what in sorted(set(re.findall(r"^(FIRST=\d+ COUNT=1): (.*)", log, re.MULTILINE))):
+            if any(may_be_fine in what for may_be_fine in MAY_BE_FINE):
+                self.notes.append(f"wild play, to be looked at, as it may be the script's own fault: {what[:300]} (`{number}`)")
+            else:
+                self.breaks("wild play", number, f"found this: {what[:300]} (`{number}`)")
 
     def note(self, name, run, last):
         if len(run["tries"]) > 1 and not run["ended"].startswith("lost"):
@@ -201,6 +240,8 @@ class Report:
         for kind, says in (("warnings", "warns"), ("late", "gets ready only once it is on the screen, so it may show up late")):
             for line in set(run[kind]) - set(last[kind] if last else run[kind]):
                 self.notes.append(f"{spoken(name)} {says}: `{line}`")
+        if run["crash_before"] and not crashed(run):
+            self.notes.append(f"{spoken(name)} broke off once and not when it was played again: `{run['crash_before']}`")
         if last and last["memory"] and run["memory"] > 1.25 * last["memory"]:
             self.notes.append(f"{spoken(name)} takes {run['memory'] / 1000:.1f} GB of memory, and took {last['memory'] / 1000:.1f}")
         won = [re.match(r"won at tick (\d+)", (one and one["ended"]) or "") for one in (run, last)]
@@ -224,13 +265,15 @@ class Report:
         since = {each["key"]: known.get(each["key"], today) for each in self.broken}
         fresh = [each for each in self.broken if each["key"] not in known]
         count = len({each["name"] for each in self.broken})
-        lines = [f"# Nightly check: {'nothing broke' if not count else f'{count} thing broke' if count == 1 else f'{count} things broke'}", ""]
+        lines = [f"# Nightly check: {f'{counted(count, 'thing')} broke' if count else 'nothing broke'}", ""]
         shots = sum(len(run["pictures"]) for run in self.tonight.values())
         commit, before = self.args.commit, self.before.get("commit")
         lines.append(
             f"{today}, main at {commit[:7]}{f', compared with {before[:7]} of {self.before["date"]}' if before else ', the first night'}. "
-            f"{len(self.tonight)} fights and tours were played by script, with {shots} pictures."
+            f"{counted(len(self.tonight), 'fight')} and tours of the menu were played by script, with {counted(shots, 'picture')}."
         )
+        if self.fights:
+            lines.append(f"Somebody who presses anything at any moment played {self.fights[1]} more without drawing them.")
         if self.args.link:
             lines.append(f"The logs and all pictures are with [the run]({self.args.link}).")
         if self.broken:
@@ -238,11 +281,11 @@ class Report:
             for each in sorted(self.broken, key=lambda each: (each not in fresh, each["name"])):
                 old = "" if each in fresh else f" (since {since[each['key']]})"
                 lines.append(f"- **{spoken(each['name'])}** {each['what']}{old}")
-            for each in [each for each in self.broken if each["at"]][:6]:
+            for each in [each for each in self.broken if each["at"]][:PAIRS]:
                 lines += ["", f"{spoken(each['name'])}:", "", "| before | tonight |", "|---|---|", self.pair(*each["at"], each["key"].replace(" ", "-"))]
         if self.changed:
             fights = len({one.split("/")[0] for one in self.changed})
-            lines += ["", f"## Looks different: {len(self.changed)} pictures of {fights} fights and tours", ""]
+            lines += ["", f"## Looks different: {counted(len(self.changed), 'picture')} of {fights} of the fights and tours", ""]
             lines.append("If that was meant, there is nothing to do: tomorrow is compared with tonight. The one that changed the most of each:")
             for off, shot, old, new, name in sorted(self.shown, key=lambda one: -one[0])[:PAIRS]:
                 lines += ["", f"**{spoken(name)}**, `{shot}`, {off * 100:.0f}% of the picture:", "", "| before | tonight |", "|---|---|"]
@@ -257,13 +300,19 @@ class Report:
         if self.costs:
             lines += ["", "<details><summary>What a frame costs the processor</summary>", ""]
             lines += ["Both builds on the same machine in turns, nothing drawn. The machines differ from night to night, so only the change counts.", ""]
-            lines += ["| | before, ms | tonight, ms | change | things drawn |", "|---|---:|---:|---:|---:|"]
+            if self.all["ms"]:
+                busy = f", and all threads {self.all['busy'] * 100 - 100:+.1f}%" if self.all["busy"] else ""
+                lines += [f"All of them together: a frame takes {self.all['ms'] * 100 - 100:+.1f}%{busy}.", ""]
+            lines += ["| | before, ms | tonight, ms | change | all threads, change | things drawn |", "|---|---:|---:|---:|---:|---:|"]
             for name, cost in sorted(self.costs.items()):
                 if "failed" in cost:
                     continue
                 now, old = (sum(cost[which]["ms"]) / len(cost[which]["ms"]) if which in cost else None for which in ("now", "before"))
+                busy = "-"
+                if old and cost["before"]["busy"]:
+                    busy = f"{sum(cost['now']['busy']) / sum(cost['before']['busy']) * 100 - 100:+.0f}%"
                 draws = f"{cost['now']['draws']:.0f}" + (f" (was {cost['before']['draws']:.0f})" if old else "")
-                lines.append(f"| {spoken(name)} | {f'{old:.1f}' if old else '-'} | {now:.1f} | {f'{now / old * 100 - 100:+.0f}%' if old else '-'} | {draws} |")
+                lines.append(f"| {spoken(name)} | {f'{old:.1f}' if old else '-'} | {now:.1f} | {f'{now / old * 100 - 100:+.0f}%' if old else '-'} | {busy} | {draws} |")
             lines += ["", "</details>"]
         lines += ["", "<details><summary>Everything that was played</summary>", "", "| | how it ended | pictures | took | memory |", "|---|---|---:|---:|---:|"]
         for name, run in self.tonight.items():
@@ -282,6 +331,7 @@ def main():
     args.add_argument("--commit", required=True)
     for name in ("--last", "--costs", "--elsewhere"):
         args.add_argument(name, type=folder)
+    args.add_argument("--wild", type=lambda text: pathlib.Path(text) if pathlib.Path(text).is_file() else None)
     args.add_argument("--missing-from", type=pathlib.Path)
     args.add_argument("--link")
     args = args.parse_args()

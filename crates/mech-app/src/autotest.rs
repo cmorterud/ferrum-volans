@@ -442,7 +442,7 @@ pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let (autotest, shots, only_shots) = (options.autotest.is_some(), options.shots.is_some(), options.only_shots);
     if autotest {
-        app.add_systems(PostUpdate, watch);
+        app.add_systems(PostUpdate, (watch, add_up));
         if shots {
             app.init_resource::<Frames>().add_systems(PreUpdate, one_tick_a_frame);
         }
@@ -502,6 +502,35 @@ fn rest_between_shots(
 fn slowed(options: &Options, sim: &Sim, frames: &Frames) -> Option<bool> {
     let every = options.every.filter(|_| options.finishes || options.commit)?;
     Some(sim.world.tick >= options.from && frames.0.is_multiple_of(every))
+}
+
+/// Seconds that all threads of the game have kept the processor busy. Only Linux tells it so simply.
+fn processor_seconds() -> Option<f64> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    // Behind the name, which may have anything in it. Both are in hundredths of a second.
+    let numbers: Vec<_> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+    let ticks = |at: usize| numbers.get(at)?.parse::<f64>().ok();
+    Some((ticks(11)? + ticks(12)?) / 100.0)
+}
+
+/// Says at the end what a frame took all threads together. A frame time only shows the slower of the two that take turns, the game
+/// and the drawing, and hides what the other one does. The start is left out, where everything is still being loaded.
+fn add_up(options: Res<Options>, sim: Res<Sim>, mut from: Local<Option<f64>>, mut frames: Local<u32>, mut done: Local<bool>) {
+    let tick = sim.ticks();
+    if *done || tick < 3 * mech_sim::TICKS_PER_SECOND as u32 {
+        return;
+    }
+    if from.is_none() {
+        *from = processor_seconds();
+        return;
+    }
+    *frames += 1;
+    if tick >= options.autotest.unwrap_or(0) * mech_sim::TICKS_PER_SECOND as u32 {
+        *done = true;
+        if let (Some(from), Some(now)) = (*from, processor_seconds()) {
+            println!("autotest: {:.2} ms of the processor for each frame", (now - from) * 1000.0 / f64::from(*frames));
+        }
+    }
 }
 
 fn watch(

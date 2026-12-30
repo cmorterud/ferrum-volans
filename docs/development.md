@@ -451,8 +451,11 @@ The game is the same code. What a browser lacks is made up for in a few places:
 - **Frames.** A page can't wait for the graphics card, so `web/pace.js` begins no frame while three are still being drawn.
   Without it Chrome lets up to 60 pile up, and then the page stands still.
 
-Two things in `vendor/bevy_render` are only for this ([why](../vendor/README.md)).
+Three things in `vendor/bevy_render` are only for this ([why](../vendor/README.md)).
+
+`scripts/browser/start.mjs` starts every arena and mission once and says where Chrome refuses something. It needs no graphics card, so
+run it after a change to shaders, tasks or files.
 
 `.github/workflows/browser.yml`, by hand only, plays it on GitHub's Mac: `compare` plays the same fights with the desktop build and in
 Chrome, with pictures of both, `stutter` says what long frames spend their time on, and `hear` whether anything is heard. The
-scripts are in `scripts/browser`.
+scripts are in `scripts/browser` too.

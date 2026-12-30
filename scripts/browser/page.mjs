@@ -1,6 +1,6 @@
-// What compare.mjs, stutter.mjs and hear.mjs share: serving the browser build, and starting Chrome.
+// What compare.mjs, stutter.mjs, hear.mjs and start.mjs share: serving the browser build, and starting Chrome.
 //
-// All three need playwright-core and Google Chrome. BROWSER_ARGS adds options for Chrome, CHANNEL picks another browser of
+// They need playwright-core and Google Chrome. BROWSER_ARGS adds options for Chrome, CHANNEL picks another browser of
 // Playwright's, and PLAYWRIGHT says where Playwright is.
 import { createRequire } from "node:module";
 import { createServer } from "node:http";

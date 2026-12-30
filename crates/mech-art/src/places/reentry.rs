@@ -6,96 +6,14 @@
 use super::gravamen::{Descent, PlasmaMaterial, jet, tube};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
-use bevy::mesh::{MeshTag, MeshVertexBufferLayoutRef};
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
-use bevy::shader::ShaderRef;
-
-/// Metal that glows from the air that rubs on it. It is put on the same mesh as the paint under it. Its
-/// [`scorched`] tag says how hot it is.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct ScorchMaterial {
-    #[uniform(0)]
-    scorch: [Vec4; 2],
-    #[texture(1)]
-    #[sampler(2)]
-    threads: Handle<Image>,
-}
-
-impl ScorchMaterial {
-    /// For what has this middle and is this large to each side, across the wind, and stays hot for `reach` meters.
-    pub(super) fn new(middle: Vec2, half: Vec2, reach: f32, threads: Handle<Image>) -> Self {
-        Self { scorch: [Vec4::new(middle.x, middle.y, half.x, half.y), Vec4::new(reach, 260.0, 0.0, 0.0)], threads }
-    }
-}
+pub use mech_paints::reentry::{ScorchMaterial, WakeMaterial};
 
 /// How hot something is, from 0 to 1, and where along z its front is.
 pub(super) fn scorched(hot: f32, front: f32) -> MeshTag {
     let front = (front + 16_384.0).clamp(0.0, 32_767.0) as u32;
     MeshTag::new((hot.clamp(0.0, 1.0) * 1_023.0) as u32 | front << 10)
-}
-
-impl Material for ScorchMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/scorch.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Add
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &MaterialPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        // It lies exactly where the paint does, so it has to win against that.
-        if let Some(depth) = &mut descriptor.depth_stencil {
-            depth.bias.constant = 24;
-            depth.bias.slope_scale = 1.0;
-        }
-        Ok(())
-    }
-}
-
-/// Flames that are torn off something. How strong they are comes from the [`MeshTag`], from 0 to 1023.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct WakeMaterial {
-    #[uniform(0)]
-    pub(super) wake: [Vec4; 4],
-    #[texture(1)]
-    #[sampler(2)]
-    pub(super) threads: Handle<Image>,
-}
-
-impl Material for WakeMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/wake.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Add
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &MaterialPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = None;
-        Ok(())
-    }
 }
 
 /// The engines of a mech that burn astern, right into the fire: where each blows from, which way and how wide it
@@ -118,9 +36,8 @@ enum Near {
     Jet { side: usize, core: bool },
 }
 
-pub(super) fn materials(app: &mut App) {
-    app.add_plugins((MaterialPlugin::<ScorchMaterial>::default(), MaterialPlugin::<WakeMaterial>::default()))
-        .init_resource::<Retros>()
+pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<Retros>()
         // After the mech and the camera have moved, or it would trail behind them.
         .add_systems(PostUpdate, (stream, shine_on).before(TransformSystems::Propagate));
 }

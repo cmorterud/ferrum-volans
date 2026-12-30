@@ -17,36 +17,10 @@ use bevy::{
     camera::{primitives::Aabb, visibility::NoAutoAabb},
     math::{Affine3A, Vec3A},
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
-    pbr::{ExtendedMaterial, MaterialExtension},
+    pbr::ExtendedMaterial,
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
-    shader::ShaderRef,
 };
-
-pub type ClothMaterial = ExtendedMaterial<StandardMaterial, Cloth>;
-
-/// Matches `Cloth` in cloth.wesl.
-#[derive(ShaderType, Reflect, Debug, Clone, Copy)]
-pub struct ClothSettings {
-    color: Vec4,
-    /// The border along its sides.
-    trim: Vec4,
-}
-
-#[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
-pub struct Cloth {
-    #[uniform(50)]
-    settings: ClothSettings,
-}
-
-impl MaterialExtension for Cloth {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/cloth.wesl".into()
-    }
-    fn prepass_fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/cloth.wesl".into()
-    }
-}
+pub use mech_paints::cloth::{Cloth, ClothMaterial, ClothSettings};
 
 pub(crate) fn material(color: Vec3, trim: Vec3) -> ClothMaterial {
     ExtendedMaterial {
@@ -631,7 +605,7 @@ fn draw(mut mechs: Query<&mut Mech, Changed<Mech>>, mut meshes: ResMut<Assets<Me
 }
 
 pub(crate) fn plugin(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<ClothMaterial>::default()).add_systems(PostUpdate, draw.before(AssetEventSystems));
+    app.add_systems(PostUpdate, draw.before(AssetEventSystems));
 }
 
 #[cfg(test)]

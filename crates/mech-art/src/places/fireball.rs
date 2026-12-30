@@ -10,42 +10,9 @@ use crate::fx::{Dice, clouds};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
-use bevy::mesh::{MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology};
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::mesh::{MeshTag, PrimitiveTopology};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError};
-use bevy::shader::ShaderRef;
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct FireballMaterial {
-    #[uniform(0)]
-    sun: Vec4,
-    #[texture(1)]
-    #[sampler(2)]
-    clouds: Handle<Image>,
-}
-
-impl Material for FireballMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/fireball.wesl".into()
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &MaterialPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        // It is seen from inside too.
-        descriptor.primitive.cull_mode = None;
-        Ok(())
-    }
-}
+pub use mech_paints::fireball::FireballMaterial;
 
 /// How such a blast is doing.
 #[derive(Clone, Copy, Debug)]
@@ -99,8 +66,8 @@ enum Part {
     Front,
 }
 
-pub(crate) fn materials(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<FireballMaterial>::default()).add_systems(Update, swell);
+pub(crate) fn plugin(app: &mut App) {
+    app.add_systems(Update, swell);
 }
 
 /// What such balls are made of, and two shapes for them.

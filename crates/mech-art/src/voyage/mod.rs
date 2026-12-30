@@ -10,8 +10,6 @@ use bevy::{
     camera::visibility::{NoFrustumCulling, RenderLayers},
     light::{CascadeShadowConfigBuilder, NotShadowCaster, NotShadowReceiver},
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
-    shader::ShaderRef,
 };
 use std::f32::consts::PI;
 
@@ -26,6 +24,8 @@ use crate::{
     shadows::Caster,
     sky::SkyImages,
 };
+use mech_paints::voyage::Drawn;
+pub use mech_paints::voyage::{Skies, VoyageMaterial};
 
 /// What only the flight's camera sees.
 const LAYER: usize = 10;
@@ -224,63 +224,6 @@ impl Goal {
             (End::Near, Kind::Star) => Color::linear_rgb(1.0, 0.7, 0.42),
             (End::Near, _) => Color::linear_rgb(0.9, 0.95, 1.0),
         }
-    }
-}
-
-/// Matches `World` in voyage.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-struct Drawn {
-    toward: Vec4,
-    kind: Vec4,
-    air: Vec4,
-}
-
-/// Matches `Voyage` in voyage.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-pub struct Skies {
-    sun: Vec4,
-    first: Drawn,
-    second: Drawn,
-}
-
-/// The sky, with the worlds in it.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct VoyageMaterial {
-    #[uniform(0)]
-    pub skies: Skies,
-    #[texture(1, dimension = "cube")]
-    #[sampler(2)]
-    stars: Handle<Image>,
-    #[texture(3)]
-    land: Handle<Image>,
-    #[texture(5)]
-    clouds: Handle<Image>,
-    #[texture(6)]
-    #[sampler(4)]
-    bands: Handle<Image>,
-    #[texture(7)]
-    cracks: Handle<Image>,
-    #[texture(8)]
-    rings: Handle<Image>,
-}
-
-impl Material for VoyageMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/voyage.wesl".into()
-    }
-    /// Drawn after everything solid, so that what is hidden is never worked out.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    /// And before all else that can be seen through.
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
     }
 }
 

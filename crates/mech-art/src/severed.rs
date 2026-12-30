@@ -20,54 +20,10 @@ use bevy::{
     light::NotShadowCaster,
     mesh::MeshTag,
     prelude::*,
-    render::render_resource::AsBindGroup,
-    shader::ShaderRef,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
+pub use mech_paints::cut::{CutMaterial, Inside};
 use std::sync::Arc;
-
-/// What shows where something was opened. Which of them it is, as cut.wesl has them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Inside {
-    Machine,
-    /// The hot skin beside a cut.
-    Skin,
-    Rooms,
-    Rubble,
-    Ice,
-    /// A building that was cut across, seen from above.
-    Storey,
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct CutMaterial {
-    #[uniform(0)]
-    kind: Vec4,
-}
-
-impl CutMaterial {
-    fn is_skin(&self) -> bool {
-        self.kind.x == Inside::Skin as u32 as f32
-    }
-}
-
-impl Material for CutMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/cut.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        if self.is_skin() { AlphaMode::Add } else { AlphaMode::Opaque }
-    }
-    fn depth_bias(&self) -> f32 {
-        if self.is_skin() { 4.0 } else { 0.0 }
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-}
 
 /// One material of each kind, for all cuts there are.
 #[derive(Resource)]
@@ -1339,7 +1295,5 @@ fn shatter(models: Vec<(Option<Mesh>, bool)>, seed: u32, times: usize) -> Vec<Bl
 }
 
 pub(crate) fn plugin(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<CutMaterial>::default())
-        .init_resource::<Insides>()
-        .add_systems(Update, ((sever, fall).chain(), (blast, come_down, crumble).chain(), cool));
+    app.init_resource::<Insides>().add_systems(Update, ((sever, fall).chain(), (blast, come_down, crumble).chain(), cool));
 }

@@ -3,9 +3,9 @@
 use bevy::{
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver, Skybox},
     prelude::*,
-    render::render_resource::{AsBindGroup, TextureViewDescriptor, TextureViewDimension},
-    shader::ShaderRef,
+    render::render_resource::{TextureViewDescriptor, TextureViewDimension},
 };
+pub use mech_paints::sky::EarthMaterial;
 
 /// Toward the sun. It rakes across the deck, so tall things throw long shadows.
 pub fn sun() -> Vec3 {
@@ -19,33 +19,6 @@ pub fn earth() -> Vec3 {
 
 const EARTH_DISTANCE: f32 = 40_000.0;
 const EARTH_RADIUS: f32 = 20_500.0;
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct EarthMaterial {
-    #[uniform(0)]
-    sun: Vec4,
-    #[texture(1)]
-    #[sampler(2)]
-    day: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    clouds: Handle<Image>,
-}
-
-impl Material for EarthMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/earth.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        if self.sun.w > 0.5 { AlphaMode::Add } else { AlphaMode::Opaque }
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-}
 
 /// Things so far away that they move with the camera.
 #[derive(Component)]

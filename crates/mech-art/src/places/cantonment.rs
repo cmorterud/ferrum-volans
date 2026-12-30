@@ -24,9 +24,9 @@ use bevy::{
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
     mesh::{Indices, MeshTag, PrimitiveTopology},
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
-    shader::ShaderRef,
 };
+use mech_paints::cantonment::Air;
+pub use mech_paints::cantonment::PlungeMaterial;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// What fire is made of, softer clouds, and what the ground is paved with.
@@ -137,48 +137,6 @@ pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
     })
 }
 
-/// Matches `Plunge` in plunge.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-struct Air {
-    sun: Vec4,
-    air: Vec4,
-    flashes: [Vec4; 4],
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct PlungeMaterial {
-    #[uniform(0)]
-    air: Air,
-    #[texture(1, dimension = "cube")]
-    #[sampler(2)]
-    stars: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    land: Handle<Image>,
-    #[texture(5)]
-    #[sampler(6)]
-    clouds: Handle<Image>,
-}
-
-impl Material for PlungeMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/plunge.wesl".into()
-    }
-    /// As for [`heavens::HeavensMaterial`]: after everything solid, and behind it.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-}
-
 /// What moves here.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Part {
@@ -273,10 +231,8 @@ struct Falling {
     sky: Handle<PlungeMaterial>,
 }
 
-pub(crate) fn materials(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<PlungeMaterial>::default())
-        .init_resource::<Plunge>()
-        .add_systems(Update, (weather, shine, go).run_if(resource_exists::<Falling>));
+pub(crate) fn plugin(app: &mut App) {
+    app.init_resource::<Plunge>().add_systems(Update, (weather, shine, go).run_if(resource_exists::<Falling>));
 }
 
 /// The carrier as it comes down: first where its nose digs in, then along it, and then a cloud that goes on up.

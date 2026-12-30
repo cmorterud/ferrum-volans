@@ -19,12 +19,10 @@ use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
     light::{CascadeShadowConfigBuilder, EnvironmentMapLight, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    mesh::{Indices, MeshTag, PrimitiveTopology},
     prelude::*,
-    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError},
-    shader::ShaderRef,
 };
+pub use mech_paints::candlemas::BlazeMaterial;
 use std::f32::consts::{PI, TAU};
 
 /// What fire and smoke are made of.
@@ -258,52 +256,6 @@ impl Mood {
     }
 }
 
-/// Flames, smoke and embers. How strong a mesh of them is comes from its [`MeshTag`], from 0 to 1023, and what they
-/// are from its corners.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct BlazeMaterial {
-    #[uniform(0)]
-    state: Vec4,
-    /// Which way the air of the last hall goes, by how much it takes the flames with it, and how much of its side has been
-    /// torn off, from 0 to 1.
-    #[uniform(0)]
-    air: Vec4,
-    /// How far it has taken the embers.
-    #[uniform(0)]
-    drift: Vec4,
-    #[texture(1)]
-    #[sampler(2)]
-    maps: Handle<Image>,
-}
-
-impl Material for BlazeMaterial {
-    fn vertex_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/blaze.wesl".into()
-    }
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/blaze.wesl".into()
-    }
-    /// It gives light, and hides some of what is behind it.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Premultiplied
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &MaterialPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = None;
-        Ok(())
-    }
-}
-
 /// What a corner of a mesh of fire belongs to. blaze.wesl has the same numbers.
 #[derive(Clone, Copy)]
 enum What {
@@ -482,8 +434,8 @@ struct Alight {
     halls: Vec<(f32, f32)>,
 }
 
-pub(crate) fn materials(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<BlazeMaterial>::default()).init_resource::<Burning>().add_systems(
+pub(crate) fn plugin(app: &mut App) {
+    app.init_resource::<Burning>().add_systems(
         Update,
         (burn, come_down, step_outside, shine, aboard::go_on, aboard::cut_in, aboard::tear).run_if(resource_exists::<Alight>),
     );
@@ -963,7 +915,7 @@ mod tests {
 
     #[test]
     fn the_shader_has_the_same_numbers() {
-        let shader = include_str!("../../assets/shaders/blaze.wesl");
+        let shader = include_str!("../../../mech-paints/assets/shaders/blaze.wesl");
         let all = [
             ("SPREADS", What::Spreads(0.0)),
             ("BEHIND", What::Behind),

@@ -13,46 +13,13 @@ use crate::{
 use bevy::{
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
     prelude::*,
-    render::render_resource::AsBindGroup,
-    shader::ShaderRef,
 };
+pub use mech_paints::glacier::DuskMaterial;
 use std::f32::consts::PI;
 
 /// Low, to the left and ahead of the start: it rakes across the snow and shines through edges of ice.
 pub fn sun() -> Vec3 {
     Vec3::new(-0.86, 0.3, -0.42).normalize()
-}
-
-/// The sky, worked out in dusk.wesl.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct DuskMaterial {
-    #[uniform(0)]
-    sun: Vec4,
-    #[texture(1, dimension = "cube")]
-    #[sampler(2)]
-    stars: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    billows: Handle<Image>,
-}
-
-impl Material for DuskMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/dusk.wesl".into()
-    }
-    /// As in `heavens.rs`: after everything solid, and behind everything else that can be seen through.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
 }
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, arena: &Arena) -> Backdrop {

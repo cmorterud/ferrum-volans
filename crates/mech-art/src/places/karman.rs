@@ -16,9 +16,9 @@ use bevy::{
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
     mesh::MeshTag,
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
-    shader::ShaderRef,
 };
+pub use mech_paints::karman::FallMaterial;
+use mech_paints::karman::Falling;
 
 /// The planet by night, and clouds with a grain for the fire.
 pub(super) const PICTURES: [Picture; 2] = super::halyard::PICTURES;
@@ -109,49 +109,6 @@ pub fn flame(heat: f32) -> Vec3 {
     then.lerp(Vec3::new(1.0, 0.41, 0.09), part(0.78, 1.0))
 }
 
-/// Matches `Fall` in karman.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-struct Falling {
-    sun: Vec4,
-    planet: Vec4,
-    wind: Vec4,
-    air: Vec4,
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct FallMaterial {
-    #[uniform(0)]
-    fall: Falling,
-    #[texture(1, dimension = "cube")]
-    #[sampler(2)]
-    stars: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    land: Handle<Image>,
-    #[texture(5)]
-    #[sampler(6)]
-    clouds: Handle<Image>,
-}
-
-impl Material for FallMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/karman.wesl".into()
-    }
-    /// As for [`heavens::HeavensMaterial`]: after everything solid, and behind it.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-}
-
 /// A wreck among the two, or one far off that nobody gets to, and the fire round it. `home` is where it is until it
 /// breaks away.
 #[derive(Component, Clone, Copy)]
@@ -206,9 +163,8 @@ struct Paints {
     dyed: f32,
 }
 
-pub(crate) fn materials(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<FallMaterial>::default())
-        .init_resource::<Fall>()
+pub(crate) fn plugin(app: &mut App) {
+    app.init_resource::<Fall>()
         .add_systems(Update, (fall, light, leave, burn_up).run_if(resource_exists::<Paints>))
         // After the mechs and the camera have moved, or it would trail behind them.
         .add_systems(PostUpdate, stream.before(TransformSystems::Propagate).run_if(resource_exists::<Paints>));

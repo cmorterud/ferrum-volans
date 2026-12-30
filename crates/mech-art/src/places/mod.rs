@@ -40,9 +40,8 @@ use bevy::{
     light::{GeneratedEnvironmentMapLight, Skybox},
     mesh::MeshTag,
     prelude::*,
-    render::render_resource::AsBindGroup,
-    shader::ShaderRef,
 };
+pub use mech_paints::steam::SteamMaterial;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Place {
@@ -295,31 +294,6 @@ pub struct Column {
     pub vent: usize,
     /// From 0 to 1.
     pub force: f32,
-}
-
-/// Matches `Steam` in steam.wesl.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct SteamMaterial {
-    #[uniform(0)]
-    steam: [Vec4; 3],
-    #[texture(1)]
-    #[sampler(2)]
-    maps: Handle<Image>,
-}
-
-impl Material for SteamMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/steam.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
 }
 
 /// What a camera needs to see a place the way it is meant to look.

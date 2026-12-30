@@ -11,9 +11,9 @@ use bevy::{
     asset::RenderAssetUsages,
     image::{ImageSampler, ImageSamplerDescriptor},
     prelude::*,
-    render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat},
-    shader::ShaderRef,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+pub use mech_paints::black_hole::{Hole, HoleMaterial};
 use std::f32::consts::PI;
 
 // Lengths are in radii of the hole. art/blender/frozen_sea.py paints what the ice mirrors, and has the
@@ -70,54 +70,6 @@ fn star_seen() -> (Vec3, f32) {
 /// Toward the star.
 pub fn star() -> Vec3 {
     star_seen().0
-}
-
-/// Matches `Hole` in black_hole.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-pub struct Hole {
-    /// Toward the hole, and half the width of its shadow in radians.
-    toward: Vec4,
-    /// Two directions in the plane of the disk, and out of it. After them how far off the hole is,
-    /// how far the picture of bent light reaches off the shadow, and how far round.
-    first: Vec4,
-    second: Vec4,
-    out: Vec4,
-    /// Toward the star, and half its width in radians.
-    star: Vec4,
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct HoleMaterial {
-    #[uniform(0)]
-    hole: Hole,
-    #[texture(1)]
-    #[sampler(2)]
-    bent: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    gas: Handle<Image>,
-    #[texture(5, dimension = "cube")]
-    #[sampler(6)]
-    stars: Handle<Image>,
-}
-
-impl Material for HoleMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/black_hole.wesl".into()
-    }
-    // As `HeavensMaterial` has it, and for the same reasons.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
 }
 
 /// The sky with the hole in it.

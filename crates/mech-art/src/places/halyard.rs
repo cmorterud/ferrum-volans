@@ -13,12 +13,11 @@ use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    mesh::{Indices, PrimitiveTopology},
     prelude::*,
-    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError},
-    shader::ShaderRef,
 };
+use mech_paints::halyard::{Night, Rend};
+pub use mech_paints::halyard::{NightMaterial, PARTS, RendMaterial};
 use std::f32::consts::PI;
 
 /// The planet by night, and a grain for what is molten.
@@ -50,9 +49,6 @@ pub struct Seam {
     /// Which side the next leg bends to at its end: -1 or 1, or 0 if it goes there by itself.
     pub bend: f32,
 }
-
-/// How many parts a line is cut in.
-pub const PARTS: usize = 64;
 
 /// How far the station is cut apart. The game says so in every frame.
 #[derive(Resource, Clone, Debug, Default)]
@@ -140,88 +136,6 @@ pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
     })
 }
 
-/// Matches `Night` in halyard.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-struct Night {
-    sun: Vec4,
-    planet: Vec4,
-    turned: Vec4,
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct NightMaterial {
-    #[uniform(0)]
-    night: Night,
-    #[texture(1, dimension = "cube")]
-    #[sampler(2)]
-    stars: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    land: Handle<Image>,
-}
-
-impl Material for NightMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/halyard.wesl".into()
-    }
-    /// As for [`heavens::HeavensMaterial`]: after everything solid, and behind it.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-}
-
-/// Matches `Rend` in rend.wesl.
-#[derive(ShaderType, Debug, Clone)]
-struct Rend {
-    sun: Vec4,
-    size: Vec4,
-    line: Vec4,
-    cut: [Vec4; PARTS / 4],
-}
-
-/// The trench along one of the lines.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct RendMaterial {
-    #[uniform(0)]
-    rend: Rend,
-    #[texture(1)]
-    #[sampler(2)]
-    maps: Handle<Image>,
-}
-
-impl Material for RendMaterial {
-    fn vertex_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/rend.wesl".into()
-    }
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/rend.wesl".into()
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &MaterialPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = None;
-        Ok(())
-    }
-}
-
 /// Everything of one section of the arm or the neck.
 #[derive(Component, Clone, Copy)]
 pub(crate) struct Piece {
@@ -250,10 +164,8 @@ pub(crate) struct Shines(Vec3);
 #[derive(Resource)]
 struct Turning(Handle<NightMaterial>);
 
-pub(crate) fn materials(app: &mut App) {
-    app.add_plugins((MaterialPlugin::<NightMaterial>::default(), MaterialPlugin::<RendMaterial>::default()))
-        .init_resource::<Rending>()
-        .add_systems(Update, (drift, tear, turn).run_if(resource_exists::<Turning>));
+pub(crate) fn plugin(app: &mut App) {
+    app.init_resource::<Rending>().add_systems(Update, (drift, tear, turn).run_if(resource_exists::<Turning>));
 }
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, arena: &super::Arena) -> Backdrop {

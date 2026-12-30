@@ -4,176 +4,25 @@ use bevy::{
     asset::RenderAssetUsages,
     image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     math::Affine2,
-    mesh::MeshVertexBufferLayoutRef,
-    pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline},
+    pbr::ExtendedMaterial,
     platform::collections::HashMap,
     prelude::*,
-    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError},
-    shader::ShaderRef,
 };
 
 use crate::coats::{Finish, Pattern, Weather};
 use crate::joined;
 use crate::scars::Scars;
+pub(crate) use mech_paints::surfaces::MECH_PAINTS;
 
-pub type BattleMaterial = ExtendedMaterial<StandardMaterial, Battle>;
-pub type ColonyMaterial = ExtendedMaterial<StandardMaterial, Scarred>;
-
-// The kinds below are "bindless": all materials of a kind sit in one table, so that the graphics card
-// draws everything made of them in one go. That works on a Mac only with textures, not with buffers,
-// which is why the scars come as a picture. scars.wesl has the other end of it. It reads one kind of
-// row, so all of them have places 50 to 54, though only ice uses the last three.
-
-#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
-#[data(50, BattleSettings, binding_array(101))]
-#[bind_group_data(Coated)]
-#[bindless(index_table(range(50..55), binding(100)))]
-pub struct Battle {
-    pub settings: BattleSettings,
-    #[texture(51, visibility(fragment))]
-    wounds: Handle<Image>,
+/// Ice with the scars of the fight on it.
+fn frost(settings: FrostSettings, t: &Textures, scars: &Scars) -> Frost {
+    Frost { settings, scars: scars.colony.clone(), maps: t.ice[0].clone(), bumps: t.ice[1].clone() }
 }
-
-impl From<&Battle> for BattleSettings {
-    fn from(battle: &Battle) -> Self {
-        battle.settings.clone()
-    }
-}
-
-/// Whether there is more to its paint than colors, which has a shader of its own, so that a mech without it costs
-/// nothing more.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Coated(bool);
-
-impl From<&Battle> for Coated {
-    fn from(battle: &Battle) -> Self {
-        let BattleSettings { pattern, second, more, .. } = &battle.settings;
-        Self(*pattern != 0 || second.w != 0.0 || more.x != 0.0)
-    }
-}
-
-/// Matches `Battle` in battle.wesl.
-#[derive(ShaderType, Reflect, Debug, Clone, Default)]
-pub struct BattleSettings {
-    pub kind: u32,
-    pub wear: f32,
-    pub glow: f32,
-    /// The pattern on armor and trim, by its place in [`Pattern::ALL`].
-    pub pattern: u32,
-    /// Its second color, and what the weather left, by its place in [`Weather::ALL`].
-    pub second: Vec4,
-    /// How pearly the paint is.
-    pub more: Vec4,
-    /// For joined pieces, two for each name in [`MECH_PAINTS`]: its color and how rough it is, and
-    /// then its metal, kind and glow.
-    pub paints: [Vec4; MECH_PAINTS.len() * 2],
-}
-
-/// The materials of a mech that differ only in paint. Pieces made of them are joined.
-pub(crate) const MECH_PAINTS: [&str; 9] = ["armor", "accent", "bone", "dark", "hazard", "frame", "steel", "chrome", "burnt"];
+pub use mech_paints::surfaces::{
+    Battle, BattleMaterial, BattleSettings, Coated, ColonyMaterial, Frost, FrostMaterial, FrostSettings, Scarred, Surface,
+};
 /// The name of the material that joined pieces of a mech are made of.
 pub(crate) const MECH_PAINTED: &str = "painted";
-
-impl MaterialExtension for Battle {
-    fn vertex_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/battle.wesl".into()
-    }
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/battle.wesl".into()
-    }
-    fn prepass_vertex_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/battle.wesl".into()
-    }
-    fn specialize(
-        _: &MaterialExtensionPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        key: MaterialExtensionKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        if key.bind_group_data.0
-            && let Some(fragment) = &mut descriptor.fragment
-        {
-            fragment.shader_defs.push("COATED".into());
-        }
-        Ok(())
-    }
-}
-
-/// Ice, and metal with ice on it.
-pub type FrostMaterial = ExtendedMaterial<StandardMaterial, Frost>;
-
-#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
-#[data(50, FrostSettings, binding_array(101))]
-#[bindless(index_table(range(50..55), binding(100)))]
-pub struct Frost {
-    pub settings: FrostSettings,
-    #[texture(51, visibility(fragment))]
-    scars: Handle<Image>,
-    #[texture(52)]
-    #[sampler(53)]
-    maps: Handle<Image>,
-    #[texture(54)]
-    bumps: Handle<Image>,
-}
-
-impl Frost {
-    fn new(settings: FrostSettings, t: &Textures, scars: &Scars) -> Self {
-        Self { settings, scars: scars.colony.clone(), maps: t.ice[0].clone(), bumps: t.ice[1].clone() }
-    }
-}
-
-impl From<&Frost> for FrostSettings {
-    fn from(frost: &Frost) -> Self {
-        frost.settings.clone()
-    }
-}
-
-/// Matches `Frost` in frost.wesl.
-#[derive(ShaderType, Reflect, Debug, Clone, Default)]
-pub struct FrostSettings {
-    /// Clear ice where it is deep. w is 1 for ice and 0 for metal.
-    pub deep: Vec4,
-    /// And where it is shallow. w is how much frost lies on what faces up. On rock, the color of what lies there if
-    /// that isn't frost.
-    pub shallow: Vec4,
-    /// For a glacier: how plain its layers are, how much light comes through the walls of its crevasses, whether this
-    /// is thin ice, and how worn that is.
-    pub glacier: Vec4,
-}
-
-impl MaterialExtension for Frost {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/frost.wesl".into()
-    }
-}
-
-/// Shows the scars of the fight on the colony.
-#[derive(Asset, AsBindGroup, Reflect, Debug, Clone, Default)]
-#[data(50, Surface, binding_array(101))]
-#[bindless(index_table(range(50..55), binding(100)))]
-pub struct Scarred {
-    kind: u32,
-    #[texture(51, visibility(fragment))]
-    scars: Handle<Image>,
-}
-
-/// Matches `Surface` in colony.wesl.
-#[derive(ShaderType)]
-pub struct Surface {
-    kind: UVec4,
-}
-
-impl From<&Scarred> for Surface {
-    fn from(scarred: &Scarred) -> Self {
-        Self { kind: UVec4::new(scarred.kind, 0, 0, 0) }
-    }
-}
-
-impl MaterialExtension for Scarred {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/colony.wesl".into()
-    }
-}
 
 /// The three paints a mech is recognized by, and how they are put on. Change these to recolor it, or a part of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -449,7 +298,7 @@ pub fn ice(t: &Textures, scars: &Scars) -> FrostMaterial {
     let base = StandardMaterial { emissive_exposure_weight: 0.0, reflectance: 0.42, ..default() };
     let settings =
         FrostSettings { deep: Vec4::new(0.03, 0.105, 0.15, 1.0), shallow: Vec4::new(0.17, 0.36, 0.44, 0.34), ..default() };
-    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
+    ExtendedMaterial { base, extension: frost(settings, t, scars) }
 }
 
 /// The ice of a glacier: whiter on top, in layers at its sides, and blue down in its crevasses.
@@ -459,7 +308,7 @@ pub fn glacier(t: &Textures, scars: &Scars) -> FrostMaterial {
         shallow: Vec4::new(0.15, 0.36, 0.52, 0.66),
         glacier: Vec4::new(1.0, 1.0, 0.0, 0.0),
     };
-    ExtendedMaterial { extension: Frost::new(settings, t, scars), ..ice(t, scars) }
+    ExtendedMaterial { extension: frost(settings, t, scars), ..ice(t, scars) }
 }
 
 /// Thin ice: dark and clear, so that it never looks like firm ground. `worn` is from 0 to 1.
@@ -469,34 +318,34 @@ pub fn thin_ice(t: &Textures, scars: &Scars, worn: f32) -> FrostMaterial {
         shallow: Vec4::new(0.045, 0.17, 0.23, 0.0),
         glacier: Vec4::new(0.0, 0.0, 1.0, worn),
     };
-    ExtendedMaterial { extension: Frost::new(settings, t, scars), ..ice(t, scars) }
+    ExtendedMaterial { extension: frost(settings, t, scars), ..ice(t, scars) }
 }
 
 /// Bare rock with snow on whatever is not too steep.
 pub fn rock(t: &Textures, scars: &Scars) -> FrostMaterial {
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 1.1), ..default() };
     let base = StandardMaterial { base_color: Color::linear_rgb(0.05, 0.048, 0.055), perceptual_roughness: 0.95, ..default() };
-    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
+    ExtendedMaterial { base, extension: frost(settings, t, scars) }
 }
 
 /// Wet, dark rock by the sea, with old snow on what is level.
 pub(crate) fn sea_rock(t: &Textures, scars: &Scars) -> FrostMaterial {
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.72), ..default() };
     let base = StandardMaterial { base_color: Color::linear_rgb(0.062, 0.074, 0.086), perceptual_roughness: 0.85, ..default() };
-    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
+    ExtendedMaterial { base, extension: frost(settings, t, scars) }
 }
 
 /// The red rock of a desert, with sand on whatever is not too steep.
 pub(crate) fn desert(t: &Textures, scars: &Scars) -> FrostMaterial {
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.25, 0.128, 0.062, 0.86), ..default() };
     let base = StandardMaterial { base_color: Color::linear_rgb(0.15, 0.062, 0.032), perceptual_roughness: 0.95, ..default() };
-    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
+    ExtendedMaterial { base, extension: frost(settings, t, scars) }
 }
 
 /// A material of the wreck for one of the names in its model, with frost settled on it.
 pub fn frosted(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 0.62), ..default() };
-    ExtendedMaterial { base: plain_colony(name, t), extension: Frost::new(settings, t, scars) }
+    ExtendedMaterial { base: plain_colony(name, t), extension: frost(settings, t, scars) }
 }
 
 /// What a mech of long ago is made of now, for one of the names in its model, deep in frost. Seen from far away.
@@ -508,7 +357,7 @@ pub fn long_dead(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
     };
     let settings = FrostSettings { deep: Vec4::ZERO, shallow: Vec4::new(0.0, 0.0, 0.0, 1.0), ..default() };
     let base = StandardMaterial { reflectance: 0.35, ..surface(&t.armor, color, 0.8, 0.3) };
-    ExtendedMaterial { base, extension: Frost::new(settings, t, scars) }
+    ExtendedMaterial { base, extension: frost(settings, t, scars) }
 }
 
 /// A colony material for one of the names in the model.

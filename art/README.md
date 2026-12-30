@@ -5,7 +5,7 @@ except the pictures of Earth.
 
 - `blender/` builds the models and draws the textures.
 - `../crates/mech-assets` holds the results, models and pictures.
-- `../crates/mech-art` draws them: materials, damage, effects and poses. The game uses it.
+- `../crates/mech-art` draws them: places, damage, effects and poses. The game uses it. Materials with shaders of their own are in `../crates/mech-paints`.
 - `viewer/` shows them outside a fight, for judging the look.
 
 ## See it

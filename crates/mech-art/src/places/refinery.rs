@@ -14,9 +14,9 @@ use bevy::{
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
-    shader::ShaderRef,
 };
+pub use mech_paints::refinery::CloudMaterial;
+use mech_paints::refinery::{Clouds, SEA, SKY};
 use std::f32::consts::{PI, TAU};
 
 /// The light on the clouds is painted for this sun, by art/blender/cloud_textures.py.
@@ -38,54 +38,7 @@ fn is_leg(block: &Block) -> bool {
     let size = block.size();
     block.min.y == 0.0 && size.x == 36.0 && size.z == 36.0
 }
-
-/// Matches `Clouds` in clouds.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-struct Clouds {
-    /// Toward the sun, and what this is: the sky, the sea or mist.
-    sun: Vec4,
-    /// How high the clouds reach where the fight is.
-    top: Vec4,
-}
-
-const SKY: f32 = 0.0;
-const SEA: f32 = 1.0;
 const MIST: f32 = 2.0;
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct CloudMaterial {
-    #[uniform(0, visibility(vertex, fragment))]
-    clouds: Clouds,
-    #[texture(1)]
-    #[sampler(2)]
-    sky: Handle<Image>,
-    #[texture(3, visibility(vertex, fragment))]
-    #[sampler(4, visibility(vertex, fragment))]
-    sea: Handle<Image>,
-}
-
-impl Material for CloudMaterial {
-    fn vertex_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/clouds.wesl".into()
-    }
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/clouds.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        if self.clouds.sun.w == SEA { AlphaMode::Opaque } else { AlphaMode::Blend }
-    }
-    /// The sky is drawn after everything solid and before anything else that can be seen through,
-    /// as in heavens.rs.
-    fn depth_bias(&self) -> f32 {
-        if self.clouds.sun.w == SKY { -1.0e7 } else { 0.0 }
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-}
 
 /// The sea of clouds, and how high it reaches.
 #[derive(Component)]

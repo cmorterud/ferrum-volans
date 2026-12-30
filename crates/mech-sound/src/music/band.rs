@@ -40,6 +40,14 @@ pub enum Drum {
     Thump,
     /// The smallest wheel in a clock.
     Tick,
+    /// A rifle, far off in the open: the blow of it, and what the hills give back.
+    Shot,
+    /// A small drum with a skin as hard as a table, as whole rows of them march.
+    Field,
+    /// One blade drawn along another.
+    Blade,
+    /// Water on hot iron.
+    Steam,
 }
 
 /// Everything that has a pitch.
@@ -81,6 +89,12 @@ pub enum Voice {
     Reeds,
     /// A wide machine: saws by the dozen.
     Swarm,
+    /// A low guitar without the anger: one bright string, and an amplifier that trembles.
+    Twang,
+    /// A comb of steel in a small box, and a pin that lifts its teeth.
+    Tines,
+    /// The two pipes of a bagpipe that only know one note.
+    Drones,
 }
 
 /// Whoever plays or sings one long note together.
@@ -285,6 +299,9 @@ impl Voice {
             }
             Self::Reeds => reeds(hz, seconds, seed),
             Self::Swarm => swarm(hz, seconds, seed),
+            Self::Twang => twang(hz, seconds, seed),
+            Self::Tines => tines(hz, seed),
+            Self::Drones => drones(hz, seconds, seed),
         };
         even(&mut out, 1.0);
         out
@@ -590,6 +607,75 @@ fn swarm(hz: f32, seconds: f32, seed: u32) -> Vec<f32> {
     out
 }
 
+fn twang(hz: f32, seconds: f32, seed: u32) -> Vec<f32> {
+    let mut out = string(hz, seconds + 1.1, seed, (9_000.0, 1.9, 0.09, 0.12));
+    even(&mut out, 1.0);
+    let [mut bite, mut cut] = [Sieve::default(); 2];
+    let (bite_at, cut_at) = (pitch(1_900.0, RATE), pitch(5_200.0, RATE));
+    let start = seed as f32 * 0.37;
+    // A spring in a box, which gives everything back a few times and always a little late.
+    let mut springs = [(vec![0.0_f32; (0.033 * RATE) as usize], 0), (vec![0.0_f32; (0.041 * RATE) as usize], 0)];
+    for (index, sample) in out.iter_mut().enumerate() {
+        let age = index as f32 / RATE;
+        let warm = (1.8 * *sample).tanh();
+        let made = cut.run(warm + 0.7 * bite.run(warm, bite_at, 0.8).band, cut_at, 1.1).low;
+        let mut back = 0.0;
+        for (line, at) in &mut springs {
+            let late = line[*at];
+            line[*at] = made - 0.62 * late;
+            *at = (*at + 1) % line.len();
+            back += late;
+        }
+        let trembles = 1.0 - 0.34 * (0.5 + 0.5 * (TAU * (start + 6.1 * age)).sin()) * (age / 0.2).min(1.0);
+        *sample = (made + 0.16 * back) * trembles * (-(age - seconds).max(0.0) / 0.45).exp();
+    }
+    close(&mut out, 0.1);
+    out
+}
+
+fn tines(hz: f32, seed: u32) -> Vec<f32> {
+    let mut noise = seeded(seed);
+    let glide = seed as f32 * 0.011;
+    let partials = [(1.0, 1.0, 0.95), (2.0, 0.12, 0.5), (3.01, 0.05, 0.3), (6.27, 0.24, 0.12), (17.5, 0.05, 0.02)];
+    let partials: Vec<_> = partials.into_iter().filter(|(ratio, ..)| hz * ratio < 0.4 * RATE).collect();
+    let (mut wood, wood_at) = (Sieve::default(), pitch(1_400.0, RATE));
+    let mut out: Vec<_> = (0..(2.4 * RATE) as usize)
+        .map(|index| {
+            let age = index as f32 / RATE;
+            // The pin lets go, and the box knocks a little.
+            let knock = 0.5 * wood.run(noise.next(), wood_at, 0.5).band * (-age / 0.008).exp();
+            (sines(age, &partials, hz, glide) + knock) * (age / 0.0012).min(1.0)
+        })
+        .collect();
+    close(&mut out, 0.2);
+    out
+}
+
+fn drones(hz: f32, seconds: f32, seed: u32) -> Vec<f32> {
+    let mut noise = seeded(seed);
+    let mut pipes = [(1.0, 1.0, -2.0), (2.0, 0.55, 1.5), (2.0, 0.45, -1.0)]
+        .map(|(ratio, level, tune)| (noise.between(0.0, 1.0), hz * ratio * cents(tune) / RATE, level));
+    let [mut low, mut nose, mut wood] = [Sieve::default(); 3];
+    let (low_at, nose_at, wood_at) = (pitch(3_000.0, RATE), pitch(1_150.0, RATE), pitch(480.0, RATE));
+    let mut out: Vec<_> = (0..((seconds + 0.12) * RATE) as usize)
+        .map(|index| {
+            let age = index as f32 / RATE;
+            // An arm that presses, and is only human.
+            let presses = 1.0 + 0.05 * (TAU * 0.7 * age).sin();
+            let mut sum = 0.0;
+            for (phase, step, level) in &mut pipes {
+                let mut other = (*phase + 0.3).fract();
+                sum += *level * (saw(phase, *step) - saw(&mut other, *step));
+            }
+            let made = low.run(0.5 * sum, low_at, 1.1).low;
+            let made = 0.5 * made + 0.5 * nose.run(made, nose_at, 0.6).band + 0.5 * wood.run(made, wood_at, 0.6).band;
+            made * presses * (age / 0.1).min(1.0) * (1.0 - ((age - seconds) / 0.12).clamp(0.0, 1.0))
+        })
+        .collect();
+    close(&mut out, 0.02);
+    out
+}
+
 /// Something small and clear, far up.
 fn glass(hz: f32, seed: u32) -> Vec<f32> {
     let glide = seed as f32 * 0.013;
@@ -705,6 +791,10 @@ impl Drum {
             Self::Knock => 0.5,
             Self::Thump => 0.4,
             Self::Tick => 0.06,
+            Self::Shot => 3.4,
+            Self::Field => 0.22,
+            Self::Blade => 1.3,
+            Self::Steam => 2.2,
         }
     }
 
@@ -907,6 +997,82 @@ impl Drum {
                 for (index, sample) in out.iter_mut().enumerate() {
                     let age = index as f32 / RATE;
                     *sample = sines(age, &steel, 2_950.0 * tune, 0.3) + 0.5 * noise.next() * (-age / 0.0012).exp();
+                }
+            }
+            Self::Shot => {
+                let mut open = Sieve::default();
+                let mut at = 0.0;
+                let hills = [
+                    (0.0, 1.0, 9_000.0),
+                    (0.19, 0.2, 2_300.0),
+                    (0.43, 0.24, 1_700.0),
+                    (0.78, 0.14, 1_200.0),
+                    (1.31, 0.08, 800.0),
+                ];
+                let mut phase = 0.0_f32;
+                for (late, level, bright) in hills {
+                    let first = late == 0.0;
+                    for (index, sample) in out.iter_mut().skip((late * RATE) as usize).enumerate() {
+                        let age = index as f32 / RATE;
+                        if index % HOLD == 0 {
+                            at = pitch(300.0 + bright * (-age / if first { 0.05 } else { 0.16 }).exp(), RATE);
+                        }
+                        let long =
+                            if first { 0.9 * (-age / 0.022).exp() + 0.35 * (-age / 0.26).exp() } else { (-age / 0.3).exp() };
+                        let soft = if first { (age / 0.0004).min(1.0) } else { (age / 0.05).min(1.0) };
+                        let mut made = 1.5 * open.run(noise.next(), at, 0.9).low * long * soft;
+                        if first {
+                            phase = (phase + (44.0 + 190.0 * (-age / 0.02).exp()) * tune / RATE).fract();
+                            made += 1.2 * (TAU * phase).sin() * (-age / 0.16).exp();
+                        }
+                        *sample += level * made;
+                    }
+                }
+                drive(&mut out, 2.6);
+            }
+            Self::Field => {
+                let [mut wires, mut top] = [Sieve::default(); 2];
+                let (wires_at, top_at) = (pitch(3_100.0, RATE), pitch(6_800.0, RATE));
+                for (index, sample) in out.iter_mut().enumerate() {
+                    let age = index as f32 / RATE;
+                    let hits = [0.0, 0.004, 0.009].map(|late| if age < late { 0.0 } else { (-(age - late) / 0.032).exp() });
+                    let hiss = noise.next();
+                    let rattle = 1.2 * wires.run(hiss, wires_at, 0.9).band + 0.8 * top.run(hiss, top_at, 1.0).band;
+                    let shell = [(1.0, 1.0, 0.035), (1.63, 0.7, 0.025), (2.71, 0.35, 0.015)];
+                    *sample = rattle * (hits[0] + 0.7 * hits[1] + 0.5 * hits[2]) + 1.1 * sines(age, &shell, 335.0 * tune, 0.0);
+                }
+                drive(&mut out, 1.6);
+            }
+            Self::Blade => {
+                let rings =
+                    [(1.0, 0.7, 0.4), (1.47, 0.6, 0.5), (2.09, 0.7, 0.32), (2.83, 0.5, 0.26), (3.62, 0.5, 0.2), (4.9, 0.3, 0.12)];
+                let mut edge = Sieve::default();
+                let mut at = 0.0;
+                for (index, sample) in out.iter_mut().enumerate() {
+                    let age = index as f32 / RATE;
+                    if index % HOLD == 0 {
+                        // It gets higher the nearer it is to the tip.
+                        at = pitch(3_200.0 + 6_000.0 * (age / 0.14).min(1.0), RATE);
+                    }
+                    let scrape =
+                        edge.run(noise.next(), at, 0.3).band * (age / 0.004).min(1.0) * (-(age - 0.12).max(0.0) / 0.03).exp();
+                    let struck = sines(age, &rings, 1_310.0 * tune, 0.19) * (age / 0.001).min(1.0);
+                    *sample = 0.32 * struck + 0.7 * scrape;
+                }
+                drive(&mut out, 1.4);
+            }
+            Self::Steam => {
+                let [mut low, mut high] = [Sieve::default(); 2];
+                let (low_at, mut high_at) = (pitch(1_500.0, RATE), 0.0);
+                let mut spits = 0.0_f32;
+                for (index, sample) in out.iter_mut().enumerate() {
+                    let age = index as f32 / RATE;
+                    if index % HOLD == 0 {
+                        high_at = pitch(8_500.0 - 5_500.0 * (age / 1.6).min(1.0), RATE);
+                        spits = (spits * 0.93).max(if noise.between(0.0, 1.0) > 0.985 { noise.between(0.3, 1.0) } else { 0.0 });
+                    }
+                    let made = high.run(low.run(noise.next(), low_at, 1.2).high, high_at, 0.9).low;
+                    *sample = made * (age / 0.02).min(1.0) * (0.3 + 0.7 * (-age / 0.3).exp() + 0.5 * spits) * (-age / 0.7).exp();
                 }
             }
             Self::Swell => {

@@ -615,6 +615,22 @@ impl<'a> Page<'a> {
         });
     }
 
+    /// As it is heard through a wall between two moments, in sixteenths: nothing over so many Hz gets through.
+    pub fn muffle(&mut self, from: f32, to: f32, hz: f32, left: f32) {
+        let (from, to) = ((from * self.step) as usize, ((to * self.step) as usize).min(self.near.len()));
+        let at = pitch(hz, RATE);
+        for side in [&mut self.near.left, &mut self.near.right, &mut self.far.left, &mut self.far.right] {
+            let [mut wall, mut door] = [Sieve::default(); 2];
+            for (index, sample) in side.iter_mut().enumerate().take(to).skip(from.saturating_sub(4_800)) {
+                let through = left * door.run(wall.run(*sample, at, 1.4).low, at, 1.4).low;
+                if index >= from {
+                    let edge = ((index - from).min(to - index) as f32 / RATE / 0.02).min(1.0);
+                    *sample += (through - *sample) * edge;
+                }
+            }
+        }
+    }
+
     /// Gives way to a foot on every so many sixteenths, and swells back up behind it.
     pub fn pump(&mut self, from: f32, to: f32, every: f32, left: f32) {
         let mut at = from;

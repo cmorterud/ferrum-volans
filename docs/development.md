@@ -307,11 +307,11 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
   A mission asks for more than that with `music` in its `Show`: how heated it is at least and at most, and how many seconds are
   left until something comes down. All of it leads up to that and stops right before. `sound/wish.rs` has the words for it, and
   `cargo test -p mech-app what_the_music_does -- --ignored --nocapture` writes down what it does in a flight of each mission.
-  The eight rivals and the final duel have songs in place of a theme, each in a file of its own in `songs`, with its own number of
+  The twelve rivals and the final duel have songs in place of a theme, each in a file of its own in `songs`, with its own number of
   bars, beats, instruments and last words. Below a heat of 2.4 a song winds itself up for as long as that takes, and it opens on
   whatever moment takes it past that. With a rival that is when half of their armor is gone, and it stays open for as long as both
   stand. A line is written as notes and sixteenths with the vowel to sing (`7:4A 5:2 _:2 |`), and `songs/mod.rs` has the words for
-  who takes it: one voice, a crowd, or the fiddle, whistle, trumpet and machine of `solo.rs`. `singer.rs` is the voice, which has no
+  who takes it: one voice, a crowd, or the fiddle, whistle, trumpet, machine, whistling lips and bagpipe of `solo.rs`. `singer.rs` is the voice, which has no
   words: a throat that opens and shuts, and rings whose pitch moves as a mouth does. A mission asks for a song that isn't its
   rival's with `Wish::plays`, and with `Wish::soon` a while before, since it takes a few seconds to work out.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may

@@ -3,7 +3,9 @@
 //! All the melodies are this game's own.
 
 use super::band::{Drum, Voice};
-use super::songs::{ANNEKE, DAYBREAK, HUSH, MARROW, MERRIN, ODILE, PATIENCE, PENITENT, Song, VOLANS};
+use super::songs::{
+    ANNEKE, CINDER, DAYBREAK, HUSH, MARROW, MARSHAL, MERRIN, ODILE, PATIENCE, PENITENT, Song, VERDICT, VIGIL, VOLANS,
+};
 use mech_sim::Ace;
 
 /// Whose music it is.
@@ -20,6 +22,10 @@ pub enum Theme {
     Patience,
     Volans,
     Penitent,
+    Verdict,
+    Vigil,
+    Cinder,
+    Marshal,
     /// Nobody's: what a duel is decided to. The music of a mission that asks for it.
     Daybreak,
 }
@@ -35,6 +41,10 @@ impl Theme {
         Self::Patience,
         Self::Volans,
         Self::Penitent,
+        Self::Verdict,
+        Self::Vigil,
+        Self::Cinder,
+        Self::Marshal,
         Self::Daybreak,
     ];
 
@@ -49,8 +59,10 @@ impl Theme {
             Ace::Patience => Self::Patience,
             Ace::Volans => Self::Volans,
             Ace::Penitent => Self::Penitent,
-            // Nothing has been written for these yet.
-            Ace::Verdict | Ace::Vigil | Ace::Cinder | Ace::Marshal => Self::StandDown,
+            Ace::Verdict => Self::Verdict,
+            Ace::Vigil => Self::Vigil,
+            Ace::Cinder => Self::Cinder,
+            Ace::Marshal => Self::Marshal,
         }
     }
 }
@@ -134,6 +146,10 @@ impl Score {
             Theme::Patience => &PATIENCE,
             Theme::Volans => &VOLANS,
             Theme::Penitent => &PENITENT,
+            Theme::Verdict => &VERDICT,
+            Theme::Vigil => &VIGIL,
+            Theme::Cinder => &CINDER,
+            Theme::Marshal => &MARSHAL,
             Theme::Daybreak => &DAYBREAK,
         }
     }

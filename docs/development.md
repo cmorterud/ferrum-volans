@@ -202,11 +202,11 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
 
 - A mission is a `World` made with `World::for_mission`. Each has two files of its own. `mech-sim/src/mission/<name>.rs` has its
   `Plan`: a place, a start, what stands there, the goals to reach one after another, and what only this mission sets up, does at a
-  goal or can be lost by. It also says who the rival is, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
+  goal or can be lost by. It also says who the rival is, who `leads` the other side where the rival comes as a friend, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
   at the top, and how long its end is looked at. What either leaves out is as in `USUAL` and `SHOWN` in the `mission.rs` beside that
   folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind`, these two files, and its
   place among the others in `ACTS` in `mech-app/src/campaign.rs`. That file also has the hunts (`HUNTS`) and which win crosses
-  out whom (`LIST`), keeps what the player has done, and sends one `MissionWon` each time a mission or a hunt is won: how it went,
+  out whom (`LIST`, and `UNTOLD` for those who aren't of the eight), keeps what the player has done, and sends one `MissionWon` each time a mission or a hunt is won: how it went,
   whether it was the first time, and which marks are new. Whatever comes of a win goes by that. Which win
   opens which mech is the table `PRIZES` in there, and with `LOCKED` off all of them are there from the start. `par` in a mission's `Show` is the time to be fast in. Guns and
   what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
@@ -333,11 +333,11 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
   A mission asks for more than that with `music` in its `Show`: how heated it is at least and at most, and how many seconds are
   left until something comes down. All of it leads up to that and stops right before. `sound/wish.rs` has the words for it, and
   `cargo test -p mech-app what_the_music_does -- --ignored --nocapture` writes down what it does in a flight of each mission.
-  The eight rivals and the final duel have songs in place of a theme, each in a file of its own in `songs`, with its own number of
+  The twelve rivals and the final duel have songs in place of a theme, each in a file of its own in `songs`, with its own number of
   bars, beats, instruments and last words. Below a heat of 2.4 a song winds itself up for as long as that takes, and it opens on
   whatever moment takes it past that. With a rival that is when half of their armor is gone, and it stays open for as long as both
   stand. A line is written as notes and sixteenths with the vowel to sing (`7:4A 5:2 _:2 |`), and `songs/mod.rs` has the words for
-  who takes it: one voice, a crowd, or the fiddle, whistle, trumpet and machine of `solo.rs`. `singer.rs` is the voice, which has no
+  who takes it: one voice, a crowd, or the fiddle, whistle, trumpet, machine, whistling lips and bagpipe of `solo.rs`. `singer.rs` is the voice, which has no
   words: a throat that opens and shuts, and rings whose pitch moves as a mouth does. A mission asks for a song that isn't its
   rival's with `Wish::plays`, and with `Wish::soon` a while before, since it takes a few seconds to work out.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may

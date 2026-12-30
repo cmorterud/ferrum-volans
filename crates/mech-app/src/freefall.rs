@@ -300,7 +300,7 @@ fn look_down(time: Res<Time>, sim: Res<Sim>, mut controls: ResMut<Controls>, mut
 /// Seconds from the end to the words about it.
 pub fn ends(world: &World) -> Option<f32> {
     let won = world.mission.as_ref()?.outcome == Some(Outcome::Won);
-    let exit = if world.comes_and_goes() { SEEN_OFF as f32 / TICKS_PER_SECOND as f32 } else { 0.0 };
+    let exit = if world.comes_and_goes(1) { SEEN_OFF as f32 / TICKS_PER_SECOND as f32 } else { 0.0 };
     world.drop().filter(|_| won).map(|_| ENDS + exit)
 }
 

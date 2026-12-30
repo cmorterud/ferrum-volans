@@ -398,7 +398,9 @@ impl World {
         }
         match part {
             Part::Line => {
-                let ahead = (self.mechs[0].position.z - fp_int(330)).max(fp_int(-900));
+                // Ahead of where the player will be by the time that they are there.
+                let me = &self.mechs[0];
+                let ahead = (me.position.z + me.velocity.z.min(Fp::ZERO) - fp_int(330)).max(fp_int(-900));
                 for (heavy, side) in HEAVIES.into_iter().zip([-1, 1]) {
                     // Not on top of what lies about there.
                     let places = [70, 120, 170, 220, 270].map(|out| Vec3Fp { x: fp_int(side * out), y: Fp::ZERO, z: ahead });
@@ -618,7 +620,8 @@ impl World {
             if part >= Part::Line && mech.alive() || part == Part::Line {
                 continue;
             }
-            let falls = part == Part::Friend && mech.down_ticks < AWAY / 2;
+            // Whoever is still seen getting away takes longer than anybody else to come back, but nobody takes as long as that.
+            let falls = part == Part::Friend && mech.down_ticks < AWAY - 1;
             mech.down_ticks = AWAY;
             if falls && self.mechs[0].alive() {
                 let whole = self.rigs[0].body.armor_max;
@@ -830,6 +833,12 @@ impl World {
                 self.hurt(heavy, FRIEND, damage, limit, off.flat().normalized().scaled(fp_int(70)));
             }
         }
+    }
+
+    /// Whether this is whoever leads the other side, on the way in. What is left of the line shoots at them from all sides,
+    /// and nobody would see them for that.
+    pub(crate) fn leads_them_in(&self, mech: usize) -> bool {
+        self.stand.is_some() && self.comes_in(mech).is_some()
     }
 
     /// What gets through to a full mech here, and what it keeps of its armor whatever comes: nobody falls before their

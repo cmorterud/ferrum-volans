@@ -9,7 +9,7 @@ use crate::sim::vec3;
 use crate::sound::Wish;
 use bevy::prelude::*;
 use mech_art::background::{Burns, Ends, Group, Lights, Path, Traffic, Up, War, models};
-use mech_sim::{Fixture, FixtureKind, Objective, StandPart, TICKS_PER_SECOND, World};
+use mech_sim::{Ace, Fixture, FixtureKind, Objective, StandPart, TICKS_PER_SECOND, World};
 
 pub(super) const SHOW: Show = Show {
     left: how,
@@ -30,8 +30,10 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(1, 0.0), lines::SURGE),
         call(|now| now.at(2, 5.0), lines::FIRST_POINT_LOST),
         call(|now| now.at(3, 1.0), lines::TOWER),
-        call(|now| now.at(4, 1.5), lines::LOSING),
+        call(|now| now.at(4, 2.3), lines::LOSING),
+        call(|now| now.at(4, 6.5), lines::MARSHAL_COMES).waits(6.0),
         call(|now| now.rival(1.0) && now.at(5, 3.0), lines::ONE_ARM).waits(12.0),
+        call(|now| now.gets_away(Ace::Marshal), lines::MARSHAL_BEATEN).waits(12.0),
         call(|now| now.at(6, 0.0), lines::LAST_LIFT),
         // On the way up, and before the words about how it went.
         call(|now| now.won(1.0), lines::WON).waits(6.0),
@@ -65,6 +67,8 @@ fn music(now: &radio::Scene) -> Wish {
             let falls = world.ruins.toppling.iter().map(|falls| i64::from(falls.left)).min();
             wish.least(2.0).strikes_in(falls)
         }
+        // Whoever leads them brings their own march, but it never gets to the song: the next one is Marrow's.
+        StandPart::Line if world.aces().any(|rival| rival.arrives == 0) => wish.least(1.4).most(2.0),
         StandPart::Line => wish.least(0.6).most(1.0),
         StandPart::Friend => {
             let comes = world.arrivals().iter().find(|arrival| arrival.unit == rearguard::FRIEND);

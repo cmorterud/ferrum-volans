@@ -714,7 +714,7 @@ mod tests {
             player.shelve(silent(theme));
             assert!(player.has(theme) && player.has(Theme::default()), "{theme:?}");
         }
-        assert!(player.has(Theme::Penitent) && !player.has(Theme::Marrow));
+        assert!(player.has(Theme::Marshal) && !player.has(Theme::Marrow));
     }
 
     fn is_whole(suite: &Suite) {

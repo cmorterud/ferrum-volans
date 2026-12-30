@@ -434,6 +434,11 @@ impl Sim {
             let last = mechs.len() as u32 - 1;
             self.guest = Some((friend, last));
             self.world.expect(1..2, friend, &mechs, last, 0);
+            // And whoever leads the other side, in the first of theirs.
+            if let Some((ace, mech)) = kind.led_by() {
+                self.world.expect(mech..mech + 1, ace, &aces::loadouts(ace, self.player().loadout)[..1], 0, 0);
+                self.world.set_level(mech, ace.in_a_mission(self.level));
+            }
             return self;
         }
         let own = match self.fight {
@@ -485,14 +490,25 @@ impl Sim {
         self.world.aces().next()
     }
 
+    /// The same, but only if they are against the player.
+    pub fn foe(&self) -> Option<&Rival> {
+        self.world.aces().find(|rival| self.world.side(rival.mech) != self.world.side(PLAYER))
+    }
+
     /// Whether the ace who comes is on the player's side.
     pub fn brings_a_friend(&self) -> bool {
         matches!(self.fight(), Fight::Mission(kind) if kind.brings_a_friend())
     }
 
-    /// An ace who is there or on the way.
+    /// An ace who is there or on the way. Where there are two, the one whom the fight is about.
     fn cast(&self) -> Option<&Rival> {
-        self.ace().or_else(|| self.world.expected().next())
+        let all = || self.world.aces().chain(self.world.expected());
+        all().find(|rival| self.guest.is_some_and(|(ace, _)| ace == rival.ace)).or_else(|| all().next())
+    }
+
+    /// Whether this ace is on the player's side.
+    pub fn is_a_friend(&self, ace: Ace) -> bool {
+        matches!(self.fight(), Fight::Mission(kind) if kind.brings_a_friend() && kind.ace() == ace)
     }
 
     /// Whose mechs may have to be put together in the middle of this fight, and which of theirs.
@@ -506,7 +522,7 @@ impl Sim {
         // Some take longer to get there than others.
         let whole = match self.world.comes_in(mech).zip(self.world.rival(mech)) {
             Some((left, rival)) => tick + (left + entrance::stays(rival.ace)) as f32,
-            None if self.world.comes_and_goes() && self.world.rival(mech).is_some() => 0.0,
+            None if self.world.comes_and_goes(mech) && self.world.rival(mech).is_some() => 0.0,
             None => OPENING as f32,
         };
         let over = tick / whole.max(0.1);
@@ -544,6 +560,11 @@ impl Sim {
                 let better = side == 0 && place % 2 == 1;
                 self.world.set_level(mech, if better { level.next() } else { level });
             }
+        }
+        if let Fight::Mission(kind) = self.fight
+            && let Some((ace, mech)) = kind.led_by()
+        {
+            self.world.set_level(mech, ace.in_a_mission(level));
         }
     }
 

@@ -191,6 +191,11 @@ impl<'a> Scene<'a> {
         self.mission.outcome.is_none() && mech.alive() && mech.armor.to_num::<f32>() <= share * whole
     }
 
+    /// Whether this one has just been beaten and is on the way out.
+    pub fn gets_away(&self, ace: Ace) -> bool {
+        self.world.aces().any(|rival| rival.ace == ace && self.world.is_leaving(rival.mech))
+    }
+
     fn since(&self, tick: u32) -> f32 {
         self.world.tick.saturating_sub(tick) as f32 / SECOND
     }
@@ -293,7 +298,9 @@ impl Radio {
         for (at, call) in calls.iter().enumerate().filter(|(_, call)| (call.when)(scene)) {
             // A rival who isn't in it has nothing to say.
             let there = call.lines.iter().all(|line| match line.who {
-                Voice::Rival(ace) => self.came.or_else(|| scene.world.expected().next().map(|rival| rival.ace)) == Some(ace),
+                Voice::Rival(ace) => {
+                    self.came == Some(ace) || scene.world.aces().chain(scene.world.expected()).any(|rival| rival.ace == ace)
+                }
                 _ => true,
             });
             if !std::mem::replace(&mut self.done[at], true) && there {

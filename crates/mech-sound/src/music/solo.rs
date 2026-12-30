@@ -15,6 +15,11 @@ pub enum Solo {
     Machine,
     /// Breath and no voice.
     Whisper,
+    /// Somebody who whistles through their teeth and has all the time there is.
+    Lips,
+    /// The one pipe of a bagpipe that has holes. It can't be played softly, and it can't be stopped: what parts one note
+    /// from the next is another one, far up and too short to be heard as that.
+    Chanter,
 }
 
 /// How a line is led.
@@ -67,6 +72,12 @@ impl Solo {
             Self::Machine => {
                 Hand { glides: 0.03, sways: (14.0, 6.0, 0.25), scoop: 0.0, starts: 0.005, ends: 0.07, dip: 0.5, gap: 0.015 }
             }
+            Self::Lips => {
+                Hand { glides: 0.034, sways: (45.0, 5.3, 0.25), scoop: 1.2, starts: 0.07, ends: 0.1, dip: 0.5, gap: 0.03 }
+            }
+            Self::Chanter => {
+                Hand { glides: 0.0015, sways: (0.0, 5.0, 1.0), scoop: 0.0, starts: 0.02, ends: 0.03, dip: 1.0, gap: 0.01 }
+            }
             Self::Whisper => {
                 Hand { glides: 0.03, sways: (0.0, 5.0, 1.0), scoop: 0.0, starts: 0.12, ends: 0.12, dip: 0.0, gap: 0.05 }
             }
@@ -108,6 +119,17 @@ impl Solo {
                 if self == Self::Whistle && note.tongue && age < 0.026 && note.long > 0.17 {
                     to += 2.6;
                 }
+                // One such note before every note, and two before those that have the time for it.
+                if self == Self::Chanter && note.tongue {
+                    let flicks = if note.long > 0.3 { 0.052 } else { 0.024 };
+                    if age < flicks {
+                        let high = if (age / 0.026) as i32 == 1 { -5.0 } else { 12.0 };
+                        to = (line[0].key + 7.0 + high).clamp(note.key - 5.0, note.key + 12.0);
+                        if (to - note.key).abs() < 1.5 {
+                            to += 3.0;
+                        }
+                    }
+                }
                 at += (to - at) * (1.0 - (-block / hand.glides).exp());
                 let (far, fast, late) = hand.sways;
                 let deep = far * ((age - late) / 0.35).clamp(0.0, 1.0) * f32::from(u8::from(note.long > 0.32));
@@ -141,6 +163,9 @@ impl Solo {
                 let shape = match self {
                     // Falls off like anything that is said.
                     Self::Whisper => rises * (1.0 - 0.75 * (age / note.long.max(0.05)).clamp(0.0, 1.0)),
+                    Self::Chanter => rises,
+                    // The lips give way with every sway.
+                    Self::Lips => rises * swells * (1.0 + 0.3 * deep / far * (TAU * sway + 1.0).sin()),
                     _ => rises * swells + struck * from.max(0.4),
                 };
                 goal = shape * goes;
@@ -150,12 +175,14 @@ impl Solo {
                     Self::Fiddle => 2_500.0 + 6_500.0 * goal + hz,
                     Self::Trumpet => 500.0 + hz + 4_600.0 * goal.powf(1.5),
                     Self::Machine => 900.0 + 1.5 * hz + 5_500.0 * (-age / 0.18).exp() + 1_800.0 * goal,
-                    Self::Whistle | Self::Whisper => 9_000.0,
+                    Self::Whistle | Self::Whisper | Self::Lips => 9_000.0,
+                    Self::Chanter => 7_800.0,
                 };
                 open = pitch(bright.min(15_000.0), RATE);
                 let mouth = if note.tongue && age < 0.09 { [1_500.0, 2_400.0, 3_300.0] } else { note.vowel.rings() };
                 let at = match self {
                     Self::Trumpet => [1_050.0, 1_450.0, 2_300.0, 3_100.0, 4_500.0],
+                    Self::Chanter => [1_150.0, 1_900.0, 2_700.0, 3_600.0, 5_200.0],
                     _ => [mouth[0], mouth[1], mouth[2], 3_900.0, 6_000.0],
                 };
                 for (ring, at) in rings_at.iter_mut().zip(at) {
@@ -163,6 +190,7 @@ impl Solo {
                 }
                 hiss_at = match self {
                     Self::Whistle => pitch(hz * 1.02, RATE),
+                    Self::Lips => pitch(hz, RATE),
                     _ => pitch(3_400.0, RATE),
                 };
             }
@@ -197,6 +225,26 @@ impl Solo {
                     let wave = TAU * phases[0];
                     let tone = wave.sin() + 0.16 * (2.0 * wave).sin() + 0.07 * (3.0 * wave + 0.6).sin();
                     tone + hiss.run(air, hiss_at, 0.12).band * (0.1 + 0.5 * chiff) + 0.02 * air
+                }
+                Self::Lips => {
+                    phases[0] = (phases[0] + step).fract();
+                    let wave = TAU * phases[0];
+                    let tone = wave.sin() + 0.006 * (2.0 * wave + 0.4).sin();
+                    // The air goes the same way as the note, and some of it past that.
+                    let near = hiss.run(air, hiss_at, 0.09).band * (0.07 + 0.25 * chiff);
+                    tone + near + 0.02 * one.run(air, open, 1.0).band * (0.5 + chiff)
+                }
+                Self::Chanter => {
+                    let mut other = (phases[0] + 0.12).fract();
+                    let reed = saw(&mut phases[0], step) - saw(&mut other, step);
+                    let tube = one.run(reed, open, 1.0).low;
+                    let cone: f32 = rings
+                        .iter_mut()
+                        .zip(rings_at)
+                        .zip([1.0, 1.1, 0.9, 0.55, 0.3])
+                        .map(|((ring, at), level)| ring.run(tube, at, 0.45).band * 0.45 * level)
+                        .sum();
+                    0.35 * tube + 1.2 * cone
                 }
                 Self::Whisper => {
                     let throat: f32 = rings

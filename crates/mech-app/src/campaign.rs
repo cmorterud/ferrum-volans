@@ -27,7 +27,8 @@ pub const ACTS: [&[MissionKind]; 3] = [
 /// What each act is about, in the order of [`ACTS`].
 const TITLES: [&str; ACTS.len()] = ["Act 1: the ground", "Act 2: the way up", "Act 3: the last weapon"];
 
-/// A fight that nobody has to win: one of the eight in the last and strongest of their mechs, somewhere by themselves.
+/// A fight that nobody has to win: one of the eight, or of those whom nobody ever told that the war is over ([`UNTOLD`]), in
+/// the last and strongest of their mechs, somewhere by themselves.
 pub struct Hunt {
     pub ace: Ace,
     pub place: Place,
@@ -39,7 +40,8 @@ pub struct Hunt {
     par: u32,
 }
 
-pub const HUNTS: [Hunt; 4] = [
+/// In the order in which they open.
+pub const HUNTS: [Hunt; 7] = [
     Hunt {
         ace: Ace::Hush,
         place: Place::Glacier,
@@ -72,6 +74,30 @@ pub const HUNTS: [Hunt; 4] = [
         about: "Penitent asks for one more fight, where they make iron and nobody has to watch. Folded hands until half of the armor is gone, and then the sword.",
         par: 120,
     },
+    Hunt {
+        ace: Ace::Verdict,
+        place: Place::Shipfall,
+        after: "flashover",
+        name: "Verdict",
+        about: "Not on the list, because nobody came back to report it. Somebody in the wreck still fires one shot at whatever moves, and has never been told to stop. The rifle goes through walls. It doesn't see through steam.",
+        par: 120,
+    },
+    Hunt {
+        ace: Ace::Vigil,
+        place: Place::Headlong,
+        after: "breakaway",
+        name: "Vigil",
+        about: "The guard on the back of a ship that nobody called home, still waiting to be relieved. Nothing gets through the shield until it opens to fire, and Vigil turns slowly. The cargo tracks run right past.",
+        par: 150,
+    },
+    Hunt {
+        ace: Ace::Cinder,
+        place: Place::Tether,
+        after: "perigee",
+        name: "Cinder",
+        about: "Sent out on the last night of the war, and not meant to come back. Nobody said what to do after that. It gets hotter and faster with every plate it loses, but after three blows it has to stand and cool.",
+        par: 120,
+    },
 ];
 
 impl Hunt {
@@ -98,6 +124,16 @@ pub const LIST: [(Ace, &str); 8] = [
     (Ace::Volans, "last-light"),
     (Ace::Hush, "hunt-hush"),
 ];
+
+/// Those who aren't on that list because nobody ever told them that the war is over, and what has to be won for that to be
+/// done. They stand under the eight once they are known.
+pub const UNTOLD: [(Ace, &str); 4] =
+    [(Ace::Verdict, "hunt-verdict"), (Ace::Vigil, "hunt-vigil"), (Ace::Cinder, "hunt-cinder"), (Ace::Marshal, "rearguard")];
+
+/// Whose names the first win of this crosses out.
+pub fn crossed_out_by(fight: Fight) -> impl Iterator<Item = Ace> {
+    LIST.into_iter().chain(UNTOLD).filter(move |(_, by)| *by == fight.name()).map(|(ace, _)| ace)
+}
 
 /// Whether mechs have to be won. If not, all of them are there from the start.
 const LOCKED: bool = true;
@@ -411,7 +447,13 @@ impl Campaign {
 
     /// Whether this name is crossed out.
     pub fn is_crossed_out(&self, ace: Ace) -> bool {
-        LIST.iter().any(|(other, by)| *other == ace && self.kept.get(*by).is_some_and(toml::Value::is_table))
+        LIST.iter().chain(&UNTOLD).any(|(other, by)| *other == ace && self.kept.get(*by).is_some_and(toml::Value::is_table))
+    }
+
+    /// Those of [`UNTOLD`] whom the player knows of: whoever can be hunted by now, or was beaten.
+    pub fn untold(&self) -> impl Iterator<Item = Ace> {
+        let can_be = |ace: &Ace| hunt(*ace).is_some() && self.waits_for(Fight::Hunt(*ace)).is_none();
+        UNTOLD.into_iter().map(|(ace, _)| ace).filter(move |ace| can_be(ace) || self.is_crossed_out(*ace))
     }
 
     /// What was won in the fight that is still there.
@@ -625,6 +667,14 @@ mod tests {
         assert!(campaign.is_crossed_out(Ace::Patience) && !campaign.is_crossed_out(Ace::Hush));
         campaign.win(Fight::Hunt(Ace::Hush), best(Level::Easy, 100, false));
         assert!(campaign.is_crossed_out(Ace::Hush));
+        // Those whom nobody told are only known once they can be hunted, or were beaten.
+        assert_eq!(campaign.untold().collect::<Vec<_>>(), [Ace::Verdict, Ace::Vigil, Ace::Cinder]);
+        assert_eq!(Campaign::default().untold().count(), 0);
+        let rearguard = Fight::Mission(MissionKind::Rearguard);
+        assert_eq!(crossed_out_by(rearguard).collect::<Vec<_>>(), [Ace::Marrow, Ace::Marshal]);
+        campaign.win(rearguard, best(Level::Easy, 100, false));
+        assert!(campaign.is_crossed_out(Ace::Marshal) && campaign.untold().count() == UNTOLD.len());
+        assert!(UNTOLD.iter().all(|(ace, by)| Fight::at(by).is_some() && LIST.iter().all(|(other, _)| other != ace)));
         assert!(Ace::ALL[..LIST.len()].iter().all(|ace| LIST.iter().any(|(other, _)| other == ace)));
         assert_eq!(route().count(), STOPS);
         assert!((0..STOPS).all(|at| number(numbered(at)) == Some(at)));

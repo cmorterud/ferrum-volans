@@ -20,8 +20,6 @@ const at = (sorted, share) => sorted[Math.min(sorted.length - 1, Math.floor(sort
 for (const kind of kinds) {
   const context = await chrome(join(out, "..", "browser-profile"), kind.includes("+small") ? [320, 200] : size, kind.startsWith("free") ? FREE : []);
   await context.addInitScript(watch, !!process.env.DROP);
-  const other = /old|apart/.exec(kind)?.[0]; // TRY
-  if (other) await context.route("**/pace.js", (route) => route.fulfill({ path: join(import.meta.dirname, "try", `${other}.js`), contentType: "text/javascript" })); // TRY
   const tab = await context.newPage(), session = await context.newCDPSession(tab), lines = [];
   let begin, end;
   const ready = new Promise((done) => (begin = done)), over = new Promise((done) => (end = done));

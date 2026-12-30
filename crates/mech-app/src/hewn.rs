@@ -16,6 +16,7 @@ use bevy::prelude::*;
 use mech_art::fx::{Dice, Fx};
 use mech_art::limbs::Torn;
 use mech_art::severed::{self, Bench, Chunk, Drawn, Inside, Paint, Piece, Severing};
+use mech_art::shadows::Caster;
 use mech_art::slice::Plane;
 use mech_art::surfaces::{ColonyMaterial, FrostMaterial};
 use mech_sim::{EventKind, PropKind, Stuff};
@@ -72,6 +73,7 @@ pub fn hew(
     standing: Query<(Entity, &Standing)>,
     children: Query<&Children>,
     models: Query<Model, Without<Standing>>,
+    shadows: Query<&Mesh3d, With<Caster>>,
     busy: Query<(), (With<Severing>, With<Hewing>)>,
 ) {
     hewn.props.clear();
@@ -100,7 +102,9 @@ pub fn hew(
         // The model stands on the middle of its foot, turned by a quarter or not at all.
         let size = (place.rotation.inverse() * (max - min)).abs();
         let half = Vec3::new(size.x / 2.0, 0.0, size.z / 2.0);
-        let shadow = drawn.first().map(|drawn| drawn.mesh.clone());
+        // The simple shape that has cast its shadow until now. The model itself would need a step that the graphics card has never
+        // prepared.
+        let shadow = children.iter_descendants(own).find_map(|part| shadows.get(part).ok()).map(|mesh| mesh.0.clone());
         let bounds = (-half, half + Vec3::Y * size.y);
         let piece = Piece { place, parent: None, joint: place.translation, drawn, shadow, bounds, soft: false };
         let (owner, mut severing) = severed::begin(&mut commands, &mut bench, root.0, vec![piece], Vec3::ZERO);

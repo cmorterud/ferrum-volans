@@ -6,11 +6,14 @@ mod common;
 use common::{design, forms};
 use mech_sim::{Ace, Bot, EventKind, Fp, Input, Level, Loadout, Place, RISES, Tuning, Vec3Fp, World};
 
-const HUNTS: [(Ace, Place); 4] = [
+const HUNTS: [(Ace, Place); 7] = [
     (Ace::Hush, Place::Glacier),
     (Ace::Patience, Place::FrozenSea),
     (Ace::Merrin, Place::Refinery),
     (Ace::Penitent, Place::Forge),
+    (Ace::Verdict, Place::Shipfall),
+    (Ace::Vigil, Place::Headlong),
+    (Ace::Cinder, Place::Tether),
 ];
 
 fn hunt(ace: Ace, place: Place) -> World {
@@ -116,7 +119,7 @@ fn everybody_else_gets_up_once() {
 }
 
 /// COUNT=8 for fewer runs, SET=nerve_on=1 to change the tuning, PLAIN=1 for the same rivals in a common duel, and
-/// MECHS=seawall,marlin for those designs on normal instead of the usual mech on each level.
+/// MECHS=seawall,marlin for those designs on normal instead of the usual mech on each level. ONLY=verdict,vigil for those.
 #[test]
 #[ignore = "prints how long each hunt takes a bot, and how often it goes down, to tune by"]
 fn hunts_table() {
@@ -129,7 +132,8 @@ fn hunts_table() {
     } else {
         named.into_iter().map(|name| (name, Level::Normal)).collect()
     };
-    for (ace, place) in HUNTS {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    for (ace, place) in HUNTS.into_iter().filter(|(ace, _)| only.is_empty() || only.split(',').any(|name| name == ace.id())) {
         for &(own, level) in &rows {
             let made = if own == "standard" { Loadout::default() } else { design(own).expect("a design") };
             let run = |seed: u32| {

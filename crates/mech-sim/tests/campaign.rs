@@ -120,6 +120,10 @@ fn begin(kind: MissionKind, level: Level, player: Loadout, seed: u32) -> World {
         world.expect(1..2, ace, &mechs, mechs.len() as u32 - 1, 0);
         world.set_level(1, level.next());
         (2..world.mechs.len()).for_each(|heavy| world.set_level(heavy, level));
+        if let Some((ace, mech)) = kind.led_by() {
+            world.expect(mech..mech + 1, ace, &forms(ace)[..1], 0, 0);
+            world.set_level(mech, ace.in_a_mission(level));
+        }
     } else if kind.is_a_duel() {
         world.cast(1, ace, &mechs[..1], 0);
         world.set_level(1, level);

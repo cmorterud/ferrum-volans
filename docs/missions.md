@@ -124,8 +124,9 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
 - **rearguard**: the last lifts go up the cable to orbit, and an army comes over the water to cut it. You start in the front row of
   your own side's charge. When the water lights up, jump: the current that runs out over it strikes whoever stands in it. That works on
   the three crawlers that wade in too. Shoot off the mast on one, and the next surge blows it up. Two siege guns stand under a tower and
-  a bridge: shoot what holds those up, and they come down on the guns. Then the line breaks. Hold out, because somebody you have
-  fought before comes back, on your side this time. Once everybody is up there, get on the last lift.
+  a bridge: shoot what holds those up, and they come down on the guns. Then Marshal, who commands
+  that army, breaks the line with another heavy mech. Hold out, because somebody you have fought before comes back, on your side this
+  time. Beat the two of them together, and get on the last lift.
 - **last-light**: the last duel, against Volans. The two of you fall out of orbit among the wreckage of a fortress, and the
   further down you are, the more of the air burns round you. How far down that is follows the fight, not a clock. In the first
   half you have all that you carry, and so does Volans, who hardly feels a shot while its needles are in their fan. Once they are
@@ -143,10 +144,12 @@ with all of them open from the start, and remembers its own pick, and so does a 
 
 ## Hunts
 
-Four of the eight can be hunted after the missions: Hush on the glacier, Old Patience on the frozen sea, Merrin Gale over the
-refinery and Penitent in the star forge. Nobody has to. Each is a duel against the last and strongest of their mechs, opens
+Seven rivals can be hunted after the missions. Four are of the eight: Hush on the glacier, Old Patience on the frozen sea, Merrin
+Gale over the refinery and Penitent in the star forge. The other three aren't on the list, because nobody ever told them that the war
+is over: Verdict in the wreck of shipfall, Vigil on the back of the starship and Cinder on the plain under the tether. They open after
+Flashover, Breakaway and Perigee, and from then on their names stand under the eight. Nobody has to hunt anybody. Each is a duel against the last and strongest of their mechs, opens
 once its mission is won, and has the same three marks. Whoever goes down in one comes back, but not unbeaten. `--hunt hush` (or
-`patience`, `merrin`, `penitent`) starts one right away.
+`patience`, `merrin`, `penitent`, `verdict`, `vigil`, `cinder`) starts one right away.
 
 **Hush has to be found.** Three lamps stand on the ice, and one of them burns, with a shaft of light over it that can be seen from
 anywhere. Walk up to it and it goes out: that is when Hush, who waits behind something close by, steps out and spends everything at
@@ -155,5 +158,5 @@ them before the lamp goes out, and they stand there for a moment without a shot.
 smoke and the next lamp burns somewhere else. No mark and no arrow shows where they are while they wait. After the third lamp, or
 with half of their armor gone, there is nowhere left to hide.
 
-**The other three don't take the first no for an answer.** Beat them, and they get up once more with nearly half of their armor.
+**All others don't take the first no for an answer.** Beat them, and they get up once more with nearly half of their armor.
 Nothing hurts them while they do.

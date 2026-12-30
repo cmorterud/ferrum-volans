@@ -233,7 +233,7 @@ fn flourish(
     let world = &sim.world;
     let ticks = world.tick.saturating_sub(*last).min(3);
     *last = world.tick;
-    let Some(rival) = sim.ace().filter(|_| world.comes_and_goes()) else {
+    let Some(rival) = sim.foe().filter(|rival| world.comes_and_goes(rival.mech)) else {
         happened.clear();
         return;
     };

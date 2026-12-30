@@ -6,6 +6,8 @@ use mech_sim::{
     Slot, StandPart as Part, TroopKind, Tuning, Vec3Fp, World, fp_int,
 };
 
+mod common;
+
 const KIND: MissionKind = MissionKind::Rearguard;
 
 fn stand(mech: Loadout) -> World {
@@ -23,14 +25,22 @@ fn play(seed: u32, mech: Loadout) -> Run {
     play_at(seed, mech, Level::Hard)
 }
 
+/// Has both of them come whom the game has in it: the friend, and whoever leads the other side.
+fn cast(world: &mut World, level: Level) {
+    world.expect(1..2, Ace::Marrow, &[marrow()], 0, 0);
+    let (ace, mech) = KIND.led_by().expect("somebody does");
+    world.expect(mech..mech + 1, ace, &common::forms(ace)[..1], 0, 0);
+    world.set_level(mech, ace.in_a_mission(level));
+}
+
 /// As the game has it: with who comes back, near misses and grabs on, and at one of its levels.
 fn play_at(seed: u32, mech: Loadout, level: Level) -> Run {
-    let tuning = Tuning { nerve_on: Fp::ONE, grab_on: Fp::ONE, ..Tuning::default() };
+    let tuning = Tuning { nerve_on: Fp::ONE, grab_on: Fp::ONE, acts_on: Fp::ONE, ..Tuning::default() };
     let mut world = World::for_mission(KIND, tuning, mech, Loadout::default());
     world.set_mission_level(level);
     world.set_level(FRIEND, level.next());
     HEAVIES.iter().for_each(|heavy| world.set_level(*heavy, level));
-    world.expect(1..2, Ace::Marrow, &[marrow()], 0, 0);
+    cast(&mut world, level);
     world.mechs[0].position.x += fp_int(seed as i32 % 9 * 5 - 20);
     let mut pilot = Pilot::new(seed);
     let mut bots: Vec<Bot> = (1..4).map(|mech| Bot::new(seed + 50 * mech, world.mechs[mech as usize].aim_yaw)).collect();
@@ -276,6 +286,31 @@ fn a_friend_comes_back_when_it_is_at_its_worst() {
     assert_eq!((landed, world.mechs[FRIEND].loadout), (Some(FRIEND), marrow()));
     // One arm is gone, and it isn't the one with the hammer.
     assert_eq!(world.mechs[FRIEND].lost, Lost { right: false, left: true });
+}
+
+/// Whoever leads the other side comes as the first of the two who break the line, in their own way. Nothing that the last of
+/// the line has gets to them before they are there, and once they are beaten they are seen off like anywhere else.
+#[test]
+fn somebody_leads_those_who_break_the_line() {
+    let (ace, leads) = KIND.led_by().unwrap();
+    assert_eq!(leads, HEAVIES[0]);
+    let mut world = at(Part::Line);
+    world.tuning.acts_on = Fp::ONE;
+    cast(&mut world, Level::Normal);
+    idle(&mut world, |world| world.mechs[leads].alive());
+    assert_eq!(world.rival(leads).map(|rival| rival.ace), Some(ace));
+    assert!(world.comes_in(leads).is_some_and(|left| left > 30), "they are seen on the way");
+    world.beat_rival(leads);
+    assert_eq!(world.mechs[leads].armor, world.tuning_of(leads).armor_max);
+    idle(&mut world, |world| world.comes_in(leads).is_none());
+    world.beat_rival(leads);
+    assert!(world.mechs[leads].alive(), "not before somebody has come back");
+    idle(&mut world, |world| part(world) == Part::Friend);
+    world.mechs[0].armor = fp_int(500);
+    world.beat_rival(leads);
+    assert!(!world.mechs[leads].alive() && world.is_leaving(leads) && !world.is_leaving(HEAVIES[1]));
+    idle(&mut world, |world| !world.is_leaving(leads));
+    assert!(!world.mechs[leads].alive(), "they only come once");
 }
 
 #[test]

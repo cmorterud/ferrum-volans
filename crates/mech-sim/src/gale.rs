@@ -6,7 +6,7 @@
 
 use crate::arena::Arena;
 use crate::body;
-use crate::combat::Weapon;
+use crate::combat::{ENDS, Weapon};
 use crate::fixtures::FixtureKind;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, wide_mul};
 use crate::mech::forward;
@@ -621,7 +621,7 @@ impl World {
     pub(crate) fn in_the_breach(&self, victim: usize, damage: Fp) -> Option<(Fp, Fp)> {
         let gale = self.gale()?;
         // What is meant to end it does.
-        if damage > fp_int(15_000) {
+        if damage > ENDS {
             return Some((damage, Fp::ZERO));
         }
         if victim == 0 {

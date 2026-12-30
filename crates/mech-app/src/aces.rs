@@ -30,6 +30,9 @@ pub fn hunted(ace: Ace) -> [&'static str; 2] {
         Ace::Patience => ["I had time to think about it", "No hurry. Once more"],
         Ace::Merrin => ["You climbed all this way", "I do not fall. I never have"],
         Ace::Penitent => ["Nobody has to watch this time", "Not yet. I am not done"],
+        Ace::Verdict => ["Nobody told me to stop", "Overruled. Once more"],
+        Ace::Vigil => ["Are you my relief", "My watch is not over"],
+        Ace::Cinder => ["Did they send you to fetch me", "Still warm. Come closer"],
         // Nobody looks for those.
         _ => [billing(ace).line, billing(ace).turns],
     }

@@ -312,6 +312,8 @@ const EYE: Fp = fp_int(20);
 const FASTEST_THROW: Fp = fp_int(400);
 /// The cosine of how far off its line a missile may be and still commit to it: 14 degrees.
 const LINED_UP: Fp = Fp::lit("0.97");
+/// Damage of more than this is meant to end whatever it hits, so nothing makes it any less or more.
+pub(crate) const ENDS: Fp = fp_int(15_000);
 /// How fast a bomblet falls faster.
 const BOMBLET_FALL: Fp = fp_int(130);
 /// Nothing in flight goes higher than this.
@@ -1299,7 +1301,7 @@ impl World {
             return;
         }
         let spared = victim == 0 && (self.spared || self.has_shut_them() || self.rides_the_lift());
-        if self.flight_is_over() || spared || self.rises(victim).is_some() {
+        if self.flight_is_over() || spared || self.rises(victim).is_some() || self.leads_them_in(victim) {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
@@ -1320,9 +1322,12 @@ impl World {
             return;
         }
         let (damage, kept) = duel.unwrap_or((damage, Fp::ZERO));
-        let damage = if mech.gates_open() { mul(damage, tuning.gates_weak / 100) } else { damage };
-        let damage = if mech.blade.open() && !only_blades { mul(damage, tuning.blade_weak / 100) } else { damage };
-        let damage = if mech.core.molted { mul(damage, tuning.molt_weak / 100) } else { damage };
+        // What is meant to end it does, and times more it wouldn't fit in an `Fp`.
+        let ends = damage > ENDS;
+        let weak = |damage: Fp, so: bool, percent: Fp| if so && !ends { mul(damage, percent / 100) } else { damage };
+        let damage = weak(damage, mech.gates_open(), tuning.gates_weak);
+        let damage = weak(damage, mech.blade.open() && !only_blades, tuning.blade_weak);
+        let damage = weak(damage, mech.core.molted, tuning.molt_weak);
         let damage = mul(mech.softened(damage, push, &tuning), through);
         let taken = damage.min(mech.armor - kept);
         mech.armor -= taken;

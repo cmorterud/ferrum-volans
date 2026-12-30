@@ -5,6 +5,7 @@
 //! mission's, and drawn in `fortress.rs`.
 
 use crate::Draw;
+use crate::aces;
 use crate::art::Root;
 use crate::camera::ChaseCamera;
 use crate::cinema::{self, Plays, Scenery, Shot, smooth};
@@ -45,7 +46,7 @@ pub const CUTS: [f32; 3] = [0.6, 4.4, 9.2];
 /// How high the lift is where the air begins to end, and where there is none left.
 const AIR: (f32, f32) = (900.0, 3_300.0);
 
-/// The two who break the line, both of the same make: slow, heavy, and in the colors of the machines that they came with.
+/// Whoever breaks the line beside the one who leads: slow, heavy, and in the colors of the machines that they came with.
 static HEAVY: LazyLock<Design> = LazyLock::new(|| {
     Design::read(
         r##"
@@ -197,11 +198,17 @@ fn place(
     }
 }
 
+/// The two who break the line: the one who leads all of them, and one of the usual make.
+fn looks() -> impl Iterator<Item = (Role, &'static Design)> {
+    let leads = MissionKind::Rearguard.led_by().map(|(ace, _)| &aces::mechs(ace)[0]);
+    [leads.unwrap_or(&HEAVY), &HEAVY].into_iter().enumerate().map(|(place, design)| (Role { side: 1, place }, design))
+}
+
 /// Whoever the mission brings looks like that, whatever was picked for the rival.
 fn muster(sim: Res<Sim>, editor: Res<Editor>, menu: Res<Menu>, mut designs: ResMut<Designs>) {
     let there = sim.world.last_stand().is_some() && !menu::on_stage(menu, editor);
     if there == designs.known.is_empty() {
-        designs.known = if there { [0, 1].map(|place| (Role { side: 1, place }, HEAVY.clone())).into() } else { Vec::new() };
+        designs.known = if there { looks().map(|(role, design)| (role, design.clone())).collect() } else { Vec::new() };
     }
 }
 
@@ -610,11 +617,14 @@ mod tests {
     /// They look like what they fight in.
     #[test]
     fn the_two_who_break_the_line_wear_what_the_simulation_gave_them() {
-        let (world, fight) = (begins(), Fight::Mission(MissionKind::Rearguard));
-        for (place, heavy) in HEAVIES.into_iter().enumerate() {
-            assert_eq!(world.mechs[heavy].loadout, HEAVY.loadout);
-            assert_eq!((fight.role(heavy).side, fight.role(heavy).place), (1, place));
+        let fight = Fight::Mission(MissionKind::Rearguard);
+        let sim = Sim::new(Place::Moorings, fight, default(), &[default(); 2]).against(None, 0);
+        for (heavy, (role, design)) in HEAVIES.into_iter().zip(looks()) {
+            let leads = sim.world.expected().find(|rival| rival.mech == heavy);
+            assert_eq!(leads.map_or(sim.world.mechs[heavy].loadout, |rival| rival.loadout()), design.loadout);
+            assert_eq!(fight.role(heavy), role);
         }
+        assert_eq!(sim.world.expected().filter(|rival| HEAVIES.contains(&rival.mech)).count(), 1);
         assert_eq!(fight.role(FRIEND).side, 0);
     }
 

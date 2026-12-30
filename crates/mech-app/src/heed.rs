@@ -107,7 +107,8 @@ mod tests {
     #[test]
     fn a_duel_looks_as_it_always_did() {
         let mut seen = 0;
-        at(Fight::Duel, (200..1_800).step_by(10), |app, shots| {
+        // Often, because a bot that has drawn its blade doesn't shoot.
+        at(Fight::Duel, (200..1_800).step_by(2), |app, shots| {
             seen += shots.len();
             assert!(shots.iter().all(|(id, ..)| app.world().resource::<Heed>().of(*id) == 1.0));
         });

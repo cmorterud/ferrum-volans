@@ -132,7 +132,8 @@ fn no_arm_goes_through_the_gun_that_it_holds() {
     assert!(wrong.is_empty(), "arms that go through their guns:\n{}", wrong.join("\n"));
 }
 
-/// How deep the guns or fists of the others may be in a leg or a shoulder for a moment, in meters. They were in there by 1.5 and 1.4.
+/// How deep the guns or fists of the others may be in a leg or a shoulder for a moment, in meters. Before they were
+/// kept out they were in there by 0.88 and 1.32, and for much longer.
 const GRAZES: f32 = 0.75;
 
 #[test]

@@ -3182,12 +3182,12 @@ impl Mech {
         raised::Face::of(&shield.shape, shield.drawn())
     }
 
-    /// Every one of `parts` that is inside one of the pieces in its hands, that piece, how deep it is in there and where, seen from
-    /// the piece. Whatever is no deeper than `least` doesn't count, nor do two parts that both are in its hands, nor what only shows with
-    /// the blade.
+    /// Every one of `parts` that is inside one of the pieces in its hands or one of its great fists, that piece, how deep it is in
+    /// there and where, seen from the piece. Whatever is no deeper than `least` doesn't count, nor do two parts that both are in its
+    /// hands, nor what only shows with the blade.
     pub fn clips(&self, parts: fn(&str) -> bool, least: f32) -> Vec<(&str, &str, f32, Vec3)> {
         let shows = |n: &&Node| !n.tucked() && !n.shape.is_empty();
-        let (held, body): (Vec<_>, Vec<_>) = self.nodes.iter().filter(shows).partition(|n| self.is_weapon(n));
+        let (held, body): (Vec<_>, Vec<_>) = self.nodes.iter().filter(shows).partition(|n| self.is_weapon(n) || n.base == MAUL);
         let body: Vec<_> = body.into_iter().filter(|n| parts(&n.name)).collect();
         let mut found = Vec::new();
         for (held, part) in held.iter().flat_map(|held| body.iter().map(move |part| (held, part))) {

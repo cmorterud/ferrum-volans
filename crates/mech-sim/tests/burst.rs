@@ -315,3 +315,27 @@ fn whoever_brakes_among_what_they_brought_down_is_not_stuck() {
     // The deepest building in the city takes about a second at the pace whoever has braked still gets out with.
     assert!(longest.0 < 65, "{longest:?}");
 }
+
+#[test]
+fn whoever_sinks_in_a_wall_comes_out_on_top_of_the_floor_behind_it() {
+    // One of the legs of the cable's foot, over the deck that it carries. A strike in there pulls a mech down.
+    let leg = building(Place::Tether, |block| block.min.x == 48 && block.min.z == 48 && block.max.y == 96);
+    let yaw = WAYS.into_iter().find(|yaw| forward(*yaw).z < fp_int(-1) / 2).unwrap();
+    let mut world = launched(Place::Tether, &leg, yaw);
+    world.mechs[0].position.y = fp_int(88);
+    let mut before = world.mechs[0].position;
+    for _ in 0..60 {
+        if world.is_in_a_wall(0) {
+            world.mechs[0].position.y -= Fp::ONE;
+        }
+        world.step(&[Input { yaw, ..Input::default() }, Input::default()]);
+        let at = world.mechs[0].position;
+        assert!((at - before).length() < 12, "it is thrown from {before:?} to {at:?}");
+        before = at;
+        if world.events.iter().any(|event| event.mech == 0 && matches!(event.kind, EventKind::BurstOut { .. })) {
+            assert!(at.y >= fp_int(85) && is_free(&world), "it comes out at {at:?}");
+            return;
+        }
+    }
+    panic!("it never got through");
+}

@@ -312,6 +312,22 @@ fn whoever_flies_straight_at_it_catches_it_too() {
 }
 
 #[test]
+fn nobody_hangs_under_a_corner_of_its_deck() {
+    for (x, z) in [(-140, -101), (140, 101), (125, -125), (-101, 140)] {
+        let mut world = left_behind();
+        idle(&mut world, 4 * 60, |_| {});
+        world.mechs[0].position = Vec3Fp::ints(x, 60, z);
+        let (begun, mut pilot) = (world.tick, Pilot::new(1));
+        while goal(&world) == 3 {
+            assert!(world.tick - begun < 60 * 20, "from {x}, {z} it is still at {:?}", world.mechs[0].position);
+            let inputs = [pilot.think(&world), Input::default()];
+            world.step(&inputs);
+        }
+        assert_eq!(goal(&world), 4);
+    }
+}
+
+#[test]
 fn the_beam_from_space_goes_astray_without_whoever_shows_it_the_way() {
     let burnt = |shown: bool| {
         let mut world = liftoff();

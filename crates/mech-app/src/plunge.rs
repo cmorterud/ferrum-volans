@@ -773,7 +773,7 @@ fn ring(
         };
         visibility.set_if_neq(Visibility::Inherited);
         // A little wider than they are, and never so small that it could be missed.
-        let wide = (26.0 / place.distance(view.translation).max(1.0) / lens * high).clamp(64.0, 0.6 * high);
+        let wide = (26.0 / place.distance(view.translation).max(1.0) / lens * high).clamp(64.0_f32.min(0.6 * high), 0.6 * high);
         let wide = match (ring, rushes) {
             // It is on the other one from when it is time to strike.
             (Ring::Closes, Some(on)) => wide * (1.0 + 3.4 * ((0.6 - on) / 0.6).max(0.0)),

@@ -142,6 +142,11 @@ pub struct Options {
     pub from: u32,
     /// With `shots`, draws only the frames it saves. Quick without a graphics card; frame times mean nothing.
     pub only_shots: bool,
+    /// With `shots`, says which moment each picture is of and how the fight stands then, counts those of a mission from the start
+    /// of each goal, and stops once a mission is over. For scripts/nightly.
+    pub check: bool,
+    /// Flies a scripted mission in another way than usual, one for each number.
+    pub seed: Option<u32>,
     pub no_vsync: bool,
     /// How much the picture may cost, in place of what is saved. A scripted run is drawn as `high` otherwise.
     pub graphics: Option<graphics::Preset>,
@@ -250,7 +255,7 @@ fn usage() -> String {
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}] [--blades-only]
     [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
-    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
+    [--every TICKS] [--from TICK] [--check]] [--seed NUMBER] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
        mech-app --host | --join ADDRESS [--port PORT] [--name NAME] [--mech DESIGN] [--flown [--level {levels}]] [--window WIDTHxHEIGHT]
@@ -461,6 +466,11 @@ impl Options {
                 }
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
                 "--only-shots" => options.only_shots = true,
+                "--check" => options.check = true,
+                "--seed" => {
+                    let seed = args.next().and_then(|value| value.parse().ok());
+                    options.seed = Some(seed.ok_or("--seed needs a whole number")?);
+                }
                 "--profile" => options.profile = true,
                 "--crash" => {
                     let after = args.next().and_then(|value| value.parse().ok());
@@ -503,8 +513,8 @@ impl Options {
         if options.shots.is_some() && options.autotest.is_none() {
             return Err("--shots only works with --autotest".into());
         }
-        if (options.every.is_some() || options.from > 0) && options.shots.is_none() {
-            return Err("--every and --from only work with --shots".into());
+        if (options.every.is_some() || options.from > 0 || options.check) && options.shots.is_none() {
+            return Err("--every, --from and --check only work with --shots".into());
         }
         if options.only_shots && options.shots.is_none() {
             return Err("--only-shots only works with --shots".into());

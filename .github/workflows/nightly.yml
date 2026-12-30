@@ -22,6 +22,10 @@ on:
   schedule:
     - cron: "23 9 * * *"
   workflow_dispatch:
+  # For the first trial only.
+  push:
+    branches: [claude/project-thread-m86g5u]
+    paths: [.github/workflows/nightly.yml]
 
 permissions:
   contents: read

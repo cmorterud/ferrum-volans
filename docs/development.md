@@ -89,6 +89,11 @@ Without a graphics card of your own, run "Film the trailer" by hand in the Actio
 The same inputs always give the same `World::checksum`, on every machine. `World` can be cloned and
 stepped again from the copy, which is what `mech-net` does whenever the other pilot did something else than it took them to do.
 
+The [guide to the code](code/README.md) is the shorter way in: a map, the rules that a change has to keep, and what to do for a new arena,
+mission, weapon, mech or rival. Here is each part in detail, with the names of its files.
+
+### The same fight on every machine
+
 - In a duel over a network the player is still the first mech of the world that the game draws, on both sides:
   `World::mirrored` in `mech-sim/src/mirror.rs` swaps the two seats. **Whatever is new in a `World` and says whose it is, by the number of a
   mech, has to be swapped there too.** `mech-sim/tests/mirror.rs` plays fights that way round and compares.
@@ -96,9 +101,15 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
   `mech-net/src/session.rs`. A new event of that kind goes in there.
 - Two copies only play each other if `mech_net::fingerprint` is the same for both. It comes from a short fight, so whatever changes how
   a fight goes changes it by itself.
-
 - A number that changes how a mech moves or fights goes in `mech-sim/src/tuning.rs`. The panel, the saved file
   and the tests over extreme values pick it up from there.
+- `World::checksum` won't compile until a new `Mech` field is added to it.
+- When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
+  The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
+  move if movement, the weapons or the bot do.
+
+### The menu, the hangar and the way into a fight
+
 - The menu is in `mech-app/src/menu/`: what it does in `mod.rs`, what is on the screen in `screen.rs`, what is behind that
   in `view.rs`, the rows that are longer than the screen in `strip.rs`, and the settings in `settings.rs`. The game's name is one line, `NAME` in `main.rs`.
 - Each place has an entry in `showing` in `menu/view.rs`: its name, a line about it, where all of it is seen from, and two
@@ -128,6 +139,9 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
   would notice. `sums.rs` makes the five bars, the types and the line about each part out of those. A new part needs nothing there. If
   its numbers don't tell what is special about it, or it is a weapon, give it a line in `SAID`. To read all that is said:
   `cargo test -p mech-app all_that_is_said -- --ignored --nocapture`. `mech-art/src/kit.rs` decides which model each part gets.
+
+### Parts, weapons and aim
+
 - How steeply a weapon can point is in `mech-sim/src/stature.rs`, and a new weapon has to say there whether it points at all. How a
   mech bends and turns its arms to do so is only drawn: `mech-art/src/aim.rs` works it out from the place that `World::points_at` gives.
 - A burning beam always leaves the end of the drawn barrel and runs along it, through recoil and turns: the arms lay the gun along
@@ -137,16 +151,12 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
   from it, unless it goes steeply up or down (`Mech::held_by_a_beam`).
 - Parts and weapons are in `mech-sim/src/parts.rs`, each with its weight and what it changes in the tuning. Read a
   mech's own numbers from `World::rig`: `World::tuning` has only the default's.
-- Every word over a fight is picked in `mech-app/src/words.rs`, which also says what deserves one. It keeps words from flickering, and
-  a test holds a duel to 20 a minute. `cargo test -p mech-app words_a_minute -- --ignored --nocapture` lists them. The orders of a
-  mission are in its plan, and a reminder of a forgotten weapon in `arms.rs`.
 - Who loses an arm is up to `mech-sim/src/limbs.rs`. `World::take_arm` tears one off whatever holds otherwise, for a mission that needs
   it, also from an ace who is on the way out. A mech that only appears with one arm has that in `Mech::lost`. `mech-art/src/limbs.rs` cuts the
   upper arm, throws off what was below, and leaves a stump on the mech. `mech-app/src/limbs.rs` goes between the two.
-- `World::checksum` won't compile until a new `Mech` field is added to it.
-- When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
-  The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
-  move if movement, the weapons or the bot do.
+
+### Arenas
+
 - An arena is a list of blocks, props, and what is dangerous: vents or molten metal. It can have lanes, which carry a mech along. With a floor below 0 (`Arena::with_floor`) its ground is made of
   blocks too, and has holes between them. Thin ice is a prop, and its rules are in `mech-sim/src/crust.rs`. The colony's is in `mech-sim/src/arena.rs` and each other place
   has a file in `mech-sim/src/places`. Its look is in `mech-art/src/places`. A new one goes in both, and in
@@ -158,6 +168,9 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
 - What breaks is listed in `mech-sim/src/props.rs`. The simulation only knows that a prop is whole or
   gone. The pieces are drawn by `mech-app/src/props.rs`, and nothing in the fight depends on them. What a blade cuts
   is drawn by `mech-app/src/hewn.rs`: it cuts the model itself where the blade went, on other threads, at most ten at once.
+
+### Bots, rivals and battles
+
 - The bot (`mech-sim/src/bot.rs`) fills in the same `Input` as a player, so it can't cheat. `World::set_level` says how well it
   plays (`mech-sim/src/level.rs`): the numbers of the lower levels are the `[levels]` part of the tuning, and hard has none, so
   the known checksums are those of a hard bot.
@@ -183,6 +196,9 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
 - Who may aim at the player of a battle is up to `mech-sim/src/cover.rs`. It does nothing until the app calls `World::cover`, so duels,
   missions and battles between bots know none of it. `World::on_course` and `World::heavy_at` in `threat.rs` say what is about to
   hit a mech. `mech-app/src/heed.rs` makes shots bright or dim by the first, and `targeting.rs` draws the arrows by the second.
+
+### Missions
+
 - A mission is a `World` made with `World::for_mission`. Each has two files of its own. `mech-sim/src/mission/<name>.rs` has its
   `Plan`: a place, a start, what stands there, the goals to reach one after another, and what only this mission sets up, does at a
   goal or can be lost by. It also says who the rival is, who `leads` the other side where the rival comes as a friend, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
@@ -270,6 +286,9 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
   and the thin fire round each mech, and `mech-app/src/plunge.rs` the cameras, the slow time, the words and the end. To balance
   it: `cargo test --release -p mech-sim --test last_light -- --ignored --nocapture how_it_goes`, with `LEVEL=easy` or
   `SET="plunge_open=70"` in front.
+
+### What is seen in a fight
+
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`
@@ -280,6 +299,9 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
   picked in `words.rs`, a mission's own `cries` first.
 - The weapons beside and over the bars are `mech-app/src/arms.rs`. `entry` there says what is to be seen at each place: a name, a key,
   how full its bar is, and whether it is ready and would tell.
+- Every word over a fight is picked in `mech-app/src/words.rs`, which also says what deserves one. It keeps words from flickering, and
+  a test holds a duel to 20 a minute. `cargo test -p mech-app words_a_minute -- --ignored --nocapture` lists them. The orders of a
+  mission are in its plan, and a reminder of a forgotten weapon in `arms.rs`.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.
   What a shot looks like in flight, and what it leaves in the air, is `mech-app/src/shots.rs`. A missile that commits to where
@@ -297,6 +319,9 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
 - Who holds whom is `mech-sim/src/grab.rs`, all of it: the hit, the drag, the throw and the ways out. `World::drive_through` in
   `holes.rs` opens a hole as wide as a mech in front of the one who is dragged. What is seen of it is `mech-app/src/grab.rs`, and the
   stances are `REACH`, `GRIP`, `HURL` and `LIMP` in `mech-art/src/mech.rs`.
+
+### Sound and music
+
 - **Music** is in `mech-sound/src/music`, and it is made in code as well. `score.rs` has what is played: chords, melodies and
   drums as patterns, one `Score` for each `Theme`. `band.rs` has the instruments, and `tape.rs` plays a score through once, on a
   thread of its own while something else loads, into seven layers that fit on top of each other. In a fight `player.rs` only turns
@@ -317,6 +342,8 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.
+
+### Commands
 
 ```bash
 cargo test                                          # the simulation, headless, and the app's own logic

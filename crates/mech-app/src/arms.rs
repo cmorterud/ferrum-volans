@@ -9,6 +9,7 @@ use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::greatsword::{self, Steel};
 use crate::hud::{self, small};
+use crate::lesson::Lesson;
 use crate::letters::{BONE, DARK};
 use crate::pads::Names;
 use crate::sim::{PLAYER, Sim};
@@ -391,6 +392,13 @@ fn entry(sim: &Sim, spot: Spot, names: Names) -> Option<Entry> {
     Some(Entry { name, key: key(spot, names), color, full: full.clamp(0.0, 1.0), ready, tells: tells && able })
 }
 
+/// Whether there is anything to say about this place yet: not while the mech is shut in a shell, where none of it works, and in a
+/// first flight only once it comes to that.
+fn is_known(sim: &Sim, spot: Spot) -> bool {
+    let learned = |lesson: &Lesson| if spot == Spot::Blade { lesson.has_blade() } else { lesson.has_guns() };
+    !sim.world.in_the_shell() && sim.lesson().is_none_or(learned)
+}
+
 /// Whether something is about to hit the player, or a gun glows for them.
 fn is_shot_at(sim: &Sim) -> bool {
     /// Seconds before it does.
@@ -585,7 +593,7 @@ fn show(
     mut flash: Local<[f32; SPOTS.len()]>,
     mut before: Local<[bool; SPOTS.len()]>,
 ) {
-    let entries = SPOTS.map(|spot| entry(&sim, spot, controls.names(&bindings)));
+    let entries = SPOTS.map(|spot| entry(&sim, spot, controls.names(&bindings)).filter(|_| is_known(&sim, spot)));
     let seconds = time.delta_secs();
     for (at, entry) in entries.iter().enumerate() {
         let ready = entry.is_some_and(|entry| entry.ready);

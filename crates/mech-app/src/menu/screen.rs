@@ -501,7 +501,7 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
 fn flown(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     page.spawn(column(10.0)).with_children(|top| {
         top.spawn((words("WELL FLOWN", BONE, 0.0), letters.name(118.0)));
-        top.spawn((words("Those are the moves. Next is somebody who shoots back.", FAINT, 0.05), letters.plain(24.0)));
+        top.spawn((words("Those are the moves. Now for somebody who means it.", FAINT, 0.05), letters.plain(24.0)));
     });
     page.spawn(column(20.0)).with_children(|low| {
         rows(low, letters, shows, 0.08);
@@ -528,6 +528,13 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
             ("Free play", format!("Right into {what}, or change the place, the fight and your mech first"))
         }
         Row::Campaign => ("Campaign", where_it_stands(shows)),
+        Row::Next
+            if shows.page == Page::Flown
+                && shows.board.as_ref().is_some_and(|board| board.next == Some(campaign::numbered(0))) =>
+        {
+            let next = campaign::numbered(0);
+            ("First mission", format!("{}. {}", view::briefing(next).name, campaign::heading(next)))
+        }
         Row::Next => match shows.board.as_ref().and_then(|board| board.next) {
             Some(next) if shows.board.as_ref().is_some_and(|board| board.over) => {
                 ("Fly on", format!("{}, on hard. {}", view::briefing(next).name, campaign::heading(next)))
@@ -549,7 +556,6 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Quit => ("Quit", "Back to the desktop".into()),
         Row::Resume => ("Resume", "Go on where you stopped".into()),
         Row::Restart if shows.page == Page::Won => ("Fly it again", "From the beginning, for the marks that are missing".into()),
-        Row::Restart if shows.page == Page::Flown => ("Fly again", "All of it, from the beginning".into()),
         Row::Restart => ("Restart", "From the beginning, in the same place".into()),
         Row::Leave => ("Main menu", "Leave this place".into()),
         Row::Keys if shows.pad.is_some() => ("", "What every button does in a fight".into()),

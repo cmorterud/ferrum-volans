@@ -4,7 +4,7 @@
 use mech_sim::parts::BARE;
 use mech_sim::{
     Ace, Bot, Buttons, EventKind, FixtureKind, Input, Level, Loadout, MissionKind, Moment, Outcome, Pilot, Ride, Slot, Tuning,
-    World, fp_int,
+    Vec3Fp, World, fp_int,
 };
 
 const READY_MADE: [&str; 7] = ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"];
@@ -210,6 +210,27 @@ fn nothing_but_steering_works_in_the_shell_and_it_opens_by_itself() {
 }
 
 #[test]
+fn it_goes_on_from_a_roof_and_for_whoever_stays_in_the_air() {
+    let roof = Vec3Fp::ints(-374, 58, -113);
+    for (at, most) in [(roof, 30), (Vec3Fp::ints(0, 200, 250), 240)] {
+        let mut world = freefall(Loadout::default(), Level::Normal);
+        while world.drop().unwrap().struck.is_none() {
+            wait(&mut world, 1, Input::default(), |_| {});
+            assert!(world.tick < 60 * 60);
+        }
+        let struck = world.tick;
+        while world.drop().unwrap().ride != Ride::Down {
+            let mech = &mut world.mechs[0];
+            (mech.position, mech.velocity) = (at, Vec3Fp::ZERO);
+            wait(&mut world, 1, Input::default(), |_| {});
+            assert!(world.tick <= struck + most, "still not there at {at:?}");
+        }
+        wait(&mut world, 2, Input::default(), |_| {});
+        assert_eq!(world.mission.as_ref().unwrap().goal, 2, "at {at:?}");
+    }
+}
+
+#[test]
 fn they_sleep_until_the_alarm_and_those_who_are_wrecked_stay_so() {
     let mut world = freefall(Loadout::default(), Level::Normal);
     let still = Input::default();
@@ -264,6 +285,29 @@ fn whoever_takes_all_of_marrows_armor_at_once_has_won_too() {
     wait(&mut world, 2, Input::default(), |_| {});
     assert_eq!(outcome(&world), Some(Outcome::Won));
     assert_eq!(world.rival(1).unwrap().beaten, 1);
+}
+
+#[test]
+fn the_carrier_has_a_crew_who_jump_off_it_once() {
+    for (level, many) in [(Level::Easy, 5), (Level::Normal, 8), (Level::Hard, 10)] {
+        let mut world = freefall(Loadout::default(), level);
+        while world.mission.as_ref().unwrap().goal < 2 {
+            wait(&mut world, 1, Input::default(), |_| {});
+        }
+        world.battle.as_mut().unwrap().troops.iter_mut().filter(|troop| troop.side == 1).for_each(|troop| troop.down_ticks = 600);
+        let first = world.mechs.len();
+        let mut came = Vec::new();
+        wait(&mut world, 60 * 40, Input::default(), |world| {
+            let new = world.events.iter().filter(|event| event.kind == EventKind::Respawned && event.mech >= first);
+            came.extend(
+                new.map(|event| event.mech - first).filter(|troop| world.battle.as_ref().unwrap().troops[*troop].side == 1),
+            );
+        });
+        assert_eq!(came.len(), many, "on {}", level.name());
+        let troops = &world.battle.as_ref().unwrap().troops;
+        let down = |troop: &usize| !troops[*troop].alive() || troops[*troop].position.y < 14;
+        assert!(came.iter().all(down), "somebody is still up there on {}", level.name());
+    }
 }
 
 #[test]

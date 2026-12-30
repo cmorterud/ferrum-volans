@@ -7,6 +7,7 @@ use crate::Draw;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
 use crate::hud::{shadow, small};
+use crate::lesson::Lesson;
 use crate::panel;
 use crate::sim::{Happened, PLAYER, Sim};
 use bevy::prelude::*;
@@ -237,7 +238,9 @@ fn show(
     let over = sim.world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some())
         || sim.world.battle.as_ref().is_some_and(|battle| battle.winner.is_some());
     // Nor while a move is being decided on: that has a readout of its own.
-    let on = sim.world.rewards_nerve() && mech.alive() && !over && !mech.commit.poised;
+    // Nor is there anything to say about it before a first flight gets to it.
+    let known = sim.lesson().is_none_or(Lesson::has_nerve);
+    let on = sim.world.rewards_nerve() && mech.alive() && !over && !mech.commit.poised && known;
     all.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     if !on {
         return;

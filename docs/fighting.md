@@ -290,13 +290,15 @@ The two times are in the section `practice` of the tuning panel.
 **First flight** at the top of the menu, or later under **More options** of the practice range, or `cargo run --release -- --first-flight`. You come down over the colony in the mech that you picked,
 and learn the moves by doing them, one at a time: move, dash, climb, afterburner, lock and fire, the firebrand,
 [Commit](#commit), and then a target that dodges, to destroy any way you like. It is a [practice range](#practice-range), so
-nothing there attacks you.
+nothing there can beat you. Only once does the target fight back: it lunges at you with a blade of its own, again and again, until you
+have parried one. Your armor is whole again right away.
 
 - A card at the left says what to do and with which key, as you have [picked them](controls.md#your-own-keys), or which button once you touch
   a gamepad. Each line fills in when you have done it. A ring of light, or a mark at the edge of the screen, says where to go.
 - **N** skips a move, and so does "Skip this move" in the pause, which is where a gamepad finds it. R does nothing here.
 - The target only comes once there is something to do with it, and your nerve stays empty until Commit.
-- At the end there is a way straight into a first duel, against the bot at its easiest.
+- What a readout is for is told before you see it: your weapons and your nerve only show up once it comes to them.
+- At the end there is a way straight into the [first mission](missions.md), and one into a first duel, against the bot at its easiest.
 
 `--autotest 170 --first-flight` flies all of it by itself, and with `--shots DIR --every 2` makes pictures of that.
 

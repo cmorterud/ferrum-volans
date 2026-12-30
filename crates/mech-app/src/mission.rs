@@ -382,7 +382,8 @@ fn tell(
     all.set_if_neq(if mission.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     let Some(mission) = mission else { return };
     let tick = sim.world.tick;
-    if since.0 != mission.goal || tick < since.1 {
+    // While the camera shows something by itself nobody sees it, so it is new once that is over.
+    if since.0 != mission.goal || tick < since.1 || sim.stage.has_the_screen() {
         *since = (mission.goal, tick);
     }
     let new = 1.0 - (tick - since.1) as f32 / TICKS_PER_SECOND as f32 / NEW;

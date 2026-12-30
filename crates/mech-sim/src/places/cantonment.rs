@@ -18,6 +18,8 @@ pub(crate) const TARGET: Vec3Fp = Vec3Fp::ints(0, 0, 250);
 /// The middle of the carrier's pad, and of the gate behind it.
 pub const CARRIER: Vec3Fp = Vec3Fp::ints(0, 0, PAD);
 const PAD: i32 = -520;
+/// The edge of its back over the apron, half way between two of its engines.
+pub(crate) const BACK: Vec3Fp = Vec3Fp::ints(8, 79, PAD + 40);
 pub(crate) const GATE: i32 = -860;
 /// Where the other side's full mech walks in, once there is no gate any more.
 pub(crate) const RIVAL: Vec3Fp = Vec3Fp::ints(-40, 0, GATE - 90);

@@ -299,11 +299,16 @@ fn severing(ahead: Vec3, across: Vec3, done: f32) -> Held {
 impl Held {
     /// Goes on toward where the swing wants the arm.
     /// `hurry` is how fast it does, which the arm keeps for it.
-    pub(crate) fn follow(&mut self, swing: Swing, fast: f32, dt: f32, hurry: &mut f32) {
+    pub(crate) fn follow(&mut self, swing: Swing, fast: f32, crowds: Crowds, dt: f32, hurry: &mut f32) {
         /// How fast an arm that has nothing left to strike at gets going, and how far ahead of the body it goes round it.
         const GATHERS: f32 = 26.0;
         const ROUND: f32 = 0.35;
         let mut want = swing.held(fast);
+        // The cut that ends somebody goes exactly where they are.
+        let ends = matches!(swing, Swing::Sever { .. });
+        if !ends {
+            want.fist = crowds.past(want.fist);
+        }
         if swing == Swing::Low {
             // It has to stop first, and swings down and round in front.
             *hurry = if *hurry > swing.haste() + 1.0 { 0.0 } else { (*hurry + GATHERS * dt).min(swing.haste()) };
@@ -313,8 +318,44 @@ impl Held {
         }
         let share = 1.0 - (-*hurry * dt).exp();
         self.fist = self.fist.lerp(want.fist, share);
+        if !ends {
+            self.fist = unfolded(self.fist);
+        }
         self.turn = self.turn.slerp(want.turn, share);
     }
+}
+
+/// What of a mech is in the way of the arm with the blade, more than on most.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Crowds {
+    /// Hammers on its forearms, or a coil and a gun on its shoulder.
+    pub shoulder: bool,
+    /// Barrels bolted to its chest.
+    pub chest: bool,
+    /// Legs that stand far out.
+    pub four: bool,
+}
+
+impl Crowds {
+    /// Where the fist goes instead of `fist`, so that neither it nor the forearm goes through the mech's own body: out to the side of the
+    /// shoulder as it is up there, and further ahead of the chest as it reaches across that.
+    fn past(self, fist: Vec3) -> Vec3 {
+        let more = |on: bool, by: f32| if on { by } else { 0.0 };
+        let raised = smooth(-0.5, 3.0, fist.y) * smooth(-3.5, 0.5, fist.z);
+        let across = smooth(-1.0, -4.5, fist.x);
+        let low = smooth(-0.5, -3.0, fist.y);
+        fist + Vec3::new(3.5 + more(self.shoulder, 1.5), 1.0, 0.0) * raised
+            + Vec3::new(0.0, 0.3 + more(self.chest, 3.0), -2.8 - more(self.shoulder, 2.0) - more(self.chest, 1.2)) * across
+            + Vec3::new(3.0, 3.5, 0.0) * more(self.four, low)
+    }
+}
+
+/// An arm that is folded up has its forearm in its own shoulder. No fist is nearer to that than this, in meters.
+const FOLDED: f32 = 5.0;
+
+fn unfolded(fist: Vec3) -> Vec3 {
+    let far = fist.length();
+    if far > 0.1 && far < FOLDED { fist * (FOLDED / far) } else { fist }
 }
 
 /// How far out a gill or the torch has come, from 0 to 1, when the armor is this far open.
@@ -465,6 +506,25 @@ mod tests {
                 assert!(held.turn.is_finite() && held.turn.is_normalized(), "{swing:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_arm_is_never_folded_into_its_shoulder_and_a_finishing_cut_stays_where_it_is() {
+        const DT: f32 = 1.0 / 60.0;
+        let (mut held, mut hurry) = (Held::default(), 0.0);
+        let sweep = [Swing::Raised, Swing::Sweep(0.5), Swing::Sweep(1.0), Swing::Low];
+        let three = Slash::ALL.map(|slash| [Swing::Draws(slash), Swing::Through(slash, 0.5), Swing::Through(slash, 1.0)]);
+        for swing in
+            sweep.into_iter().chain(three.into_iter().flatten()).chain([Swing::Gather(1.0), Swing::Cleave(1.0), Swing::Low])
+        {
+            for _ in 0..20 {
+                held.follow(swing, 0.0, Crowds::default(), DT, &mut hurry);
+                assert!(held.fist.length() > FOLDED - 0.01, "{swing:?}: {}", held.fist);
+            }
+        }
+        let ends = Swing::Sever { ahead: Vec3::NEG_Z, across: Vec3::X, done: 0.5, body: 0.5, firm: 1.0 };
+        (0..60).for_each(|_| held.follow(ends, 0.0, Crowds { chest: true, four: true, shoulder: true }, DT, &mut hurry));
+        assert!(held.fist.distance(ends.held(0.0).fist) < 0.01, "{}", held.fist);
     }
 
     #[test]

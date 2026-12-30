@@ -609,6 +609,9 @@ const CLEAR: (f32, f32) = (2.9, 1.0);
 /// Where the lift jets under four legs' hips blow, one ahead of the other. As in art/blender/trestle.py.
 const BELLY: Vec3 = Vec3::new(0.0, 6.0, 1.0);
 
+/// How much of its twist and its lean is left to a cut where such a gun is.
+const CHESTED: f32 = 0.35;
+
 /// The middle of a fist, from the wrist.
 pub(crate) const FIST: Vec3 = Vec3::new(0.0, -0.7, -0.45);
 /// The size of a piece that is inside the armor.
@@ -1269,6 +1272,11 @@ impl Mech {
             "pelvis" => a += lean * 0.55,
             "torso" => a += lean * 0.45,
             "thigh" => a -= lean * 0.55 * self.planted,
+            // An arm hangs straight down on the side that it lies over to, and out of the way of the legs that catch it as it stops.
+            "upper_arm" => {
+                let out = if n.left { -1.0 } else { 1.0 };
+                a.z += out * ((-lean.z * out).max(0.0) * 0.8 + 9.0 * d.brake.max(d.charge).max(d.skate * 0.5));
+            }
             "head" => a += Vec3::X * (d.look * 0.6).clamp(-14.0, 26.0) * (1.0 - d.aims.bends) - lean * 0.7,
             _ => {}
         }
@@ -1312,19 +1320,22 @@ impl Mech {
         if d.bare > 0.0 || self.sworded {
             a += look_up(BARED, &n.name, &n.base, n.left).unwrap_or_default() * d.bare;
             let share = if self.sworded { 1.0 } else { d.bare };
-            let twist = d.swing.twist() * share;
+            // A gun as long as a mech that is bolted to the chest goes where that goes: into the ground, and through its own legs.
+            let free = if self.chested { CHESTED } else { 1.0 };
+            let twist = d.swing.twist() * share * free;
             // It cuts from the hips, where those are free to turn.
             // On four legs less of it is there, and the chest has already made up for three quarters of what the hips turn.
-            let (from_hips, made_up) = match &self.four {
-                Some(_) => (twist * self.hips_cut() * 0.45, 4.0),
-                None if self.legs.is_some() => (twist * self.hips_cut(), 1.0),
-                None => (0.0, 1.0),
+            let (from_hips, made_up, bent) = match &self.four {
+                Some(_) => (twist * self.hips_cut() * 0.45, 4.0, 0.05),
+                None if self.legs.is_some() => (twist * self.hips_cut(), 1.0, 0.6),
+                None => (0.0, 1.0, 0.6),
             };
             let (leans, strides) = d.swing.leans(self.manner.blade);
+            let leans = leans * free;
             let ahead = if n.left { -strides } else { strides } * share * (1.0 - 0.6 * self.planted);
             match n.base.as_str() {
                 "pelvis" => a += Vec3::new(-0.4 * leans * share, from_hips, 0.0),
-                "torso" => a += Vec3::new(-0.6 * leans * share, twist - from_hips * made_up, 0.0),
+                "torso" => a += Vec3::new(-bent * leans * share, twist - from_hips * made_up, 0.0),
                 "head" => a += Vec3::new(0.7 * leans * share, -twist, 0.0),
                 "thigh" => a.x += 24.0 * ahead,
                 // The one behind trails, the one ahead is drawn up.
@@ -1595,7 +1606,7 @@ impl Mech {
         let shifting = smooth(-0.5, 0.5, (t * 0.62).sin()) - 0.5;
         let idles = Vec3::new(shifting * 0.55, (t * 1.3).sin() * 0.07, (t * 0.41).sin() * 0.12) * stands;
         (walk + kick + idles) * self.manner.heft
-            + d.swing.shifts() * d.bare * own
+            + d.swing.shifts() * d.bare * own * if self.chested { CHESTED } else { 1.0 }
             + (Vec3::Z * (0.045 * back).clamp(-1.6, 1.0) + fists) * own
             // After whoever it has just thrown.
             + Vec3::new(0.0, -0.5, -1.5) * d.hurls
@@ -2375,7 +2386,8 @@ impl Mech {
     /// Bends the right arm to where the blade is swung, and puts out what only shows with it.
     fn wield(&mut self, dt: f32) {
         let mut held = self.held;
-        held.follow(self.drive.swing, self.drive.fast, dt, &mut self.hurry);
+        let crowds = blade::Crowds { shoulder: self.hammers || self.coiled, chest: self.chested, four: self.four.is_some() };
+        held.follow(self.drive.swing, self.drive.fast, crowds, dt, &mut self.hurry);
         self.held = held;
         // Where the arm is the sword, it is never put away.
         let share = if self.sworded { 1.0 } else { blade::drawn(self.drive.bare) };
@@ -2506,6 +2518,16 @@ impl Mech {
                 (_, true) => quat(CHESTED),
                 _ => self.carry.carried,
             };
+        // Barrels as long as a mech never look further down than this, however low the chest goes with a cut or a dash. They
+        // would be in the ground.
+        const DOWN: f32 = -0.2;
+        let ahead = carried * Vec3::NEG_Z;
+        let carried = if self.chested && ahead.y < DOWN {
+            let level = (ahead.with_y(0.0).normalize_or(self.turn * Vec3::NEG_Z) * (1.0 - DOWN * DOWN).sqrt()).with_y(DOWN);
+            Quat::from_rotation_arc(ahead, level) * carried
+        } else {
+            carried
+        };
         // A long one is pointed where it flies.
         let carried = if self.carry.leads {
             let ahead = Transform::default().looking_to(self.turn * Vec3::new(0.0, 0.12, -1.0), body * Vec3::Y).rotation;

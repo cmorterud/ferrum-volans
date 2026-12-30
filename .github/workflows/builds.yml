@@ -187,3 +187,42 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DRAFT: ${{ needs.which.outputs.draft }}
         run: tools/builds/share.sh add "packed/$ARCHIVE"
+
+  script:
+    name: Trial only, the script on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - run: |
+          /bin/bash --version | head -1
+          time /bin/bash scripts/play.sh --autotest 2 --no-window 640x360 --graphics low
+          echo "exit $?"
+      - run: |
+          time /bin/bash scripts/play.sh --autotest 2 --no-window 640x360 --graphics low
+          git status --short --ignored
+          ls -la . logs builds/"$BRANCH"/*
+          if [ "$RUNNER_OS" = macOS ]; then
+            xattr -r builds | head
+            ls -la ~/Library/Application\ Support | grep -i ferrum || echo "nothing in the system's folder"
+          fi
+      - if: runner.os == 'macOS'
+        run: |
+          # With a window, from the script, as somebody would.
+          /bin/bash scripts/play.sh --autotest 2 --graphics low 2>&1 | grep -a "Playing\|ready to draw\|^autotest\|ERROR\|panicked"

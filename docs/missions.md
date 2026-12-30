@@ -54,10 +54,9 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   and let go once it is full and in the ring. A shot that misses leaves half of the charge.
   The planet below only ever gets closer, and the height at the top of the screen is the time that is left.
 - **flashover**: a duel with Marrow in the halls of a great ship that is on fire, and neither of you has anything but the
-  firebrand, which never goes out in here. The view follows your rival, so that your blade is between you and theirs. Look at them
-  and you catch what they strike with, until **GUARD** runs out. The same goes for them: keep at them until their guard breaks,
-  or step round them after they have struck, when they don't turn for a moment. Each time they are down by a quarter, or once the
-  time is up, the hall goes: get through the door before the fire does. Girders come down where the sparks fall, the deck drops
+  firebrand, which never goes out in here. The view follows your rival, so that your blade is between you and theirs. Parry
+  what they strike with, and lunge while they reel, or step round them after they have struck, when they don't turn for a moment.
+  Each time they are down by a quarter, or once the time is up, the hall goes: get through the door before the fire does. Girders come down where the sparks fall, the deck drops
   out from under you over the well, and in the last hall the ring of fire closes in. Your armor is mended in every new hall.
   Marrow cuts their own way in through the first gate, and in the middle of the last duel the side of the ship tears off: from
   then on there is a planet where the wall was, but no way out.

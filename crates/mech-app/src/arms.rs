@@ -167,20 +167,17 @@ fn entry(sim: &Sim, spot: Spot, names: Names) -> Option<Entry> {
             };
             let ready = mech.blade.lit() && mech.blade.strike.is_none() && mech.blade.wait == 0;
             // Whichever was struck last, the other waits for it too.
-            let full = if ready { 1.0 } else { loaded(mech.blade.wait.max(mech.blade.weight.bare), wait).clamp(0.0, 0.99) };
-            // White as it gathers, as with a gun that is wound up.
-            let gathered = mech.blade.gathered(own).filter(|_| slot == Slot::RightHand);
-            let (name, color, full) = gathered.map_or((name, color, full), |done| ("HEAVY", Color::WHITE, done.to_num::<f32>()));
+            let full = if ready { 1.0 } else { loaded(mech.blade.wait.max(mech.blade.parry.bare), wait).clamp(0.0, 0.99) };
             if mech.blade.blocks() && slot == Slot::LeftHand {
                 // How much of it is left.
-                let worn = mech.blade.weight.worn.to_num::<f32>();
+                let worn = mech.blade.parry.worn.to_num::<f32>();
                 let color = Color::srgb(0.65, 0.85, 1.0).mix(&Color::srgb(1.0, 0.16, 0.08), worn * worn);
                 return Some(Entry { name: "BLOCK", key: key(spot, names), color, full: 1.0 - worn, ready: true, tells: false });
             }
             (name, color, full, ready, tells)
         }
         // Nothing wears it down where one that holds isn't any hotter for it.
-        Spot::Blade if sim.world.blades_only() && sim.world.tuning.opens_strikers() => return None,
+        Spot::Blade if sim.world.blades_only() && sim.world.tuning.parries() => return None,
         // There it is never put away, and all that heats it is what it catches.
         Spot::Blade if sim.world.blades_only() => {
             let (heat, broken) = (mech.blade.heat.to_num::<f32>(), mech.blade.broken());

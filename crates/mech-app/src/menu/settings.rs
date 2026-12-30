@@ -21,7 +21,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode};
-use mech_sim::{Ace, Army, Level, Place, Strikes, Target};
+use mech_sim::{Ace, Army, Level, Place, Target};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -36,8 +36,6 @@ pub enum Setting {
     Nerve,
     /// Whether a blade's finishing cut is shown slowly.
     Cuts,
-    /// Whether a strike can be a heavy one: a trial.
-    Strikes,
     /// Whether two mechs that launch at each other lock, or only crash.
     Joust,
     /// Whether an enemy who is badly hit loses an arm.
@@ -66,7 +64,6 @@ pub const ALL: &[(Setting, &str)] = &[
     (Setting::Invert, "Up and down"),
     (Setting::Nerve, "Nerve and speed"),
     (Setting::Cuts, "Finishing cuts"),
-    (Setting::Strikes, "Blade strikes"),
     (Setting::Joust, "Head-on clash"),
     (Setting::Arms, "Enemy arms"),
     (Setting::Number("shake"), "Camera shake"),
@@ -141,11 +138,6 @@ impl Knobs<'_, '_> {
             Setting::Nerve => "Off",
             Setting::Cuts if self.view.slow_cuts > 0.5 => "Slowed down",
             Setting::Cuts => "At full speed",
-            Setting::Strikes => match self.sim.world.tuning.strikes() {
-                Strikes::Quick => "Lunge and sweep",
-                Strikes::Heavy => "Quick and heavy",
-                Strikes::Parry => "Lunge and parry",
-            },
             Setting::Joust if self.sim.world.tuning.joust_on > 0 => "On",
             Setting::Joust => "Off",
             Setting::Arms if self.sim.world.tuning.limb_on > 0 => "Can be shot off",
@@ -184,10 +176,6 @@ impl Knobs<'_, '_> {
                 nerve::switch(&mut self.sim.world, on);
             }
             Setting::Cuts => self.view.slow_cuts = 1.0 - self.view.slow_cuts.round(),
-            Setting::Strikes => {
-                let next = after(&Strikes::ALL, self.sim.world.tuning.strikes(), steps);
-                self.sim.world.set_strikes(next);
-            }
             Setting::Joust => {
                 let tuning = &mut self.sim.world.tuning;
                 tuning.joust_on = grab::switch(tuning.joust_on == 0);
@@ -254,7 +242,6 @@ impl Knobs<'_, '_> {
                 Setting::Invert => ("invert_look", (self.view.invert_y > 0.5).into()),
                 Setting::Nerve => ("nerve", self.sim.own_tuning().rewards_nerve().into()),
                 Setting::Cuts => ("slow_cuts", (self.view.slow_cuts > 0.5).into()),
-                Setting::Strikes => ("blade_strikes", self.sim.own_tuning().strikes().name().into()),
                 Setting::Joust => ("head_on_clash", (self.sim.own_tuning().joust_on > 0).into()),
                 Setting::Arms => ("lose_arms", (self.sim.own_tuning().limb_on > 0).into()),
                 Setting::Detail => ("detailed", (self.look.wanted == Style::Art).into()),
@@ -297,16 +284,8 @@ impl Knobs<'_, '_> {
                 }
                 ("invert_look", Some(on), _) => self.view.invert_y = f32::from(u8::from(on)),
                 ("slow_cuts", Some(on), _) => self.view.slow_cuts = f32::from(u8::from(on)),
-                // What the command line asks for wins.
-                ("blade_strikes" | "heavy_strikes", ..) if options.strikes().is_some() => {}
-                ("blade_strikes", ..) => match Strikes::ALL.into_iter().find(|known| value.as_str() == Some(known.name())) {
-                    Some(strikes) => self.sim.world.set_strikes(strikes),
-                    None => trouble.push(format!("blade_strikes is one of: {}", Strikes::ALL.map(Strikes::name).join(", "))),
-                },
-                // From when there were only two.
-                ("heavy_strikes", Some(on), _) => {
-                    self.sim.world.set_strikes(if on { Strikes::Heavy } else { Strikes::Quick });
-                }
+                // From when there was a choice. Everybody has the lunge and the parry now.
+                ("blade_strikes" | "heavy_strikes", ..) => {}
                 ("head_on_clash", Some(on), _) => self.sim.world.tuning.joust_on = grab::switch(on || options.joust),
                 ("lose_arms", Some(on), _) => self.sim.world.tuning.limb_on = grab::switch(on || options.limbs),
                 ("nerve", Some(on), _) => nerve::switch(&mut self.sim.world, on),

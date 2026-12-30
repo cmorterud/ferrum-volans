@@ -59,9 +59,7 @@ shield grow back out of the same hands. What is built into a chest, a back or a 
   whatever light ones are in the way. The numbers are in the `cut` group.
 - **Three lunges in a row are three different cuts**: down from the right, back up from the left, and over the head. Each starts from where
   the last one ended, and after a pause it is the first one again. That is only looks: they all reach as far, take as long and hit as hard.
-- **Right click parries**, and held it goes on as a block: more on both below. With one of the other two choices under `Blade strikes` in
-  the settings it **sweeps** instead: a wide cut all round the front, for several light mechs at once. That takes missiles, rockets, shells
-  and drones out of the air. If an enemy in front is just out of reach, up to 18 m, the mech steps in and cuts them.
+- **Right click parries**, and held it goes on as a block: more on both below.
 - **Scenery in its reach is cut in two**, in every arena: masts, containers, low walls and needles of ice, along the
   way the blade went and with the edge still glowing. The top slides off or goes over like a tree, and in the Drift the halves
   float apart. It also goes through parts of the place that hold against everything else: the bare ribs of the wreck, which
@@ -88,7 +86,7 @@ press in that sixth of a second counts, or it might not come true. Settings, "Fi
 Light mechs are always cut at full speed.
 
 **Blade against blade** it is about the right moment and not about how many clicks. Left click lunges, right click parries, and a blade
-that is only out stops nothing (`Lunge and parry` under `Blade strikes` in the settings, and `--parry` in a scripted run):
+that is only out stops nothing:
 
 - **Somebody who lunges at you gathers first**, for about half a second on Normal: the tip of their blade flares, it can be heard, and
   the screen says `PARRY`. Whoever clicks as soon as they see that is in time.
@@ -116,26 +114,6 @@ that is only out stops nothing (`Lunge and parry` under `Blade strikes` in the s
 The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100,
 somebody who blocks what they see coming and then strikes about 70, somebody who only clicks left about 35, and somebody who only blocks none: `cargo test --release -p mech-sim --test blades parry::tables -- --ignored --nocapture`.
 
-**Two other ways to duel** are in the same setting, and can be picked in the middle of a fight too. With `Lunge and sweep` there is no button
-to block with. A blade that is out and not in the middle of a strike catches whatever strikes at your front by itself, and both mechs slide
-apart. The front is where you look. Every blow you catch heats your blade, and at its hottest your guard breaks: for a second nothing stops the
-next strike. So get past a guard by dashing round to the side, or wear it down. Guns go through it as ever.
-
-`Quick and heavy` (`--heavy` in a scripted run) builds on that, for duels that are about which strike it is. It changes four things:
-
-- **Click for a quick strike**, a lunge or a sweep. A guard that catches one takes nothing from it, and whoever struck stands open
-  for 0.9 seconds: their blade goes dim, and they can't strike or guard. A dash still gets them out.
-- **Hold left click for a heavy strike.** The blade goes up over the head, grows and burns brighter, and its hum climbs. Let go once it
-  flares up, or sooner, and it goes as soon as it can: just under a second after the press. It breaks a guard, half of its damage goes through, and
-  there is time for a quick strike after it. Once it is in the air a quick strike doesn't stop it. Only getting out of its way does.
-- **A quick strike ends a heavy one** that is still being gathered, because whoever gathers has no guard. A dash of your own calls it off.
-- A guard has nothing to wear down any more, so there is no heat from strikes that it catches. A strike does half its damage to somebody
-  whose own blade is out, so that one mistake isn't the end of a duel.
-
-So quick beats heavy, heavy beats guard, and guard beats quick. A click that comes a little too early still counts, so once is enough.
-Easy bots hardly ever make you pay for clicking, hard ones nearly always. The numbers are in the `heavy` group, and
-`cargo test --release -p mech-sim --test blades heavy:: -- --ignored --nocapture` prints who beats whom.
-
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.
 
@@ -144,9 +122,9 @@ of the F2 panel.
 `Weapons`, under **More options** of a duel in **Free play**, or `--blades-only`: both of you have the firebrand out from the
 start. It never burns out and is never put away, and nothing else does anything, neither guns and missiles nor shields and cores. It
 works in every arena and against every ace, and whoever comes back comes back with it. The view follows your rival until you turn that
-off. What the two buttons do is what `Blade strikes` in the settings says, and this is a good place to learn to parry.
+off. This is a good place to learn to parry.
 
-With that on, somebody with slow reactions who waits and parries wins more than 90 of 100 against the normal bot, and somebody who only
+There, somebody with slow reactions who waits and parries wins more than 90 of 100 against the normal bot, and somebody who only
 clicks left about 35: `SABERS=1 cargo test --release -p mech-sim --test blades parry::tables -- --ignored --nocapture`.
 
 ## Easy, normal and hard

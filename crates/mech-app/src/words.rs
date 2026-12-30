@@ -12,7 +12,7 @@ use crate::mission;
 use crate::sim::{PLAYER, Sim};
 use crate::topple;
 use bevy::prelude::*;
-use mech_sim::{Slot, Steep, Strikes, Stroke, Surge, Threat, Weapon};
+use mech_sim::{Slot, Steep, Stroke, Surge, Threat, Weapon};
 
 /// It can be turned off by mistake, so whoever draws this says with which key it comes back.
 pub const BOOST_OFF: &str = "BOOST OFF";
@@ -121,21 +121,13 @@ fn state(sim: &Sim) -> &'static str {
     let mech = sim.player();
     if !mech.alive() {
         "DESTROYED"
-    } else if sim.world.tuning.parries() && mech.blade.weight.bare > 0 {
+    } else if mech.blade.parry.bare > 0 {
         // Why neither button does anything for a moment.
         if mech.blade.missed() { "PARRIED TOO EARLY" } else { "THEY PARRIED YOU" }
     } else if mech.blade.broken() {
         "GUARD BROKEN: DASH OUT"
     } else if mech.blade.lit() && sim.world.open_to(PLAYER) {
-        match sim.world.tuning.strikes() {
-            Strikes::Parry => "THEY ARE OPEN: LUNGE",
-            Strikes::Heavy => "THEY ARE OPEN: STRIKE",
-            Strikes::Quick => "THEIR GUARD IS BROKEN: STRIKE",
-        }
-    } else if mech.blade.weight.bare > 0 {
-        "CAUGHT: DASH OUT"
-    } else if mech.blade.lit() && !mech.blade.gathers() && sim.world.gathers_at(PLAYER) {
-        "HEAVY STRIKE: TAP FIRST"
+        if sim.world.tuning.parries() { "THEY ARE OPEN: LUNGE" } else { "THEIR GUARD IS BROKEN: STRIKE" }
     } else if mech.stagger_ticks > 0 && !mech.grab.busy() {
         "STAGGERED: DASH OUT"
     } else if let Some(hint) = grab::hint(mech) {

@@ -41,6 +41,8 @@ tests over extreme values take it from there.
 - Rules that can be switched off have a switch in there: `nerve_on`, `commit_on`, `grab_on`, `joust_on`, `topple_on`, `limb_on`, `acts_on`, `parry_on`
   and more. They are 0 by default and in scripted runs, and on for whoever plays. In code, ask what the world says (`World::commits`,
   `World::rewards_nerve`, `World::topples`), since a practice range or a mission can decide it too.
+- With `parry_on` at 0 the right button is a sweep, and a blade that is out guards by itself. Nobody who plays has that any more. It
+  is there for the known checksums and for scripted runs, so that they stay comparable. `--parry` gives a scripted run what players have.
 - Don't change `world.tuning` for the sake of one mission. The menu hands it on to the next fight. Let the mission answer instead, as
   `World::blades_last` does.
 - `burn_speed` is also what the tanks of the missions are made for. To make a launch feel faster, use `burn_surge` and `burn_tap`.

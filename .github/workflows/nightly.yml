@@ -192,7 +192,6 @@ jobs:
       # The profile has the checks that find half of what this finds. What it finds is for the report to judge.
       - name: Play
         run: |
-          if [ ! -f crates/mech-sim/tests/rules/wild.rs ]; then exit; fi
           first=$(($(date +%s) / 86400 * 100000))
           MINUTES=30 FIRST=$first cargo test --locked --profile ci -p mech-sim --test rules wild:: -- --ignored --nocapture > wild.txt 2>&1 || true
           tail -40 wild.txt

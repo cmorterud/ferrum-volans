@@ -379,10 +379,10 @@ fn a_parry_that_is_held_goes_on_as_a_block_until_that_is_worn_down() {
     // Holding it wears it as well, and it comes back while it is down.
     let mut world = held;
     run(&mut world, 300, |_| [PARRY, NOTHING]);
-    let worn = world.mechs[0].blade.weight.worn;
+    let worn = world.mechs[0].blade.parry.worn;
     assert!(worn > 0.6, "{worn}");
     run(&mut world, 360, |_| [NOTHING; 2]);
-    assert_eq!(world.mechs[0].blade.weight.worn, 0);
+    assert_eq!(world.mechs[0].blade.parry.worn, 0);
 }
 
 #[test]
@@ -428,11 +428,23 @@ fn a_parry_is_no_strike() {
         assert_eq!((world.mechs[0].position, world.mechs[1].armor), (at, armor));
         assert_eq!(up, u32::from(mech_sim::math::ticks(world.tuning.parry_time)), "it is up for as long as it counts");
     }
-    // Without the trial it is the sweep that it always was.
+    // In scripted runs it is the sweep that it always was.
     let mut world = fence(16);
     world.set_strikes(Strikes::Quick);
     let all = run(&mut world, 60, |tick| [if tick == 0 { PARRY } else { NOTHING }, NOTHING]);
     assert!(all.iter().any(|event| matches!(event.kind, EventKind::BladeSwung { .. })));
+}
+
+#[test]
+fn a_click_a_little_too_early_still_counts() {
+    let strikes = |early: u32| {
+        let mut world = fence(300);
+        world.mechs[0].blade.wait = 30;
+        let presses = |tick| if (30 - early..33 - early).contains(&tick) { LUNGE } else { NOTHING };
+        let events = run(&mut world, 60, |tick| [presses(tick), NOTHING]);
+        events.iter().any(|event| matches!(event.kind, EventKind::BladeSwung { .. }))
+    };
+    assert!(strikes(9) && !strikes(25));
 }
 
 #[test]

@@ -140,7 +140,7 @@ impl Online {
     fn new(wanted: Wanted, options: &Options, flown: bool) -> Self {
         let port = if wanted.port == PORT { String::new() } else { format!(":{}", wanted.port) };
         Self {
-            rules: Rules { place: options.arena, strikes: options.strikes().unwrap_or_default(), ..default() },
+            rules: Rules { place: options.arena, strikes: options.strikes(), ..default() },
             link: None,
             print: fingerprint(),
             began: Instant::now(),

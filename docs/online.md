@@ -36,8 +36,7 @@ cargo run --release -- --join 192.168.1.20
 - Over the internet the host's router has to pass UDP port 41150 on to the host's computer, and the guest types the
   host's public address. A private network such as a VPN between the two works without that. There is no server that
   brings people together.
-- Each of you flies the mech that is picked under **Free play**. The host's place counts there, and the host's **Blade strikes** in
-  the settings.
+- Each of you flies the mech that is picked under **Free play**. The host's place counts there.
 - Both see a count of three. The first to destroy the other three times wins, and a new match begins a few seconds later. **Main menu**
   on the page behind Esc leaves. The host then waits for somebody again, and a guest presses J at the title to come back.
 
@@ -45,7 +44,7 @@ cargo run --release -- --join 192.168.1.20
 | --- | --- |
 | `--host`, `--join ADDRESS` | Who waits and who comes. The address can have a port after a colon |
 | `--port PORT` | Another port than 41150, for the host |
-| `--arena`, `--parry`, `--heavy` | For the host, in place of what is picked in the menu |
+| `--arena` | For the host, in place of what is picked in the menu |
 | `--mech DESIGN`, `--name NAME` | What you fly, and what the other one reads |
 | `--delay TICKS` | How many sixtieths of a second later than you press them your keys count. 2, unless you say otherwise. More of it means fewer corrections on a long way |
 | `--flown` | A bot flies this copy's mech, as well as `--level` says |

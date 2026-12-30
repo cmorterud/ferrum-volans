@@ -1,6 +1,6 @@
 //! How a bot uses its blade, and what it does about somebody else's.
 
-use crate::blade::{Stance, Strike};
+use crate::blade::{Blade, Stance, Strike};
 use crate::bot::{Bot, threatened};
 use crate::level::{Habits, Level};
 use crate::math::{Fp, fp_int, mul, ticks};
@@ -16,14 +16,10 @@ pub(crate) struct Duelist {
     patience: u16,
     /// Ticks for which it still tries to get round a guard, before it strikes at it all the same.
     round: u16,
-    /// Ticks for which it holds on to a heavy strike.
-    holds: u16,
     /// Ticks until it strikes at the opening that it sees, if it has thought about that one, and whether it will.
     opening: Option<(u16, bool)>,
     /// Ticks until it parries the lunge that it sees coming, if it has thought about that one, and whether it will.
     parry: Option<(u16, bool)>,
-    /// How much the other one has been striking of late.
-    busy: u16,
     /// How fast strikes and parries of the other one follow each other: a hundred for each, and one less every tick. And
     /// whether one of them was under way in the last tick.
     clicks: u16,
@@ -134,13 +130,7 @@ impl Bot {
             input.buttons = input.buttons.with(Buttons::SHOULDERS);
             return;
         }
-        if mech.blade.strike.is_some() && self.duelist.holds > 0 {
-            self.duelist.holds -= 1;
-            input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
-        }
         let takes = self.takes_an_opening(world, target, habits);
-        let strikes = world.mechs.get(target).is_some_and(|other| other.blade.strike.is_some() && !other.blade.gathers());
-        self.duelist.busy = if strikes { (self.duelist.busy + 5).min(400) } else { self.duelist.busy.saturating_sub(1) };
         if mech.blade.strike.is_some() || mech.blade.wait > 0 {
             // Against another blade it waits a little longer now and then, or they would only ever strike together.
             let fences = world.mechs.get(target).is_some_and(|other| other.blade.lit());
@@ -148,15 +138,10 @@ impl Bot {
             (self.duelist.patience, self.duelist.round) = (self.roll(most.max(1)), 0);
             return;
         }
-        self.duelist.holds = 0;
         // It keeps enough energy to get away with afterwards.
         let reaches = sight && far < mul(own.lunge_reach, Fp::lit("0.9")) && world.can_spare_a_lunge(me, target);
         if takes && reaches {
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
-            return;
-        }
-        // What it hasn't seen in time it doesn't strike at by luck.
-        if world.mechs.get(target).is_some_and(|other| other.blade.gathers()) {
             return;
         }
         let dash = mech.energy > own.energy_max / 4 && mech.quick_cooldown == 0 && mech.quick_ticks == 0;
@@ -168,23 +153,12 @@ impl Bot {
         if self.duelist.patience > 0 || self.lull > 0 {
             self.duelist.patience = self.duelist.patience.saturating_sub(1);
             // A guard that broke is too good a chance to think about for long.
-            if !own.opens_strikers() && world.mechs.get(target).is_some_and(|other| other.blade.broken()) {
+            if !own.parries() && world.mechs.get(target).is_some_and(|other| other.blade.broken()) {
                 self.duelist.patience = 0;
             }
             return;
         }
         if sight && far < 70 && self.goes_round(world, me, target, habits, dash && !dodging, input) {
-            return;
-        }
-        let guarded = own.weighs_strikes() && world.guards(target, me);
-        if guarded && self.duelist.busy > 100 && self.roll(100) < habits.sees {
-            // Somebody who only keeps striking runs into its guard by themselves.
-            self.duelist.patience = 20 + self.roll(40);
-            return;
-        }
-        if guarded && reaches && self.roll(100) < habits.heaves {
-            self.duelist.holds = world.hold_for_heavy(me) + self.roll(20);
-            input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
             return;
         }
         if own.parries() && self.duelist.clicks > READS_FROM && self.roll(100) < habits.reads {
@@ -203,17 +177,16 @@ impl Bot {
         }
     }
 
-    /// Whether it strikes now because the other one has no guard, or gathers a heavy strike. It takes a person's time to see that.
+    /// Whether it strikes now because the other one has no guard. It takes a person's time to see that.
     fn takes_an_opening(&mut self, world: &World, target: usize, habits: &Habits) -> bool {
-        let blade = world.mechs.get(target).map(|other| &other.blade).filter(|_| world.tuning.opens_strikers());
-        let Some(blade) = blade.filter(|blade| blade.is_bare() || blade.gathers()) else {
+        let blade = world.mechs.get(target).map(|other| &other.blade).filter(|_| world.tuning.parries());
+        if !blade.is_some_and(Blade::is_bare) {
             self.duelist.opening = None;
             return false;
-        };
-        let often = if blade.gathers() { habits.stops } else { habits.sees };
+        }
         let (left, takes) = match self.duelist.opening {
             Some(opening) => opening,
-            None => (12 + self.roll(14), self.roll(100) < often),
+            None => (12 + self.roll(14), self.roll(100) < habits.sees),
         };
         self.duelist.opening = Some((left.saturating_sub(1), takes));
         takes && left == 0
@@ -254,12 +227,12 @@ impl Bot {
         };
         self.duelist.parry = Some((left.saturating_sub(1), parries));
         // A press takes a button that was up, or it would go on with it.
-        parries && left == 0 && world.lunge_is_close(me, by) && world.mechs[me].blade.weight.parries == 0
+        parries && left == 0 && world.lunge_is_close(me, by) && world.mechs[me].blade.parry.parries == 0
     }
 
     /// Whether it is on its way round a guard, and waits with its strike for that.
     fn goes_round(&mut self, world: &World, me: usize, target: usize, habits: &Habits, dash: bool, input: &mut Input) -> bool {
-        let worn = |mech: &crate::Mech| if world.tuning.parries() { mech.blade.weight.worn } else { mech.blade.heat };
+        let worn = |mech: &crate::Mech| if world.tuning.parries() { mech.blade.parry.worn } else { mech.blade.heat };
         let other = |index: usize| world.mechs.get(index).map_or(Fp::ZERO, worn);
         let breaks = other(target) + world.strain(me, Strike::Lunge) >= Fp::ONE;
         if !world.guards(target, me) || breaks {

@@ -316,10 +316,7 @@ fn weapons(shows: &Shows) -> (&'static str, String) {
             let parries = shows.is("right click", LeftTrigger);
             format!("No guns for either of you. Blades never go out, and {parries} parries")
         }
-        (true, false) => {
-            "No guns for either of you, and blades never go out. To parry, set Blade strikes in the settings to Lunge and parry"
-                .into()
-        }
+        (true, false) => "No guns for either of you, and blades never go out".into(),
     };
     ("Blades only", about)
 }

@@ -23,8 +23,6 @@ use std::collections::VecDeque;
 const LONG: f32 = 17.0;
 const SWEEP: f32 = 7.0;
 const LUNGE: f32 = 5.0;
-/// The same for a heavy strike that is all gathered.
-const HEAVY: f32 = 15.0;
 /// How much is left of the light of a blade that was just caught, and of one that was parried.
 const DULL: f32 = 0.45;
 const THROWN: f32 = 0.2;
@@ -110,8 +108,6 @@ struct Edge {
     warns: f32,
     /// Whether it is held up to parry.
     parries: bool,
-    /// How far a heavy strike is gathered in it, from 0 to 1.
-    gathered: f32,
     /// Where it was in the last frames, the newest last.
     strokes: VecDeque<Stroke>,
 }
@@ -153,13 +149,9 @@ fn deep(hot: Vec3) -> Vec3 {
 const WAITS: f32 = 0.85;
 
 /// What the arm of a mech should be doing. `since` is how long ago its last strike ended, in seconds, and
-/// `tick` how far this frame is on the way to the next tick. `heavy` is whether that last strike was a heavy one, and `slash` how
-/// its last lunge ends.
-pub fn swing_of(mech: &Mech, own: &Tuning, since: Option<(Strike, f32)>, heavy: bool, slash: Slash, tick: f32) -> Swing {
+/// `tick` how far this frame is on the way to the next tick. `slash` is how its last lunge ends.
+pub fn swing_of(mech: &Mech, own: &Tuning, since: Option<(Strike, f32)>, slash: Slash, tick: f32) -> Swing {
     let (blade, sweep_time) = (&mech.blade, own.sweep_time.to_num::<f32>());
-    if let Some(done) = blade.gathered(own) {
-        return Swing::Gather(done.to_num());
-    }
     if blade.parries() {
         return Swing::Parry(0.0);
     }
@@ -167,8 +159,6 @@ pub fn swing_of(mech: &Mech, own: &Tuning, since: Option<(Strike, f32)>, heavy: 
         return Swing::Guard;
     }
     match blade.strike {
-        // It stays up there all the way, and comes down on them at the end of it.
-        Some(Strike::Lunge) if blade.weight.heavy => Swing::Cleave(0.0),
         Some(Strike::Lunge) if blade.windup > 0 => Swing::Draws(slash),
         Some(Strike::Sweep) if blade.windup > 0 => Swing::Raised,
         Some(Strike::Lunge) => Swing::Lunge(slash),
@@ -177,7 +167,6 @@ pub fn swing_of(mech: &Mech, own: &Tuning, since: Option<(Strike, f32)>, heavy: 
             Swing::Sweep((1.0 - left / sweep_time.max(0.01)).clamp(0.0, 1.0))
         }
         None => match since {
-            Some((Strike::Lunge, ago)) if ago < 0.45 && heavy => Swing::Cleave(1.0 - (1.0 - (ago / 0.17).min(1.0)).powi(2)),
             // After the last of three it goes down at once. After the others it stays on that side for as long as another
             // one may follow, but not so far back that nobody could see it being drawn back for that.
             Some((Strike::Lunge, ago)) if ago < if slash == Slash::Over { 0.4 } else { WAITS } => {
@@ -208,7 +197,6 @@ fn plain(mech: &Mech, shown: &ShownMech, swing: Swing) -> (Vec3, Vec3, Vec3) {
         Swing::Low => Vec3::new(0.7, -0.1, -0.7),
         Swing::Draws(Slash::Down) => Vec3::new(0.2, 0.7, 0.7),
         Swing::Raised => Vec3::new(-0.8, 0.1, 0.6),
-        Swing::Gather(done) => Vec3::new(0.2, 0.7, 0.7).lerp(Vec3::new(0.1, 1.0, 0.1), done),
         Swing::Lunge(Slash::Down) => Vec3::new(0.9, 0.2, 0.42),
         Swing::Draws(slash) | Swing::Lunge(slash) => through(slash, 0.0),
         Swing::Through(slash, done) => through(slash, done),
@@ -261,11 +249,11 @@ fn trace(
         // One that was parried sputters.
         let sputters = (time.elapsed_secs() * 71.0).sin() * (time.elapsed_secs() * 43.0).cos();
         let least = if blade.thrown() { THROWN * (1.0 + 0.6 * sputters) } else { DULL };
-        let dull = on && blade.weight.bare > 0 && edge.lit > least;
+        let dull = on && blade.parry.bare > 0 && edge.lit > least;
         edge.lit = if dull {
             // Whoever sees that knows that nothing is in the way of the next strike.
             (edge.lit - seconds / 0.12).max(least)
-        } else if on && blade.weight.bare > 0 {
+        } else if on && blade.parry.bare > 0 {
             least
         } else {
             (edge.lit + if on { seconds / 0.13 } else { -seconds * finish.fades(index) / 0.2 }).clamp(0.0, 1.0)
@@ -293,17 +281,10 @@ fn trace(
         }
         edge.warns = (edge.warns + if warns { seconds } else { -seconds } / WARNS).clamp(0.0, 1.0);
         // A block that is nearly worn away looks as one that is about to go out.
-        let worn = if blade.blocks() { blade.weight.worn } else { mech_sim::Fp::ZERO };
+        let worn = if blade.blocks() { blade.parry.worn } else { mech_sim::Fp::ZERO };
         edge.heat = if blade.open() { blade.heat.max(worn).to_num() } else { 0.0 };
         let own = sim.world.rig(index).body;
-        let (had, gathered) = (edge.gathered, blade.gathered(&own).map_or(0.0, |done| done.to_num::<f32>()));
-        edge.gathered = if blade.weight.heavy && blade.windup == 0 { 1.0 } else { gathered };
-        if had < 1.0 && edge.gathered == 1.0 {
-            // All of it is in there now. It flares up, and that is the last moment to do something about it.
-            edge.flare = 1.0;
-        }
         let out = match blade.strike {
-            _ if edge.gathered > 0.0 => HEAVY * edge.gathered,
             _ if blade.parries() => PARRIES,
             _ if blade.blocks() => BLOCKS,
             Some(Strike::Sweep) => SWEEP,
@@ -317,7 +298,7 @@ fn trace(
             let swing = match carving {
                 Some(carving) => cuts::swing_of(carving),
                 None if sim.world.about_to_catch(index) || blade.still > 0 => Swing::Guard,
-                None => swing_of(mech, &own, None, false, chains.of(index), 0.0),
+                None => swing_of(mech, &own, None, chains.of(index), 0.0),
             };
             plain(mech, &shown.0[index], swing)
         });
@@ -337,9 +318,7 @@ fn trace(
             edge.strokes.pop_front();
         }
         let turned = edge.strokes.back().map_or(0.0, |last| last.way.angle_between(way) / seconds);
-        let hard = if blade.gathers() {
-            0.6 * edge.gathered
-        } else if blade.cutting() || carving.is_some_and(|carving| carving.made > 0 && carving.on < 0.3) {
+        let hard = if blade.cutting() || carving.is_some_and(|carving| carving.made > 0 && carving.on < 0.3) {
             1.0
         } else {
             ((turned - 4.0) / 12.0).clamp(0.0, 1.0)
@@ -430,8 +409,7 @@ fn shine(
         at.translation = *place;
         // Right over the ground it would burn that white.
         let near = ((place.y - art::floor_under(&sim, *place)) / 11.0).clamp(0.35, 1.0);
-        light.intensity =
-            LAMP * near * near * edge.lit * shiver * (1.0 + 0.3 * hard + 1.2 * edge.gathered + 2.0 * edge.flare * edge.flare);
+        light.intensity = LAMP * near * near * edge.lit * shiver * (1.0 + 0.3 * hard + 2.0 * edge.flare * edge.flare);
         light.color = Color::linear_rgb(color.x, color.y, color.z);
     }
 }
@@ -548,11 +526,6 @@ fn react(
                 }
                 combat.surge(middle, shown.velocity, 30.0, hot * 0.9 + 0.6, 5.0e8);
             }
-            EventKind::LetsGo => {
-                let shown = &shown.0[event.mech];
-                let hot = sides.right_hand(event.mech).hot;
-                combat.surge(shown.position + Vec3::Y * 16.0, shown.velocity, 26.0, hot * 0.9 + 0.8, 5.0e8);
-            }
             EventKind::HeadOn { with, at } if [event.mech, with].iter().all(|unit| sim.world.mechs[*unit].blade.open()) => {
                 let units = [event.mech, with];
                 let colors = units.map(|unit| sides.right_hand(unit).hot);
@@ -616,15 +589,6 @@ fn react(
                     let at = stroke.root + stroke.way * stroke.long * combat.dice().abs();
                     let away = combat.scatter() * 9.0 + carried * 0.6;
                     combat.add(Particle { drag: 0.6, fall: 34.0, ..spark(at, away, 0.5, 0.26, color * 0.7 + 1.2) });
-                }
-                // A heavy strike draws light in from all round it.
-                let gathered = edges.each[index].gathered;
-                for _ in 0..if mech.blade.gathers() { 3 + (5.0 * gathered) as u32 } else { 0 } {
-                    let to = stroke.root + stroke.way * stroke.long * (0.55 + 0.45 * combat.dice());
-                    let from = combat.scatter().normalize_or(Vec3::Y) * (13.0 + 7.0 * combat.dice());
-                    let (life, thick) = (0.24, 0.3 + 0.25 * gathered);
-                    let inward = -from / life * 0.9 + carried;
-                    combat.add(Particle { drag: 0.0, fall: 0.0, ..spark(to + from, inward, life, thick, color * 1.4 + 1.0) });
                 }
                 // Motes stream along it and off its tip.
                 let at = stroke.root + stroke.way * stroke.long * (0.5 + 0.5 * combat.dice()) + combat.scatter() * 1.2;
@@ -736,9 +700,9 @@ fn draw_blade(edge: &Edge, stroke: &Stroke, hot: Vec3, now: f32, view: &Transfor
     let deep = deep(hot) * hot.max_element();
     let flare = edge.flare * edge.flare;
     // It gets restless as it runs hot.
-    let restless = 0.05 + 0.3 * (edge.heat - 0.55).max(0.0) + 0.12 * edge.gathered;
+    let restless = 0.05 + 0.3 * (edge.heat - 0.55).max(0.0);
     let flicker = 1.0 + restless * (now * 173.0).sin() + 0.04 * (now * 61.0).sin();
-    let wide = flicker * (1.0 + 0.3 * hard + 0.75 * edge.gathered + 1.1 * flare);
+    let wide = flicker * (1.0 + 0.3 * hard + 1.1 * flare);
     let at = |share: f32| root + way * long * share;
     // How far apart the two lines are.
     let gap = |share: f32| 0.72 * (1.0 - share * share) + 0.05;
@@ -941,7 +905,7 @@ mod tests {
     #[test]
     fn the_arm_does_what_the_blade_does() {
         let own = Tuning::default();
-        let of = |blade: Blade| swing_of(&mech(blade), &own, None, false, Slash::Down, 0.0);
+        let of = |blade: Blade| swing_of(&mech(blade), &own, None, Slash::Down, 0.0);
         assert_eq!(of(Blade::default()), Swing::Low);
         let lunge = |windup| striking(Strike::Lunge, windup, 9);
         assert_eq!(of(lunge(4)), Swing::Draws(Slash::Down));
@@ -951,12 +915,7 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert!(done(12) < 0.05 && (done(6) - 0.5).abs() < 0.05 && done(0) == 1.0);
-        let mut heavy = lunge(mech_sim::math::ticks(own.heavy_fuse));
-        heavy.weight.heavy = true;
-        assert_eq!(of(heavy.clone()), Swing::Gather(1.0), "it waits up there");
-        heavy.windup = 0;
-        assert_eq!(of(heavy), Swing::Cleave(0.0));
-        let after = |ago| swing_of(&mech(Blade::default()), &own, Some((Strike::Lunge, ago)), false, Slash::Down, 0.0);
+        let after = |ago| swing_of(&mech(Blade::default()), &own, Some((Strike::Lunge, ago)), Slash::Down, 0.0);
         assert_eq!(
             [after(0.0), after(0.2), after(0.9)],
             [Swing::Through(Slash::Down, 0.0), Swing::Through(Slash::Down, 1.0), Swing::Low]
@@ -984,7 +943,7 @@ mod tests {
             age: 0.02,
         };
         let strokes = (0..12).map(|step| stroke(step as f32 * 0.35)).collect();
-        let edge = Edge { lit: 1.0, drawn_out: SWEEP, heat: 1.0, flare: 1.0, gathered: 1.0, strokes, warns: 1.0, parries: true };
+        let edge = Edge { lit: 1.0, drawn_out: SWEEP, heat: 1.0, flare: 1.0, strokes, warns: 1.0, parries: true };
         let edges = Edges { each: vec![edge], ..default() };
         let mut glow = Quads::default();
         let view = Transform::from_xyz(0.0, 30.0, 60.0).looking_at(Vec3::ZERO, Vec3::Y);

@@ -6,7 +6,7 @@ mod common;
 use common::forms;
 use mech_sim::{
     Ace, Bot, Buttons, EventKind, Fp, HALYARD_LEVEL, Input, LEGS, Level, Loadout, MissionKind, Outcome, PAIRS, Pilot, PropKind,
-    STAYS, Tuning, Vec3Fp, Weapon, World, fp_int,
+    STAYS, Strikes, Tuning, Vec3Fp, Weapon, World, fp_int,
 };
 
 /// With a rival who is this good.
@@ -92,59 +92,136 @@ fn play(mut world: World, seed: u32) -> (Run, World) {
     (run, world)
 }
 
-#[test]
-fn a_blade_that_flies_low_along_the_line_winds_round_the_arm_with_it() {
-    let mut world = breakaway(Level::Hard);
-    let mut pilot = Pilot::new(3);
-    let (mut fastest, mut slowest, mut legs) = (Fp::ZERO, fp_int(1_000), Vec::new());
-    while world.mission.as_ref().unwrap().goal == 0 {
-        let input = pilot.think(&world);
+/// Flies a mech that begins at this place with this input, against a rival who stays away, and gives the tick that its
+/// blade bites in and the lines it goes along from then on.
+fn beginning_at(
+    at: Vec3Fp,
+    going: Vec3Fp,
+    seconds: u32,
+    input: impl Fn(&World) -> Input,
+) -> (Option<u32>, Vec<(usize, u32)>, World) {
+    let mut world = breakaway(Level::Easy);
+    let mech = &mut world.mechs[0];
+    (mech.position, mech.velocity, mech.burn_ticks) = (at, going, 0);
+    world.mechs[1].armor = Fp::ZERO;
+    let (mut bites, mut legs) = (None, Vec::<(usize, u32)>::new());
+    for _ in 0..seconds * 60 {
+        let input = input(&world);
         world.step(&[input, Input::default()]);
         if let Some(drag) = world.rend().unwrap().drags[0] {
-            let mech = &world.mechs[0];
-            let seam = &world.seams()[drag.seam];
-            let off = mech.middle() - seam.at(drag.at);
-            (fastest, slowest) = (fastest.max(mech.velocity.length()), slowest.min(mech.velocity.length()));
-            assert!(off.length() < 95, "{off:?} from {drag:?}");
+            bites = bites.or(Some(world.tick));
             if legs.last().is_none_or(|(leg, _)| *leg != drag.seam) {
-                legs.push((drag.seam, world.tick as f32 / 60.0));
+                legs.push((drag.seam, world.tick));
             }
         }
-        assert!(world.tick < 60 * 120, "it never got through: {:?} {:?}", world.rend().unwrap().cut, world.mechs[0].position);
     }
-    println!("{} s, {legs:.1?}, {slowest} to {fastest} m/s", world.tick / 60);
-    assert!(slowest > 180 && fastest > 220, "{slowest} to {fastest}");
+    (bites, legs, world)
+}
+
+#[test]
+fn the_metal_takes_a_blade_that_is_only_near_the_line() {
+    let line = breakaway(Level::Easy).seams()[0];
+    // Beside it, over it, in front of it, or going the wrong way: without a dash, an afterburner or any other key.
+    let places = [
+        (Vec3Fp::ints(90, 60, 60), Vec3Fp::ZERO),
+        (Vec3Fp::ints(-60, 130, 200), Vec3Fp::ints(0, 0, -100)),
+        (Vec3Fp::ints(0, 40, -110), Vec3Fp::ints(0, 0, -200)),
+        (Vec3Fp::ints(-120, 60, 40), Vec3Fp::ints(-60, 0, 60)),
+    ];
+    for (off, going) in places {
+        // Whatever it looks at.
+        for yaw in [0, 0x4000, 0x8000] {
+            let at = line.from + Vec3Fp { z: -off.z, ..off };
+            let (bites, legs, world) = beginning_at(at, going, 3, |_| Input { yaw, ..Input::default() });
+            assert!(bites.is_some_and(|tick| tick < 90), "from {off:?}: {bites:?}, {:?}", world.mechs[0].position);
+            assert_eq!(legs[0].0, 0);
+            assert!(world.rend().unwrap().whole_from(0) > Fp::lit("0.2"), "it cuts from the beginning");
+        }
+    }
+}
+
+#[test]
+fn a_blade_winds_round_the_arm_and_nobody_loses_it_at_a_bend() {
+    let from = breakaway(Level::Easy).seams()[0].from + Vec3Fp::ints(0, 40, 100);
+    // Somebody who doesn't touch anything.
+    let (_, legs, world) = beginning_at(from, Vec3Fp::ZERO, 25, |_| Input::default());
     assert!((0..LEGS).all(|leg| legs.iter().any(|(there, _)| *there == leg)), "{legs:?}");
-    assert!(world.rend().unwrap().cut[..LEGS].iter().all(|cut| *cut == u64::MAX));
+    let through = world.rend().unwrap();
+    assert!(through.cut[..LEGS].iter().all(|cut| *cut == u64::MAX));
     // What fed the guns on its back is cut, and what stood beside it is gone.
     let down = world.fixtures().iter().filter(|fixture| !fixture.standing()).count();
     let tanks = world.arena.props().iter().zip(&world.props).filter(|(prop, state)| prop.kind == PropKind::Tank && state.broken);
-    assert!(down >= 6 && tanks.count() >= 30, "{down} guns are out");
-}
-
-/// The lines that somebody gets to who dashes along the first one and then looks so many degrees to the right.
-fn at_the_first_bend(right: i32) -> Vec<usize> {
-    let mut world = breakaway(Level::Easy);
-    let from = world.seams()[0].at(world.seams()[0].length() - fp_int(400));
-    let way = world.seams()[0].heads(true);
-    let mech = &mut world.mechs[0];
-    mech.position = from + Vec3Fp::ints(0, 8, 0);
-    mech.velocity = way.scaled(fp_int(230));
-    let mut legs = Vec::new();
-    for tick in 0..60 * 4 {
-        let yaw = if tick < 60 { 0 } else { (-right * 65_536 / 360) as u16 };
-        world.step(&[Input { yaw, move_forward: 127, buttons: Buttons::QUICK_BOOST, ..Input::default() }, Input::default()]);
-        legs.extend(world.rend().unwrap().drags[0].map(|drag| drag.seam));
-    }
-    legs.dedup();
-    legs
+    let tanks = tanks.count();
+    assert!(down >= 3 && tanks >= 12, "{down} guns are out, {tanks} tanks");
 }
 
 #[test]
-fn a_bend_takes_whoever_looks_there_and_lets_the_others_go() {
-    assert_eq!(at_the_first_bend(0), [0]);
-    let turned = at_the_first_bend(45);
-    assert!(turned.starts_with(&[0, 1, 2, 3]), "{turned:?}");
+fn whoever_steers_into_the_bends_gets_through_sooner() {
+    let through = |steers: bool| {
+        let mut world = breakaway(Level::Easy);
+        world.mechs[1].armor = Fp::ZERO;
+        let mut pilot = Pilot::new(3);
+        while world.mission.as_ref().unwrap().goal == 0 {
+            let held = world.rend().unwrap().drags[0].is_some();
+            // Once it is in there, the other one looks straight up.
+            let away = Input { pitch: if held { 0x3C00 } else { 0 }, ..Input::default() };
+            let input = if steers { pilot.think(&world) } else { away };
+            world.step(&[input, Input::default()]);
+            assert!(world.tick < 60 * 40, "it never got through: {:?}", world.rend().unwrap().drags);
+        }
+        world.tick as f32 / 60.0
+    };
+    let (steered, dragged) = (through(true), through(false));
+    println!("{steered:.1} s, and {dragged:.1} s without");
+    assert!((11.0..17.0).contains(&steered) && dragged > steered + 1.0 && dragged < 24.0, "{steered} and {dragged} s");
+}
+
+#[test]
+fn the_button_that_climbs_gets_a_blade_out() {
+    let mut world = breakaway(Level::Easy);
+    world.mechs[1].armor = Fp::ZERO;
+    let held = |world: &World| world.rend().unwrap().drags[0].is_some();
+    while !held(&world) {
+        world.step(&[Input::default(); 2]);
+    }
+    (0..60).for_each(|_| world.step(&[Input::default(); 2]));
+    assert!(held(&world));
+    world.step(&[Input { buttons: Buttons::JUMP, ..Input::default() }, Input::default()]);
+    let from = world.tick;
+    while !held(&world) {
+        world.step(&[Input::default(); 2]);
+        assert!(world.tick < from + 60 * 6, "it is drawn back to it");
+    }
+    assert!(world.tick > from + 60, "after {} ticks", world.tick - from);
+}
+
+#[test]
+fn the_rival_keeps_ahead_of_the_blade_and_strikes_at_whoever_holds_it() {
+    for level in Level::ALL {
+        let mut world = breakaway(level);
+        world.set_strikes(Strikes::Parry);
+        let (mut rival, mut strikes, mut near, mut cutting, mut hits) = (Bot::new(9, 0x8000).with_blade(100), 0, 0, 0, 0);
+        while world.mission.as_ref().unwrap().goal == 0 {
+            let input = rival.think(&world, 1);
+            world.step(&[Input::default(), input]);
+            let far = (world.mechs[1].position - world.mechs[0].position).length();
+            cutting += u32::from(world.rend().unwrap().drags[0].is_some());
+            near += u32::from(far < 150);
+            strikes +=
+                world.events.iter().filter(|event| event.mech == 1 && matches!(event.kind, EventKind::BladeSwung { .. })).count();
+            hits += world
+                .events
+                .iter()
+                .filter(|event| event.mech == 0 && matches!(event.kind, EventKind::Hit { weapon: Weapon::Blade, .. }))
+                .count();
+            assert!(world.tick < 60 * 60, "{level:?}: it never got through");
+        }
+        println!(
+            "{level:?}: {strikes} strikes, {hits} hits, near for {near} of {cutting} ticks, {:.1} s",
+            world.tick as f32 / 60.0
+        );
+        assert!(strikes >= 2 && near * 2 > cutting, "{level:?}: {strikes} strikes, near for {near} of {cutting}");
+    }
 }
 
 /// Plays until the arm is free.
@@ -185,6 +262,7 @@ fn the_arm_floats_off_and_goes_to_pieces_from_its_crown() {
         assert!(world.tick - from < 60 * 600, "it never ends");
     }
     println!("{went:?}");
+    assert!(went[2].1 <= 60 * 16, "two pieces go within a quarter of a minute: {went:?}");
     assert_eq!(went.iter().map(|(section, _)| *section).collect::<Vec<_>>(), (0..(PAIRS - 1) * 2).collect::<Vec<_>>());
     assert!(went.chunks(2).all(|pair| pair[0].1 == pair[1].1), "both halves at once");
     // The last one takes everybody with it.

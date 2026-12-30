@@ -3,7 +3,7 @@
 
 use bevy::asset::{AssetId, uuid_handle};
 use bevy::prelude::*;
-use bevy::text::LineHeight;
+use bevy::text::{FontSource, LineHeight};
 
 /// Paint on a hull: bone white, and the orange of the markings on the deck.
 pub const BONE: Color = Color::srgb(0.94, 0.915, 0.86);
@@ -18,8 +18,21 @@ const STENCIL: Handle<Font> = uuid_handle!("6f0a3c5e-7d1b-4b0e-9a52-1c7e64d0b9a1
 /// Letters that are all as wide as each other, for columns of numbers that change.
 const TYPED: Handle<Font> = uuid_handle!("0b7de8f4-52c9-4a37-8e61-d95a2f3c7b18");
 
-fn faced(font: Handle<Font>, size: f32) -> TextFont {
-    TextFont { font: font.into(), font_size: FontSize::Px(size), ..default() }
+/// What is printed on the buttons of gamepads and no other face has (tools/fonts/pad_signs.py).
+const SIGNS: Handle<Font> = uuid_handle!("c1d94e07-3b6a-4f58-a2c3-74e80f1b9d26");
+
+/// This face, with the signs of gamepads for what it lacks.
+fn with_signs(font: Handle<Font>) -> FontSource {
+    FontSource::List(vec![font.into(), SIGNS.into()])
+}
+
+pub fn faced(font: Handle<Font>, size: f32) -> TextFont {
+    TextFont { font: with_signs(font), font_size: FontSize::Px(size), ..default() }
+}
+
+/// The narrow face of the menu.
+pub fn narrow(size: f32) -> TextFont {
+    faced(Handle::default(), size)
 }
 
 pub fn stencil(size: f32) -> TextFont {
@@ -40,12 +53,11 @@ pub struct Letters {
 
 impl Letters {
     fn of(&self, font: &Handle<Font>, size: f32) -> impl Bundle {
-        (TextFont { font: font.clone().into(), font_size: FontSize::Px(size), ..default() }, LineHeight::RelativeToFont(1.15))
+        (faced(font.clone(), size), LineHeight::RelativeToFont(1.15))
     }
 
     pub fn name(&self, size: f32) -> impl Bundle {
-        let font = TextFont { font: self.stencil.clone().into(), font_size: FontSize::Px(size), ..default() };
-        (font, LineHeight::RelativeToFont(0.92))
+        (faced(self.stencil.clone(), size), LineHeight::RelativeToFont(0.92))
     }
 
     pub fn strong(&self, size: f32) -> impl Bundle {
@@ -59,14 +71,15 @@ impl Letters {
 
 const STENCILED: &[u8] = include_bytes!("../assets/fonts/SairaStencilOne-Regular.ttf");
 const STRONG: &[u8] = include_bytes!("../assets/fonts/SairaCondensed-SemiBold.ttf");
+const DRAWN: &[u8] = include_bytes!("../assets/fonts/PadSigns.ttf");
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, build);
     // The engine's own face has letters of one width, and comes with it.
     let mut fonts = app.world_mut().resource_mut::<Assets<Font>>();
     let typed = fonts.get(AssetId::default()).cloned();
-    let [stencil, strong] = [STENCILED, STRONG].map(|bytes| Font::from_bytes(bytes.to_vec()));
-    let all = [(TYPED.id(), typed), (STENCIL.id(), Some(stencil)), (AssetId::default(), Some(strong))];
+    let [stencil, strong, signs] = [STENCILED, STRONG, DRAWN].map(|bytes| Font::from_bytes(bytes.to_vec()));
+    let all = [(TYPED.id(), typed), (STENCIL.id(), Some(stencil)), (AssetId::default(), Some(strong)), (SIGNS.id(), Some(signs))];
     for (id, font) in all.into_iter().filter_map(|(id, font)| Some((id, font?))) {
         fonts.insert(id, font).expect("nobody takes these away");
     }

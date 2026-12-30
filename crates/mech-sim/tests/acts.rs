@@ -54,6 +54,17 @@ fn no_two_of_them_come_alike() {
         (begins.y, begins.flat().length(), until_they_fight(&mut world))
     };
     let (marrow, hush, patience) = (seen(Ace::Marrow), seen(Ace::Hush), seen(Ace::Patience));
+    let vigil = seen(Ace::Vigil);
+    assert!(vigil.0 < 1 && vigil.1 < 1, "Vigil has been there for longer than that: {vigil:?}");
+    let cinder = seen(Ace::Cinder);
+    assert!(cinder.0 > 200 && cinder.1 > 200, "Cinder falls at a slant: {cinder:?}");
+    let marshal = seen(Ace::Marshal);
+    assert!(marshal.0 < 80 && marshal.1 > 400, "Marshal comes down its lane: {marshal:?}");
+    let verdict = seen(Ace::Verdict);
+    assert!(
+        verdict.0 < 1 && verdict.1 < 1 && verdict.2 > hush.2 + 30,
+        "so was Verdict, who has to be looked at for longer: {verdict:?}"
+    );
     let (merrin, volans, penitent) = (seen(Ace::Merrin), seen(Ace::Volans), seen(Ace::Penitent));
     assert!(marrow.1 > marrow.0 * 4, "Marrow comes in low: {marrow:?}");
     assert!(hush.0 < 1 && hush.1 < 1, "Hush was there all along: {hush:?}");

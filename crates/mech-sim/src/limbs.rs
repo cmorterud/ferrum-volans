@@ -6,6 +6,7 @@
 //!
 //! The rule is behind `limb_on` in the [`crate::Tuning`]. [`World::take_arm`], for whoever tells a story, isn't.
 
+use crate::combat::Weapon;
 use crate::loadout::Slot;
 use crate::math::{Vec2Fp, Vec3Fp, mul, ticks};
 use crate::mech::{Mech, Mount, Part, forward};
@@ -65,7 +66,9 @@ impl World {
     /// Whether what this mech does takes its right arm: the blade, and whatever is held in both hands.
     fn needs_its_right(&self, index: usize) -> bool {
         let mech = &self.mechs[index];
-        mech.loadout.held_in_both() || mech.blade.open() || self.blades_only() || self.rend().is_some()
+        // A gun in the chest stays where it is, and half of the shield before it goes sooner.
+        let chested = mech.guard().is_some() && mech.loadout.weapon(Slot::RightHand) == Weapon::Shell;
+        chested || mech.loadout.held_in_both() || mech.blade.open() || self.blades_only() || self.rend().is_some()
     }
 
     /// Whether a mech that takes longer over its weapon since it lost an arm gets no nearer to the next shot in this tick.

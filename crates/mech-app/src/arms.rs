@@ -7,8 +7,10 @@
 use crate::Draw;
 use crate::bindings::{Act, Bindings};
 use crate::controls::Controls;
+use crate::greatsword::{self, Steel};
 use crate::hud::{self, small};
 use crate::letters::{BONE, DARK};
+use crate::pads::Names;
 use crate::sim::{PLAYER, Sim};
 use crate::view_tuning::ViewTuning;
 use crate::words::{self, Words};
@@ -108,37 +110,41 @@ pub fn label(weapon: Weapon) -> (&'static str, &'static str, Color) {
     }
 }
 
-/// The first of those, as the trigger of this place has it: a sword that both fire strikes in two ways.
-fn named(weapon: Weapon, slot: Slot) -> &'static str {
+/// The first of those, as the trigger of this place has it: a sword that both fire strikes in two ways, and so does other
+/// `steel`.
+fn named(weapon: Weapon, slot: Slot, steel: Steel) -> &'static str {
     match (weapon, slot) {
+        (Weapon::Greatsword, Slot::RightHand) if steel == Steel::Knives => "STAB",
+        (Weapon::Greatsword, _) if steel == Steel::Knives => "SHEAR",
+        (Weapon::Greatsword, Slot::RightHand) if steel == Steel::Lance => "THRUST",
+        (Weapon::Greatsword, _) if steel == Steel::Lance => "CHARGE",
         (Weapon::Greatsword, Slot::RightHand) => "SWEEP",
         (Weapon::Greatsword, _) => "CLEAVE",
         _ => label(weapon).0,
     }
 }
 
-/// The key for a place in the row, or without `bindings` its button on a gamepad. `blade` says whether the guns are put away for it.
-fn key(spot: Spot, bindings: Option<&Bindings>, blade: bool) -> Option<&'static str> {
-    let (act, pad) = match spot {
-        Spot::Arm(Slot::RightHand) => (Act::RightHand, "RT"),
-        Spot::Arm(Slot::LeftHand) => (Act::LeftHand, if blade { "X" } else { "Y" }),
-        Spot::Arm(_) => (Act::Shoulders, "X"),
-        Spot::Blade => (Act::Blade, "DOWN"),
-        Spot::Core => (Act::Core, "UP"),
-        Spot::Chest => (Act::Chest, "LEFT"),
+/// The key or the button for a place in the row.
+fn key(spot: Spot, names: Names) -> Option<&'static str> {
+    names.label(match spot {
+        Spot::Arm(Slot::RightHand) => Act::RightHand,
+        Spot::Arm(Slot::LeftHand) => Act::LeftHand,
+        Spot::Arm(_) => Act::Shoulders,
+        Spot::Blade => Act::Blade,
+        Spot::Core => Act::Core,
+        Spot::Chest => Act::Chest,
         Spot::Flares => return None,
-    };
-    bindings.map_or(Some(pad), |bindings| bindings.label(act))
+    })
 }
 
-/// What pulling this trigger is called now, and the key for it. Without `bindings` it is the button on a gamepad.
-pub fn called(sim: &Sim, slot: Slot, bindings: Option<&Bindings>) -> Option<(&'static str, &'static str)> {
-    let entry = entry(sim, Spot::Arm(slot), bindings)?;
+/// What pulling this trigger is called now, and the key for it.
+pub fn called(sim: &Sim, slot: Slot, names: Names) -> Option<(&'static str, &'static str)> {
+    let entry = entry(sim, Spot::Arm(slot), names)?;
     Some((entry.name, entry.key.unwrap_or("NO KEY")))
 }
 
 /// What the player's mech has there, if it has anything.
-fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
+fn entry(sim: &Sim, spot: Spot, names: Names) -> Option<Entry> {
     let mech = sim.player();
     let rig = sim.world.rig(PLAYER);
     // Whoever has fallen in a duel of blades holds none, but no guns either.
@@ -164,6 +170,12 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             // White as it gathers, as with a gun that is wound up.
             let gathered = mech.blade.gathered(own).filter(|_| slot == Slot::RightHand);
             let (name, color, full) = gathered.map_or((name, color, full), |done| ("HEAVY", Color::WHITE, done.to_num::<f32>()));
+            if mech.blade.blocks() && slot == Slot::LeftHand {
+                // How much of it is left.
+                let worn = mech.blade.weight.worn.to_num::<f32>();
+                let color = Color::srgb(0.65, 0.85, 1.0).mix(&Color::srgb(1.0, 0.16, 0.08), worn * worn);
+                return Some(Entry { name: "BLOCK", key: key(spot, names), color, full: 1.0 - worn, ready: true, tells: false });
+            }
             (name, color, full, ready, tells)
         }
         // Nothing wears it down where one that holds isn't any hotter for it.
@@ -201,7 +213,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let own = &rig.weapons[slot.mount()];
             let (name, color) = match (weapon, sim.world.looks_like(PLAYER, weapon)) {
                 (Weapon::Scatter, Weapon::Cannon) => ("BOLTS", label(Weapon::Cannon).2),
-                _ => (named(weapon, slot), label(weapon).2),
+                _ => (named(weapon, slot, greatsword::steel(&rig)), label(weapon).2),
             };
             let up = || sim.world.drones.iter().filter(|drone| usize::from(drone.owner) == PLAYER).count();
             // White is for what fills up while its trigger is held.
@@ -286,7 +298,8 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                     let gathers = state.windup > 0 || mech.joins();
                     (cells[usize::from(slot == Slot::LeftHand)], if gathers { Color::WHITE } else { color })
                 }
-                Weapon::Rail => (loaded(state.wait, own.rail_reload), color),
+                // Some have another round in them, which is there sooner.
+                Weapon::Rail => (loaded(state.wait, if state.left > 0 { own.rail_next } else { own.rail_reload }), color),
                 Weapon::Arc => (loaded(state.wait, own.arc_reload), color),
                 Weapon::Fan if state.left > 0 => (share(seconds(state.left), own.fan_burn), color),
                 Weapon::Fan => (loaded(state.wait, own.fan_reload), color),
@@ -301,7 +314,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
                 Weapon::Ward => (loaded(state.wait, own.ward_reload), color),
                 // What is left of it, white while it is up. Once broken it fills until it is back.
                 Weapon::Guard if state.wait > 0 => (loaded(state.wait, own.guard_gone), BROKEN),
-                Weapon::Guard => (mech.guard_left(own).to_num(), if state.left > 0 { Color::WHITE } else { color }),
+                Weapon::Guard => (mech.guard_left(own).to_num(), if mech.guarding().is_some() { Color::WHITE } else { color }),
                 Weapon::Beam if mech.beam.is_some() => (share(seconds(state.left), own.beam_burn), color),
                 Weapon::Beam => (loaded(state.wait, own.beam_vent), color),
                 Weapon::Rifle if state.windup > 0 => (1.0 - share(seconds(state.windup), own.rifle_windup), Color::WHITE),
@@ -325,6 +338,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
             let ready = state.wait == 0 && state.left == 0 && mech.beam.is_none();
             // It says when to let go.
             let ready = ready || matches!(weapon, Weapon::Downpour | Weapon::Slug) && state.wait == 0;
+            let ready = ready || weapon == Weapon::Rail && state.wait == 0 && mech.beam.is_none();
             let ready = ready || weapon == Weapon::Coil && mech.is_wound_up();
             let fills = weapon == Weapon::Hammer && state.windup > 0
                 || matches!(weapon, Weapon::Swell | Weapon::Brace) && state.left > 0 && state.windup == 0;
@@ -374,7 +388,7 @@ fn entry(sim: &Sim, spot: Spot, bindings: Option<&Bindings>) -> Option<Entry> {
         }
     };
     let able = mech.alive() && mech.stagger_ticks == 0;
-    Some(Entry { name, key: key(spot, bindings, blade), color, full: full.clamp(0.0, 1.0), ready, tells: tells && able })
+    Some(Entry { name, key: key(spot, names), color, full: full.clamp(0.0, 1.0), ready, tells: tells && able })
 }
 
 /// Whether something is about to hit the player, or a gun glows for them.
@@ -571,7 +585,7 @@ fn show(
     mut flash: Local<[f32; SPOTS.len()]>,
     mut before: Local<[bool; SPOTS.len()]>,
 ) {
-    let entries = SPOTS.map(|spot| entry(&sim, spot, (!controls.on_pad).then_some(&*bindings)));
+    let entries = SPOTS.map(|spot| entry(&sim, spot, controls.names(&bindings)));
     let seconds = time.delta_secs();
     for (at, entry) in entries.iter().enumerate() {
         let ready = entry.is_some_and(|entry| entry.ready);
@@ -686,8 +700,8 @@ mod tests {
     static AS_NEW: LazyLock<Bindings> = LazyLock::new(Bindings::default);
 
     /// The keys as they are in a new game.
-    fn keys() -> Option<&'static Bindings> {
-        Some(&AS_NEW)
+    fn keys() -> Names<'static> {
+        Names::Keys(&AS_NEW)
     }
 
     fn facing(design: &str) -> Sim {
@@ -726,14 +740,24 @@ mod tests {
                 let mut own = mech_sim::Loadout::default();
                 own.set(slot, item.id).unwrap();
                 let sim = Sim::new(default(), Fight::Duel, default(), &[own, default()]);
+                let steel = match item.id {
+                    "misericords" => Steel::Knives,
+                    "precedence" => Steel::Lance,
+                    _ => Steel::Sword,
+                };
                 for slot in Slot::MOUNTS {
-                    let name = named(sim.player().loadout.weapon(slot), slot);
+                    if sim.player().loadout.weapon(slot) == Weapon::Bare {
+                        assert!(entry(&sim, Spot::Arm(slot), keys()).is_none(), "{} is no weapon", item.id);
+                        continue;
+                    }
+                    let name = named(sim.player().loadout.weapon(slot), slot, steel);
                     assert_eq!(entry(&sim, Spot::Arm(slot), keys()).unwrap().name, name, "{}: {slot:?}", item.id);
                 }
                 // A weapon for both hands is another one in each.
                 if let (Some(right), Some(left)) = (item.fires, item.also_fires) {
                     let names = [Slot::RightHand, Slot::LeftHand].map(|slot| entry(&sim, Spot::Arm(slot), keys()).unwrap().name);
-                    assert_eq!(names, [named(right, Slot::RightHand), named(left, Slot::LeftHand)], "{}", item.id);
+                    let expected = [named(right, Slot::RightHand, steel), named(left, Slot::LeftHand, steel)];
+                    assert_eq!(names, expected, "{}", item.id);
                 }
             }
         }
@@ -744,7 +768,7 @@ mod tests {
         for (design, spots) in [("gatekeeper", vec![Spot::Chest]), ("undertow", vec![Spot::Core]), ("standard", vec![])] {
             let sim = facing(design);
             for spot in SPOTS.into_iter().take(3).chain(spots) {
-                let [keys, pad] = [keys(), None].map(|keys| entry(&sim, spot, keys).unwrap());
+                let [keys, pad] = [keys(), Names::Pad(default())].map(|keys| entry(&sim, spot, keys).unwrap());
                 assert!(keys.key.is_some() && pad.key.is_some() && keys.key != pad.key, "{design}: {spot:?}");
             }
         }
@@ -759,7 +783,8 @@ mod tests {
         hold(&mut sim, Buttons::default(), 60);
         assert_eq!(names(&sim)[..4], ["LUNGE", "SWEEP", "", "FIREBRAND"]);
         assert!(entry(&sim, Spot::Arm(Slot::RightHand), keys()).unwrap().ready);
-        assert_eq!([keys(), None].map(|keys| entry(&sim, SPOTS[1], keys).unwrap().key), [Some("R-CLICK"), Some("X")]);
+        let both = [keys(), Names::Pad(default())];
+        assert_eq!(both.map(|names| entry(&sim, SPOTS[1], names).unwrap().key), [Some("R-CLICK"), Some("LB")]);
         assert!(entry(&sim, Spot::Blade, keys()).unwrap().full < 1.0, "it heats up");
     }
 
@@ -800,6 +825,20 @@ mod tests {
         assert_eq!(row(&sim), ["LUNGE", "SWEEP", "", "GUARD", "", "", ""]);
         sim.world.mechs[PLAYER].blade.heat = Fp::lit("0.75");
         assert_eq!(entry(&sim, Spot::Blade, keys()).unwrap().full, 0.25);
+    }
+
+    #[test]
+    fn a_parry_that_is_held_shows_how_much_of_the_block_is_left() {
+        let tuning = mech_sim::Tuning::default().with_strikes(mech_sim::Strikes::Parry);
+        let mut sim = Sim::new(default(), Fight::Duel, tuning, &[default(); 2]).with_only_sabers(true);
+        let left = |sim: &Sim| entry(sim, Spot::Arm(Slot::LeftHand), keys()).map(|entry| (entry.name, entry.full)).unwrap();
+        hold(&mut sim, Buttons::default(), 5);
+        assert_eq!(left(&sim).0, "PARRY");
+        hold(&mut sim, Buttons::SHOULDERS, 120);
+        let (name, full) = left(&sim);
+        assert!(name == "BLOCK" && full > 0.7 && full < 1.0, "{name} {full}");
+        hold(&mut sim, Buttons::default(), 5);
+        assert_eq!(left(&sim).0, "PARRY");
     }
 
     #[test]

@@ -38,8 +38,9 @@ panel says how long, and 0 is never.
 
 ## The firebrand
 
-Every mech has a blade in it, whatever it carries. Tab locks the guns on the hips, the armor swings open to let the engines
-breathe, and half a second later the blade catches fire.
+Every mech has a blade in it, whatever it carries. With Tab the armor swings open to let the engines breathe, whatever it holds
+burns away from both ends into its hands, and half a second later the blade catches fire there. Put the blade away, and guns and
+shield grow back out of the same hands. What is built into a chest, a back or a shoulder stays where it is.
 
 - With it out a mech is **half again as fast**, and its dash is stronger, cheaper and ready sooner. The energy fills up by half
   as the blade lights. Everything that hits it does **60% more damage**, and it can't shoot.
@@ -47,9 +48,20 @@ breathe, and half a second later the blade catches fire.
   It asks for no aim. It turns after its target only so fast, though, so a dash to the side once it is on its way gets clear of
   it, and whoever hits nothing is left sliding for a moment. With the blade out the **amber corners snap onto an enemy only while a
   lunge would get there**, which reckons with how fast you both move and what is in between. Until then there is just how far off
-  they are.
-- **Right click sweeps**: a wide cut all round the front, for several light mechs at once. It takes missiles, rockets, shells and drones
-  out of the air. If an enemy in front is just out of reach, up to 18 m, the mech steps in and cuts them.
+  they are. Round a light mech they are smaller.
+- **A lunge stops at the full mech it goes into**, and another one can follow a third of a second later. Only the one that ends them
+  carries you on through. If they got out of its way, it ends as soon as you are past them.
+- **A lunge at a full mech costs as much energy as a dash that lasts as long**, whatever your parts make of that. It never takes the last
+  of it. Without enough for the start of a dash you strike where you stand, which reaches about 12 m, and the amber corners reckon with
+  that. The lunge after a parry costs nothing, and neither does a quick cut at a light mech.
+- **A lunge at a light mech is a quick cut that stops there.** It winds up in half the time, catches in the mech for a moment, and the
+  next one can follow a quarter of a second later, so you go from one to the next. One at a full mech goes straight through
+  whatever light ones are in the way. The numbers are in the `cut` group.
+- **Three lunges in a row are three different cuts**: down from the right, back up from the left, and over the head. Each starts from where
+  the last one ended, and after a pause it is the first one again. That is only looks: they all reach as far, take as long and hit as hard.
+- **Right click parries**, and held it goes on as a block: more on both below. With one of the other two choices under `Blade strikes` in
+  the settings it **sweeps** instead: a wide cut all round the front, for several light mechs at once. That takes missiles, rockets, shells
+  and drones out of the air. If an enemy in front is just out of reach, up to 18 m, the mech steps in and cuts them.
 - **Scenery in its reach is cut in two**, in every arena: masts, containers, low walls and needles of ice, along the
   way the blade went and with the edge still glowing. The top slides off or goes over like a tree, and in the Drift the halves
   float apart. It also goes through parts of the place that hold against everything else: the bare ribs of the wreck, which
@@ -64,11 +76,7 @@ breathe, and half a second later the blade catches fire.
   Landfall's wall and the buildings around Liftoff's pad give way; fortress walls, gates and the ships that you are inside of
   hold. A full mech in front of the building comes first.
 - **Speed makes it cut deeper**: a strike out of a dash or an afterburner launch does up to 50% more.
-- **Blade against blade**, there is no button to block with. A blade that is out and not in the middle of a strike catches
-  whatever strikes at your front by itself, and both mechs slide apart. The front is where you look.
 - **Two strikes at once** lock in a burst of light, and throw both back.
-- **Every blow you catch heats your blade.** At its hottest your guard breaks, and for a second nothing stops the next strike.
-  So get past a guard by dashing round to the side, or wear it down. Guns go through it as ever.
 - It **heats up** for as long as it burns, and is too hot to hold after ten seconds. Every full mech it cuts cools it by a fifth. Tab puts it
   away in time. One that overheats goes out by itself, and the armor stays open for almost two seconds.
 
@@ -79,8 +87,41 @@ strikes swings as they close in and carries on past what they cut, all in one mo
 press in that sixth of a second counts, or it might not come true. Settings, "Finishing cuts", has them at full speed instead.
 Light mechs are always cut at full speed.
 
-**Quick and heavy strikes** are a trial, for duels that are about which strike it is and not about how many clicks. Settings, "Blade
-strikes", has them as "Quick and heavy", in the middle of a fight too, and `--heavy` does in a scripted run. They change four things:
+**Blade against blade** it is about the right moment and not about how many clicks. Left click lunges, right click parries, and a blade
+that is only out stops nothing (`Lunge and parry` under `Blade strikes` in the settings, and `--parry` in a scripted run):
+
+- **Somebody who lunges at you gathers first**, for about half a second on Normal: the tip of their blade flares, it can be heard, and
+  the screen says `PARRY`. Whoever clicks as soon as they see that is in time.
+- **Right click holds your blade up across the front**, white and still, for exactly as long as it counts: 0.4 seconds on Normal. A lunge
+  that lands meanwhile is turned aside, if you look roughly that way. There is nothing to aim. The blades meet in a flash, both hang there for a moment, and then the other one reels for a second with a sputtering
+  blade while your lock's brackets beat in white and the screen says so. A lunge into that needs hardly any wind-up, whether or not you
+  have let go of the right button, and does almost four times what one does to somebody whose blade is up. It costs no energy. It
+  gives your blade more time, and so does the parry.
+- **Keep holding right click and it goes on as a block**: the blade stays up, but burns blue again and not white. It stops lunges from the
+  front, and opens nobody. Each one wears away a third of it, the third breaks it, and then you reel
+  for a second. Eight seconds of only holding it up wear it out as well, and then the next strike breaks it. It comes back within four seconds while it is
+  down. The bar of the right button shows what is left. You are at less than half your speed behind it, a dash or a lunge takes it down,
+  and no shot is stopped by it: that takes a parry, or a shield. After a lunge the button has to be pressed again.
+- **Too early is only a graze** against easy and normal enemies, too late is a full hit. Whoever parries nothing with a blade near them
+  has none for half a second, unless they go on holding it. For a second and a half the next parries are short ones that only block and open
+  nobody. So neither button gets anybody far by being hammered or held.
+- **They parry too**, the more surely the more you only click. They never hold a block, but some go round yours.
+- **They draw their own blade** if you only keep lunging at their guns. The aces don't, and keep to what they are known for.
+- **Whatever flies can be parried**: bolts, shells, slugs, rockets and missiles from the front, all that come while it lasts. They are
+  gone, and don't fly back. What is simply there from one end to the other can't be: beams, the great cannon's too, rails, lightning.
+- **A parry is only that.** It cuts nobody, breaks nothing and takes no step, and takes hold of no tower either. A lunge does all of that.
+- **A button you held for a gun** as the blade came out does nothing until you let go of it, so no parry is wasted on it. A parry
+  that has begun is seen through before the blade goes away.
+
+The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100,
+somebody who blocks what they see coming and then strikes about 70, somebody who only clicks left about 35, and somebody who only blocks none: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
+
+**Two other ways to duel** are in the same setting, and can be picked in the middle of a fight too. With `Lunge and sweep` there is no button
+to block with. A blade that is out and not in the middle of a strike catches whatever strikes at your front by itself, and both mechs slide
+apart. The front is where you look. Every blow you catch heats your blade, and at its hottest your guard breaks: for a second nothing stops the
+next strike. So get past a guard by dashing round to the side, or wear it down. Guns go through it as ever.
+
+`Quick and heavy` (`--heavy` in a scripted run) builds on that, for duels that are about which strike it is. It changes four things:
 
 - **Click for a quick strike**, a lunge or a sweep. A guard that catches one takes nothing from it, and whoever struck stands open
   for 0.9 seconds: their blade goes dim, and they can't strike or guard. A dash still gets them out.
@@ -95,28 +136,6 @@ So quick beats heavy, heavy beats guard, and guard beats quick. A click that com
 Easy bots hardly ever make you pay for clicking, hard ones nearly always. The numbers are in the `heavy` group, and
 `cargo test --release -p mech-sim --test heavy -- --ignored --nocapture` prints who beats whom.
 
-**Lunge and parry** is the other trial in the same setting (`--parry` in a scripted run). Left click lunges, right click parries, and a
-blade that is only out stops nothing any more:
-
-- **Somebody who lunges at you gathers first**, for about half a second on Normal: the tip of their blade flares, it can be heard, and
-  the screen says `PARRY`. Whoever clicks as soon as they see that is in time.
-- **Right click holds your blade up across the front**, white and still, for exactly as long as it counts: 0.4 seconds on Normal. A lunge
-  that lands meanwhile is turned aside, if you look roughly that way. There is nothing to aim. The blades meet in a flash, both hang there for a moment, and then the other one reels for a second with a sputtering
-  blade while your lock's brackets beat in white and the screen says so. A lunge into that does three times what one does to somebody whose blade is up. It
-  gives your blade more time, and so does the parry.
-- **Too early is only a graze** against easy and normal enemies, too late is a full hit. Whoever parries nothing with a blade near them
-  has none for half a second, and the next few parries are short ones. So neither button gets anybody far by being hammered or held.
-- **They parry too**, the more surely the more you only click.
-- **They draw their own blade** if you only keep lunging at their guns. The aces don't, and keep to what they are known for.
-- **Whatever flies can be parried**: bolts, shells, slugs, rockets and missiles from the front, all that come while it lasts. They are
-  gone, and don't fly back. What is simply there from one end to the other can't be: beams, the great cannon's too, rails, lightning.
-- **A parry is only that.** It cuts nobody, breaks nothing and takes no step, and takes hold of no tower either. A lunge does all of that.
-- **A button you held for a gun** as the blade came out does nothing until you let go of it, so no parry is wasted on it. A parry
-  that has begun is seen through before the blade goes away.
-
-The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100, and
-somebody who only clicks left about 40: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
-
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.
 
@@ -125,10 +144,10 @@ of the F2 panel.
 `Weapons`, under **More options** of a duel in **Free play**, or `--blades-only`: both of you have the firebrand out from the
 start. It never burns out and is never put away, and nothing else does anything, neither guns and missiles nor shields and cores. It
 works in every arena and against every ace, and whoever comes back comes back with it. The view follows your rival until you turn that
-off. What the two buttons do is what `Blade strikes` in the settings says, and this is a good place to try `Lunge and parry`.
+off. What the two buttons do is what `Blade strikes` in the settings says, and this is a good place to learn to parry.
 
-With that on, somebody with slow reactions who waits and parries wins about 90 of 100 against the normal bot, and somebody who only
-clicks left about 40: `SABERS=1 cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
+With that on, somebody with slow reactions who waits and parries wins more than 90 of 100 against the normal bot, and somebody who only
+clicks left about 35: `SABERS=1 cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
 
 ## Easy, normal and hard
 
@@ -179,11 +198,11 @@ reprisal. Then:
   steady, and nothing you press changes the move until it is over. It costs the whole nerve.
 - The reprisal's key again calls it off, and so does running out of time. That costs half your nerve. Nothing goes off by itself.
 
-| | Keyboard and mouse | Gamepad |
+| | Keyboard and mouse | PlayStation / Xbox |
 |---|---|---|
 | Slow time | hold V | hold L3 and R3 |
-| Go, ending with the right hand, left hand, shoulders | left click, right click, Q | RT, Y, X |
-| Go without an attack | Shift | LT |
+| Go, ending with the right hand, left hand, shoulders | left click, right click, Q | R2, L1, □ / RT, LB, X |
+| Go without an attack | Shift | L2 / LT |
 | Call it off | V | L3 and R3 |
 
 It works in every kind of fight, for whoever has "Nerve and speed" on in the settings. On the [practice range](#practice-range)
@@ -283,7 +302,7 @@ nothing there attacks you.
 
 ## Rival aces
 
-There are eight rivals with a name. For a duel, pick one in the row under the fights, or with `--ace marrow`:
+There are twelve rivals with a name. For a duel, pick one in the row under the fights, or with `--ace marrow`:
 
 | | How they fight | Colors |
 |---|---|---|
@@ -295,6 +314,10 @@ There are eight rivals with a name. For a duel, pick one in the row under the fi
 | **Old Patience** | Walks up to you behind a shield and never shoots first. Every shot of yours has an answer, so make it one that counts | Deep green and brass, an hourglass |
 | **Volans** | Never hurries. It walks to a place between you and the middle, so that you end up with your back to the edge, and stands still while the spines on its back open. Their needles ring you from both sides and above, flash, and close: dash at it or straight away from it, never sideways. While it stands there it gets out of nothing's way | Bone and black iron, a lionfish |
 | **Penitent** | Walks straight at you with folded hands and strikes with its fists: go sideways from one, jump when it brings both down. The great sword on its back is sealed. At half its armor the seals burst and it draws, and from then on it comes running, for three blows in a row. The blade flashes before each. Jump over the sweep, step aside from the cleave and the split it tears in the ground. Then it stands with its sword down for two seconds: that is the moment | Black and rust, a coat of iron plates |
+| **Verdict** | Stands a long way off in the open with a rifle longer than itself, walks up and down, and fires hardly at all. Then its collar goes up and a red line reaches for you, a little ahead of you if you keep moving. Once the line stands still the shot is a fifth of a second away: go another way then. A wall is no help, it fires straight through. Every hit you land makes up its mind sooner, a stagger throws it off, and after a shot it stands there for a moment with nothing in its hands to stop you: that is the time to go in | Gloss black and worn silver, a summit |
+| **Vigil** | Walks at you behind a shield as tall as itself and never takes a step back. From the front nothing gets through until the shield has had enough. But its gun is behind that, and the two halves part for as long as it glows and a moment longer: that is when to hit it, and to get out of the way. It turns slowly. Get round it, and there is neither shield nor gun, only four mortar shells on the place where you are | Stone gray and dark blue, a lighthouse |
+| **Cinder** | A furnace under black tiles, with a long knife in each hand. It runs straight at you and strikes three times in a row. Before each blow the blades flash: go sideways from the stab, jump over both knives when they cross. Then it has to stand there for two seconds and let the heat out, and that is the moment. But every hit takes some of what holds the fire in: the more tiles lift, the faster it comes | Charcoal and scorched iron, a comet |
+| **Marshal** | A commander with a lance longer than itself and two standards on its back. Up go the standards, and shells come down in two files on both sides of you. Between them is a lane, and down that lane comes the lance: the line shows where, so go sideways, and mind the shells. Come close, and it thrusts. After three blows it has to stand for a moment. While the standards are up, light mechs near it load sooner | Deep green and brass, an anvil |
 
 The level counts for them too: on easy their aim is off and they are slower to act, but the way they fight stays the same. A duel against an ace begins with a
 look at them, which any button cuts short, and there is one in a mission when its rival turns up. A beaten ace isn't destroyed. They
@@ -314,6 +337,10 @@ yours, and then fight in another way:
 | **Old Patience** | On foot | Shoots first, and walks faster | Turns round and walks away |
 | **Volans** | Slowly, on their feet | Comes to you | Rises without bending a knee |
 | **Penitent** | Falls like a stone | Draws the sword | Seals it again |
+| **Verdict** | Was standing there, and lets you look | Fires twice from every stance, and loads for longer after it | Turns its back on you |
+| **Vigil** | A shut gate, which opens | Turns faster, comes on faster, and hardly waits between two shots | Walks on past you behind its shield, and only then up |
+| **Cinder** | Out of the sky at a slant, with everything alight | Strikes four times in a row, and is ready to run again sooner | Goes dark and walks off, and then there is a spark left after all |
+| **Marshal** | Down its own lane of shells, and up go the lance and both standards | Strikes four times before it rests, and rests for less long | Salutes, and is gone |
 
 `acts_on` at 0 in [F2](development.md#tune-it) leaves all of that out. Scripted runs do unless they are told `--acts`, which also has the rival lose
 half of their armor soon and then the rest: `--ace merrin --acts --autotest 9 --shots DIR --every 6` shows all three. Battles, where
@@ -321,14 +348,14 @@ an ace is one of many, have the ways but not the looks, and Flashover and Breaka
 
 The third is a signature mech in their own colors, mostly with other weapons on its shoulders: Marrow comes in the Thumbsplitter,
 Odile in the Hermit, Hush in the Wrecklight, Anneke in the Fiddler, Merrin in the Man-o'-War and Old Patience in the Ammonite.
-Volans and Penitent are ones from the start, and their three mechs differ in what is in them.
+Volans, Penitent, Verdict, Vigil, Cinder and Marshal are ones from the start, and their three mechs differ in what is in them.
 Three of them play it their own way. Hush sends the lamp out and strikes from the other side. Anneke answers one shot of yours with all
 three cuts, and comes near enough for them. Old Patience has no shield then: the coil is wound from the start, you can see it glow, and
 it waits for your first shot.
 
-**What an ace alone wears can be won.** The parts of Volans and Penitent and their finished mechs are in the hangar from the start,
+**What an ace alone wears can be won.** The parts of Volans, Penitent, Verdict, Vigil, Cinder and Marshal and their finished mechs are in the hangar from the start,
 where you can look at them, but they stay locked until you have beaten that one once. The others wear what is in every hangar.
-`--mech volans` and `--mech penitent` fly them without that. In your hands Penitent's sword is out from the start: the seals, the
+`--mech volans`, `--mech penitent`, `--mech verdict`, `--mech vigil`, `--mech cinder` and `--mech marshal` fly them without that. In your hands Penitent's sword is out from the start: the seals, the
 fists and what happens at half its armor are its own.
 
 One of them also turns up in most missions, always the same one there, and in about every other battle, some time after the first half

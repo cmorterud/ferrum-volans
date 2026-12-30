@@ -215,7 +215,7 @@ impl Bot {
         if mech.grab.busy() {
             return self.grapple(world, me, habits);
         }
-        self.look_at(target, mech, turn_per_tick(habits.aim));
+        self.look_at(target, mech, turn_per_tick(habits.aim).min(manner.steers));
         let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
         if moves {
             self.move_about(world, me, tuning, manner, mech, target, far, &mut input);
@@ -254,7 +254,7 @@ impl Bot {
         if world.arena.space.is_some() && moves {
             let input = space::pilot(world, me, target, sight, input);
             let input = world.keeps_in_the_fall(me, foe, input);
-            return world.keeps_to_the_dark(me, world.keeps_to_the_wreck(me, input));
+            return world.strikes_at_the_cutter(me, world.keeps_to_the_dark(me, world.keeps_to_the_wreck(me, input)));
         }
         let input = if moves { world.keeps_to_the_deck(me, input) } else { input };
         storm::mind_the_edge(world, mech, tuning.energy_max, input)
@@ -665,6 +665,9 @@ impl Bot {
         // It waits for a lock: a shot without one is a guess.
         // What is on its shoulders is sworn off too.
         let sworn = world.vow(me).is_some_and(|vow| vow != Vow::Broken);
+        if !sworn && mech.loadout.weapon(Slot::LeftHand) == Weapon::Brace {
+            Self::brace(world, me, Slot::LeftHand, far, input);
+        }
         for (index, slot) in Slot::MOUNTS.into_iter().enumerate() {
             let weapon = mech.loadout.weapon(slot);
             if weapon == Weapon::Greatsword {
@@ -675,7 +678,6 @@ impl Bot {
                 continue;
             }
             if weapon == Weapon::Brace {
-                Self::brace(world, me, slot, far, input);
                 continue;
             }
             if weapon == Weapon::Guard {
@@ -790,6 +792,10 @@ impl Bot {
                 self.patience[index] -= 1;
                 continue;
             }
+            // One that charges sooner once it is braced is braced first, if there is room for that.
+            if weapon == Weapon::Rail && input.buttons.has(Buttons::LEFT_HAND) && mech.steadied(&world.rig(me)) < 1 {
+                continue;
+            }
             if (self.gap > 0 || self.lull > 0) && mech.loadout.weapon(slot) != Weapon::Ward {
                 continue;
             }
@@ -885,8 +891,15 @@ impl Bot {
         let sealed = world.vow(me).is_some_and(|vow| vow != Vow::Broken);
         let first = far < comes;
         // What goes along the ground takes somebody who stands on it, at either end.
-        let second = (up < 9 && mech.grounded || up < 24 && far < 60)
-            && far < if sealed { fp_int(48) } else { own.sword_rift_reach * 9 / 10 };
+        let second = if own.sword_kind == 2 {
+            // With a lance the second one is the long run.
+            far > comes * 2 / 3 && far < comes * 3
+        } else if own.sword_kind == 1 {
+            up.abs() < 9 && far < comes * 2 / 3
+        } else {
+            (up < 9 && mech.grounded || up < 24 && far < 60)
+                && far < if sealed { fp_int(48) } else { own.sword_rift_reach * 9 / 10 }
+        };
         if !first && !second {
             return;
         }

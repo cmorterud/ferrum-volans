@@ -3,6 +3,7 @@
 
 use crate::Draw;
 use crate::art::{Drawn as DrawnMech, Root};
+use crate::chain::{self, Chains};
 use crate::combat::Combat;
 use crate::finish::{self, Finish};
 use crate::firebrand::Edges;
@@ -24,10 +25,12 @@ use mech_art::surfaces::BattleMaterial;
 
 /// Seconds for which the blade's way is followed before the cut is made along it, and that whatever was cut holds
 /// together after that: for a full mech, and for a light one.
-const FOLLOWS: [f32; 2] = [0.09, 0.0];
-const HOLDS: [f32; 2] = [0.12, 0.08];
+const FOLLOWS: [f32; 2] = [0.09, 0.07];
+const HOLDS: [f32; 2] = [0.12, 0.04];
 /// Seconds after it fell apart that what is left of the core goes up.
 const GOES_UP: f32 = 1.25;
+/// How much faster the halves of a light mech part: whoever cut it stands right in front of it, and hides it otherwise.
+const SPRINGS: f32 = 3.5;
 
 /// Whom a blade has cut down in this frame, and by whom.
 #[derive(Resource, Default)]
@@ -61,11 +64,14 @@ struct Fuse {
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Severed>()
+        .init_resource::<Chains>()
         .add_plugins(finish::plugin)
         .add_systems(Update, rehearse.run_if(resource_exists_and_changed::<Root>))
         .add_systems(
             Update,
-            (finish::look_out, decide, finish::run, finish::clear.run_if(finish::shown)).chain().before(Draw::Mech),
+            (chain::follow, finish::look_out, decide, finish::run, finish::clear.run_if(finish::shown))
+                .chain()
+                .before(Draw::Mech),
         )
         .add_systems(
             Update,
@@ -94,6 +100,7 @@ fn decide(
     mut happened: MessageReader<Happened>,
     mut finish: ResMut<Finish>,
     foresees: Res<Foresees>,
+    chains: Res<Chains>,
     sim: Res<Sim>,
     shown: Res<Shown>,
 ) {
@@ -101,7 +108,7 @@ fn decide(
     severed.0 = cut_down(&events).filter(|(victim, _)| *victim < sim.world.first_fixture()).collect();
     for &(victim, by) in &severed.0 {
         info!("a blade cut {victim} down at tick {}", sim.world.tick);
-        finish::surprised(&mut finish, &foresees, &sim, &shown, victim, by);
+        finish::surprised(&mut finish, &foresees, &sim, &shown, chains.of(by), victim, by);
     }
 }
 
@@ -175,6 +182,9 @@ fn take_apart(
         let drifts = if lands.is_some() { Vec3::ZERO } else { velocity * 0.15 };
         let (owner, mut severing) = severed::begin(&mut commands, &mut bench, root.0, pieces, drifts);
         let watched = lands.is_some();
+        if light {
+            severing.parts = SPRINGS;
+        }
         if let Some((plane, swing, slowly)) = lands {
             severing.slowly_along(plane, swing, slowly);
         }

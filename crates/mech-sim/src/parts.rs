@@ -145,6 +145,34 @@ pub static ITEMS: &[Item] = &[
         "A bowed head under an iron hood. It sees what is right before it and nothing else, and no blow makes it look up",
         changes![stagger_limit * "1.15", lock_cone * "0.75", lock_time * "0.95"],
     ),
+    part(
+        Fits::Head,
+        ("blackcap", "Black cap"),
+        5,
+        "A narrow black helm with one red eye. It looks at one thing at a time, from very far away, and has made up its mind before you know",
+        changes![lock_range * "1.35", lock_time * "0.85", lock_cone * "0.65"],
+    ),
+    part(
+        Fits::Head,
+        ("armet", "Armet"),
+        6,
+        "A shut helm with one slot across and one down. It sees a whole field, and is hard to put out of countenance",
+        changes![lock_range * "1.15", lock_cone * "1.15", stagger_time * "0.85", lock_time * "1.1"],
+    ),
+    part(
+        Fits::Head,
+        ("cresset", "Cresset"),
+        4,
+        "A low helm, swept back, with three slots in place of a face. It has you the moment it sees you, if you are near enough",
+        changes![lock_time * "0.8", lock_range * "0.88", stagger_time * "0.93"],
+    ),
+    part(
+        Fits::Head,
+        ("sallet", "Sallet"),
+        6,
+        "A small round helm that looks over a high collar. It is not easily startled, and sees who is coming from either side",
+        changes![stagger_limit * "1.1", lock_cone * "1.2", lock_time * "1.05"],
+    ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
     part(
@@ -259,6 +287,35 @@ pub static ITEMS: &[Item] = &[
         34,
         "Plain plates laid over one another like a coat that is never taken off. It has been hit before",
         changes![armor_max * "1.18", stagger_limit * "1.15", regen_ground * "0.9", energy_max * "0.95"],
+    ),
+    part(
+        Fits::Torso,
+        ("tribunal", "Tribunal"),
+        25,
+        "Tall black plates that rise into a collar when it braces, and it braces at once. Little of it is made to be hit",
+        changes![brace_settle * "0.7", stagger_limit * "1.08", armor_max * "0.97", energy_max * "1.05"],
+    ),
+    part(
+        Fits::Torso,
+        ("tabard", "Tabard"),
+        29,
+        "A coat of plates with a brass row down the middle, worn shut. It takes a lot to throw whoever wears it, and longer to make them move",
+        changes![armor_max * "1.12", stagger_limit * "1.25", energy_max * "1.05", boost_accel * "0.92"],
+    ),
+    part(
+        Fits::Torso,
+        ("athanor", "Athanor"),
+        27,
+        "Tiles over a fire that is fed with armor. The less of that is left the wider they lift: it runs faster, its tank refills sooner, \
+         and so does the arm that strikes",
+        changes![armor_max * "0.97", ember_speed + "35", ember_sooner + "80"],
+    ),
+    part(
+        Fits::Torso,
+        ("gatehouse", "Gatehouse"),
+        43,
+        "Walls round a gun port, and little else. It takes more than any other hull does, and there was no room left for a big tank",
+        changes![armor_max * "1.2", stagger_limit * "1.15", energy_max * "0.86", heavy_landing * "1.2"],
     ),
     //
     part(Fits::Arms, ("journeyman", "Journeyman"), 12, "Steady with anything", &[]),
@@ -381,6 +438,48 @@ pub static ITEMS: &[Item] = &[
             armor_max * "1.03",
             turn_speed * "0.9"
         ],
+    ),
+    part(
+        Fits::Arms,
+        ("epaulets", "Epaulets"),
+        13,
+        "Fringes on the shoulders and long brass cuffs. Whatever they strike with goes further out, and mortars come down sooner",
+        changes![
+            sword_reach * "1.12",
+            mortar_fall * "0.9",
+            mortar_reload * "0.92",
+            lunge_reach * "1.08",
+            armor_max * "1.04",
+            turn_speed * "0.95"
+        ],
+    ),
+    part(
+        Fits::Arms,
+        ("brands", "Brands"),
+        12,
+        "A pipe with a fire in it, and tiles round that. Whatever they swing goes further, and is ready again sooner",
+        changes![
+            sword_speed * "1.12",
+            sword_reload * "0.85",
+            lunge_reach * "1.12",
+            volley_reload * "0.92",
+            turn_speed * "1.06",
+            armor_max * "0.98"
+        ],
+    ),
+    part(
+        Fits::Arms,
+        ("wardens", "Wardens"),
+        19,
+        "Arms as thick as gateposts. Whatever shield they hold is whole again sooner, and they are armor themselves",
+        changes![guard_mends * "0.8", guard_gone * "0.8", ward_reload * "0.88", armor_max * "1.05"],
+    ),
+    part(
+        Fits::Arms,
+        ("bailiff", "Bailiff"),
+        14,
+        "Long arms that can hold a gun longer than their mech at the end of one hand. A rail gun is loaded sooner in them and swings to its target faster",
+        changes![rail_reload * "0.9", rail_turn * "1.15", rifle_reload * "0.92", brace_settle * "0.85", lock_time * "0.95"],
     ),
     //
     part(Fits::Legs, ("strider", "Strider"), 28, "Walks, jumps and lands without fuss", &[]),
@@ -547,6 +646,41 @@ pub static ITEMS: &[Item] = &[
             climb_speed * "0.88"
         ],
     ),
+    part(
+        Fits::Legs,
+        ("parade", "Parade"),
+        25,
+        "High boots under a long coat, always in step. They walk fast and never stumble, and don't care to be hurried",
+        changes![walk_speed * "1.5", armor_max * "1.05", heavy_landing * "1.25", stagger_limit * "1.08", boost_speed * "0.97"],
+    ),
+    part(
+        Fits::Legs,
+        ("ashwalk", "Ashwalk"),
+        22,
+        "Long legs in a scorched coat, made to run and nothing else. They are off at once, and don't like to land",
+        changes![boost_speed * "1.07", boost_accel * "1.2", walk_speed * "1.3", armor_max * "0.95", heavy_landing * "0.9"],
+    ),
+    part(
+        Fits::Legs,
+        ("footings", "Footings"),
+        38,
+        "Legs like the piers of a bridge. Little moves them, not even their own mech when it wants to be quick",
+        changes![
+            armor_max * "1.1",
+            stagger_limit * "1.2",
+            boost_speed * "0.94",
+            walk_speed * "1.5",
+            walk_accel * "1.3",
+            jump_speed * "0.9"
+        ],
+    ),
+    part(
+        Fits::Legs,
+        ("gown", "Gown"),
+        29,
+        "Long legs behind long black plates that hang down to the ground. They stand and they stride, and have never been seen to run",
+        changes![walk_speed * "1.9", walk_accel * "1.3", brace_speed * "1.4", stagger_time * "0.85", jump_speed * "0.9"],
+    ),
     //
     part(Fits::Engines, ("tradewind", "Tradewind"), 18, "Strong at everything", &[]),
     part(
@@ -662,6 +796,34 @@ pub static ITEMS: &[Item] = &[
             quick_cooldown * "1.15",
             climb_drain * "1.15"
         ],
+    ),
+    part(
+        Fits::Engines,
+        ("cortege", "Cortege"),
+        16,
+        "A slim pair that keeps an even pace. They burn for a long time, and are slow to dash",
+        changes![burn_time * "1.3", climb_drain * "0.85", regen_boost * "1.12", quick_cooldown * "1.15"],
+    ),
+    part(
+        Fits::Engines,
+        ("flue", "Flue"),
+        15,
+        "Two long pipes along the spine, burnt blue. They draw hard: a dash is soon ready again, but in the air the tank fills slowly",
+        changes![quick_cooldown * "0.8", quick_speed * "1.05", regen_air * "0.8"],
+    ),
+    part(
+        Fits::Engines,
+        ("curfew", "Curfew"),
+        21,
+        "Two banked fires in square chimneys. They never blaze up and never go out: the tank fills fast, whatever else is going on",
+        changes![regen_ground * "1.15", regen_boost * "1.15", regen_air * "1.1", boost_accel * "0.94", quick_speed * "0.95"],
+    ),
+    part(
+        Fits::Engines,
+        ("adjournment", "Adjournment"),
+        18,
+        "Four slim vents that hold a full tank ready and hardly ever need it. When it does leave, it leaves at once",
+        changes![energy_max * "1.12", quick_speed * "1.08", quick_cooldown * "1.1", regen_boost * "0.92"],
     ),
     //
     weapon(Weapon::Cannon, ("sunspear", "Sunspear"), 6, "Laser cannon: a glow, a flash, and one fast, heavy bolt", &[]),
@@ -802,6 +964,87 @@ pub static ITEMS: &[Item] = &[
          beside you: they have to jump. The other brings it down, and the ground splits and runs on ahead: they have to step aside",
         &[],
     ),
+    great_weapon(
+        (Weapon::Shell, Weapon::Guard),
+        ("lychgate", "Lychgate"),
+        17,
+        "A gun in the chest, and a shield in two halves before it. Hold that shut and nothing gets through, until it has taken too much. \
+         You can fire from behind it, but the seam opens for that from when the gun glows until just after the shot",
+        changes![
+            shell_reload * "1.15",
+            shell_windup * "1.3",
+            shell_flash * "1.4",
+            shell_speed * "1.35",
+            shell_damage * "1.08",
+            shell_impact * "1.15",
+            shell_blast * "1.2",
+            guard_through * "0",
+            guard_most * "1.25",
+            guard_mends * "1.3",
+            guard_fires + "1",
+            guard_gap + "0.35",
+            guard_stands * "1.2",
+            guard_wide + "4"
+        ],
+    ),
+    great_weapon(
+        (Weapon::Greatsword, Weapon::Greatsword),
+        ("precedence", "Precedence"),
+        12,
+        "A lance longer than whoever carries it. One trigger is a thrust, and the other a long run with the point ahead. Both go \
+         straight, and the way out of either is to the side",
+        changes![
+            sword_kind + "2",
+            sword_windup * "0.85",
+            sword_speed * "1.15",
+            sword_reach * "1.3",
+            sword_damage * "0.95",
+            sword_cleave * "1.2",
+            sword_impact * "0.8",
+            sword_push * "1.2",
+            sword_reload * "0.75",
+            sword_guard + "20"
+        ],
+    ),
+    great_weapon(
+        (Weapon::Greatsword, Weapon::Greatsword),
+        ("misericords", "Misericords"),
+        9,
+        "Two long knives, one in each hand. One trigger is a lunge with the point ahead, and the way out of that is to the side. \
+         The other crosses them, level, and that is to be jumped over. They are up again at once, but stop nothing",
+        changes![
+            sword_kind + "1",
+            sword_windup * "0.7",
+            sword_flash * "1.1",
+            sword_speed * "1.4",
+            sword_lunge * "1.2",
+            sword_reach * "0.75",
+            sword_damage * "0.78",
+            sword_cleave * "0.88",
+            sword_impact * "0.5",
+            sword_push * "0.5",
+            sword_reload * "0.5",
+            sword_guard + "60"
+        ],
+    ),
+    great_weapon(
+        (Weapon::Rail, Weapon::Brace),
+        ("foregone", "Foregone"),
+        15,
+        "A rail gun longer than its mech, with two rounds in it. Hold it to charge, and one shot goes through walls and everybody behind them. \
+         The other trigger braces you: slow on your feet, but it charges twice as fast. After the second round it loads for a long time",
+        changes![
+            rail_rounds + "1",
+            rail_leads + "0.2",
+            rail_damage * "1.12",
+            rail_impact * "1.3",
+            rail_next * "0.6",
+            rail_reload * "1.1",
+            rail_charge * "1.2",
+            rail_turn * "0.85",
+            brace_sees * "1.4"
+        ],
+    ),
     weapon(
         Weapon::Ward,
         ("floodgate", "Floodgate"),
@@ -887,6 +1130,63 @@ pub static ITEMS: &[Item] = &[
             mortar_blast * "1.15",
             mortar_scatter * "0.5"
         ],
+    ),
+    weapon(
+        Weapon::Mortar,
+        ("ensigns", "Ensigns"),
+        11,
+        "Two standards that go up over the shoulders. Shells come down in two files, all the way to the target, and between them is \
+         a lane. While they are up, light mechs of yours near them load sooner",
+        changes![
+            mortar_count + "4",
+            mortar_ranks + "46",
+            mortar_scatter * "3",
+            mortar_gap * "0.6",
+            mortar_fall * "0.95",
+            mortar_blast * "0.85",
+            mortar_damage * "1.1",
+            mortar_reload * "0.75",
+            mortar_rally + "60"
+        ],
+    ),
+    weapon(
+        Weapon::Rocket,
+        ("brazier", "Brazier"),
+        8,
+        "Embers from under the tiles of its shoulders: two rolls of ten, wide and hot, and soon ready again",
+        changes![
+            volley_count * "0.5",
+            volley_rolls + "-2",
+            volley_reload * "0.75",
+            volley_damage * "1.45",
+            volley_impact * "1.3",
+            volley_spread * "1.6",
+            volley_speed * "0.85",
+            volley_blast * "1.2"
+        ],
+    ),
+    weapon(
+        Weapon::Mortar,
+        ("vespers", "Vespers"),
+        12,
+        "Two bells behind each shoulder. They ring almost at once, and four great shells come down round whoever it is for",
+        changes![
+            mortar_count + "-4",
+            mortar_gap * "0.5",
+            mortar_damage * "1.65",
+            mortar_impact * "1.2",
+            mortar_blast * "1.25",
+            mortar_fall * "1.15",
+            mortar_scatter * "0.8",
+            mortar_reload * "0.9"
+        ],
+    ),
+    weapon(
+        Weapon::Bare,
+        ("mantle", "Mantle"),
+        6,
+        "A black drape of plates over one shoulder and a high cap on the other. There is no weapon in it: it takes what would have hit you",
+        changes![armor_max * "1.15", stagger_limit * "1.08"],
     ),
     weapon(
         Weapon::Drone,

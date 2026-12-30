@@ -19,6 +19,7 @@ use crate::design::{self, Coat, Design, Designs, Garage};
 use crate::hands::{Hands, Held};
 use crate::loading::Loading;
 use crate::look::{Look, Style};
+use crate::pads::Make;
 use crate::record::Record;
 use crate::sim::Sim;
 use bevy::ecs::schedule::ScheduleConfigs;
@@ -235,6 +236,8 @@ pub struct Editor {
     /// Where the mouse is, and how far it went since the last frame, in the window's own pixels.
     cursor: Option<Vec2>,
     slid: Vec2,
+    /// The gamepad in the player's hands, for what the buttons are called.
+    pad: Option<Make>,
     /// The mouse moved or clicked while what it could be on had no place yet.
     owed: Pointing,
     held: Held,
@@ -326,6 +329,7 @@ impl Editor {
             dragging: false,
             cursor: None,
             slid: Vec2::ZERO,
+            pad: None,
             owed: Pointing::default(),
             held: Held::default(),
             asked: false,
@@ -1003,12 +1007,14 @@ fn look_around(hands: Hands, time: Res<Time<Real>>, wheel: Res<AccumulatedMouseS
 fn try_on(
     look: Res<Look>,
     loading: Res<Loading>,
+    controls: Res<Controls>,
     mut editor: ResMut<Editor>,
     mut designs: ResMut<Designs>,
     mut before: Local<Option<Shows>>,
 ) {
     let waiting = look.shown != Style::Art || !loading.ready;
     editor.bypass_change_detection().waiting = waiting;
+    editor.bypass_change_detection().pad = controls.pad;
     let choice = editor.trying.and_then(|choice| editor.choices(&designs).into_iter().nth(choice));
     let tried = choice.and_then(|choice| match choice.gives {
         Gives::Design(design) if !choice.chosen => Some((editor.who, *design)),
@@ -1025,6 +1031,7 @@ fn try_on(
     }
     let now = Shows {
         open: editor.open,
+        pad: editor.pad,
         who: editor.who,
         at: (editor.page, editor.row, editor.part),
         trying: editor.trying,
@@ -1046,6 +1053,7 @@ fn try_on(
 #[derive(Clone, PartialEq)]
 struct Shows {
     open: bool,
+    pad: Option<Make>,
     who: usize,
     at: (usize, usize, Option<Slot>),
     trying: Option<usize>,
@@ -1208,9 +1216,9 @@ mod tests {
             let choices = play.editor().choices(play.designs());
             choices.into_iter().filter(|choice| choice.locked.is_some()).map(|choice| choice.name).collect::<Vec<_>>()
         };
-        assert_eq!(locked(&play), ["Volans", "Penitent"]);
+        assert_eq!(locked(&play), ["Volans", "Penitent", "Verdict", "Vigil", "Cinder", "Marshal"]);
         play.go(Row::Part(Slot::Head));
-        assert_eq!(locked(&play), ["Diadem", "Cowl"]);
+        assert_eq!(locked(&play), ["Diadem", "Cowl", "Black cap", "Armet", "Cresset", "Sallet"]);
         let to_it = |play: &mut Play| {
             play.tap(DPadRight);
             while play.part(Slot::Head)[0] != "diadem" {
@@ -1226,7 +1234,7 @@ mod tests {
         // The win counts the next time that somebody comes to the hangar.
         play.app.insert_resource(Record::of_wins_over(Ace::Volans));
         play.open();
-        assert_eq!(locked(&play), ["Cowl"]);
+        assert_eq!(locked(&play), ["Cowl", "Black cap", "Armet", "Cresset", "Sallet"]);
         to_it(&mut play);
         play.tap(South);
         assert_eq!(play.part(Slot::Head), ["diadem", "diadem"]);
@@ -1235,7 +1243,7 @@ mod tests {
         play.tap(Start);
         play.app.insert_resource(Record::default());
         play.open();
-        assert_eq!(locked(&play), ["Cowl"]);
+        assert_eq!(locked(&play), ["Cowl", "Black cap", "Armet", "Cresset", "Sallet"]);
         play.tap(DPadLeft);
         play.go(Row::Paint(Paintable::Armor));
         assert!(locked(&play).is_empty());

@@ -160,8 +160,9 @@ fn the_brackets_count_the_longer_wind_up() {
         }
         false
     };
+    // About one in twenty misses. In 16 fights that can look like one in twelve.
     let mut said = [0; 2];
-    for seed in 0..16 {
+    for seed in 0..64 {
         let mut world = arena(Arena::colony());
         let mut bots = [1, 2].map(|bot| Bot::new(seed * 2 + bot, 0).with_blade(100));
         for tick in 0..60 * 60 {
@@ -176,7 +177,7 @@ fn the_brackets_count_the_longer_wind_up() {
         }
     }
     println!("of those that it promised {} did not get there, and {} did", said[0], said[1]);
-    assert!(said[1] > 80 && said[0] * 12 < said[1], "{said:?}");
+    assert!(said[1] > 320 && said[0] * 12 < said[1], "{said:?}");
 }
 
 /// Somebody who does the same thing over and over, or who looks at what the other one does.

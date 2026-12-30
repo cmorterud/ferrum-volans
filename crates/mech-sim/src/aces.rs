@@ -30,16 +30,36 @@ pub enum Ace {
     Volans,
     /// Walks at whoever it is with folded arms and has only its fists, until half of its armor is gone. Then it draws.
     Penitent,
+    /// Stands in the open, waits, and fires once. A wall between them is no help.
+    Verdict,
+    /// Comes on behind a shield that opens only for the gun behind it. It turns slowly, and never steps back.
+    Vigil,
+    /// Runs at you with a long knife in each hand, and the less is left of it the faster. Then it has to stand and cool.
+    Cinder,
+    /// Raises its standards, and a lane is marked out with you in it. Then it comes down that with its lance.
+    Marshal,
 }
 
 impl Ace {
-    pub const ALL: [Self; 8] =
-        [Self::Marrow, Self::Odile, Self::Hush, Self::Anneke, Self::Merrin, Self::Patience, Self::Volans, Self::Penitent];
+    pub const ALL: [Self; 12] = [
+        Self::Marrow,
+        Self::Odile,
+        Self::Hush,
+        Self::Anneke,
+        Self::Merrin,
+        Self::Patience,
+        Self::Volans,
+        Self::Penitent,
+        Self::Verdict,
+        Self::Vigil,
+        Self::Cinder,
+        Self::Marshal,
+    ];
 
     /// How well this one plays in a mission of this level. Whoever rains fire from above or from afar makes a coast full of
     /// guns harder, and an ace is not meant to.
     pub fn in_a_mission(self, level: Level) -> Level {
-        let from_afar = matches!(self, Self::Merrin | Self::Odile | Self::Volans | Self::Penitent);
+        let from_afar = matches!(self, Self::Merrin | Self::Odile | Self::Volans | Self::Penitent | Self::Verdict | Self::Vigil);
         if from_afar && level == Level::Hard { Level::Normal } else { level }
     }
 
@@ -54,6 +74,10 @@ impl Ace {
             Self::Patience => "patience",
             Self::Volans => "volans",
             Self::Penitent => "penitent",
+            Self::Verdict => "verdict",
+            Self::Vigil => "vigil",
+            Self::Cinder => "cinder",
+            Self::Marshal => "marshal",
         }
     }
 

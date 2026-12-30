@@ -67,13 +67,14 @@ fn tour(folder: &Path, suite: &Arc<Suite>) -> std::io::Result<()> {
         ("down", 14.0, 2.0, 0.0),
         ("won", 19.0, 0.0, 0.0),
     ];
-    // A song winds itself up for a while and then opens. It has no other way to begin.
+    // A song winds itself up for a while and then opens, all of it once. It has no other way to begin.
+    let bar = suite.bar as f32 / mech_sound::BANK_RATE;
+    let bars = |bars: u32| (bars * suite.bar) as f32 / mech_sound::BANK_RATE;
+    let whole = |seconds: f32| bars(((seconds / bar / 4.0).round() * 4.0).max(4.0) as u32);
     let song = [
-        ("winds up", 13.0, 1.5, 0.0),
-        ("opens", 54.0, 3.0, 0.0),
-        ("comes down", 9.0, 0.2, 0.0),
-        ("down", 26.0, 0.2, 0.0),
-        ("won", 19.0, 0.0, 0.0),
+        ("winds up", bars(suite.winds()).min(whole(27.0)), 1.5, 0.0),
+        ("opens", bars(suite.bars()) - 0.02, 3.0, 0.0),
+        ("won", 15.0, 0.0, 0.0),
     ];
     let parts = if suite.is_song { &song[..] } else { &parts[..] };
     let mut turns = 0;

@@ -63,6 +63,7 @@ pub mod math;
 mod maw;
 pub mod mech;
 mod melts;
+mod mirror;
 mod mission;
 mod moving;
 mod nerve;
@@ -164,7 +165,7 @@ pub use plunge::{
 pub use practice::Target;
 pub use props::{Prop, PropKind, PropState};
 pub use quills::{Bristling, Quill};
-pub use rend::{Drag, PARTS as SEAM_PARTS, Rend, STRAINS, bends, next_leg};
+pub use rend::{Drag, PARTS as SEAM_PARTS, Rend, STRAINS, bends, goes_at, next_leg};
 pub use rip::Rip;
 pub use salvo::Marked;
 pub use shelter::Met;

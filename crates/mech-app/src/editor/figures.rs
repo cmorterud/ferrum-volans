@@ -177,7 +177,8 @@ const BODY: &[(Kind, Felt, fn(&Rig, &Loadout) -> f32)] = &[
     }),
     // What parts that move add once they have.
     (("Boost speed, hot", "m/s", 0, Better::More), felt("Speed", 0.07, "fast when hot", "slow when hot"), |rig, _| {
-        rig.body.boost_speed.to_num::<f32>() * (1.0 + rig.body.scale_speed.to_num::<f32>() / 100.0)
+        let more = rig.body.scale_speed + rig.body.ember_speed;
+        rig.body.boost_speed.to_num::<f32>() * (1.0 + more.to_num::<f32>() / 100.0)
     }),
     (
         ("Damage taken, hot", "%", 0, Better::Less),
@@ -370,10 +371,10 @@ impl Volley {
                 own.cluster_recoil,
             ),
             Weapon::Rail => (
-                1.0,
+                whole(own.rail_rounds),
                 own.rail_damage,
                 own.rail_impact,
-                own.rail_charge + own.rail_reload,
+                (own.rail_charge + own.rail_next) * own.rail_rounds.to_num::<i32>() - own.rail_next + own.rail_reload,
                 Fp::ZERO,
                 own.rail_charge,
                 own.rail_recoil,
@@ -398,15 +399,9 @@ impl Volley {
                 )
             }
             // The most it can throw back. It goes when the trigger is let go.
-            Weapon::Rifle => (
-                1.0,
-                own.rifle_damage,
-                own.rifle_impact,
-                own.rifle_windup + own.rifle_reload,
-                Fp::ZERO,
-                own.rifle_windup,
-                own.rifle_recoil,
-            ),
+            Weapon::Rifle => {
+                (1.0, own.rifle_damage, own.rifle_impact, own.rifle_reload, Fp::ZERO, own.rifle_windup, own.rifle_recoil)
+            }
             // Charged all the way, by a mech that doesn't brace.
             Weapon::Swell => (
                 (own.swell_burn.to_num::<f32>() * TICKS_PER_SECOND as f32 / f32::from(mech_sim::BITE)).round(),
@@ -478,15 +473,23 @@ impl Volley {
                 own.harpoon_recoil,
             ),
             // The left trigger is the blow from overhead, without the split that runs on from there.
-            Weapon::Greatsword => (
-                1.0,
-                if few { own.sword_cleave } else { own.sword_damage },
-                own.sword_impact,
-                own.sword_windup + own.sword_reload,
-                Fp::ZERO,
-                own.sword_windup,
-                Fp::ZERO,
-            ),
+            Weapon::Greatsword => {
+                // Both knives at once take longer to raise, and so does a lance for a charge, which then is on its way for a while.
+                let (windup, runs) = match own.sword_kind.to_num::<i32>() {
+                    1 if few => (own.sword_windup * 5 / 4, Fp::ZERO),
+                    2 if few => (own.sword_windup * 3 / 2, own.sword_lunge * 5 / 2),
+                    _ => (own.sword_windup, Fp::ZERO),
+                };
+                (
+                    1.0,
+                    if few { own.sword_cleave } else { own.sword_damage },
+                    own.sword_impact,
+                    windup + runs + own.sword_reload,
+                    Fp::ZERO,
+                    windup,
+                    Fp::ZERO,
+                )
+            }
             // The left trigger sends only a few, and sooner.
             Weapon::Quill if few => (
                 whole(own.quill_few),

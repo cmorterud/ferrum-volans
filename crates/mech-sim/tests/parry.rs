@@ -61,6 +61,14 @@ enum Style {
     Looks,
     /// The same, but never begins.
     Waits,
+    /// Blocks all the time, and does nothing else.
+    Blocks,
+    /// Blocks, and strikes from behind that now and then.
+    Pokes,
+    /// Blocks, and as soon as it can takes the button off for an instant for another parry.
+    Fishes,
+    /// Blocks when it sees a lunge coming, strikes at openings, and now and then of its own accord.
+    Careful,
 }
 
 /// What can be seen of the other one.
@@ -115,9 +123,23 @@ impl Hand {
             Style::Lunges => click(LUNGE),
             Style::Parries => click(PARRY),
             Style::Both => click(if world.tick % 16 < 8 { LUNGE } else { PARRY }),
-            Style::Looks | Style::Waits => NOTHING,
+            Style::Blocks => PARRY,
+            Style::Pokes => {
+                if world.tick % 90 < 6 {
+                    LUNGE
+                } else {
+                    PARRY
+                }
+            }
+            Style::Fishes => match world.tick % 115 {
+                0..3 => NOTHING,
+                50..54 => LUNGE,
+                54..57 => NOTHING,
+                _ => PARRY,
+            },
+            Style::Looks | Style::Waits | Style::Careful => NOTHING,
         };
-        if !matches!(self.style, Style::Looks | Style::Waits) {
+        if !matches!(self.style, Style::Looks | Style::Waits | Style::Careful) {
             return input;
         }
         input.move_forward = if far > 105 {
@@ -135,6 +157,10 @@ impl Hand {
             // Not everybody gets it right every time.
             Some(if self.roll(100) < 85 { self.roll(6) } else { 9_999 })
         };
+        if self.style == Style::Careful && seen.lunges {
+            input.buttons = PARRY;
+            return input;
+        }
         if self.answer == Some(0) {
             self.answer = Some(9_999);
             input.buttons = PARRY;
@@ -146,7 +172,7 @@ impl Hand {
             return input;
         }
         self.rest = self.rest.saturating_sub(1);
-        if self.rest == 0 && reaches && self.style == Style::Looks && !seen.lunges {
+        if self.rest == 0 && reaches && matches!(self.style, Style::Looks | Style::Careful) && !seen.lunges {
             self.rest = 60 + self.roll(90);
             input.buttons = LUNGE;
         }
@@ -194,7 +220,7 @@ fn against_a_bot(style: Style, reacts: usize, level: Level, fights: u32) -> ([us
     sums(&(0..fights).map(one).collect::<Vec<_>>())
 }
 
-const STYLES: [(Style, usize); 7] = [
+const STYLES: [(Style, usize); 11] = [
     (Style::Lunges, REACTS),
     (Style::Parries, REACTS),
     (Style::Both, REACTS),
@@ -202,6 +228,10 @@ const STYLES: [(Style, usize); 7] = [
     (Style::Waits, SLOW),
     (Style::Looks, REACTS),
     (Style::Looks, SLOW),
+    (Style::Blocks, REACTS),
+    (Style::Pokes, REACTS),
+    (Style::Fishes, REACTS),
+    (Style::Careful, REACTS),
 ];
 
 #[test]
@@ -271,6 +301,112 @@ fn a_parry_throws_a_lunge_aside_and_the_next_one_tells() {
     let paid = cut(&run(&mut world, 50, |tick| [if tick == 0 { LUNGE } else { NOTHING }, gets_out]), 1);
     let (_, plain) = answered(Level::Normal, None);
     assert!(paid > cut(&plain, 0) * 2.5, "{paid}, and a lunge at somebody who only stands there {}", cut(&plain, 0));
+}
+
+/// Ticks from a parry to the lunge after it being raised, flying and there, for somebody who clicks `later` ticks after it.
+fn follows(apart: i32, later: u32, holds: bool) -> [Option<u32>; 3] {
+    let mut world = fence(apart);
+    let once = |tick: u32| if tick == 0 { LUNGE } else { NOTHING };
+    let mut parried = None;
+    let mut found = [None; 3];
+    for tick in 0..200 {
+        let since = parried.map(|at| tick - at);
+        let near = world.blade_after(0).is_some() && world.mechs[1].blade.cutting();
+        let mine = match since {
+            Some(since) if (later..later + 2).contains(&since) => LUNGE,
+            Some(_) if !holds => NOTHING,
+            None if !near => NOTHING,
+            _ => PARRY,
+        };
+        for event in run(&mut world, 1, |_| [mine, once(tick)]) {
+            let since = || parried.map(|at| tick - at);
+            match event.kind {
+                EventKind::Parried { .. } => parried = Some(tick),
+                EventKind::BladeRaised { .. } if event.mech == 0 => found[0] = since(),
+                EventKind::BladeSwung { .. } if event.mech == 0 => found[1] = since(),
+                EventKind::Hit { weapon: Weapon::Blade, .. } if event.mech == 1 => found[2] = since(),
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+/// `cargo test --release -p mech-sim --test parry after_a_parry -- --ignored --nocapture`
+#[test]
+#[ignore = "prints a table"]
+fn after_a_parry() {
+    for apart in [40, 80, 120] {
+        for holds in [false, true] {
+            let all = [1, 6, 12, 18, 30].map(|later| follows(apart, later, holds));
+            println!("{apart} m, {}: raised, flying, there {all:?}", if holds { "held" } else { "let go" });
+        }
+    }
+}
+
+#[test]
+fn the_lunge_after_a_parry_comes_at_once() {
+    for apart in [40, 120] {
+        for (later, holds) in [(1, false), (12, false), (12, true), (18, true)] {
+            let [_, _, there] = follows(apart, later, holds);
+            assert!(there.is_some_and(|there| there <= later + 9), "{later} ticks after it: {there:?}");
+        }
+    }
+}
+
+/// How often this happened to the first one.
+fn count(events: &[Event], what: fn(&EventKind) -> bool) -> usize {
+    events.iter().filter(|event| event.mech == 0 && what(&event.kind)).count()
+}
+
+#[test]
+fn a_parry_that_is_held_goes_on_as_a_block_until_that_is_worn_down() {
+    let blocked = |kind: &EventKind| matches!(kind, EventKind::Blocked { .. });
+    let mut world = fence(80);
+    run(&mut world, 60, |_| [PARRY, NOTHING]);
+    assert!(world.mechs[0].blade.blocks() && !world.mechs[0].blade.is_bare());
+    let held = world.clone();
+    // It stops a strike and opens nobody.
+    let events = run(&mut world, 60, |tick| [PARRY, if tick < 2 { LUNGE } else { NOTHING }]);
+    assert_eq!((count(&events, blocked), parries(&events, 0), cut(&events, 0)), (1, 0, 0.0));
+    assert!(!world.mechs[1].blade.is_bare() && world.mechs[0].blade.blocks());
+    // Somebody who keeps at it gets through.
+    let mut world = held.clone();
+    let events = run(&mut world, 600, |tick| [PARRY, if tick % 8 < 4 { LUNGE } else { NOTHING }]);
+    let breaks = events.iter().position(|event| matches!(event.kind, EventKind::GuardBroken { .. })).expect("it breaks");
+    assert_eq!((count(&events[..=breaks], blocked), cut(&events[..=breaks], 0)), (3, 0.0));
+    assert!(cut(&events, 0) > 0.0);
+    // Holding it wears it as well, and it comes back while it is down.
+    let mut world = held;
+    run(&mut world, 300, |_| [PARRY, NOTHING]);
+    let worn = world.mechs[0].blade.weight.worn;
+    assert!(worn > 0.6, "{worn}");
+    run(&mut world, 360, |_| [NOTHING; 2]);
+    assert_eq!(world.mechs[0].blade.weight.worn, 0);
+}
+
+#[test]
+fn a_hurried_parry_only_blocks() {
+    let mut world = fence(80);
+    world.set_level(1, Level::Easy);
+    // One that met nothing, and another one within a second and a half, just in time.
+    let mut there = world.clone();
+    let strikes = |tick: u32| if tick == 80 { LUNGE } else { NOTHING };
+    let lands = (0..200).find(|tick| cut(&run(&mut there, 1, |_| [NOTHING, strikes(*tick)]), 0) > 0.0).expect("it lands");
+    let early = lands - 125;
+    let events = run(&mut world, 200, |tick| [if tick == early || tick + 6 == lands { PARRY } else { NOTHING }, strikes(tick)]);
+    let blocks = count(&events, |kind| matches!(kind, EventKind::Blocked { .. }));
+    assert_eq!((blocks, parries(&events, 0), cut(&events, 0)), (1, 0, 0.0), "it lands at {lands}");
+}
+
+#[test]
+fn nobody_lunges_and_blocks_with_one_long_press() {
+    let mut world = fence(80);
+    run(&mut world, 60, |_| [PARRY, NOTHING]);
+    run(&mut world, 90, |tick| [if tick < 3 { LUNGE.with(PARRY) } else { PARRY }, NOTHING]);
+    assert!(!world.mechs[0].blade.blocks());
+    run(&mut world, 60, |tick| [if tick < 3 { NOTHING } else { PARRY }, NOTHING]);
+    assert!(world.mechs[0].blade.blocks());
 }
 
 #[test]
@@ -409,7 +545,7 @@ fn a_button_that_is_held_is_no_shield() {
         let mine = |tick: u32| if each == 0 || tick % each < each / 2 { PARRY } else { NOTHING };
         let [hits, stopped] = struck(&run(&mut under_fire("millstone"), 300, |tick| [mine(tick), LUNGE]));
         println!("{hits} hit, {stopped} were stopped");
-        assert!(stopped > 0 && stopped <= hits * 3 / 2, "{hits} hit, {stopped} were stopped");
+        assert!((stopped > 0 || each == 0) && stopped <= hits * 3 / 2, "{hits} hit, {stopped} were stopped");
     }
 }
 

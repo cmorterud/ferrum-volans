@@ -38,6 +38,22 @@ const OWN: [(&str, bool, [Puffer; 2]); 3] = [
     ("braggart", true, own([Vec3::new(6.75, 10.74, -0.75), Vec3::new(6.75, 10.74, 0.95)], Vec3::new(0.85, -0.6, 0.0), 0.42)),
 ];
 
+/// The same for arms that have all three of their own, and nothing bolted on.
+const SLIM: [(&str, [Puffer; 3]); 2] = [("bailiff", WHOLE), ("wardens", UNDER)];
+/// As in art/blender/verdict.py.
+const WHOLE: [Puffer; 3] = [
+    Puffer { at: Vec3::new(3.95, 12.1, -0.26), way: Vec3::new(0.8, -0.6, 0.0), bore: 0.24 },
+    Puffer { at: Vec3::new(3.95, 12.1, 0.46), way: Vec3::new(0.8, -0.6, 0.0), bore: 0.24 },
+    Puffer { at: Vec3::new(2.75, 12.72, -0.86), way: Vec3::new(0.15, -0.3, -0.95), bore: 0.24 },
+];
+
+/// Under the plate over the shoulder: THRUSTERS in art/blender/vigil.py.
+const UNDER: [Puffer; 3] = [
+    Puffer { at: Vec3::new(5.2, 12.55, -0.75), way: Vec3::new(0.8, -0.6, 0.0), bore: 0.27 },
+    Puffer { at: Vec3::new(5.2, 12.55, 0.95), way: Vec3::new(0.8, -0.6, 0.0), bore: 0.27 },
+    Puffer { at: Vec3::new(3.3, 12.75, 1.45), way: Vec3::new(0.1, -0.3, 0.95), bore: 0.27 },
+];
+
 const fn own(at: [Vec3; 2], way: Vec3, bore: f32) -> [Puffer; 2] {
     [Puffer { at: at[0], way, bore }, Puffer { at: at[1], way, bore }]
 }
@@ -56,6 +72,10 @@ pub(crate) fn on(arms: &str, part: &str, shape: &Shape) -> (Vec<Fixed>, Vec<Puff
         "shoulder_L" => true,
         _ => return (fixed, all),
     };
+    if let Some((_, bells)) = SLIM.iter().find(|(its, _)| *its == arms) {
+        all.extend(bells.map(|bell| Puffer { at: bell.at - JOINT, ..bell }.sided(left)));
+        return (fixed, all);
+    }
     let has = OWN.iter().find(|(its, right_only, _)| *its == arms && !(*right_only && left));
     if let Some((.., bells)) = has {
         all.extend(bells.map(|bell| Puffer { at: bell.at - JOINT, ..bell }.sided(left)));

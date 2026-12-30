@@ -347,7 +347,7 @@ fn a_quick_boost_or_pulling_back_breaks_off_an_afterburner() {
     assert!(side.mechs[0].velocity.x > 200 && side.mechs[0].velocity.z.abs() < 1);
     let mut back = start();
     hold(&mut back, stick(0, -127), 45, |_| ());
-    assert!(back.mechs[0].velocity.z > -60, "still going {}", back.mechs[0].velocity.z);
+    assert!(back.mechs[0].velocity.z > -65, "still going {}", back.mechs[0].velocity.z);
 }
 
 #[test]

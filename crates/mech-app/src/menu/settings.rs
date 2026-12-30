@@ -141,7 +141,7 @@ impl Knobs<'_, '_> {
             Setting::Cuts if self.view.slow_cuts > 0.5 => "Slowed down",
             Setting::Cuts => "At full speed",
             Setting::Strikes => match self.sim.world.tuning.strikes() {
-                Strikes::Quick => "Quick only",
+                Strikes::Quick => "Lunge and sweep",
                 Strikes::Heavy => "Quick and heavy",
                 Strikes::Parry => "Lunge and parry",
             },
@@ -251,11 +251,11 @@ impl Knobs<'_, '_> {
                     (name, format!("{:.3}", param(name).get(&self.view)).parse::<f64>().expect("a number").into())
                 }
                 Setting::Invert => ("invert_look", (self.view.invert_y > 0.5).into()),
-                Setting::Nerve => ("nerve", self.sim.world.tuning.rewards_nerve().into()),
+                Setting::Nerve => ("nerve", self.sim.own_tuning().rewards_nerve().into()),
                 Setting::Cuts => ("slow_cuts", (self.view.slow_cuts > 0.5).into()),
-                Setting::Strikes => ("blade_strikes", self.sim.world.tuning.strikes().name().into()),
-                Setting::Joust => ("head_on_clash", (self.sim.world.tuning.joust_on > 0).into()),
-                Setting::Arms => ("lose_arms", (self.sim.world.tuning.limb_on > 0).into()),
+                Setting::Strikes => ("blade_strikes", self.sim.own_tuning().strikes().name().into()),
+                Setting::Joust => ("head_on_clash", (self.sim.own_tuning().joust_on > 0).into()),
+                Setting::Arms => ("lose_arms", (self.sim.own_tuning().limb_on > 0).into()),
                 Setting::Detail => ("detailed", (self.look.wanted == Style::Art).into()),
                 // The lines that it sets say it all.
                 Setting::Graphics => continue,

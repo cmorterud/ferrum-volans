@@ -24,47 +24,63 @@ place, the mech, the rival and the level picked last are kept in `garage/setting
 
 ## Keys and buttons
 
-| | Keyboard and mouse | Gamepad |
-| --- | --- | --- |
-| Move | WASD | Left stick |
-| Look and aim | Mouse | Right stick |
-| Burst up, hold to climb fast | Space | LB or A |
-| Dash, hold to keep burning | Shift | LT |
-| Weapon in the right hand | Left click | RT |
-| Weapon in the left hand | Right click | Y |
-| Weapon on the shoulders | Q, or the near button on the side of the mouse | X |
-| View follows the target, on and off | F or middle click | R3 |
-| Next target, from left to right | T or the wheel | D-pad right |
-| Open or close the chest, with a `portcullis` torso | G, or the core's keys without a core | D-pad left |
-| Spend the core, once it is full | Z, or the far side button | D-pad up |
-| Reprisal, once near misses have filled your nerve. Hold it for a [Commit](fighting.md#commit) | V | L3 and R3 at once |
-| Draw the [firebrand](fighting.md#the-firebrand), and put it away | Tab | D-pad down |
-| Afterburner: hold to charge, let go to launch. Again in flight: cut the engines and glide | E | RB |
-| Hover on and off, in the air | C | B |
-| Boost on and off | X | L3 |
-| Restart | R | |
-| Go on from the last goal, once a mission is lost | Space or Enter | A |
-| Next arena | N | |
-| Pause, and the way back to the menu | Esc | Start |
-| Free camera, in free roam | P | D-pad up |
-| Hide everything but the picture | H | D-pad down, with the free camera |
-| Tuning panel | F2 | Select |
-| Detailed look or plain blocks | F4 | |
-| Sharpness of the 3D picture: balanced, every pixel, fastest, coarse | F6 | |
-| Near misses and speed, on and off | F3 | |
-| Sound on and off, volume | M, - and = | |
-| Full screen, vsync | F11, F7 | |
-| All the keys and the frame times, on and off | F1 | |
+| | Keyboard and mouse | PlayStation | Other gamepads |
+| --- | --- | --- | --- |
+| Move | WASD | Left stick | Left stick |
+| Look and aim | Mouse | Right stick | Right stick |
+| Weapon in the right hand. With the firebrand: lunge | Left click | R2 | RT |
+| Weapon in the left hand. With the firebrand: parry, and held a block | Right click | L1 | LB |
+| Weapon on the shoulders | Q, or the near button on the side of the mouse | □ | X |
+| Draw the [firebrand](fighting.md#the-firebrand), and put it away | Tab | △ | Y |
+| Dash, hold to keep burning | Shift | L2 | LT |
+| Afterburner: hold to charge, let go to launch. Again in flight: cut the engines and glide | E | R1 | RB |
+| Burst up, hold to climb fast | Space | ✕ | A |
+| Hover on and off, in the air | C | ○ | B |
+| Boost on and off | X | L3 | L3 |
+| View follows the target, on and off | F or middle click | R3 | R3 |
+| Reprisal, once near misses have filled your nerve. Hold it for a [Commit](fighting.md#commit) | V | L3 and R3 at once | L3 and R3 at once |
+| Next target, from left to right | T or the wheel | D-pad right | D-pad right |
+| Spend the core, once it is full | Z, or the far side button | D-pad up | D-pad up |
+| Open or close the chest, with a `portcullis` torso | G, or the core's keys without a core | D-pad left, or up without a core | D-pad left, or up without a core |
+| Restart | R | In the pause | In the pause |
+| Go on once a mission or a battle is over | Space or Enter, and R after a battle | ✕ | A |
+| Skip a scene | Enter | CREATE | View |
+| Next arena | N | | |
+| Pause, and the way back to the menu | Esc | OPTIONS | Menu |
+| All the keys or buttons, on and off | F1, with the frame times | CREATE | View |
+| Free camera, in free roam | P | D-pad up | D-pad up |
+| Hide everything but the picture | H | D-pad down, with the free camera | D-pad down, with the free camera |
+| Tuning panel | F2 | | |
+| Detailed look or plain blocks | F4 | | |
+| Sharpness of the 3D picture: balanced, every pixel, fastest, coarse | F6 | | |
+| Near misses and speed, on and off | F3 | | |
+| Sound on and off, volume | M, - and = | | |
+| Full screen, vsync | F11, F7 | | |
 
 The afterburner goes where you look, up included, and steers slowly. A dash breaks out of
 it, and pulling back brakes hard.
 
-How long you hold it decides how fast you go, and the end of the hold is worth the most. A tap gets you to about 240 m/s and
-400 m far. Half a charge is hardly more. A full one, after 0.9 s, kicks off at 560 m/s, tears a cone of vapor out of the air and
-carries you over a kilometre, and it burns hardly longer than a tap does.
+How long you hold it decides how fast you go, and the end of the hold is worth the most. A tap gets you to about 290 m/s and
+500 m far, and two thirds of the hold to 410 m/s and 750 m. A full one, after 0.9 s, kicks off at 640 m/s, tears a cone of
+vapor out of the air and carries you nearly 1,200 m, and it burns hardly longer than a tap does.
 
 The free camera leaves the mech where it is. It flies with the keys or sticks that move and look, up with Space or E and
-down with C (or the triggers), four times as fast with Shift (or RB). The wheel, or the D-pad to the sides, sets its speed.
+down with C (or the triggers), four times as fast with Shift (or R1, RB). The wheel, or the D-pad to the sides, sets its speed.
+
+## With a controller
+
+Everything from the title to the end of a mission can be done with one, except typing a name for your mech. What is held while you aim
+is on the four buttons at the back, so both thumbs stay on the sticks. The screen names whatever you touched last: the
+keys, or the buttons with the signs of a PlayStation or an Xbox controller. `Keys and buttons` in the settings shows them all.
+
+- `Stick speed` in the settings is how fast the view turns, and `Up and down` turns that round. The first 14 % of a stick's way do nothing, for sticks that
+  don't come back to the middle (`pad_dead_zone` in [F2](development.md#tune-it)).
+- If the controller goes in the middle of a fight, because its battery is empty or the cable came out, the fight stops. Connect it again
+  and resume.
+- On a Mac, PlayStation controllers are read through Apple's own framework (`crates/mech-app/src/sony_pads.rs`), with a cable
+  and by Bluetooth. To connect one by Bluetooth, hold CREATE and the PS button until its light blinks, and pick it in the Mac's Bluetooth settings.
+  The Mac's screen stays on while you play with it. It can't shake there.
+- `--pad` names the buttons of a PlayStation controller without one, to have pictures of it.
 
 ## Your own keys
 

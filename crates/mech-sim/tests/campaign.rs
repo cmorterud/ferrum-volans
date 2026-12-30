@@ -9,8 +9,8 @@ mod common;
 
 use common::{design, forms};
 use mech_sim::{
-    Bot, Buttons, EventKind, FixtureKind, Fp, Input, Level, Loadout, MissionKind, Moment, Objective, Outcome, Pilot, StandPart,
-    Tuning, Vec3Fp, World, fp_int,
+    Bot, Buttons, EventKind, FixtureKind, Fp, Input, Level, Loadout, MissionKind, Moment, Objective, Outcome, Pilot, Stance,
+    StandPart, Strikes, Tuning, Vec3Fp, World, fp_int, math::yaw_of,
 };
 
 /// The missions in the order they are flown in, and the mech that the first win of each opens. As in the app's campaign.rs.
@@ -102,7 +102,8 @@ fn tuning() -> Tuning {
         limb_on: on,
         acts_on: on,
         ..Tuning::default()
-    };
+    }
+    .with_strikes(Strikes::default());
     for pair in std::env::var("SET").unwrap_or_default().split(',').filter(|pair| !pair.is_empty()) {
         let (name, value) = pair.split_once('=').expect("NAME=VALUE");
         Tuning::param(name).expect("a parameter").set(&mut tuning, value.parse().expect("a number"));
@@ -224,11 +225,35 @@ impl Wriggle {
     }
 }
 
+/// Has the pilot go for light mechs with its blade, whenever some are near.
+fn with_blade(world: &World, input: &mut Input) {
+    let (mech, here) = (&world.mechs[0], world.unit(0).middle());
+    let foes = world.units().filter(|(unit, foe)| world.is_troop(*unit) && foe.side != world.side(0) && foe.alive);
+    let near = foes.map(|(_, foe)| foe.middle() - here).min_by_key(|gap| gap.length()).filter(|gap| gap.length() < 200);
+    let clicks = world.tick.is_multiple_of(8);
+    match (mech.blade.stance, near) {
+        (Stance::Guns, Some(gap)) if gap.length() < 130 && mech.blade_ready(&world.tuning) && clicks => {
+            input.buttons = input.buttons.with(Buttons::BLADE);
+        }
+        (Stance::Drawn, Some(gap)) => {
+            input.yaw = yaw_of(gap.flat());
+            (input.move_right, input.move_forward) = (0, 127);
+            input.buttons = input.buttons.without(Buttons::RIGHT_HAND.with(Buttons::SHOULDERS));
+            if world.tick % 6 < 3 && world.lunge_connects(0).is_some() {
+                input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
+            }
+        }
+        (Stance::Drawn, None) if clicks => input.buttons = input.buttons.with(Buttons::BLADE),
+        _ => {}
+    }
+}
+
 fn fly(kind: MissionKind, level: Level, player: Loadout, seed: u32) -> Flight {
     let mut world = begin(kind, level, player, seed);
     let eager = if kind == MissionKind::Breakaway { 100 } else { 0 };
     let mut pilot = Pilot::new(seed);
     pilot.stubborn = std::env::var("STUBBORN").is_ok();
+    let blade = std::env::var("BLADE").is_ok();
     let bots = 1..world.mechs.len() as u32;
     let mut bots: Vec<Bot> = bots.map(|mech| Bot::new(seed + 50 * mech, 0x8000).with_blade(eager)).collect();
     let mut flight = Flight { seconds: vec![0.0; kind.goals().len()], ..Flight::default() };
@@ -240,6 +265,9 @@ fn fly(kind: MissionKind, level: Level, player: Loadout, seed: u32) -> Flight {
     let (mut rival, mut wriggle) = (Struck::default(), Wriggle::default());
     while world.mission.as_ref().unwrap().outcome.is_none() && world.tick < 60 * 60 * 6 {
         let mut inputs = vec![pilot.think(&world)];
+        if blade {
+            with_blade(&world, &mut inputs[0]);
+        }
         wriggle.out(&world, &mut inputs[0]);
         inputs.extend(bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index + 1)));
         let (goal, floor) = (world.mission.as_ref().unwrap().goal, floor(&world));
@@ -290,9 +318,28 @@ fn middle(mut all: Vec<f64>) -> f64 {
     all.get(all.len() / 2).copied().unwrap_or(0.0)
 }
 
+/// Where strikes can be parried, everybody hits harder and less often. That may neither end the two duels of blades in no
+/// time nor make them any harder.
+#[test]
+fn the_duels_of_blades_last_and_can_be_won_with_parries() {
+    assert!(tuning().parries(), "it is the standard");
+    for kind in [MissionKind::Flashover, MissionKind::LastLight] {
+        let flights: Vec<Flight> = std::thread::scope(|scope| {
+            let part = |part: u32| (0..24).skip(part as usize).step_by(4).map(|seed| fly(kind, Level::Normal, mech(FIRST), seed));
+            let all: Vec<_> = (0..4).map(|at| scope.spawn(move || part(at).collect::<Vec<_>>())).collect();
+            all.into_iter().flat_map(|one| one.join().unwrap()).collect()
+        });
+        let (won, margin) =
+            (flights.iter().filter(|flight| flight.won).count(), middle(flights.iter().map(Flight::margin).collect()));
+        let long: f64 = middle(flights.iter().map(|flight| flight.seconds.iter().sum()).collect());
+        println!("{}: {won} won, margin {margin:.2}, {long:.0} s", kind.name());
+        assert!(won >= 21 && (1.6..3.0).contains(&margin) && long > 48.0, "{}: {won}, {margin}, {long}", kind.name());
+    }
+}
+
 /// `cargo test --release -p mech-sim --test campaign table -- --ignored --nocapture`, with `ONLY=landfall,umbra`, `LEVEL=hard`,
 /// `COUNT=48`, `MECH=marlin,default`, `ALL=1` for all seven mechs everywhere, or `SET=wake_gap=5` in front. With `GOALS=1` it
-/// also prints how long each goal takes and what it costs.
+/// also prints how long each goal takes and what it costs, and with `BLADE=1` the pilot goes for light mechs with its blade.
 #[test]
 #[ignore = "prints how hard each mission of the campaign is, in the mechs that are there by then"]
 fn table() {

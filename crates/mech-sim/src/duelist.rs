@@ -149,7 +149,9 @@ impl Bot {
             return;
         }
         self.duelist.holds = 0;
-        if takes && sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
+        // It keeps enough energy to get away with afterwards.
+        let reaches = sight && far < mul(own.lunge_reach, Fp::lit("0.9")) && world.can_spare_a_lunge(me, target);
+        if takes && reaches {
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
             return;
         }
@@ -180,7 +182,7 @@ impl Bot {
             self.duelist.patience = 20 + self.roll(40);
             return;
         }
-        if guarded && sight && far < mul(own.lunge_reach, Fp::lit("0.9")) && self.roll(100) < habits.heaves {
+        if guarded && reaches && self.roll(100) < habits.heaves {
             self.duelist.holds = world.hold_for_heavy(me) + self.roll(20);
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
             return;
@@ -196,7 +198,7 @@ impl Bot {
         let guesses = own.parries() && round == 0 && far < 90 && self.roll(100) < own.parry_guess.to_num::<u16>();
         if guesses || !own.parries() && (round >= 2 || (round == 1 && self.roll(100) < 45)) {
             input.buttons = input.buttons.with(Buttons::SHOULDERS);
-        } else if sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
+        } else if reaches {
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
         }
     }
@@ -257,7 +259,8 @@ impl Bot {
 
     /// Whether it is on its way round a guard, and waits with its strike for that.
     fn goes_round(&mut self, world: &World, me: usize, target: usize, habits: &Habits, dash: bool, input: &mut Input) -> bool {
-        let other = |index: usize| world.mechs.get(index).map_or(Fp::ZERO, |mech| mech.blade.heat);
+        let worn = |mech: &crate::Mech| if world.tuning.parries() { mech.blade.weight.worn } else { mech.blade.heat };
+        let other = |index: usize| world.mechs.get(index).map_or(Fp::ZERO, worn);
         let breaks = other(target) + world.strain(me, Strike::Lunge) >= Fp::ONE;
         if !world.guards(target, me) || breaks {
             self.duelist.round = 0;

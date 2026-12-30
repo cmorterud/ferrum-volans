@@ -20,6 +20,8 @@ const ARROWS: usize = 4;
 const ARROW_RING: f32 = 196.0;
 /// The lock marker's size once the lock is made, in pixels.
 const BOX: f32 = 62.0;
+/// How much smaller the corners are with the blade out round somebody who is only worth a quick cut.
+const SMALL: f32 = 0.62;
 
 /// How fast the corners close on whoever a lunge would get to, and open again once it wouldn't, as shares of the way a second.
 const SNAPS: f32 = 10.0;
@@ -294,6 +296,8 @@ fn place_lock(
     let (lock, locked) = if blade { (0.6 + 0.4 * *closed, true) } else { (lock, mech.locked) };
     // They beat in white round somebody whose strike was just parried: now is the time.
     let open = blade && target.and_then(|target| sim.world.mechs.get(target)).is_some_and(|other| other.blade.thrown());
+    // So that what a click does is known before it: a quick cut that stops at them, or the whole lunge.
+    let size = if blade && target.is_some_and(|target| sim.world.is_cut_lightly(target)) { SMALL } else { 1.0 };
     // Whoever holds somebody can't miss where they are.
     let apart = !mech.grab.busy();
     let steep = Some(words.steep.words).filter(|words| fights && !words.is_empty());
@@ -313,7 +317,7 @@ fn place_lock(
                     (node.left, node.top) = (px(at.x - BOX / 2.0), px(at.y - BOX / 2.0));
                     // Closes in as the lock builds, then holds still. It opens again when the lock slips.
                     let beats = if open { 0.5 + 0.5 * (time.elapsed_secs() * 38.0).sin() } else { 0.0 };
-                    transform.scale = Vec2::splat(2.6 - 1.6 * lock + 0.22 * beats);
+                    transform.scale = Vec2::splat((2.6 - 1.6 * lock + 0.22 * beats) * size);
                     let turned = if locked { 0.0 } else { (1.0 - lock) * PI / 2.0 };
                     transform.rotation = Rot2::radians(turned);
                     let color = match (locked, controls.tracking) {

@@ -221,7 +221,7 @@ fn build(mut commands: Commands) {
 }
 
 /// Enter ends any of them. So does the key to climb, unless they fly with that.
-fn skip(hands: Hands, bindings: Res<Bindings>, controls: Res<Controls>, mut sim: ResMut<Sim>) {
+pub fn skip(hands: Hands, bindings: Res<Bindings>, controls: Res<Controls>, mut sim: ResMut<Sim>) {
     if !controls.playing || controls.scripted || sim.stage.now().is_none() {
         return;
     }
@@ -282,12 +282,9 @@ fn frame(
     let (text, visibility) = &mut *way;
     // A scripted run has nobody to press it.
     visibility.set_if_neq(if shows && !controls.scripted { Visibility::Inherited } else { Visibility::Hidden });
-    let key = match (sim.stage.has_hands_off(), controls.on_pad) {
-        (true, true) => "A",
-        (true, false) => bindings.label(Act::Jump).unwrap_or("ENTER"),
-        (false, true) => "SELECT",
-        (false, false) => "ENTER",
-    };
+    let names = controls.names(&bindings);
+    let enough = names.or("ENTER", GamepadButton::Select);
+    let key = if sim.stage.has_hands_off() { names.label(Act::Jump).unwrap_or(enough) } else { enough };
     text.set_if_neq(Text(format!("{key}  skip")));
 }
 

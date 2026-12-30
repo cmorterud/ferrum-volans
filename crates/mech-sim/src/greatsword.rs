@@ -59,12 +59,28 @@ pub enum Stroke {
     Hook,
     /// Both fists into the ground, and all round it heaves. Jump.
     Slam,
+    /// One long knife, straight ahead at the end of a lunge. Get out of its line.
+    Stab,
+    /// Both knives, level and across each other. Jump over them.
+    Shear,
+    /// A lance, as far as an arm and a lance reach. Get out of its line.
+    Thrust,
+    /// The same at the end of a long run. Get out of its line in time.
+    Charge,
 }
 
 impl Stroke {
     /// Whether the way out is up. Otherwise it is to the side.
     pub fn is_jumped(self) -> bool {
-        matches!(self, Self::Sweep | Self::Slam)
+        matches!(self, Self::Sweep | Self::Slam | Self::Shear)
+    }
+
+    /// Whose trigger it is.
+    pub fn slot(self) -> Slot {
+        match self {
+            Self::Sweep | Self::Hook | Self::Stab | Self::Thrust => Slot::RightHand,
+            Self::Cleave | Self::Slam | Self::Shear | Self::Charge => Slot::LeftHand,
+        }
     }
 }
 
@@ -173,6 +189,27 @@ fn swing(stroke: Stroke, own: &Tuning) -> Swing {
             impact: part(own.sword_impact, 70),
             ..sweep
         },
+        Stroke::Stab => Swing { near: fp_int(11), reach: part(own.sword_reach, 85), high: fp_int(14), ..sweep },
+        Stroke::Shear => Swing {
+            // It comes from both sides at once, and that takes a moment longer.
+            windup: sweep.windup * 5 / 4,
+            flash: sweep.flash * 5 / 4,
+            lunge: (sweep.lunge * 2 / 3).max(1),
+            near: own.sword_reach / 2,
+            damage: own.sword_cleave,
+            ..sweep
+        },
+        Stroke::Thrust => Swing { near: part(own.sword_reach, 70), high: fp_int(16), ..sweep },
+        Stroke::Charge => Swing {
+            windup: sweep.windup * 3 / 2,
+            flash: sweep.flash * 3 / 2,
+            speed: part(own.sword_speed, 130),
+            lunge: sweep.lunge * 5 / 2,
+            near: part(own.sword_reach, 60),
+            high: fp_int(16),
+            damage: own.sword_cleave,
+            ..sweep
+        },
         Stroke::Slam => Swing {
             windup: sweep.windup * 5 / 4,
             // There is no way there to give it away, and off the ground takes a moment.
@@ -196,6 +233,15 @@ impl World {
     }
 
     fn stroke(&self, index: usize, slot: Slot) -> Stroke {
+        let kind = self.rigs.get(index).map_or(Fp::ZERO, |rig| rig.weapons[slot.mount()].sword_kind);
+        if kind > 0 {
+            return match (kind == 1, slot == Slot::LeftHand) {
+                (true, false) => Stroke::Stab,
+                (true, true) => Stroke::Shear,
+                (false, false) => Stroke::Thrust,
+                (false, true) => Stroke::Charge,
+            };
+        }
         match (slot == Slot::LeftHand, self.vow(index).is_none_or(|vow| vow == Vow::Broken)) {
             (false, true) => Stroke::Sweep,
             (true, true) => Stroke::Cleave,
@@ -374,7 +420,8 @@ impl World {
                 Stroke::Slam => true,
                 Stroke::Sweep => gap == 0 || on >= SWEEPS,
                 Stroke::Hook => gap == 0 || on >= HOOKS,
-                Stroke::Cleave => {
+                Stroke::Shear => gap == 0 || on >= HOOKS,
+                Stroke::Cleave | Stroke::Stab | Stroke::Thrust | Stroke::Charge => {
                     let off = to.flat().dot(Vec2Fp::new(-flat.z, flat.x)).abs();
                     off < unit.size.radius + NARROW && to.flat().dot(flat) > -unit.size.radius
                 }
@@ -441,7 +488,7 @@ impl World {
         let foes = self.mechs.iter().enumerate().filter(|(index, mech)| mech.alive() && self.side(*index) != side);
         foes.filter_map(|(index, mech)| {
             let Reaping { stroke, stage } = self.reaping(index)?;
-            let slot = if matches!(stroke, Stroke::Sweep | Stroke::Hook) { Slot::RightHand } else { Slot::LeftHand };
+            let slot = stroke.slot();
             let own = &self.rigs.get(index)?.weapons[slot.mount()];
             let swing = swing(stroke, own);
             let comes = mul(swing.speed, Fp::from_num(swing.lunge) / 60) + swing.reach;
@@ -457,8 +504,10 @@ impl World {
             let off = to - way.scaled(to.dot(way));
             let meant = match stroke {
                 Stroke::Slam => true,
-                Stroke::Sweep => off.length() < swing.reach + CLOSE,
-                Stroke::Cleave | Stroke::Hook => to.dot(way) > 0 && off.length() < CLOSE,
+                Stroke::Sweep | Stroke::Shear => off.length() < swing.reach + CLOSE,
+                Stroke::Cleave | Stroke::Hook | Stroke::Stab | Stroke::Thrust | Stroke::Charge => {
+                    to.dot(way) > 0 && off.length() < CLOSE
+                }
             };
             meant.then_some((stroke, true))
         })

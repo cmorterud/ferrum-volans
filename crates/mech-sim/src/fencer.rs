@@ -246,6 +246,8 @@ impl Bot {
             Phase::Closes => {
                 go(&mut input, (ahead.scaled(fp_int(3)) + side.scaled(Fp::lit("0.6"))).normalized());
                 let ready = mech.blade.wait == 0 && !struck;
+                // It keeps enough energy to get away with afterwards.
+                let spares = world.can_spare_a_lunge(me, target);
                 let breaks = foe_heat + world.strain(me, Strike::Lunge) >= 1;
                 let guarded = world.guards(target, me) && !breaks;
                 if !guarded || far > LUNGES {
@@ -256,7 +258,7 @@ impl Bot {
                         (self.fencer.steps, self.fencer.way) = (18, (side.scaled(fp_int(3)) + ahead).normalized());
                     }
                 }
-                let heavy = own.weighs_strikes() && guarded && ready && far < LUNGES && {
+                let heavy = own.weighs_strikes() && guarded && ready && spares && far < LUNGES && {
                     let weighed = self.fencer.weighed.unwrap_or_else(|| self.roll(100) < skill.heaves);
                     self.fencer.weighed = Some(weighed);
                     weighed
@@ -270,7 +272,7 @@ impl Bot {
                 } else if ready && far < sweeps {
                     input.buttons = input.buttons.with(Buttons::SHOULDERS);
                     self.fencer.phase = Phase::Strikes;
-                } else if ready && sight && far < LUNGES {
+                } else if ready && spares && sight && far < LUNGES {
                     input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
                     self.fencer.phase = Phase::Strikes;
                 } else if can_dash && far > LUNGES && sight {
@@ -287,7 +289,12 @@ impl Bot {
                     input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
                 } else if struck || mech.blade.still > 0 {
                     // Until it is over.
-                } else if self.fencer.more > 0 && far < APART && !is_open(mech) && !mech.blade.is_bare() {
+                } else if self.fencer.more > 0
+                    && far < APART
+                    && !is_open(mech)
+                    && !mech.blade.is_bare()
+                    && world.can_spare_a_lunge(me, target)
+                {
                     if mech.blade.wait == 0 {
                         self.fencer.more -= 1;
                         let button = if far < sweeps { Buttons::SHOULDERS } else { Buttons::RIGHT_HAND };

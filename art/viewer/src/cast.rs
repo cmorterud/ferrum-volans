@@ -8,11 +8,16 @@
 //! `-hook` and `-slam` are its blows, with how far they are in percent up to 400, such as `-sweep320`.
 //! `shot moving` has the five parts that move, all awake, `-rest` with all of them shut, `-launch` and `-dash` with what its spines
 //! do then, and `-behind` or `-left` after any of those.
-//! `-blade`, `-lunge` and `-cut` show it with its firebrand.
+//! `shot verdict` aims with its collar down, `-carried` has its rifle beside it and `-steady` its collar up. `-walks` and `-flying` too.
+//! `shot vigil` has its gate open, `-shut` closed, and `-fires` with the gun out through the seam.
+//! `shot marshal` stands at rest, `-orders` has its standards up, and `-draws`, `-thrust`, `-couched` and `-charge` are its blows.
+//! `shot cinder` has its tiles shut, `-lit` lifted, and `-draws`, `-stab`, `-spreads` and `-shear` are its blows.
+//! `-blade`, `-lunge` and `-cut` show it with its firebrand, and `-burns40` so many percent on the way there, as what it holds
+//! burns away. `-left` or `-behind` may follow.
 
 use bevy::prelude::*;
 use mech_art::{
-    blade::Swing,
+    blade::{Slash, Swing},
     extras::{Cloak, Extras},
     greatsword::Bout,
     kit::{Kit, ZONES, Zone},
@@ -269,6 +274,86 @@ pub fn look(name: &str) -> Option<Look> {
             };
             Some(Look { paint: [livery; ZONES], kit, marks: Marks::default(), extras: Extras::default() })
         }
+        "verdict" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.0052, 0.0056, 0.0068),
+                accent: Vec3::new(0.04, 0.008, 0.008),
+                bone: Vec3::new(0.32, 0.31, 0.28),
+                sensor: Vec3::new(9.0, 0.9, 0.35),
+                wear: 0.3,
+                ..LIONFISH
+            },
+            Kit {
+                head: "blackcap",
+                torso: "tribunal",
+                arms: "bailiff",
+                legs: "gown",
+                engines: "adjournment",
+                right_hand: "foregone",
+                left_hand: "foregone",
+                shoulders: "mantle",
+            },
+        )),
+        "vigil" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.36, 0.375, 0.36),
+                accent: Vec3::new(0.0085, 0.021, 0.066),
+                bone: Vec3::new(0.36, 0.37, 0.34),
+                sensor: Vec3::new(4.2, 6.4, 9.0),
+                wear: 0.4,
+                ..LIONFISH
+            },
+            Kit {
+                head: "sallet",
+                torso: "gatehouse",
+                arms: "wardens",
+                legs: "footings",
+                engines: "curfew",
+                right_hand: "lychgate",
+                left_hand: "lychgate",
+                shoulders: "vespers",
+            },
+        )),
+        "marshal" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.0052, 0.0194, 0.0137),
+                accent: Vec3::new(0.253, 0.149, 0.0369),
+                bone: Vec3::new(0.584, 0.527, 0.381),
+                sensor: Vec3::new(8.0, 7.2, 5.0),
+                wear: 0.25,
+                ..LIONFISH
+            },
+            Kit {
+                head: "armet",
+                torso: "tabard",
+                arms: "epaulets",
+                legs: "parade",
+                engines: "cortege",
+                right_hand: "precedence",
+                left_hand: "precedence",
+                shoulders: "ensigns",
+            },
+        )),
+        "cinder" => Some(ready_made(
+            Livery {
+                armor: Vec3::new(0.0165, 0.0165, 0.019),
+                accent: Vec3::new(0.069, 0.023, 0.0116),
+                bone: Vec3::new(0.156, 0.13, 0.107),
+                sensor: Vec3::new(9.0, 2.5, 0.5),
+                wear: 0.4,
+                ..LIONFISH
+            },
+            Kit {
+                head: "cresset",
+                torso: "athanor",
+                arms: "brands",
+                legs: "ashwalk",
+                engines: "flue",
+                right_hand: "misericords",
+                left_hand: "misericords",
+                shoulders: "brazier",
+            },
+        )),
         "marlin" => Some(ready_made(
             Livery {
                 armor: Vec3::new(0.018, 0.038, 0.088),
@@ -384,6 +469,19 @@ pub fn pose(name: &str, m: &mut Mech) {
         // Only the arm with the gun is up. The other one has the shield.
         let far = m.at + Vec3::new(0.0, 9.0, -200.0);
         (m.drive.aims.hands, m.drive.aims.raised) = ([Some(far); 2], [1.0, 0.0]);
+        if name.ends_with("-walks") {
+            m.drive = Drive { walk: 1.0, stride: 1.3, ..default() };
+        }
+        if name.ends_with("-charge") {
+            m.drive = Drive { charge: 1.0, ..default() };
+        }
+        if name.ends_with("-guard") {
+            m.drive.guard = 1.0;
+        }
+        if name.ends_with("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            m.drive = Drive { launch: 1.0, thrust: 1.3, heat: 0.7, ..default() };
+        }
     }
     if name.starts_with("man_o_war") {
         m.drive.aim = if name.ends_with("-throw") { 1.0 } else { 0.0 };
@@ -396,8 +494,8 @@ pub fn pose(name: &str, m: &mut Mech) {
     if name.starts_with("fiddler") {
         m.drive.aim = if name.ends_with("-spits") { 1.0 } else { 0.0 };
         m.drive.swing = match name.split_once('-') {
-            Some((_, "raised")) => Swing::Raised { lunge: true },
-            Some((_, "strikes")) => Swing::Through(0.5),
+            Some((_, "raised")) => Swing::Draws(Slash::Down),
+            Some((_, "strikes")) => Swing::Through(Slash::Down, 0.5),
             Some((_, "sweeps")) => Swing::Sweep(0.5),
             Some((_, "reared")) => Swing::Cleave(0.0),
             Some((_, "cleaves")) => Swing::Cleave(0.75),
@@ -454,7 +552,7 @@ pub fn pose(name: &str, m: &mut Mech) {
             (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
         }
     }
-    if let Some(does) = name.strip_prefix("marlin").or(name.strip_prefix("groundswell")) {
+    if let Some(does) = ["marlin", "groundswell", "verdict"].iter().find_map(|long| name.strip_prefix(long)) {
         let is = |what: &str| does.contains(what);
         let aims = f32::from(!is("-carried") && !is("-flying"));
         m.drive = Drive { heat: 0.25, aim: aims, great: Some(Vec3::NEG_Z), ..default() };
@@ -467,6 +565,58 @@ pub fn pose(name: &str, m: &mut Mech) {
         if is("-flying") {
             (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
             (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
+        }
+    }
+    if let Some(does) = name.strip_prefix("vigil") {
+        let is = |what: &str| does.contains(what);
+        let shut = f32::from(is("-shut") || is("-fires"));
+        m.drive = Drive { heat: 0.25, guard: shut, open: f32::from(is("-fires")), great: Some(Vec3::NEG_Z), ..default() };
+        m.drive.aim = shut;
+        if is("-walks") {
+            (m.drive.walk, m.drive.stride) = (1.0, 0.3);
+        }
+        if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
+        }
+    }
+    if let Some(does) = name.strip_prefix("marshal") {
+        let is = |what: &str| does.contains(what);
+        let bout = match does {
+            _ if is("-draws") => Bout::Thrust(1.6),
+            _ if is("-thrust") => Bout::Thrust(3.2),
+            _ if is("-couched") => Bout::Charge(2.5),
+            _ if is("-charge") => Bout::Charge(3.3),
+            _ => Bout::Rest,
+        };
+        let up = f32::from(is("-orders"));
+        m.drive = Drive { heat: 0.25, standards: up, orders: up, bout, ..default() };
+        m.drive.glow = if bout == Bout::Rest { 0.16 } else { 1.0 };
+        if is("-walks") {
+            (m.drive.walk, m.drive.stride) = (1.0, 0.3);
+        }
+        if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            (m.drive.launch, m.drive.thrust, m.drive.heat) = (1.0, 1.3, 0.7);
+        }
+    }
+    if let Some(does) = name.strip_prefix("cinder") {
+        let is = |what: &str| does.contains(what);
+        let bout = match does {
+            _ if is("-draws") => Bout::Stab(1.6),
+            _ if is("-stab") => Bout::Stab(3.2),
+            _ if is("-spreads") => Bout::Shear(1.6),
+            _ if is("-shear") => Bout::Shear(3.45),
+            _ => Bout::Rest,
+        };
+        let lit = if is("-lit") || bout != Bout::Rest { 1.0 } else { 0.0 };
+        m.drive = Drive { heat: 0.25, scales: lit, glow: if bout == Bout::Rest { 0.16 } else { 1.0 }, bout, ..default() };
+        if is("-walks") {
+            (m.drive.walk, m.drive.stride) = (1.0, 0.3);
+        }
+        if is("-flying") {
+            (m.at, m.grounded, m.going) = (m.at + Vec3::Y * 6.0, false, Vec3::NEG_Z * 200.0);
+            (m.drive.launch, m.drive.thrust, m.drive.heat, m.drive.scales) = (1.0, 1.3, 0.7, 1.0);
         }
     }
     if name.starts_with("carapace") {
@@ -532,12 +682,17 @@ pub fn pose(name: &str, m: &mut Mech) {
     }
     let swing = match name.split_once('-') {
         Some((_, "blade" | "blade-left" | "blade-behind")) => Some(Swing::Low),
-        Some((_, "lunge")) => Some(Swing::Lunge),
-        Some((_, "cut")) => Some(Swing::Through(0.55)),
+        Some((_, "lunge")) => Some(Swing::Lunge(Slash::Down)),
+        Some((_, "cut")) => Some(Swing::Through(Slash::Down, 0.55)),
         _ => None,
     };
     if let Some(swing) = swing {
         m.drive = Drive { bare: 1.0, heat: 0.7, swing, aim: 0.0, open: 0.0, wound: 0.0, ..m.drive };
+    }
+    let burns = name.split_once("-burns").map(|(_, far)| far.split('-').next().and_then(|far| far.parse::<f32>().ok()));
+    if let Some(far) = burns {
+        let bare = far.expect("how many percent") / 100.0;
+        m.drive = Drive { bare, heat: 0.7 * bare, aim: 0.0, open: 0.0, wound: 0.0, ..m.drive };
     }
     (0..240).for_each(|_| m.step(mech_art::moves::STEP));
 }

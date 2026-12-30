@@ -144,11 +144,8 @@ fn look_at_it(
     }
 }
 
-fn play(gun: &Gun, scene: Scene, design: &Design, body: Body) -> Worst {
-    let foe = if scene == Scene::Turns { (0, 900) } else { (10, 130) };
-    let wall = Solid { min: Vec3Fp::ints(-60, 0, -40), max: Vec3Fp::ints(60, 60, -32) };
-    let solids = if scene == Scene::Wall { vec![wall] } else { Vec::new() };
-    let arena = Arena::new(fp_int(3_000), fp_int(1_000), solids, [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(foe.0, 0, -foe.1), 0x8000)]);
+/// A mech of this design and another one in this arena, moved and drawn by the game's own systems.
+pub(super) fn on_stage(arena: Arena, design: &Design, body: Body) -> App {
     let sturdy = Tuning { armor_max: fp_int(30_000), ..default() };
     let world = SimWorld::with_loadouts(arena, sturdy, &[design.loadout, default()]);
     let mut app = App::new();
@@ -163,12 +160,42 @@ fn play(gun: &Gun, scene: Scene, design: &Design, body: Body) -> Worst {
         .init_resource::<Fx>()
         .init_resource::<ViewTuning>()
         .init_resource::<Severed>()
+        .init_resource::<crate::chain::Chains>()
         .init_resource::<Finish>()
-        .init_resource::<Seen>()
         .add_message::<Happened>()
         .add_systems(Tick, (combat::record, combat::leave_the_barrel).chain())
-        .add_systems(Update, (crate::sim::show, pose, combat::stay_on_the_barrel, look_at_it).chain());
+        .add_systems(Update, (crate::sim::show, pose, combat::stay_on_the_barrel).chain())
+        .configure_sets(Update, Draw::Mech.before(pose));
     app.world_mut().spawn((Drawn::new(PLAYER), body));
+    app
+}
+
+/// One tick, and the frames that are drawn in it.
+pub(super) fn play_a_tick(app: &mut App, inputs: [Input; 2]) {
+    let mut sim = app.world_mut().resource_mut::<Sim>();
+    sim.fly(&inputs);
+    let happened: Vec<_> = sim.world.events.iter().copied().map(Happened).collect();
+    app.world_mut().write_message_batch(happened);
+    app.world_mut().run_schedule(Tick);
+    // Two frames for each tick, and neither is right on it.
+    for part in [0.25, 0.5] {
+        let step = Duration::from_secs_f32(part / TICKS_PER_SECOND as f32);
+        app.world_mut().resource_mut::<Time<Fixed>>().accumulate_overstep(step);
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs_f32(0.5 / TICKS_PER_SECOND as f32));
+        app.update();
+    }
+    let mut fixed = app.world_mut().resource_mut::<Time<Fixed>>();
+    let all = fixed.overstep();
+    fixed.discard_overstep(all);
+}
+
+fn play(gun: &Gun, scene: Scene, design: &Design, body: Body) -> Worst {
+    let foe = if scene == Scene::Turns { (0, 900) } else { (10, 130) };
+    let wall = Solid { min: Vec3Fp::ints(-60, 0, -40), max: Vec3Fp::ints(60, 60, -32) };
+    let solids = if scene == Scene::Wall { vec![wall] } else { Vec::new() };
+    let arena = Arena::new(fp_int(3_000), fp_int(1_000), solids, [(Vec3Fp::ZERO, 0), (Vec3Fp::ints(foe.0, 0, -foe.1), 0x8000)]);
+    let mut app = on_stage(arena, design, body);
+    app.init_resource::<Seen>().add_systems(Update, look_at_it.after(combat::stay_on_the_barrel));
     let mut yaw = 0u16;
     for tick in 0..gun.ticks.1 + 190 {
         let (from, to) = gun.ticks;
@@ -192,21 +219,7 @@ fn play(gun: &Gun, scene: Scene, design: &Design, body: Body) -> Worst {
             _ => {}
         }
         own.yaw = yaw;
-        let mut sim = app.world_mut().resource_mut::<Sim>();
-        sim.fly(&[own, foe]);
-        let happened: Vec<_> = sim.world.events.iter().copied().map(Happened).collect();
-        app.world_mut().write_message_batch(happened);
-        app.world_mut().run_schedule(Tick);
-        // Two frames for each tick, and neither is right on it.
-        for part in [0.25, 0.5] {
-            let step = Duration::from_secs_f32(part / TICKS_PER_SECOND as f32);
-            app.world_mut().resource_mut::<Time<Fixed>>().accumulate_overstep(step);
-            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs_f32(0.5 / TICKS_PER_SECOND as f32));
-            app.update();
-        }
-        let mut fixed = app.world_mut().resource_mut::<Time<Fixed>>();
-        let all = fixed.overstep();
-        fixed.discard_overstep(all);
+        play_a_tick(&mut app, [own, foe]);
     }
     std::mem::take(&mut app.world_mut().resource_mut::<Seen>().worst)
 }

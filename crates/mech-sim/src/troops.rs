@@ -430,7 +430,9 @@ impl World {
             let mech = &self.mechs[index];
             let fast = self.tuning.troop_trample;
             let velocity = if self.arena.space.is_some() { mech.velocity } else { Vec3Fp::ZERO.with_flat(mech.velocity.flat()) };
-            if !mech.alive() || velocity.length_squared() < wide_mul(fast, fast) {
+            // Whoever lunges has a blade in front, and cuts whom it comes to.
+            let cuts = self.tuning.cut_on > 0 && mech.blade.lunging();
+            if !mech.alive() || cuts || velocity.length_squared() < wide_mul(fast, fast) {
                 continue;
             }
             for victim in self.mechs.len()..self.first_fixture() {
@@ -792,7 +794,7 @@ impl Battle {
         }
         // Up to a third more, so that they don't fall into step.
         let troop = &mut self.troops[index];
-        let reload = troop.kind.reload(&tuning);
+        let reload = troop.kind.reload(&tuning) / world.rallied(troop.side, troop.position);
         let reload = reload + mul(reload, Fp::from_bits(i32::from(roll(&mut self.dice)))) / 3;
         troop.gun.wait = ticks(reload).max(1);
         troop.gun.windup = ticks(troop.kind.windup(&tuning)).max(1);

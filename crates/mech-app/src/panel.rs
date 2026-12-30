@@ -128,7 +128,7 @@ fn drive(
 ) {
     let pad_pressed = |button| pads.iter().any(|pad| pad.pressed(button));
     let pad_tapped = |button| pads.iter().any(|pad| pad.just_pressed(button));
-    if keys.just_pressed(KeyCode::F2) || pad_tapped(GamepadButton::Select) {
+    if keys.just_pressed(KeyCode::F2) {
         panel.open = !panel.open;
     }
     if !panel.open {

@@ -10,6 +10,7 @@
 //! shown as the default part, and what its item says nothing of, such as the skirts over heavy legs, is made to fit.
 
 use crate::blade::CALF;
+use crate::lance::LANCE;
 use crate::moving::{HUB, SPINE};
 use bevy::prelude::*;
 
@@ -66,6 +67,10 @@ pub(crate) const APART: &[(&str, &[&str])] = &[
     ("wrecklight", &["souwester", "keelson", "longshore", "wader", "snuffer", "falselight", "gaffer"]),
     ("volans", &["diadem", "corselet", "openhand", "procession", "regalia", "entourage", "vestment"]),
     ("penitent", &["cowl", "sackcloth", "penance", "pilgrim", "censer", "vow", "litany"]),
+    ("verdict", &["blackcap", "tribunal", "bailiff", "gown", "adjournment", "foregone", "mantle"]),
+    ("vigil", &["sallet", "gatehouse", "wardens", "footings", "curfew", "lychgate", "vespers"]),
+    ("cinder", &["cresset", "athanor", "brands", "ashwalk", "flue", "misericords", "brazier"]),
+    ("marshal", &["armet", "tabard", "epaulets", "parade", "cortege", "precedence", "ensigns"]),
     ("seawall", &["seawall_head", "seawall_torso", "seawall_arms", "seawall_legs", "seawall_engines", "seawall_gun"]),
     (
         "crosscurrent",
@@ -227,7 +232,8 @@ impl Kit {
         let fitted = own.filter_map(|model| model.split_once('/').map(|(item, name)| (model, item, name)));
         let blade = fitted.clone().filter(|(_, item, _)| *item == BLADE);
         let fitted = fitted.filter(|(_, item, name)| body.contains(item) || *item == self.hand(split(name).1));
-        let both = fitted.clone().any(|(_, _, name)| [GREAT, HOOP, YOKE].contains(&name));
+        // A lance is held by one hand, and the other one stays empty.
+        let both = fitted.clone().any(|(_, _, name)| [GREAT, HOOP, YOKE].contains(&name) || split(name).0 == LANCE);
         // There is room for one fan of spines. One that is a weapon takes the place of what an engine has.
         let spines = |name: &str| [HUB, SPINE].iter().any(|part| name.starts_with(part));
         let armed = fitted.clone().any(|(_, item, name)| item != self.engines && spines(name));

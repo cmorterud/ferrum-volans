@@ -452,6 +452,14 @@ impl Director {
                         let rustle = [(Sound::Whip, 1.0, 0.5), (Sound::GatesOpen, 0.6, 1.8), (Sound::Crackle, 0.6, 0.7)];
                         return rustle.map(|(sound, level, pitch)| place(sound).level(level).pitch(pitch)).into();
                     }
+                    // A lance is lowered.
+                    Weapon::Greatsword if world.rig(event.mech).weapons[usize::from(mount)].sword_kind == 2 => {
+                        return vec![place(Sound::Clash).level(0.5).pitch(0.8), place(Sound::GatesClose).level(0.5).pitch(1.3)];
+                    }
+                    // Two long blades, drawn along each other.
+                    Weapon::Greatsword if world.rig(event.mech).weapons[usize::from(mount)].sword_kind == 1 => {
+                        return vec![place(Sound::Clash).level(0.5).pitch(1.5), place(Sound::Vent).level(0.6).pitch(1.2)];
+                    }
                     // A great weight is lifted, slowly, and something like a bell is struck far off.
                     Weapon::Greatsword => {
                         return vec![place(Sound::GatesOpen).level(0.8).pitch(0.6), place(Sound::Clash).level(0.55).pitch(0.36)];
@@ -502,6 +510,10 @@ impl Director {
                 ],
                 Stroke::Hook => vec![place(Sound::Whip).level(1.2).pitch(0.5), place(Sound::Crash).level(0.5).pitch(0.8)],
                 Stroke::Slam => vec![place(Sound::Crash).level(1.2).pitch(0.5), place(Sound::Rubble).pitch(0.7)],
+                Stroke::Stab => vec![place(Sound::Whip).pitch(0.95), place(Sound::Slash).level(0.8).pitch(1.15)],
+                Stroke::Shear => vec![place(Sound::Slash).level(1.2).pitch(0.95), place(Sound::Clash).level(0.6).pitch(1.2)],
+                Stroke::Thrust => vec![place(Sound::Whip).level(1.1).pitch(0.7), place(Sound::Slash).level(0.6).pitch(0.8)],
+                Stroke::Charge => vec![place(Sound::Whip).level(1.2).pitch(0.55), place(Sound::Clash).level(0.8).pitch(0.6)],
             },
             // Four locks, one iron case, and then a bell.
             EventKind::SealsBroke => vec![
@@ -523,6 +535,17 @@ impl Director {
             // Twelve of these a second. It hisses through armor rather than ringing it.
             EventKind::Hit { weapon: Weapon::Beam | Weapon::Coil | Weapon::Twin | Weapon::Fan | Weapon::Swell, at, .. } => {
                 vec![if mine { place(Sound::Sear).level(1.4) } else { there(Sound::Sear, at).level(1.2) }]
+            }
+            // Everybody hears the first of an order.
+            EventKind::Lobbed { at, mount }
+                if world.rig(event.mech).weapons[usize::from(mount)].mortar_ranks > 0
+                    && world
+                        .marked
+                        .iter()
+                        .find(|mark| usize::from(mark.owner) == event.mech)
+                        .is_some_and(|first| first.at == at) =>
+            {
+                vec![place(Sound::Muster), place(Sound::Shell).level(0.55).pitch(1.25), there(Sound::Whistle, at)]
             }
             EventKind::Lobbed { at, .. } => {
                 // It is thrown here, and comes down whistling there.
@@ -1159,7 +1182,7 @@ impl Director {
         }
         self.needles = hung;
         self.next_sear -= seconds;
-        let drags = world.rend().into_iter().flat_map(|rend| rend.drags.iter().flatten());
+        let drags = world.rend().into_iter().flat_map(|rend| rend.drags.iter().flatten()).filter(|drag| drag.hops.is_none());
         let rips = world.ruins.rips.iter().filter_map(|rip| rip.bites());
         let mut cuts = drags.map(|drag| world.seams()[drag.seam].at(drag.at)).chain(rips).peekable();
         if self.next_sear <= 0.0 && (!world.beams.is_empty() || cuts.peek().is_some()) {

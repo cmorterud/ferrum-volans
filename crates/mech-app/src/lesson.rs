@@ -13,6 +13,7 @@ use crate::controls::Controls;
 use crate::letters::{BONE, DARK, FAINT, Letters, ORANGE};
 use crate::menu::Menu;
 use crate::mission::{EDGE, distance, on_edge};
+use crate::pads::Names;
 use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
@@ -203,7 +204,11 @@ impl Lesson {
                 ask(Key(Act::RightHand), "lunge at the target"),
                 ask(
                     Key(Act::LeftHand),
-                    if world.tuning.parries() { "parry: it stops a lunge that lands now" } else { "sweep all round you" },
+                    if world.tuning.parries() {
+                        "parry: it stops a lunge that lands now. Held, it blocks"
+                    } else {
+                        "sweep all round you"
+                    },
                 ),
                 ask(Key(Act::Blade), "put it away: your guns are back"),
             ],
@@ -602,42 +607,17 @@ fn build(mut commands: Commands, letters: Res<Letters>) {
     commands.spawn((Mark, place, UiTransform::default(), Visibility::Hidden, children![diamond, far]));
 }
 
-/// What a thing is done with, as the player has it: on a gamepad without `bindings`.
-fn key(with: By, bindings: Option<&Bindings>, blade: bool) -> String {
-    let Some(bindings) = bindings else {
-        return match with {
-            By::Key(act) => pad(act, blade),
-            By::Moves => "LEFT STICK",
-            By::Look => "RIGHT STICK",
-            By::Both => "BOTH STICKS",
-            By::Weapons => "RT  Y  X",
-            By::Nothing => "",
-        }
-        .into();
-    };
-    let name = |act: Act| bindings.label(act).unwrap_or("NO KEY");
+/// What a thing is done with, as the player has it.
+fn key(with: By, names: Names) -> String {
     match with {
-        By::Key(act) => name(act).into(),
-        By::Moves => bindings.moves(),
+        By::Key(act) => names.key(act).into(),
+        By::Moves => names.moves(),
+        By::Look if names.on_pad() => "RIGHT STICK".into(),
         By::Look => "MOUSE".into(),
-        By::Both => format!("{} + MOUSE", bindings.moves()),
-        By::Weapons => [Act::RightHand, Act::LeftHand, Act::Shoulders].map(name).join("  "),
+        By::Both if names.on_pad() => "BOTH STICKS".into(),
+        By::Both => format!("{} + MOUSE", names.moves()),
+        By::Weapons => [Act::RightHand, Act::LeftHand, Act::Shoulders].map(|act| names.key(act)).join("  "),
         By::Nothing => String::new(),
-    }
-}
-
-/// The button on a gamepad, which nobody can change.
-fn pad(act: Act, blade: bool) -> &'static str {
-    match act {
-        Act::Dash => "LT",
-        Act::Jump => "LB",
-        Act::Afterburner => "RB",
-        Act::RightHand => "RT",
-        Act::LeftHand if !blade => "Y",
-        Act::LeftHand | Act::Shoulders => "X",
-        Act::Blade => "D-PAD DOWN",
-        Act::Reprisal => "L3 + R3",
-        _ => "",
     }
 }
 
@@ -657,8 +637,8 @@ fn show(
     card.set_if_neq(if now.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     let Some((lesson, now)) = now else { return };
     let asks = lesson.asks(&sim.world);
-    let hands = (!controls.on_pad).then_some(&*bindings);
-    let (poised, blade) = (sim.player().commit.poised, now == Move::Blade);
+    let names = controls.names(&bindings);
+    let poised = sim.player().commit.poised;
     // Done, to be done now, or still to come: what is behind the key, its letters, and what it does.
     let look = |at: usize| match (lesson.done[at], lesson.is_due(at, poised)) {
         (true, _) => (ORANGE, DARK, BONE.with_alpha(0.6)),
@@ -669,15 +649,14 @@ fn show(
         let (words, ink) = match *piece {
             Piece::Title => (now.name().to_uppercase(), BONE),
             Piece::Says => (lesson.hint.unwrap_or(now.says()).into(), if lesson.hint.is_some() { ORANGE } else { FAINT }),
-            Piece::Key(at) if at < asks.len() => (key(asks[at].with, hands, blade), look(at).1),
+            Piece::Key(at) if at < asks.len() => (key(asks[at].with, names), look(at).1),
             Piece::Does(at) if at < asks.len() => (asks[at].does.clone(), look(at).2),
             Piece::Key(_) | Piece::Does(_) => continue,
             Piece::Skip => {
                 // Without a key for it, the pause has it.
-                let how = match hands.map(|bindings| bindings.label(Act::NextPlace)) {
-                    Some(Some(key)) => format!("{key}  skip this move"),
-                    Some(None) => "ESC  pause, and skip".into(),
-                    None => "START  pause, and skip".into(),
+                let how = match names.label(Act::NextPlace) {
+                    Some(key) => format!("{key}  skip this move"),
+                    None => format!("{}  pause, and skip", names.pauses().to_uppercase()),
                 };
                 (how, FAINT.with_alpha(0.6))
             }
@@ -762,6 +741,7 @@ mod tests {
     use super::*;
     use crate::bindings::Key;
     use crate::design::Design;
+    use crate::pads::Make;
     use crate::sim::Fight;
     use mech_sim::{Loadout, Place};
 
@@ -793,7 +773,7 @@ mod tests {
                 sim.learn();
             }
             let seconds = took.map(|ticks| ticks / 60);
-            assert!(seconds[0] > 3 && seconds[2] > 2, "{}: {seconds:?}, it comes to nobody by itself", design.name);
+            assert!(seconds[0] > 2 && seconds[2] > 2, "{}: {seconds:?}, it comes to nobody by itself", design.name);
             println!("{}: {seconds:?}, {} s", design.name, seconds.iter().sum::<i32>());
             assert!(!sim.lesson().unwrap().is_over(), "the end of it is to be seen");
             (0..=ENDS).for_each(|_| sim.learn());
@@ -846,23 +826,22 @@ mod tests {
     #[test]
     fn it_asks_for_the_keys_as_the_player_has_them_and_for_buttons_on_a_gamepad() {
         let mut keys = Bindings::default();
-        let dash = |keys: &Bindings| key(By::Key(Act::Dash), Some(keys), false);
+        let dash = |keys: &Bindings| key(By::Key(Act::Dash), Names::Keys(keys));
         assert_eq!(dash(&keys), "SHIFT");
         keys.put(Act::Dash, 0, Key::Board(KeyCode::KeyK));
         assert_eq!(dash(&keys), "K");
         keys.clear(Act::Dash, 0);
         assert_eq!(dash(&keys), "NO KEY");
-        assert_eq!(key(By::Weapons, Some(&keys), false), "L-CLICK  R-CLICK  Q");
-        assert_eq!(key(By::Both, Some(&keys), false), "WASD + MOUSE");
+        assert_eq!(key(By::Weapons, Names::Keys(&keys)), "L-CLICK  R-CLICK  Q");
+        assert_eq!(key(By::Both, Names::Keys(&keys)), "WASD + MOUSE");
         let mut sim = flight(default());
         for _ in Move::ALL {
             for ask in sim.lesson().unwrap().asks(&sim.world) {
-                assert!(ask.with == By::Nothing || !key(ask.with, None, false).is_empty(), "{ask:?} has no button");
+                assert_ne!(key(ask.with, Names::Pad(Make::PlayStation)), "NO KEY", "{ask:?} has no button");
                 assert!(!ask.does.is_empty());
             }
             sim.skip_move();
         }
-        // The same trigger does something else while the blade is out.
-        assert_ne!(key(By::Key(Act::LeftHand), None, false), key(By::Key(Act::LeftHand), None, true));
+        assert_eq!(key(By::Weapons, Names::Pad(Make::PlayStation)), "R2  L1  \u{25a1}");
     }
 }

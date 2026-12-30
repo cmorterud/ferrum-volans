@@ -91,8 +91,9 @@ tuning! {
         dash_spread = "7", "0" ..= "30" by "0.5" "deg", "AIM: how far shots stray when it is off all the way";
         dash_settle = "0.9", "0.05" ..= "5" by "0.05" "s", "AIM: from off all the way to steady again";
         chain_time = "0.55", "0.05" ..= "5" by "0.05" "s", "CHAIN: a full charge of the afterburner, wound up in a held dash";
-        burn_tap = "61", "10" ..= "100" by "1" "% of full", "AFTERBURNER: speed of a tap. From there it grows slowly at first, and most in the last bit of the charge";
-        burn_surge = "40", "0" ..= "100" by "5" "% faster", "SURGE: how much faster a full charge kicks off. It settles to burn_speed as it burns, and a tap has none of it";
+        burn_tap = "73", "10" ..= "100" by "1" "% of full", "AFTERBURNER: speed of a tap. From there it grows with the charge, the more the longer it is held";
+        burn_even = "50", "0" ..= "100" by "10" "%", "AFTERBURNER: how evenly a longer hold pays. At 100 each moment adds as much as the last, at 0 the end adds the most";
+        burn_surge = "60", "0" ..= "100" by "5" "% faster", "SURGE: how much faster a full charge kicks off. It settles to burn_speed as it burns, and a tap has none of it";
         burst_window = "0.13", "0" ..= "1" by "0.0167" "s", "BURST: let go of a charge this soon after it is full, or half of that before, and the launch is a burst. 0 is never";
         burst_speed = "118", "100" ..= "200" by "1" "% of the usual", "BURST: how fast it launches";
         burst_time = "0.7", "0" ..= "5" by "0.1" "s", "BURST: how long it is that fast";
@@ -328,6 +329,9 @@ tuning! {
         mortar_reload = "9", "0.5" ..= "60" by "0.5" "s", "MORTARS: from one salvo to the next";
         mortar_fall = "1.6", "0.4" ..= "6" by "0.1" "s", "MORTARS: from a place being marked to the shell landing on it. This is the warning";
         mortar_scatter = "20", "0" ..= "120" by "2" "m", "MORTARS: how far from the target a place can be";
+        mortar_ranks = "0", "0" ..= "120" by "2" "m", "MORTARS: how far apart two files of shells are that come down all along both sides of the way to the target. At 0 they come down round it";
+        mortar_rally = "0", "0" ..= "200" by "5" "%", "STANDARDS: how much sooner light mechs near them load, while they are up";
+        mortar_rally_reach = "160", "0" ..= "600" by "10" "m", "STANDARDS: how near is near";
         mortar_damage = "360", "0" ..= "2000" by "10" "armor", "MORTARS: damage in the middle of the blast";
         mortar_impact = "55", "0" ..= "500" by "1" "impact", "MORTARS: how far that goes toward a stagger";
         mortar_push = "60", "0" ..= "200" by "2" "m/s", "MORTARS: how hard that shoves the target";
@@ -382,11 +386,12 @@ tuning! {
         guard_bite = "100", "0.5" ..= "100" by "0.5" "% of guard_most", "GUARD: the most that one bite of a beam wider than 8 m wears away, 12 times a second. 100: all that it does";
         guard_stands = "6", "4" ..= "20" by "0.5" "m", "GUARD: how far before its mech it stands. What it stops ends there";
         guard_wide = "0", "0" ..= "20" by "0.5" "m", "GUARD: how far to each side it is a wall, and stops what would miss its mech, too. 0: it is no wider than that";
+        guard_gap = "0", "0" ..= "3" by "0.05" "s", "GUARD: how long after a shot of the gun behind it its seam stays open. It opens when that glows, and stops nothing meanwhile. 0: it has none";
         guard_fires = "0", "0" ..= "1" by "1" "", "GUARD: 1 lets the other hand fire from behind it";
     }
     rifle {
-        rifle_windup = "0.36", "0" ..= "3" by "0.02" "s", "RIFLE: it glows this long before it fires, which is the warning";
-        rifle_flash = "0.25", "0" ..= "2" by "0.0167" "s", "RIFLE: how long before that it flashes and holds its aim. This is the time to dodge";
+        rifle_windup = "0.52", "0" ..= "3" by "0.02" "s", "RIFLE: it glows this long before it fires, which is the warning";
+        rifle_flash = "0.4", "0" ..= "2" by "0.0167" "s", "RIFLE: how long before that it flashes and holds its aim. This is the time to dodge";
         rifle_reload = "1.2", "0.05" ..= "10" by "0.05" "s", "RIFLE: from one shot to the next";
         rifle_damage = "400", "0" ..= "3000" by "10" "armor", "RIFLE: damage to everybody on the line";
         rifle_impact = "60", "0" ..= "500" by "2" "impact", "RIFLE: how far that goes toward a stagger";
@@ -436,6 +441,10 @@ tuning! {
     rail {
         rail_charge = "1.2", "0" ..= "5" by "0.05" "s", "RAIL GUN: held this long, it fires. The line shows for as long, which is the warning";
         rail_reload = "4.5", "0.1" ..= "30" by "0.1" "s", "RAIL GUN: from one shot to when it can charge again";
+        rail_rounds = "1", "1" ..= "6" by "1" "", "RAIL GUN: shots before it has to load again";
+        rail_next = "1", "0.1" ..= "10" by "0.1" "s", "RAIL GUN: from one of those shots to when the next can charge";
+        rail_leads = "0", "0" ..= "1" by "0.02" "s", "RAIL GUN: it points at where a locked target will be in so long. The line stands still for 0.18 s before the shot";
+        rail_steady = "2", "1" ..= "4" by "1" "times", "RAIL GUN: how much faster one for both hands charges once its mech has braced";
         rail_damage = "860", "0" ..= "5000" by "20" "armor", "RAIL GUN: damage to everybody on the line";
         rail_impact = "110", "0" ..= "500" by "2" "impact", "RAIL GUN: how far that goes toward a stagger";
         rail_push = "90", "0" ..= "200" by "2" "m/s", "RAIL GUN: how hard it shoves them";
@@ -537,6 +546,7 @@ tuning! {
         sword_rift_speed = "300", "20" ..= "1000" by "10" "m/s", "CLEAVE: how fast that runs";
         sword_rift_reach = "240", "10" ..= "1000" by "10" "m", "CLEAVE: how far it runs";
         sword_guard = "40", "0" ..= "100" by "5" "%", "GREATSWORD: what gets past the blade of a hit from ahead, from when it is raised until it has struck";
+        sword_kind = "0", "0" ..= "2" by "1" "", "GREATSWORD: 0 is one for both hands, 1 a long knife in each, 2 a lance";
         sword_reload = "1.2", "0.1" ..= "30" by "0.1" "s", "GREATSWORD: from one blow until it can be raised again";
     }
     twin {
@@ -590,6 +600,8 @@ tuning! {
         visor_time = "0.5", "0" ..= "5" by "0.05" "s", "VISOR: how long to aim at somebody until it drops";
         scale_speed = "0", "0" ..= "100" by "1" "%", "SCALES: how much faster it boosts with its engines as hot as they get";
         scale_refill = "0", "0" ..= "300" by "5" "%", "SCALES: how much sooner its tank refills then";
+        ember_speed = "0", "0" ..= "100" by "1" "%", "EMBERS: how much faster it boosts once there is nothing left of its armor";
+        ember_sooner = "0", "0" ..= "300" by "5" "%", "EMBERS: how much sooner its tank refills and its blades are up again then";
         scale_weak = "0", "0" ..= "100" by "1" "%", "SCALES: how much more a hit does then";
     }
     blade {
@@ -600,7 +612,7 @@ tuning! {
         blade_cool = "14", "0.5" ..= "120" by "0.5" "s", "BLADE: how long it takes to cool down, put away";
         blade_ready = "35", "0" ..= "100" by "5" "% of the heat", "BLADE: it can be drawn once there is no more than this left";
         blade_fill = "50", "0" ..= "100" by "5" "% of the tank", "BLADE: energy that it brings when it lights up";
-        blade_relief = "20", "0" ..= "100" by "2" "% of the heat", "BLADE: what cutting a full mech takes off, and a light one a quarter of";
+        blade_relief = "20", "0" ..= "100" by "2" "% of the heat", "BLADE: what cutting a full mech takes off, and a light one that is only in the way a quarter of";
         blade_speed = "145", "100" ..= "300" by "5" "% of the usual", "BLADE: how fast the mech boosts, turns and climbs with its armor open";
         blade_quick = "130", "100" ..= "300" by "5" "% of the usual", "BLADE: how fast it dashes, and how hard it turns in one";
         blade_quick_wait = "60", "10" ..= "100" by "5" "% of the usual", "BLADE: time from one dash to the next";
@@ -617,6 +629,11 @@ tuning! {
         lunge_time = "0.35", "0.05" ..= "2" by "0.0167" "s", "LUNGE: how long it flies at most";
         lunge_turn = "100", "0" ..= "720" by "5" "deg/s", "LUNGE: how fast it follows. Lower is easier to dodge";
         lunge_wait = "0.95", "0" ..= "10" by "0.05" "s", "LUNGE: from one strike to the next";
+        lunge_next = "0.3", "0" ..= "10" by "0.0167" "s", "LUNGE: and how long after it went into somebody, if that is sooner";
+        lunge_glide = "25", "0" ..= "430" by "5" "m/s", "LUNGE: how fast the mech still goes after that. One that ends somebody goes on through them";
+        lunge_past = "10", "0" ..= "100" by "5" "% of the speed", "LUNGE: what is left once whoever it was after is behind it, uncut. 100: it flies on to its end";
+        lunge_cost = "100", "0" ..= "500" by "5" "% of a dash", "LUNGE: the energy it takes, of what a dash held for as long would. Without enough for the start of one the mech strikes where it stands";
+        lunge_stands = "12", "0" ..= "100" by "1" "m", "LUNGE: how far the blade reaches then";
         lunge_miss = "0.45", "0" ..= "5" by "0.05" "s", "LUNGE: how long the mech slides if it cut nobody";
         lunge_damage = "390", "0" ..= "5000" by "10" "armor", "LUNGE: damage";
         lunge_impact = "70", "0" ..= "500" by "2" "impact", "LUNGE: how far it goes toward a stagger";
@@ -645,6 +662,14 @@ tuning! {
         clash_lock = "0.25", "0" ..= "1" by "0.0167" "s", "BLADES THAT MEET: how long they are locked before they are thrown back";
         clash_push = "150", "0" ..= "390" by "5" "m/s", "BLADES THAT MEET: how hard both mechs are thrown back";
         clash_wait = "0.5", "0" ..= "5" by "0.05" "s", "BLADES THAT MEET: how long until either can strike again";
+    }
+    cut {
+        cut_on = "1", "0" ..= "1" by "1" "", "LIGHT CUT: 1 makes a lunge at a light mech a quick cut that stops there. 0: it flies on through them as if nothing had been there";
+        cut_windup = "0.1", "0" ..= "2" by "0.0167" "s", "LIGHT CUT: from the press to the mech flying at them";
+        cut_stop = "0.0667", "0" ..= "0.5" by "0.0167" "s", "LIGHT CUT: how long the blade catches in what it cuts";
+        cut_next = "0.2", "0" ..= "5" by "0.0167" "s", "LIGHT CUT: how long after it went in until the next strike";
+        cut_glide = "40", "0" ..= "430" by "5" "m/s", "LIGHT CUT: how fast the mech still goes after it";
+        cut_relief = "1", "0" ..= "100" by "0.5" "% of the heat", "LIGHT CUT: what it takes off the blade";
     }
     heavy {
         heavy_on = "0", "0" ..= "1" by "1" "", "QUICK AND HEAVY STRIKES: 1 makes a lunge that is held down a heavy one, which breaks a guard, and opens up whoever has a quick one caught. 0: only quick ones, which wear a guard down";
@@ -681,9 +706,17 @@ tuning! {
         parry_grazes = "30", "0" ..= "200" by "5" "% of the damage", "EASY AND NORMAL: what is left of a strike at somebody who parried it too early";
         parry_spam = "100", "0" ..= "300" by "5" "% of the damage", "PARRY: what a strike does to somebody whose hurried one met nothing, or to anybody who parried nothing against a hard bot";
         parry_opens = "1.1", "0" ..= "5" by "0.05" "s", "PARRY: how long whoever struck reels after it";
-        parry_pays = "160", "0" ..= "500" by "5" "% of the damage", "PARRY: what a strike at them does meanwhile";
+        parry_pays = "190", "0" ..= "500" by "5" "% of the damage", "PARRY: what a strike at them does meanwhile";
         parry_shot = "4", "0" ..= "100" by "1" "% of the heat", "PARRY: what stopping a shot takes off the blade. A strike takes off as much as a cut";
         parry_stop = "0.15", "0" ..= "1" by "0.0167" "s", "PARRY: how long both hang there as the blades meet";
+        parry_answers = "0.05", "0" ..= "2" by "0.0167" "s", "PARRY: from the click to the lunge at whoever reels from one. Everybody else sees it coming for longer";
+        parry_push = "100", "0" ..= "200" by "5" "% of the push", "PARRY: how hard it throws both apart, against what a guard does";
+        block_on = "1", "0" ..= "1" by "1" "", "BLOCK: 1 lets a parry that is held go on as a block, which stops strikes and nothing else, and wears away. 0: it only ends";
+        block_lunge = "34", "0" ..= "200" by "1" "% of it", "BLOCK: what a lunge wears away. Whoever has none left has it broken";
+        block_holds = "8", "0.5" ..= "120" by "0.5" "s", "BLOCK: how long it lasts if it is only held up. That alone doesn't break it, but the next strike does";
+        block_mends = "4", "0.5" ..= "60" by "0.5" "s", "BLOCK: how long all of it takes to come back, while it is down";
+        block_rest = "1", "0" ..= "10" by "0.1" "s", "BLOCK: and how long after it was last up that begins";
+        block_pace = "45", "0" ..= "100" by "5" "% of the speed", "BLOCK: how fast the mech is meanwhile";
         parry_warns = "0.35", "0" ..= "3" by "0.0167" "s", "LUNGE: from the click to the mech flying at somebody who has a blade out too, so that it can be seen coming";
         normal_warns = "0.5", "0" ..= "3" by "0.0167" "s", "NORMAL: the same for a bot";
         easy_warns = "0.65", "0" ..= "3" by "0.0167" "s", "EASY: the same for a bot";
@@ -695,8 +728,8 @@ tuning! {
         parry_reads = "100", "0" ..= "100" by "5" "%", "How well a hard bot reads somebody who only keeps clicking: 100 parries all of it";
         normal_reads = "100", "0" ..= "100" by "5" "%", "NORMAL: the same";
         easy_reads = "20", "0" ..= "100" by "5" "%", "EASY: the same";
-        parry_rival = "55", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival where strikes can be parried";
-        parry_player = "100", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player there";
+        parry_rival = "30", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the rival where strikes can be parried";
+        parry_player = "35", "1" ..= "500" by "5" "% of normal", "DUEL OF BLADES: what a hit does to the player there";
         parry_guess = "15", "0" ..= "100" by "5" "%", "How often a bot parries too early, on a guess";
     }
     props {
@@ -1111,17 +1144,20 @@ tuning! {
         stand_frays = "2.5", "0" ..= "50" by "0.5" "% per s", "THE LIFT: how fast it does";
     }
     rend {
-        rend_speed = "230", "110" ..= "400" by "10" "m/s", "BLADE IN THE HULL: how fast it goes through metal, at least";
-        rend_most = "320", "110" ..= "600" by "10" "m/s", "BLADE IN THE HULL: how fast it goes through metal, at most";
-        rend_spine = "93", "5" ..= "100" by "5" "%", "BLADE IN THE HULL: how much of the line along the arm has to be cut";
-        rend_neck = "85", "5" ..= "100" by "5" "%", "BLADE IN THE HULL: how much of each line round the neck has to be. The rest tears";
+        rend_most = "320", "110" ..= "600" by "10" "m/s", "BLADE IN THE HULL: how fast it goes down the long line";
+        rend_round = "260", "110" ..= "600" by "10" "m/s", "BLADE IN THE HULL: how fast it goes round the neck";
+        rend_spine = "98", "5" ..= "100" by "1" "%", "BLADE IN THE HULL: how much of the line along the arm has to be cut";
+        rend_neck = "60", "5" ..= "100" by "5" "%", "BLADE IN THE HULL: how much of each line round the neck has to be. The rest tears";
+        chase_first = "1.2", "0" ..= "20" by "0.1" "s", "THE CHASE: how long the rival keeps ahead of whoever cuts before they strike";
+        chase_every = "2.1", "0.2" ..= "20" by "0.1" "s", "THE CHASE: and before each further strike. Longer on easy and normal";
         station_rival = "80", "1" ..= "500" by "5" "% of normal", "DUEL ON THE STATION: what a hit does to the rival";
-        station_player = "25", "1" ..= "500" by "5" "% of normal", "DUEL ON THE STATION: what a hit does to the player";
-        station_spares = "50", "0" ..= "100" by "5" "% of armor", "DUEL ON THE STATION: what the rival keeps until the arm comes free";
-        wreck_rival = "330", "1" ..= "1000" by "5" "% of normal", "THE WRECK: what a hit does to the rival";
-        wreck_player = "70", "1" ..= "1000" by "5" "% of normal", "THE WRECK: what a hit does to the player";
+        station_player = "35", "1" ..= "500" by "5" "% of normal", "DUEL ON THE STATION: what a hit does to the player";
+        station_spares = "75", "0" ..= "100" by "5" "% of armor", "DUEL ON THE STATION: what the rival keeps until the arm comes free";
+        wreck_rival = "100", "1" ..= "1000" by "5" "% of normal", "THE WRECK: what a hit does to the rival";
+        wreck_player = "95", "1" ..= "1000" by "5" "% of normal", "THE WRECK: what a hit does to the player";
         wreck_spares = "40", "0" ..= "100" by "5" "% of armor", "THE WRECK: what the rival keeps until the first piece goes, and half of it until the second";
-        wreck_time = "136", "10" ..= "600" by "4" "s", "THE WRECK: how long until the last of it goes";
+        wreck_first = "7.5", "1" ..= "60" by "0.5" "s", "THE WRECK: how long until the first piece goes, and from there to the second";
+        wreck_time = "120", "10" ..= "600" by "5" "s", "THE WRECK: how long until the last of it goes";
         wreck_hurts = "420", "0" ..= "5000" by "10" "armor", "THE WRECK: what being on a piece of it that goes costs";
     }
     gnomon {
@@ -1172,6 +1208,8 @@ tuning! {
         plunge_player = "33", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the player while there are guns";
         plunge_rival = "80", "1" ..= "500" by "5" "% of normal", "THE FALL: what a blade does to the rival once there are only blades";
         plunge_blades = "120", "1" ..= "500" by "5" "% of normal", "THE FALL: and to the player";
+        plunge_parried = "55", "1" ..= "500" by "5" "% of normal", "THE FALL: what a blade does to the rival where strikes can be parried";
+        plunge_parries = "60", "1" ..= "500" by "5" "% of normal", "THE FALL: and to the player there";
         plunge_mends = "1000", "0" ..= "20000" by "50" "armor", "THE FALL: what the player gets back once the guns are gone";
         plunge_wears = "150", "0" ..= "500" by "5" "% more", "THE FALL: how much sooner a guard breaks once all of the air burns";
         plunge_push = "150", "0" ..= "1000" by "10" "m/s2", "THE FIRE AROUND THEM: how hard it presses back in whoever gets into it";

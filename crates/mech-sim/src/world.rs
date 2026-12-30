@@ -712,6 +712,8 @@ pub struct World {
     /// Who is on the way into a mission. See [`World::arrivals`].
     pub(crate) arrivals: Vec<Arrival>,
     pub(crate) next_id: u32,
+    /// Whether the ids begin anew with every tick: see [`World::steady_ids`].
+    pub(crate) steady: bool,
     /// What each mech makes of `tuning`, worked out again at the start of every step.
     pub(crate) rigs: Vec<Rig>,
     /// What the last step did.
@@ -755,6 +757,7 @@ impl World {
             beams: Vec::new(),
             arrivals: Vec::new(),
             next_id: 0,
+            steady: false,
             rigs: Vec::new(),
             events: Vec::new(),
         }
@@ -777,6 +780,9 @@ impl World {
         self.beams.clear();
         self.rigs.clear();
         self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
+        if self.steady {
+            self.next_id = self.next_id.max(self.tick << 7);
+        }
         self.mind_landmarks();
         self.slow_the_rival();
         self.tire_who_never_lands();
@@ -859,7 +865,7 @@ impl World {
                         Some(great_shot::burdened(&rig.body))
                     }
                     None if mech.grab.busy() => Some(grab::burdened(&rig.body, &self.tuning)),
-                    None if mech.blade.gathers() => mech.weighed_down(&rig.body),
+                    None if mech.blade.gathers() || mech.blade.blocks() => mech.weighed_down(&rig.body),
                     None => mech.beam.is_some().then(|| rig.braced(mech.loadout.weapon(Slot::RightHand))),
                 };
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
@@ -896,7 +902,7 @@ impl World {
         self.forget_presses(raw);
         (0..self.mechs.len()).for_each(|index| self.note_rider(index));
         (0..self.mechs.len()).for_each(|index| self.note_who_rides(index));
-        self.drag_blades(&kept);
+        self.drag_blades(&kept, raw.first().copied().unwrap_or_default());
         for (prop, way, by) in smashed {
             self.run_through(prop, way, by);
         }
@@ -938,6 +944,13 @@ impl World {
         self.tick += 1;
     }
 
+    /// From now on what is fired gets an id that says in which tick, and not how much was fired before. For a duel over a
+    /// network, where the last moments are played again once it is known what the other one did in them: a shot of ours
+    /// is still the same shot then, although one of theirs came before it.
+    pub fn steady_ids(&mut self) {
+        self.steady = true;
+    }
+
     pub(crate) fn tell(&mut self, mech: usize, kind: EventKind) {
         self.events.push(Event { mech, kind });
     }
@@ -960,6 +973,7 @@ impl World {
         let paid = self.rewards_nerve() && self.rewards.iter().any(Option::is_some);
         let counts = |group: &str| match group {
             "blade" => blades,
+            "cut" => blades && self.battle.is_some(),
             "heavy" => blades && self.tuning.weighs_strikes(),
             "parry" => blades && self.tuning.parries(),
             "aim" => self.tuning.aim_limits > 0,
@@ -1036,6 +1050,9 @@ impl World {
         self.arrivals.iter().for_each(|arrival| arrival.add_to(&mut sum));
         self.covers.iter().for_each(|cover| cover.add_to(&mut sum));
         sum.add(i64::from(self.next_id));
+        if self.steady {
+            sum.add(1);
+        }
         for projectile in &self.projectiles {
             let Projectile {
                 id,
@@ -1257,11 +1274,13 @@ impl World {
                     reels,
                     rest,
                     leaves,
+                    flight,
                     cut,
                     step,
                     weight,
                 } = blade;
                 sum.add(*stance as i64);
+                sum.add(*flight as i64);
                 sum.add(strike.map_or(-1, |strike| strike as i64));
                 sum.add(target.map_or(-1, i64::from));
                 for value in [shift, windup, left, wait, still, reels, rest] {
@@ -1274,8 +1293,29 @@ impl World {
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
                 if self.tuning.opens_strikers() {
-                    let Weight { heavy, loose, held, parries, again, met, early_parry, hurries, reels, bare, early, stale } =
-                        weight;
+                    let Weight {
+                        heavy,
+                        loose,
+                        held,
+                        parries,
+                        again,
+                        met,
+                        hurried,
+                        press,
+                        blocks,
+                        worn,
+                        mends,
+                        early_parry,
+                        hurries,
+                        reels,
+                        bare,
+                        early,
+                        stale,
+                    } = weight;
+                    if self.tuning.parries() {
+                        sum.fp(*worn);
+                        sum.add(i64::from(*mends) << 4 | i64::from(*hurried) << 3 | i64::from(*blocks) << 2 | *press as i64);
+                    }
                     sum.add(
                         i64::from(*again) << 36
                             | i64::from(*parries) << 20

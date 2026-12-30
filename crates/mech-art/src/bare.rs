@@ -18,6 +18,15 @@ use std::sync::Arc;
 /// Reads a mech of this kit from the models in the repository. Only what is in its hands has a surface, since that says where
 /// a barrel ends.
 pub fn body(kit: &Kit) -> Mech {
+    read(kit, |zone| matches!(zone, Zone::RightHand | Zone::LeftHand))
+}
+
+/// The same with a surface on every part of it.
+pub fn whole(kit: &Kit) -> Mech {
+    read(kit, |_| true)
+}
+
+fn read(kit: &Kit, has_surface: fn(Zone) -> bool) -> Mech {
     let folder = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models"));
     let read = |name: &str| {
         let file = std::fs::read(folder.join(name).with_extension("glb")).expect("a model that is in the repository");
@@ -37,9 +46,8 @@ pub fn body(kit: &Kit) -> Mech {
         let has = |nodes: &HashMap<&str, Node>| nodes.contains_key(model.as_str());
         let from = if own { 1 + named[1..].iter().position(has).expect("it was named in one of them") } else { 0 };
         let node = &named[from][model.as_str()];
-        let held = matches!(zone, Zone::RightHand | Zone::LeftHand);
         Piece {
-            shape: if held { surface(node, files[from].blob.as_deref()) } else { Arc::default() },
+            shape: if has_surface(zone) { surface(node, files[from].blob.as_deref()) } else { Arc::default() },
             parent: parents[from].get(model.as_str()).map(|parent| on_the_side_of(&name, plain(parent))),
             name,
             rest: node.transform().decomposed().0.into(),

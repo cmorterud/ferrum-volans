@@ -1,5 +1,5 @@
-"""Seawall: a harbor wall with a gun. Square, broad and plain, with a cannon as long as it is tall on one arm and a shield
-like a gill cover on the other.
+"""Seawall: a harbor wall with a gun. Square, broad and plain, with a rifle nearly as long as it is tall in one hand and a shield
+like a gill cover on the other arm.
 
 Gray-green plates that are bolted on rather than fitted, a helm like a parapet with one slit under it, stacks behind the
 shoulders. Nothing about it is thin.
@@ -15,12 +15,15 @@ from mathutils import Vector
 
 import mech
 from ammonite import both
-from cannons import muzzle
-from kit import Part, V, mirrored
-from plates import hand as plated_hand, shell, smooth, tasset
+from cannons import bore, oct8
+from kit import Part, V, basis, mirrored
+from marlin import rivets, slots
+from plates import end_grip, hand as plated_hand, hollow, shell, smooth, tasset
 
 ARM = V(4.05, -0.1, 13.0)
-GRIP = V(4.1, 0.5, 6.05)
+GRASP = 1.2
+PALM = Vector(mech.WRIST) + V(0, 0, -0.18)
+GRIP = hollow(PALM, GRASP)      # what its right fist closes round. The gun turns about it
 # Where the engines hang, and the way they blow.
 SIDE = V(1.3, -2.55, 12.6)
 NOZZLE = V(0.12, -0.35, -1).normalized()
@@ -201,8 +204,7 @@ def forearm(p):
 
 
 def hand(p):
-    wrist = Vector(mech.WRIST)
-    plated_hand(p, wrist + V(0, 0, -0.18), (0.03, 0.1, -1), (-1, 0.0, 0), 1.2, 74, back="armor", thumb=-1)
+    plated_hand(p, PALM, (0.03, 0.1, -1), (-1, 0.0, 0), GRASP, 74, back="armor", thumb=-1)
 
 
 # Engines ---------------------------------------------------------------------------------------
@@ -220,28 +222,92 @@ def engine(p):
 
 # What it carries -------------------------------------------------------------------------------
 def gun(p):
-    """The cannon, along +y over the fist: a deep body, coils that light with the charge, and a long thick end."""
-    p.box(GRIP + V(-0.33, 0.35, -0.3), (0.34, 0.46, 1.9), "recess", 0.05)
-    ahead, k = V(0, 1, 0), 1.36
-    mid = GRIP + V(0, 0, 1.75)
-    a, b = mid - ahead * 2.9, mid + ahead * 6.4
-    shell(p, a, b, [(0, 1.3 * k, 0.75 * k, 0.6 * k), (0.16, 2.0 * k, 1.12 * k, 0.9 * k), (0.62, 2.1 * k, 1.05 * k, 0.95 * k), (1, 1.9 * k, 0.9 * k, 0.9 * k)], "armor", up=(0, 0, 1), cuts=(0.3, 0.66), rim="accent")
-    # A capacitor at the back, and a plate with a sight on top.
-    p.lathe(a + ahead * 0.2, a - ahead, [(0, 0.5), (0.3, 0.72, "dark"), (0.7, 0.72, "dark"), (0.74, 0.5, "glow"), (0.86, 0.5, "glow"), (0.9, 0.66, "steel"), (1.2, 0.6, "steel"), (1.24, 0.3, "dark")], "dark", 20)
-    p.beam(mid + V(0, -0.6, 1.54), mid + V(0, 3.6, 1.46), 0.9, 0.22, "dark", 0.06, up=(0, 0, 1))
-    p.box(mid + V(0.0, 0.4, 1.78), (0.4, 1.3, 0.4), "frame", 0.06)
-    p.cyl(mid + V(0.0, 1.04, 1.82), mid + V(0.0, 1.2, 1.82), 0.13, "sensor", 14)
-    for i in range(4):
-        q = b + ahead * (0.08 + i * 0.42) * k
-        p.lathe(q, q + ahead, [(0, 0.8 * k, "glow"), (0.24 * k, 0.8 * k, "glow"), (0.24 * k, 0.9 * k, "steel"), (0.4 * k, 0.9 * k, "steel"), (0.42 * k, 0.8 * k, "steel")], "steel", 24)
-    muzzle(p, b + ahead * 1.62 * k, ahead, (0, 0, 1), 1.0 * k, 0.94 * k, 3.5 * k, 0.40 * k, k=k)
-    p.beam(b - V(0, 0, 0.85 * k), b + ahead * 1.75 * k - V(0, 0, 0.78 * k), 0.5 * k, 0.4 * k, "dark", 0.06, up=(0, 0, 1))
+    """The rifle. All of it is ahead of the fist, so that no arm has to go through it: a deep receiver, three cells slung under
+    that, and a long barrel in sleeves with a spar over it, held off by three clamps."""
+    axis, back, front, end = 0.62, 1.75, 6.9, 15.4
+    up = (0, 0, 1)
+    with p.at(GRIP):
+        end_grip(p, (0, 0, 0), GRASP, back, -0.35, 1.25)
+        with p.at((0, 0, axis)):
+            receiver(p, back, front)
+            # What the charge winds up in: rings with a little light between them, behind a cage of bars.
+            p.cyl((0, front - 0.4, 0), (0, front + 1.9, 0), 0.62, "recess", 20)
+            for i in range(4):
+                y = front + 0.02 + i * 0.4
+                p.lathe((0, y, 0), (0, y + 1, 0), [(0, 0.66, "glow"), (0.09, 0.66, "glow"), (0.1, 0.8, "steel"), (0.14, 0.84, "dark"), (0.32, 0.84, "dark"), (0.36, 0.8, "steel"), (0.37, 0.66, "steel")], "dark", 26)
+            for x in (0.62, -0.62):
+                for z in (0.66, -0.66):
+                    p.beam((x, front - 0.5, z), (x, front + 1.9, z), 0.36, 0.36, "armor", 0.08, up=up)
+            barrel(p, front + 1.65, end)
+            spar(p, back + 0.5, front + 5.4)
+        p.mark((6, 4.4, axis + 0.28), (-1, 0, 0), up, 1.5, 0.4, "code")
+        p.mark((-6, 4.4, axis + 0.28), (1, 0, 0), up, 1.5, 0.4, "code")
+        p.mark((6, front + 3.3, axis), (-1, 0, 0), up, 0.9, 0.6, "number")
+        p.mark((-6, front + 3.3, axis), (1, 0, 0), up, 0.9, 0.6, "number")
+
+
+def receiver(p, back, front):
+    """Deeper than wide, stepped down toward the hand and toward the barrel."""
+    up = (0, 0, 1)
+    shell(p, (0, back, 0), (0, front, 0), [(0, 1.35, 0.72, 0.95, 0, 0, 0.3), (0.13, 1.85, 1.02, 1.2, 0, 0, 0.42), (0.42, 2.05, 1.16, 1.24, 0, 0, 0.46), (0.8, 2.0, 1.1, 1.12, 0, 0, 0.44), (1, 1.75, 0.92, 0.94, 0, 0, 0.38)], "armor", up=up, cuts=(0.3, 0.72), rim="accent", tech=0)
+    p.beam((0, back + 0.05, 0.1), (0, back - 0.22, 0.1), 1.0, 1.1, "dark", 0.12, up=up)
     for s in (1, -1):
-        p.pipe([mid + V(s * 0.8, -2.4, -0.7), mid + V(s * 1.5, -0.6, -0.75), mid + V(s * 1.55, 2.4, -0.7), mid + V(s * 1.2, 4.8, -0.9)], 0.12, "recess" if s > 0 else "accent", ribs=1)
-        for y in (-1.2, 1.4, 4.2):
-            p.bolt(mid + V(s * 1.42, y, 0.42), (s, 0, 0), 0.13)
-    p.mark(mid + V(5, 2.6, 0.1), (-1, 0, 0), (0, 0, 1), 1.7, 0.45, "code")
-    p.mark(mid + V(5, 5.2, 0.1), (-1, 0, 0), (0, 0, 1), 0.9, 0.35, "stripes")
+        # A slab bolted to each flank, a pale plate in it, and gills behind that.
+        shell(p, (s * 0.98, back + 1.75, -0.1), (s * 1.02, back + 3.85, -0.1), [(0, 1.25, 0.12, 0.2, 0, 0, 0.16), (0.5, 1.45, 0.15, 0.2, 0, 0, 0.16), (1, 1.25, 0.12, 0.2, 0, 0, 0.16)], "dark", up=(s, 0, 0), tech=0)
+        p.beam((s * 1.12, back + 2.05, -0.38), (s * 1.12, back + 3.55, -0.38), 0.5, 0.12, "bone", 0.04, up=(s, 0, 0))
+        for y in (back + 1.95, back + 3.65):
+            for z in (0.36, -0.55):
+                p.bolt((s * 1.14, y, z), (s, 0, 0), 0.08)
+        slots(p, (s * 0.92, back + 0.75, -0.05), (s * 0.96, back + 1.5, -0.05), 4, 1.1, (s * 0.4, -0.6, 0), (0, 0, 1), "steel", 0.22)
+        rivets(p, (s * 1.0, back + 4.1, 0.55), (s * 0.95, front - 0.3, 0.5), 3, (s, 0, 0.2), 0.06)
+        # Hoses from the cells into the coil.
+        p.pipe([(s * 0.5, back + 3.9, -1.75), (s * 0.95, back + 4.5, -1.5), (s * 1.02, back + 5.1, -0.75), (s * 0.7, front + 0.5, -0.55)], 0.12, "recess", ribs=1)
+    # Three cells, slung under it side by side.
+    for x, z in ((0, -1.86), (0.62, -1.52), (-0.62, -1.52)):
+        p.lathe((x, back + 1.35, z), (x, back + 5, z), [(0, 0.24, "steel"), (0.1, 0.36, "steel"), (0.3, 0.42, "armor"), (0.95, 0.42, "armor"), (1.0, 0.35, "recess"), (1.05, 0.34, "glow"), (1.15, 0.34, "glow"), (1.2, 0.35, "recess"), (1.25, 0.42, "accent"), (1.6, 0.42, "accent"), (1.62, 0.42, "armor"), (2.3, 0.4, "armor"), (2.5, 0.3, "steel"), (2.65, 0.2, "steel")], "armor", 18)
+    for y in (back + 1.75, back + 3.15):
+        p.beam((0, y, -0.9), (0, y, -1.75), 1.5, 0.22, "dark", 0.05, up=(0, 1, 0))
+
+
+def barrel(p, start, end):
+    """Sleeves from the coil to the end, each a little slimmer than the one behind it, and a blunt block with the bore in it."""
+    with p.at((0, start, 0), base=basis(V(0, 1, 0), (0, 0, 1))):
+        long = end - start
+        def sleeve(a, b, w, h, mat, cut=0.3):
+            p.loft([oct8(w * 0.92, h * 0.92, a, cut), oct8(w, h, a + 0.1, cut), oct8(w, h, b - 0.1, cut), oct8(w * 0.92, h * 0.92, b, cut)], mat, tint=0.5)
+        p.loft([oct8(0.66, 0.66, 0), oct8(0.64, 0.64, long - 1.2)], "recess")
+        sleeve(0, 0.42, 0.98, 1.0, "accent")
+        sleeve(0.5, 2.7, 0.92, 0.95, "armor")
+        sleeve(2.78, 3.05, 0.94, 0.97, "dark")
+        sleeve(3.13, 5.0, 0.82, 0.86, "armor")
+        # Fins that stand off the bare barrel, where the last sleeve has ended.
+        for i in range(4):
+            sleeve(5.1 + i * 0.2, 5.22 + i * 0.2, 0.8, 0.84, "dark")
+        for s in (1, -1):
+            p.box((s * 0.93, 0, 1.6), (0.12, 0.9, 1.6), "dark", 0.04)
+            p.box((s * 0.83, 0, 4.05), (0.1, 0.7, 1.3), "dark", 0.04)
+            for z in (0.98, 2.22):
+                p.bolt((s * 0.99, 0.26, z), (s, 0, 0), 0.09)
+                p.bolt((s * 0.99, -0.26, z), (s, 0, 0), 0.09)
+        # A keel under it, which ends in a hook.
+        p.box((0, -1.0, 1.9), (0.42, 0.26, 3.7), "dark", 0.07)
+        p.box((0, -0.92, 4.1), (0.34, 0.24, 1.0), "steel", 0.06)
+        bore(p, 5.92, 0.86, 0.9, long - 5.92, 0.42, 1.0)
+
+
+def spar(p, start, end):
+    """One long bar over all of it, which carries the barrel, with daylight between the two."""
+    high = 1.62
+    p.beam((0, start, high), (0, end, high - 0.12), 0.46, 0.36, "dark", 0.08, up=(0, 0, 1))
+    p.beam((0, start + 0.3, high + 0.2), (0, end - 1.6, high + 0.1), 0.24, 0.12, "steel", 0.03, up=(0, 0, 1))
+    for y, w in ((start + 0.35, 1.0), (start + 3.2, 1.0), (start + 6.1, 1.1), (end - 0.3, 1.0)):
+        p.beam((0, y, 0.7), (0, y, high + 0.1), w * 0.62, 0.42, "armor", 0.07, up=(0, 1, 0))
+        for s in (1, -1):
+            p.bolt((s * w * 0.31, y, 1.28), (s, 0, 0), 0.09)
+    # The sight, in a hood on the bar.
+    p.beam((0, start + 0.95, high + 0.45), (0, start + 2.55, high + 0.42), 0.62, 0.5, "dark", 0.08, up=(0, 0, 1))
+    p.cyl((0, start + 2.45, high + 0.43), (0, start + 2.64, high + 0.43), 0.17, "sensor", 16)
+    p.cyl((0, start + 0.9, high + 0.45), (0, start + 0.72, high + 0.45), 0.15, "recess", 14)
 
 
 def edge(low, high, inner, outer, z):

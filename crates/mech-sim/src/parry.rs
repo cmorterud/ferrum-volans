@@ -10,7 +10,11 @@
 //!
 //! A parry that meets nothing leaves whoever made it without a blade to use for a moment, if there is another one near. The
 //! others then only graze them, unless it is a good bot. Another one right after it is a hurried one: that lasts for less
-//! long, and doesn't even keep them from the worst of it.
+//! long, opens nobody, and doesn't even keep them from the worst of it.
+//!
+//! Held down, the same button goes on as a block after that moment. It stops strikes from the front and opens nobody, it
+//! stops no shots, and the mech is slow behind it. Every strike wears it down, and so does holding it up. The one that
+//! finds nothing left of it breaks it, and the mech reels. It comes back while it is down.
 //!
 //! So a lunge beats waiting, a parry beats a lunge, and waiting for it beats a parry.
 //!
@@ -18,9 +22,10 @@
 
 use crate::blade::Strike;
 use crate::combat::{Projectile, Weapon};
-use crate::heavy::Weight;
+use crate::heavy::{Press, Weight};
 use crate::level::Level;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, ticks};
+use crate::mech::{Buttons, Input};
 use crate::tuning::Tuning;
 use crate::world::{EventKind, World};
 
@@ -28,11 +33,11 @@ use crate::world::{EventKind, World};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Strikes {
     /// Every strike is a quick one, and a guard is worn down by catching them.
-    #[default]
     Quick,
     /// A lunge that is held is a heavy one, which breaks a guard. See [`crate::heavy`].
     Heavy,
-    /// There is a parry in place of the sweep, and nothing guards by itself.
+    /// There is a parry in place of the sweep, and nothing guards by itself. The game's standard.
+    #[default]
     Parry,
 }
 
@@ -117,10 +122,39 @@ impl World {
             return;
         }
         let (lasts, wait) = (self.parry_lasts(index), ticks(self.rigs[index].body.sweep_wait).max(1));
+        // One click too many doesn't cost anybody the strike that they have earned.
+        let earned = self.prey(index, self.rigs[index].body.lunge_reach).is_some_and(|target| self.is_thrown(target));
         let blade = &mut self.mechs[index].blade;
-        (blade.weight.parries, blade.weight.met) = (lasts, false);
-        (blade.weight.again, blade.wait) = (wait, wait);
+        (blade.weight.parries, blade.weight.met, blade.weight.press) = (lasts, false, Press::Raised);
+        blade.weight.hurried = blade.weight.hurries > 0;
+        (blade.weight.again, blade.wait) = (wait, if earned { 0 } else { wait });
         self.tell(index, EventKind::ParryRaised);
+    }
+
+    /// Whether this one reels because its strike was parried.
+    pub(crate) fn is_thrown(&self, index: usize) -> bool {
+        self.mechs.get(index).is_some_and(|mech| mech.blade.thrown())
+    }
+
+    /// Keeps the blade up as a block for as long as the button is held after a parry, and lets it wear and mend.
+    pub(crate) fn run_block(&mut self, index: usize, input: Input) {
+        let own = self.rigs[index].body;
+        let mech = &mut self.mechs[index];
+        let dashes = mech.quick_ticks > 0 || mech.quick_windup > 0 || mech.dash_ticks > 0 || mech.burn_ticks > 0;
+        let free = mech.stagger_ticks == 0 && mech.blade.strike.is_none() && !mech.blade.is_bare() && !dashes;
+        let weight = &mut mech.blade.weight;
+        if !is_held(input) {
+            weight.press = Press::Up;
+        }
+        weight.blocks = own.block_on > 0 && free && weight.press == Press::Raised && weight.parries == 0;
+        if weight.blocks {
+            weight.worn = (weight.worn + Fp::ONE / i32::from(ticks(own.block_holds).max(1))).min(Fp::ONE);
+            weight.mends = ticks(own.block_rest);
+        } else if weight.mends > 0 {
+            weight.mends -= 1;
+        } else {
+            weight.worn = (weight.worn - Fp::ONE / i32::from(ticks(own.block_mends).max(1))).max(Fp::ZERO);
+        }
     }
 
     /// For how many ticks a parry of this mech counts. That depends on how good whoever it faces is.
@@ -138,7 +172,7 @@ impl World {
     }
 
     /// One tick of a parry. Out of one that met nothing the mech is open, if there is anybody to see it.
-    pub(crate) fn run_parry(&mut self, index: usize) {
+    pub(crate) fn run_parry(&mut self, index: usize, input: Input) {
         let weight = &mut self.mechs[index].blade.weight;
         weight.hurries = weight.hurries.saturating_sub(1);
         weight.again = weight.again.saturating_sub(1);
@@ -154,7 +188,9 @@ impl World {
         }
         let tuning = &self.tuning;
         let (bare, calm) = (ticks(tuning.parry_misses), ticks(tuning.parry_misses + tuning.parry_calm));
-        let faces = self.faces_a_blade(index).is_some();
+        // One that is held all the way goes on as a block, and leaves nobody open.
+        let goes_on = tuning.block_on > 0 && weight.press == Press::Raised && is_held(input);
+        let faces = !goes_on && self.faces_a_blade(index).is_some();
         let weight = &mut self.mechs[index].blade.weight;
         if faces {
             (weight.bare, weight.early_parry) = (weight.bare.max(bare), weight.hurries == 0);
@@ -186,11 +222,14 @@ impl World {
         }
     }
 
-    /// Whether a blade was in the way of this shot, which is then the end of it.
+    /// Whether a parry was in the way of this shot, which is then the end of it. A block isn't enough for that.
     pub(crate) fn shot_parried(&mut self, victim: usize, shot: &Projectile, at: Vec3Fp) -> bool {
         // A split in the ground isn't stopped by anything. What comes straight down doesn't come from the front.
         let stops = self.tuning.parries() && shot.weapon != Weapon::Greatsword;
-        if !(stops && self.guards_toward(victim, -shot.velocity.flat())) {
+        if !(stops
+            && self.mechs.get(victim).is_some_and(|mech| mech.blade.parries())
+            && self.guards_toward(victim, -shot.velocity.flat()))
+        {
             return false;
         }
         self.did_parry(victim, self.tuning.parry_shot);
@@ -205,7 +244,7 @@ impl World {
             own.parry_pays
         } else if weight.early_parry && self.level(by) != Level::Hard && self.faces(victim, contact) {
             own.parry_grazes
-        } else if weight.bare > 0 {
+        } else if weight.bare > 0 || self.mechs[victim].blade.broken() {
             own.parry_spam
         } else {
             own.parry_duel
@@ -248,4 +287,9 @@ impl World {
         let ready = blade.lit() && blade.strike.is_none() && !blade.parries() && !blade.is_bare() && blade.weight.again == 0;
         self.tuning.parries() && ready && mech.stagger_ticks == 0 && mech.landing_ticks == 0
     }
+}
+
+/// Whether the button that parries is down.
+fn is_held(input: Input) -> bool {
+    input.buttons.has(Buttons::SHOULDERS)
 }

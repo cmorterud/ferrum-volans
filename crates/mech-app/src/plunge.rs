@@ -6,10 +6,12 @@ use crate::Options;
 use crate::aces::billing;
 use crate::bindings::{self, Bindings};
 use crate::camera::ChaseCamera;
+use crate::campaign;
 use crate::combat::Combat;
 use crate::controls::Controls;
 use crate::finish::Finish;
 use crate::hud::small;
+use crate::letters;
 use crate::look::{Look, Style};
 use crate::menu::{self, Menu};
 use crate::scene::Sky;
@@ -378,7 +380,12 @@ fn shot(plunge: &Plunge, t: f32, [me, other]: [Vec3; 2], home: Shot, after: f32,
         // Round whoever is left, and further and further off, until the sun comes up behind them.
         _ => {
             let morning = Vec3::new(0.42, -0.05, -0.91).normalize();
-            let turn = (1.0 - smooth(after / 11.0)) * 1.9;
+            let met = vec3(plunge.line());
+            // It comes round from the side that the one who is out of it doesn't fly past on: that is behind the player at
+            // first, and then on the side where they met.
+            let clear = |turn: f32| (Quat::from_rotation_y(turn) * -morning).dot(met + met.cross(Vec3::Y));
+            let start = if clear(1.9) > clear(-1.9) { 1.9 } else { -1.9 };
+            let turn = (1.0 - smooth(after / 11.0)) * start;
             let back = Quat::from_rotation_y(turn) * -morning;
             let far = 34.0 + 34.0 * over(1.0, 8.0, after) - 14.0 * over(8.0, 12.0, after);
             let from = me + back * far + Vec3::Y * (2.0 + 7.0 * over(0.0, 8.0, after)) + back.cross(Vec3::Y) * 9.0;
@@ -578,7 +585,7 @@ fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
     let stencil = fonts.add(Font::from_bytes(include_bytes!("../assets/fonts/SairaStencilOne-Regular.ttf").to_vec()));
     let large = |size: f32| {
         let shadow = TextShadow { offset: Vec2::splat(2.0), color: Color::srgba(0.0, 0.0, 0.0, 0.8) };
-        (TextFont { font: stencil.clone().into(), font_size: FontSize::Px(size), ..default() }, shadow)
+        (letters::faced(stencil.clone(), size), shadow)
     };
     let whole = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
     let across = |top: f32| Node {
@@ -647,7 +654,12 @@ fn build(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
 fn told(choice: Choice, since: f32) -> (String, f32, String, f32) {
     let shows = |from: f32, to: f32| over(from, from + 1.0, since) * (1.0 - over(to - 1.0, to, since));
     // Everybody whom the war had a name for, and nobody of them is a name in it any more.
-    let names: Vec<String> = Ace::ALL.iter().map(|ace| billing(*ace).name.to_uppercase()).chain(["YOU".into()]).collect();
+    let names: Vec<String> = Ace::ALL
+        .iter()
+        .filter(|ace| campaign::LIST.iter().any(|(listed, _)| listed == *ace))
+        .map(|ace| billing(*ace).name.to_uppercase())
+        .chain(["YOU".into()])
+        .collect();
     let names: Vec<String> = names.chunks(3).map(|row| row.join("     ")).collect();
     let parts: &[(f32, f32, String)] = &match choice {
         Choice::PowerDown => [
@@ -680,7 +692,7 @@ fn say(
     let Some(plunge) = plunge else { return };
     let part = fixed.overstep_fraction();
     let t = seconds(plunge, part);
-    let key = |act: bindings::Act, pad: &'static str| if controls.on_pad { pad } else { bindings.label(act).unwrap_or("?") };
+    let names = controls.names(&bindings);
     let ace = sim.world.duel_with().and_then(|(rival, _)| sim.world.rival(rival)).map(|rival| billing(rival.ace));
     let named = if plunge.act == Act::Opens {
         over(TO_RIVAL, TO_RIVAL + 0.3, t) * (1.0 - over(TO_PLAYER - 0.3, TO_PLAYER, t))
@@ -708,20 +720,20 @@ fn say(
             Line::Open if stands_open(&sim.world) => ("OPEN".into(), GOLD, 0.9),
             Line::Strike if plunge.rushes().is_some() && !plunge.struck => {
                 let now = plunge.is_the_moment(&sim.world.tuning);
-                let strike = key(bindings::Act::RightHand, "RT");
+                let strike = names.key(bindings::Act::RightHand);
                 if now { (format!("{strike}   STRIKE"), Color::WHITE, 1.0) } else { ("WAIT".into(), GOLD, 0.8) }
             }
             Line::Order if asks => ("TO ALL PILOTS, ON ALL SIDES".into(), GOLD, over(0.2, 1.0, t)),
             Line::Asks if asks => ("This is the last order. Power down your mech.".into(), PALE, over(0.8, 1.8, t)),
             Line::Answer(index) if asks => {
-                let act = [(bindings::Act::Blade, "D-pad down"), (bindings::Act::Afterburner, "right bumper")][*index];
-                (format!("hold {}   {}", key(act.0, act.1), ["power down", "fly on"][*index]), PALE, over(2.0, 3.0, t))
+                let act = [bindings::Act::Blade, bindings::Act::Afterburner][*index];
+                (format!("hold {}   {}", names.key(act), ["power down", "fly on"][*index]), PALE, over(2.0, 3.0, t))
             }
             Line::Told => (ended.0.clone(), PALE, ended.1),
             Line::Last => (ended.2.clone(), PALE, ended.3),
             Line::Skip if matches!(plunge.act, Act::Opens | Act::Turns | Act::Falls) && !options.scripted() => {
                 let from = if plunge.act == Act::Falls { 2.0 } else { 0.7 };
-                (format!("{}   skip", key(bindings::Act::Jump, "A")), PALE, 0.55 * over(from, from + 0.5, t))
+                (format!("{}   skip", names.key(bindings::Act::Jump)), PALE, 0.55 * over(from, from + 0.5, t))
             }
             _ => (String::new(), PALE, 0.0),
         };
@@ -797,11 +809,22 @@ mod tests {
 
     #[test]
     fn the_camera_is_never_in_a_wreck_nor_in_a_mech() {
+        // Which way they go past each other at the end is another one each time, and not every fight gets there.
+        let ends: usize = std::thread::scope(|all| {
+            assert!(keeps_clear(1, Act::Opens) > 600);
+            let all: Vec<_> = (2..10).map(|seed| all.spawn(move || keeps_clear(seed, Act::Falls))).collect();
+            all.into_iter().map(|one| usize::from(one.join().unwrap() > 600)).sum()
+        });
+        assert!(ends >= 3, "only {ends} of 8 were won");
+    }
+
+    /// In how many ticks of one fight, from this act on, the camera had to be somewhere.
+    fn keeps_clear(seed: u32, first: Act) -> u32 {
         let view = ViewTuning::default();
         let controls = Controls::default();
         let mut seen = 0;
-        follow(1, |sim| {
-            let Some(plunge) = sim.world.plunge().filter(|plunge| plunge.leads()) else { return };
+        follow(seed, |sim| {
+            let Some(plunge) = sim.world.plunge().filter(|plunge| plunge.leads() && plunge.act >= first) else { return };
             seen += 1;
             let both = [0, 1].map(|who| vec3(sim.world.mechs[who].position));
             let home = usual(&view, &controls, both[0]);
@@ -809,7 +832,7 @@ mod tests {
             let shot = shot(plunge, t, both, home, t, None);
             assert!(shot.from.is_finite() && shot.from.distance(shot.to) > 1.0);
             for at in both {
-                assert!(shot.from.distance(at + CHEST) > 14.0, "{:?} at {t}", plunge.act);
+                assert!(shot.from.distance(at + CHEST) > 14.0, "{:?} at {t} of {seed}", plunge.act);
             }
             for hulk in &sim.world.arena.hulks {
                 // Not where it would be looked at from the inside.
@@ -817,10 +840,10 @@ mod tests {
                 let own = Vec3::from(hulk.axes.map(|axis| vec3(axis).dot(own)));
                 let inside =
                     |block: &mech_sim::Solid| own.cmpgt(vec3(block.min) - 2.0).all() && own.cmplt(vec3(block.max) + 2.0).all();
-                assert!(!hulk.blocks.iter().any(inside), "in {} at {t} of {:?}", hulk.name, plunge.act);
+                assert!(!hulk.blocks.iter().any(inside), "in {} at {t} of {:?} of {seed}", hulk.name, plunge.act);
             }
         });
-        assert!(seen > 600);
+        seen
     }
 
     #[test]

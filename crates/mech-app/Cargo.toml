@@ -14,6 +14,7 @@ packaged = []
 
 [dependencies]
 mech-sim = { path = "../mech-sim" }
+mech-net = { path = "../mech-net" }
 mech-art = { path = "../mech-art" }
 mech-sound = { path = "../mech-sound" }
 bevy = { version = "0.20.1", default-features = false, features = ["3d", "ui"] }
@@ -23,12 +24,28 @@ toml = "1"
 # Only for the kinds of graphics cards, in the version that Bevy uses.
 wgpu-types = { version = "30", default-features = false }
 
-# For shut_out.rs: the versions that Bevy uses.
+# For shut_out.rs and sony_pads.rs: the versions that Bevy uses.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "block2", "MTLCommandBuffer", "MTLCommandQueue"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSProcessInfo", "NSString"] }
 wgpu = { version = "30", default-features = false, features = ["metal"] }
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-game-controller]
+version = "0.3"
+default-features = false
+features = [
+    "std",
+    "GCController",
+    "GCControllerAxisInput",
+    "GCControllerButtonInput",
+    "GCControllerDirectionPad",
+    "GCControllerElement",
+    "GCDevice",
+    "GCExtendedGamepad",
+    "GCPhysicalInputProfile",
+]
 
 # The icon and the name of a packaged build.
 [target.'cfg(windows)'.build-dependencies]

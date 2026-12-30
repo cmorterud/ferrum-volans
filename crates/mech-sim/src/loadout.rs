@@ -244,6 +244,21 @@ impl Loadout {
         Ok(())
     }
 
+    /// A number for what is in each slot, for sending it to another copy of this very build. A saved design has names.
+    pub fn code(&self) -> [u8; SLOTS] {
+        self.items
+    }
+
+    /// What such numbers stand for, wherever they come from. Nothing if there is no such mech.
+    pub fn from_code(code: [u8; SLOTS]) -> Option<Self> {
+        let mut made = Self::default();
+        for slot in Slot::ALL {
+            made.set(slot, ITEMS.get(usize::from(code[slot as usize]))?.id).ok()?;
+        }
+        // One hand can't hold half of what takes both, nor can a fitting be there twice.
+        (made.items == code).then_some(made)
+    }
+
     /// How the weapon in this slot fires.
     ///
     /// # Panics
@@ -289,7 +304,7 @@ impl Loadout {
     /// The same once it has lost this many tons.
     pub(crate) fn rig_without(&self, game: &Tuning, lost: i32) -> Rig {
         let mut body = *game;
-        let parts = Slot::ALL.iter().map(|slot| self.get(*slot)).filter(|item| item.fires.is_none());
+        let parts = Slot::ALL.iter().map(|slot| self.get(*slot)).filter(|item| matches!(item.fires, None | Some(Weapon::Bare)));
         for change in parts.flat_map(|part| part.changes) {
             change.apply(&mut body);
         }

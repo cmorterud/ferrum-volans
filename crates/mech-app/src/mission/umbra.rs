@@ -215,7 +215,7 @@ fn state(now: &Now) -> Said {
 fn shot(now: &Now) -> Said {
     let world = &now.sim.world;
     let Some(seat) = world.gnomon().and_then(|gnomon| gnomon.seat) else { return default() };
-    let fire = key(now, Act::RightHand, "RT");
+    let fire = key(now, Act::RightHand);
     match () {
         () if seat.burning > 0 || seat.cut[0].is_some() => default(),
         () if seat.charge < 1 => (format!("hold {fire}, and point it at the flagship"), GOLD),

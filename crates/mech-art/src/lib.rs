@@ -8,6 +8,7 @@ pub mod aim;
 pub mod background;
 pub mod bare;
 pub mod blade;
+pub mod burnt;
 pub mod cleave;
 pub mod cloak;
 pub mod coats;
@@ -15,6 +16,7 @@ pub mod colony;
 pub mod extras;
 pub mod four;
 pub mod fx;
+mod gate;
 pub mod glacier;
 pub mod greatsword;
 pub mod heavens;
@@ -23,6 +25,8 @@ pub mod ice;
 pub mod impacts;
 mod joined;
 pub mod kit;
+mod knives;
+mod lance;
 pub mod light_mechs;
 pub mod limbs;
 pub mod loose;
@@ -69,7 +73,7 @@ impl Plugin for ArtPlugin {
     fn build(&self, app: &mut App) {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
         for (file, bytes) in built_in![
-            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/ammonite.glb" "models/hermit.glb" "models/thumbsplitter.glb" "models/man_o_war.glb" "models/fiddler.glb" "models/wrecklight.glb" "models/volans.glb" "models/penitent.glb" "models/seawall.glb" "models/cloudburst.glb" "models/skipjack.glb" "models/marlin.glb" "models/groundswell.glb" "models/crosscurrent.glb" "models/carapace.glb" "models/moving.glb" "models/blade.glb" "models/bolt_ons.glb" "models/light.glb" "models/land.glb" "models/flyers.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
+            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/ammonite.glb" "models/hermit.glb" "models/thumbsplitter.glb" "models/man_o_war.glb" "models/fiddler.glb" "models/wrecklight.glb" "models/volans.glb" "models/penitent.glb" "models/verdict.glb" "models/vigil.glb" "models/cinder.glb" "models/marshal.glb" "models/seawall.glb" "models/cloudburst.glb" "models/skipjack.glb" "models/marlin.glb" "models/groundswell.glb" "models/crosscurrent.glb" "models/carapace.glb" "models/moving.glb" "models/blade.glb" "models/bolt_ons.glb" "models/light.glb" "models/land.glb" "models/flyers.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
             "models/shipfall.glb" "models/drum.glb" "models/refinery.glb" "models/forge.glb"
             "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/cut.wesl" "shaders/coats.wesl" "shaders/cloth.wesl" "shaders/earth.wesl" "shaders/fx.wesl"
             "shaders/frost.wesl" "shaders/heavens.wesl" "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl"

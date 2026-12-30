@@ -1,6 +1,8 @@
 //! Mechs made of other parts: that they work, differ as they should, and fight each other fairly.
 #![allow(clippy::float_arithmetic)]
 
+mod common;
+
 use mech_sim::loadout::{By, Fits, Misfit};
 use mech_sim::parts::{BARE, ITEMS};
 use mech_sim::{
@@ -260,7 +262,8 @@ fn every_item_is_sound() {
                     Weapon::Greatsword => "sword_",
                     Weapon::Guard => "guard_",
                     Weapon::Twin => "twin_",
-                    Weapon::Bare => "nothing",
+                    // It is armor.
+                    Weapon::Bare => "",
                     Weapon::Rifle => "rifle_",
                     Weapon::Swell => "swell_",
                     Weapon::Brace => "brace_",
@@ -459,7 +462,7 @@ fn a_mech_comes_back_as_what_it_was() {
 #[test]
 fn a_fight_between_different_mechs_reaches_the_known_checksum() {
     let sum = |sides| format!("{:016x}", duel(sides, 1, 120).1.checksum());
-    assert_eq!(sum([heavy(), gunner()]), "de7e4758ab46f288");
+    assert_eq!(sum([heavy(), gunner()]), "1e6c3d076ed6627b");
     assert_ne!(sum([gunner(), heavy()]), sum([heavy(), gunner()]));
 }
 
@@ -572,6 +575,10 @@ fn balance_table() {
             ("(wrecklight)", wrecklight()),
             ("(volans)", volans()),
             ("(penitent)", penitent()),
+            ("(verdict)", common::forms(mech_sim::Ace::Verdict)[0]),
+            ("(vigil)", common::forms(mech_sim::Ace::Vigil)[0]),
+            ("(cinder)", common::forms(mech_sim::Ace::Cinder)[0]),
+            ("(marshal)", common::forms(mech_sim::Ace::Marshal)[0]),
             ("(cloudburst)", cloudburst()),
             ("(skipjack)", skipjack()),
         ];

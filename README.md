@@ -29,7 +29,7 @@ It is free, open source and still being made. There is nothing to download yet, 
 
 - **A campaign** of eleven set pieces. Drop out of orbit onto a sleeping base, climb a fortress that walks, fight on the side of a
   rocket on its way up, and cut a space station apart at full speed.
-- **Duels** against a bot on three levels, or against eight rivals with a name, a temper and a way to be beaten.
+- **Duels** against a bot on three levels, or against twelve rivals with a name, a temper and a way to be beaten.
 - **Battles** with three full mechs and fifteen light ones on each side.
 - **Seven ready-made mechs**, each with two things that no other can do, and a hangar to build your own from parts.
 - **Free roam**, when you only want to fly around and look.
@@ -66,19 +66,19 @@ If it runs slowly, turn **Graphics** down in the settings. [More about that](doc
 
 ## Controls
 
-A gamepad works too, and you can change any key of a fight in the settings.
+A PlayStation or Xbox controller [works too](docs/controls.md#with-a-controller), and you can change any key of a fight in the settings.
 
-| | Keyboard and mouse | Gamepad |
+| | Keyboard and mouse | PlayStation / Xbox |
 | --- | --- | --- |
 | Move, look | WASD, mouse | Sticks |
-| Dash, hold to keep going | Shift | LT |
-| Go up, hold to climb | Space | LB or A |
-| Afterburner: hold to charge, let go to launch | E | RB |
-| Your two main weapons | Left and right click | RT and Y |
-| Shoulder weapon, if your mech has one | Q | X |
-| Draw the blade, or put it away | Tab | D-pad down |
+| Dash, hold to keep going | Shift | L2 / LT |
+| Go up, hold to climb | Space | ✕ / A |
+| Afterburner: hold to charge, let go to launch | E | R1 / RB |
+| Your two main weapons | Left and right click | R2 and L1 / RT and LB |
+| Shoulder weapon, if your mech has one | Q | □ / X |
+| Draw the blade, or put it away | Tab | △ / Y |
 | Lock the view on your target | F | R3 |
-| Pause | Esc | Start |
+| Pause | Esc | OPTIONS / Menu |
 
 [All the keys, and how to fly well](docs/controls.md)
 
@@ -100,6 +100,7 @@ A gamepad works too, and you can change any key of a fight in the settings.
 | [Missions](docs/missions.md) | The campaign, one mission at a time. Spoilers! |
 | [Arenas](docs/arenas.md) | The ten places, and what is dangerous in each |
 | [Battles](docs/battles.md) | How large battles work, and the light mechs in them |
+| [Online duels](docs/online.md) | A prototype: two people at two computers |
 | [Settings](docs/settings.md) | Graphics, and what to do after a crash |
 
 | For people who want to change it | |

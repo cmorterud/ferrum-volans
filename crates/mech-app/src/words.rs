@@ -135,7 +135,7 @@ fn state(sim: &Sim) -> &'static str {
     } else if mech.blade.weight.bare > 0 {
         "CAUGHT: DASH OUT"
     } else if mech.blade.lit() && !mech.blade.gathers() && sim.world.gathers_at(PLAYER) {
-        "HEAVY STRIKE: CLICK FIRST"
+        "HEAVY STRIKE: TAP FIRST"
     } else if mech.stagger_ticks > 0 && !mech.grab.busy() {
         "STAGGERED: DASH OUT"
     } else if let Some(hint) = grab::hint(mech) {
@@ -209,6 +209,9 @@ fn warning(sim: &Sim) -> (&'static str, bool) {
             Stroke::Cleave => "CLEAVE: GO SIDEWAYS",
             Stroke::Hook => "FIST: GO SIDEWAYS",
             Stroke::Slam => "SLAM: JUMP",
+            Stroke::Stab => "KNIFE: GO SIDEWAYS",
+            Stroke::Shear => "KNIVES: JUMP",
+            Stroke::Thrust | Stroke::Charge => "LANCE: GO SIDEWAYS",
         };
         (words, false)
     } else if alarm.is_some_and(|alarm| alarm.weapon == Weapon::Quill) {

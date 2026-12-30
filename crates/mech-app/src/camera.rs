@@ -63,7 +63,7 @@ const OVER_COIL: f32 = 27.0;
 const OVER_DOME: f32 = 28.0;
 const DOME: f32 = 6.0;
 /// How much further off than usual it is when the mech hangs head down under what its blade is in.
-const OFF_A_WALL: f32 = 13.0;
+const OFF_A_WALL: f32 = 6.0;
 /// `CLOSE_UP` wherever nothing hangs low over the mech: whoever has their back to a wall looks out over their own head,
 /// and not out of their own shoulders.
 const OVER_HEAD: f32 = 27.0;
@@ -388,7 +388,7 @@ pub fn follow(
     let astern = sim.world.burns_astern(PLAYER).to_num::<f32>();
     let beyond = ((speed - boost) / (burn * 0.85 - boost).max(1.0)).clamp(0.0, 1.0).max(0.6 * astern);
     // Over a rifle that is held steady it looks closer, a little.
-    let rifle = mech.loadout.weapon(Slot::RightHand) == Weapon::Rifle;
+    let rifle = matches!(mech.loadout.weapon(Slot::RightHand), Weapon::Rifle | Weapon::Rail);
     let sharpens = if rifle { mech.steadied(&sim.world.rig(PLAYER)).to_num::<f32>() } else { 0.0 };
     let wide = view.fov + view.fov_boost * (speed / boost).min(1.0) + view.fov_burn * beyond - view.fov_charge * charge
         + view.surge_fov * surge

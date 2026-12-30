@@ -86,7 +86,8 @@ pub fn hunt(ace: Ace) -> Option<&'static Hunt> {
 }
 
 /// The eight who don't stand down, in the order they are crossed out in, and what has to be won for that, by [`Fight::name`].
-pub const LIST: [(Ace, &str); Ace::ALL.len()] = [
+/// Whoever isn't among them has no part in the campaign.
+pub const LIST: [(Ace, &str); 8] = [
     (Ace::Patience, "aftershock"),
     (Ace::Merrin, "liftoff"),
     (Ace::Penitent, "blowout"),
@@ -473,7 +474,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Notices the tick in which a mission is won.
-fn count(sim: Res<Sim>, mut campaign: ResMut<Campaign>, mut won: MessageWriter<MissionWon>, mut was: Local<bool>) {
+pub fn count(sim: Res<Sim>, mut campaign: ResMut<Campaign>, mut won: MessageWriter<MissionWon>, mut was: Local<bool>) {
     let mission = sim.world.mission.as_ref().filter(|mission| mission.outcome == Some(Outcome::Won));
     if let (Some(mission), false) = (mission, *was) {
         let (again, lost) = sim.went_on();
@@ -627,7 +628,7 @@ mod tests {
         assert!(campaign.is_crossed_out(Ace::Patience) && !campaign.is_crossed_out(Ace::Hush));
         campaign.win(Fight::Hunt(Ace::Hush), best(Level::Easy, 100, false));
         assert!(campaign.is_crossed_out(Ace::Hush));
-        assert!(Ace::ALL.into_iter().all(|ace| LIST.iter().any(|(other, _)| *other == ace)));
+        assert!(Ace::ALL[..LIST.len()].iter().all(|ace| LIST.iter().any(|(other, _)| other == ace)));
         assert_eq!(route().count(), STOPS);
         assert!((0..STOPS).all(|at| number(numbered(at)) == Some(at)));
         assert_eq!((heading(FIGHT), heading(Fight::Hunt(Ace::Hush))), (TITLES[0], "Hunts"));

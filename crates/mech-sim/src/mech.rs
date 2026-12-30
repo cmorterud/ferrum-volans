@@ -1,6 +1,6 @@
 //! One mech: what it is told, what it remembers, and how it moves.
 
-use crate::blade::Blade;
+use crate::blade::{Blade, Flight};
 use crate::body;
 use crate::combat::{Weapon, degrees};
 use crate::commit::Commit;
@@ -63,6 +63,8 @@ impl Buttons {
     pub const BLADE: Self = Self(1 << 11);
     /// Press to let go of a reprisal, once near misses have filled the nerve.
     pub const REPRISAL: Self = Self(1 << 12);
+    /// Every button there is.
+    pub const ALL: Self = Self((1 << 13) - 1);
 
     pub const fn has(self, other: Self) -> bool {
         self.0 & other.0 != 0
@@ -468,13 +470,17 @@ impl Mech {
         let before = self.velocity;
         if lunges {
             self.velocity = self.blade.way.scaled(tuning.lunge_speed);
+            // After the first burst of it, as in a dash.
+            if self.blade.flight == Flight::Paid && self.blade.left + ticks(tuning.quick_time) < ticks(tuning.lunge_time) {
+                self.pay(per_tick(mul(tuning.dash_drain, tuning.lunge_cost / 100)), tuning);
+            }
             self.grounded &= self.velocity.y <= 0;
         } else if commits {
             self.follow_through(tuning);
         } else if self.burn_ticks > 0 {
             self.burn(input, stick, tuning);
         } else if let Some(push) = push {
-            self.drift(push, tuning, &mut event);
+            self.drift(push, input, tuning, &mut event);
             if push != Vec3Fp::ZERO && self.boosting {
                 self.spend(per_tick(tuning.space_drain), tuning, &mut event);
             }
@@ -629,9 +635,10 @@ impl Mech {
 
     /// The engines come back by themselves once it is hardly faster than they would carry it.
     fn keep_gliding(&mut self, in_space: bool, tuning: &Tuning) {
-        let climbs = !in_space && self.held.has(Buttons::JUMP);
-        self.gliding &=
-            tuning.dash_holds > 0 && self.boosting && !climbs && self.speed(in_space) > tuning.boost_speed + fp_int(6);
+        self.gliding &= tuning.dash_holds > 0
+            && self.boosting
+            && !self.held.has(Buttons::JUMP)
+            && self.speed(in_space) > tuning.boost_speed + fp_int(6);
     }
 
     /// The velocity a glide makes of `going`: it bleeds off slowly, and `push` bends it a little.
@@ -872,11 +879,13 @@ impl Mech {
         weakest + mul(Fp::ONE - weakest, self.charge)
     }
 
-    /// How far it was wound up past what a tap has, squared: the last bit of a charge is worth the most.
+    /// How far it was wound up past what a tap has, from 0 to 1. The last bit of a charge is worth the most, by how
+    /// much `burn_even` says.
     pub fn full_wind(&self, tuning: &Tuning) -> Fp {
         let least = tuning.burn_least_charge / 100;
         let share = ((self.charge - least).max(Fp::ZERO) / (Fp::ONE - least).max(Fp::DELTA)).min(Fp::ONE);
-        mul(share, share)
+        let even = tuning.burn_even / 100;
+        mul(share, even + mul(Fp::ONE - even, share))
     }
 
     /// How much of the surge that a full charge kicks off with there is right now, from 0 to 1. A tap never has any.
@@ -1126,12 +1135,12 @@ impl Mech {
     }
 
     /// Whether its thrusters lift it.
-    fn climbs(&self) -> bool {
+    pub(crate) fn climbs(&self) -> bool {
         self.held.has(Buttons::JUMP) && self.climb_wait == 0 && !self.burnout
     }
 
     /// One tick of going up on thrusters.
-    fn climb(&mut self, vertical: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) -> Fp {
+    pub(crate) fn climb(&mut self, vertical: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) -> Fp {
         self.climbing = true;
         let (mut drain, mut accel) = (tuning.climb_drain, tuning.climb_accel);
         if tuning.dash_holds > 0 {
@@ -1143,7 +1152,7 @@ impl Mech {
     }
 
     /// The burst that a press for a climb begins with. `jump` is how fast its legs throw it up.
-    fn vault(&mut self, jump: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
+    pub(crate) fn vault(&mut self, jump: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) {
         self.vault_ticks = ticks(tuning.vault_time).max(1);
         self.vault_rest = ticks(tuning.vault_rest);
         self.climb_wait = self.vault_ticks;
@@ -1183,6 +1192,14 @@ impl Mech {
             self.burnout = true;
             self.hovering = false;
             event(EventKind::Burnout);
+        }
+    }
+
+    /// Takes energy for a lunge, which never empties the tank all the way: there is always a little left to get away with.
+    pub(crate) fn pay(&mut self, amount: Fp, tuning: &Tuning) {
+        if amount > 0 {
+            self.regen_wait = ticks(tuning.regen_delay).max(1);
+            self.energy = (self.energy - amount).max(Fp::ONE.min(self.energy));
         }
     }
 

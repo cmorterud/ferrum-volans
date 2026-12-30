@@ -1,6 +1,6 @@
 //! Marlin's rifle. A pull winds it up, it flashes, and then a thin beam is there at once, through everybody on its line and up
-//! to the first wall. Held steady (brace.rs), it shoots more than twice as far and hits far harder, and whoever it points at
-//! sees the line that it is going to shoot along.
+//! to the first wall. Whoever it points at sees the line that it is going to shoot along, before every shot. Held steady
+//! (brace.rs), it shoots more than twice as far and hits far harder.
 
 use crate::beam::AT_ONCE;
 use crate::combat::{Blow, Weapon, touch};
@@ -25,17 +25,18 @@ impl World {
         self.kick(index, way, if sharp { own.rifle_recoil * 2 } else { own.rifle_recoil });
     }
 
-    /// The line that this mech's steady rifle will shoot along, while it winds up: from where, and which way.
+    /// The line that this mech's rifle will shoot along, while it winds up: from where, and how far it could go. It follows the target
+    /// until the flash ([`World::flashes`]), and then it stands still.
     pub fn rifle_line(&self, index: usize) -> Option<(Vec3Fp, Vec3Fp)> {
         let (mech, at) = (&self.mechs[index], Slot::RightHand.mount());
-        if mech.loadout.weapon(Slot::RightHand) != Weapon::Rifle
-            || mech.weapons[at].windup == 0
-            || mech.steadied(&self.rig(index)) < 1
-        {
+        if mech.loadout.weapon(Slot::RightHand) != Weapon::Rifle || mech.weapons[at].windup == 0 {
             return None;
         }
+        let rig = self.rig(index);
+        let own = &rig.weapons[at];
+        let reach = if mech.steadied(&rig) == Fp::ONE { own.rifle_far } else { own.rifle_reach };
         let from = mech.muzzle(Slot::RightHand);
-        Some((from, self.sighted(index, Slot::RightHand, from, AT_ONCE)))
+        Some((from, from + self.sighted(index, Slot::RightHand, from, AT_ONCE).scaled(reach)))
     }
 
     fn run_through_all(&mut self, index: usize, slot: Slot, from: Vec3Fp, way: Vec3Fp, sharp: bool) {

@@ -81,12 +81,21 @@ Without a graphics card of your own, run "Film the trailer" by hand in the Actio
 | Path | What it holds |
 | --- | --- |
 | `crates/mech-sim` | The simulation. 60 ticks a second, fixed-point, no floats, no clocks, no drawing. |
+| `crates/mech-net` | A [duel over a network](online.md): what two copies send each other, and how both keep the same fight. No clocks and no drawing, so that tests play it over a bad line in no time. |
 | `crates/mech-art` | The look: models, materials, sky and effects. It draws what it is told and decides nothing. |
 | `crates/mech-sound` | Every sound, made in code, and the mixing. It listens to the simulation and has no audio files. |
 | `crates/mech-app` | The game around it, on [Bevy](https://bevy.org): window, input, drawing, and the way to the speakers. |
 
 The same inputs always give the same `World::checksum`, on every machine. `World` can be cloned and
-stepped again from the copy. That keeps rollback netcode possible without deciding on it now.
+stepped again from the copy, which is what `mech-net` does whenever the other pilot did something else than it took them to do.
+
+- In a duel over a network the player is still the first mech of the world that the game draws, on both sides:
+  `World::mirrored` in `mech-sim/src/mirror.rs` swaps the two seats. **Whatever is new in a `World` and says whose it is, by the number of a
+  mech, has to be swapped there too.** `mech-sim/tests/mirror.rs` plays fights that way round and compares.
+- What can't be taken back once it was seen, such as somebody going down, is only told once it is certain: `is_final` in
+  `mech-net/src/session.rs`. A new event of that kind goes in there.
+- Two copies only play each other if `mech_net::fingerprint` is the same for both. It comes from a short fight, so whatever changes how
+  a fight goes changes it by itself.
 
 - A number that changes how a mech moves or fights goes in `mech-sim/src/tuning.rs`. The panel, the saved file
   and the tests over extreme values pick it up from there.
@@ -233,7 +242,8 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   `SET="ankle_armor=1200 maw_damage=200"` in front.
 - The station of breakaway is `mech-sim/src/places/halyard.rs`, and what a blade does to it is `rend.rs` there: the lines it can go
   along, what is cut of them, and how the arm goes to pieces. The first `LEGS` of the lines are one after
-  another, and `round_the_bend` hands a blade on from one to the next. Once the arm is free it is the arm that stands still, also
+  another, and the four round the neck a ring. `draw_near` pulls a blade to the nearest line, `drag_on` takes it along and round the
+  bends, and `chase_the_blade` keeps the rival ahead of it. Once the arm is free it is the arm that stands still, also
   as it rolls over, and `mech-art/src/places/halyard.rs` moves the rest of the station and the sky. The trench is open from the start, under a lid of hull that
   `shaders/rend.wesl` takes away where it is cut, so cutting makes no new shapes. `mech-app/src/halyard.rs` tells it what is cut, and
   has the sparks, the blasts, the moments that are only watched and the view at the end. What goes on around it all is
@@ -293,14 +303,17 @@ stepped again from the copy. That keeps rollback netcode possible without decidi
   those up and down, which costs about 0.4 % of a processor core. What comes in does so on the first beat of a bar, what goes waits for the end of
   a phrase, and a fight starts the theme from its first bar. `conductor.rs` listens to the simulation and says how heated it is: 0 for
   nobody near, 1 for somebody who hasn't fired yet, 2 for a fight, 3 for near misses, great speed and armor that is nearly gone.
-  A new theme is a `Theme`, a `Score` and a line in `Theme::of`.
+  A new song is a `Theme`, a `Score` with its `Song`, and a line in `Theme::of`.
   A mission asks for more than that with `music` in its `Show`: how heated it is at least and at most, and how many seconds are
   left until something comes down. All of it leads up to that and stops right before. `sound/wish.rs` has the words for it, and
   `cargo test -p mech-app what_the_music_does -- --ignored --nocapture` writes down what it does in a flight of each mission.
-  The final duel has a song in place of a theme, `song.rs`. Below a heat of 2.4 it winds itself up over one low note for as long as
-  that takes, and it opens on whatever moment takes it past that. `singer.rs` is the voice in it, which has no words: a throat that
-  opens and shuts, and rings whose pitch moves as a mouth does. A mission asks for it with `Wish::plays`, and with `Wish::soon` a
-  while before, since it takes a few seconds to work out.
+  The eight rivals and the final duel have songs in place of a theme, each in a file of its own in `songs`, with its own number of
+  bars, beats, instruments and last words. Below a heat of 2.4 a song winds itself up for as long as that takes, and it opens on
+  whatever moment takes it past that. With a rival that is when half of their armor is gone, and it stays open for as long as both
+  stand. A line is written as notes and sixteenths with the vowel to sing (`7:4A 5:2 _:2 |`), and `songs/mod.rs` has the words for
+  who takes it: one voice, a crowd, or the fiddle, whistle, trumpet and machine of `solo.rs`. `singer.rs` is the voice, which has no
+  words: a throat that opens and shuts, and rings whose pitch moves as a mouth does. A mission asks for a song that isn't its
+  rival's with `Wish::plays`, and with `Wish::soon` a while before, since it takes a few seconds to work out.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
   play at once and what it turns down. `director.rs` says which event plays it: a new weapon gets its two
   sounds in `sounds_of`. Engines are in `engine.rs`, since they never stop.
@@ -326,7 +339,8 @@ cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when
 Fixed-point math and the basics of the sound are adapted from `calculus-belli` and the gamepad sticks from `bellum-magnum`, both by
 the same author and under the same license. The menu's letters are
 [Saira Stencil One and Saira Condensed](https://github.com/Omnibus-Type/Saira) by Omnibus-Type, under the Open Font License, which is
-next to them in `crates/mech-app/assets/fonts`.
+next to them in `crates/mech-app/assets/fonts`. The signs on a PlayStation controller, which those lack, are in `PadSigns.ttf` beside them. It is our own, and
+`tools/fonts/pad_signs.py` makes it.
 
 ## Checks on a pull request
 

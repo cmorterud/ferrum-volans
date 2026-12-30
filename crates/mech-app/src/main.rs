@@ -25,6 +25,7 @@ mod camera;
 mod campaign;
 mod candlemas;
 mod carapace;
+mod chain;
 mod cinema;
 mod combat;
 mod commit;
@@ -77,8 +78,10 @@ mod mission;
 mod nerve;
 mod offscreen;
 mod one_pass;
+mod online;
 mod outrush;
 mod pack;
+mod pads;
 mod panel;
 mod passing;
 mod plain_sky;
@@ -107,6 +110,8 @@ mod shots;
 #[cfg(target_os = "macos")]
 mod shut_out;
 mod sim;
+#[cfg(any(target_os = "macos", test))]
+mod sony_pads;
 mod sound;
 mod stemmed;
 mod strikes;
@@ -179,6 +184,8 @@ pub struct Options {
     pub designs: [Option<design::Design>; 2],
     /// Rewards near misses and speed in a scripted run too. Whoever plays has a setting for it.
     pub nerve: bool,
+    /// Names the buttons of a PlayStation controller wherever keys are named, as if one were in use, to have pictures of it.
+    pub pad: bool,
     /// Slows a blade's finishing cuts down in a scripted run too. Whoever plays has a setting for it.
     pub finishes: bool,
     /// Puts down what is heard with the pictures of a scripted run, in `sound.pcm` next to them.
@@ -200,7 +207,7 @@ pub struct Options {
     pub limbs: bool,
     /// Blades with quick strikes and heavy ones, which is a trial. Whoever plays has a setting for it.
     pub heavy: bool,
-    /// Blades of which the right button parries, which is a trial too. Whoever plays has a setting for it.
+    /// Blades of which the right button parries, in a scripted run too. Whoever plays has them, unless their settings say otherwise.
     pub parry: bool,
     /// With `--autotest`: the player cuts down scenery with the blade while the rival stands still.
     pub hews: bool,
@@ -221,6 +228,10 @@ pub struct Options {
     pub profile: bool,
     /// Crashes after so many seconds, to see what that leaves behind.
     pub crash: Option<f32>,
+    /// A duel against somebody at another copy of the game.
+    pub online: Option<online::Wanted>,
+    /// How large the window is at the start, for two of them on one screen.
+    pub window: Option<UVec2>,
 }
 
 /// What the game is called, in the window's title and in large letters in the menu. Only a working name.
@@ -238,10 +249,12 @@ fn usage() -> String {
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}] [--blades-only]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
+       mech-app --host | --join ADDRESS [--port PORT] [--name NAME] [--mech DESIGN] [--flown [--level {levels}]] [--window WIDTHxHEIGHT]
+    [--lag MILLISECONDS] [--jitter MILLISECONDS] [--loss PERCENT] [--delay TICKS]; --host also with [--arena {arenas}] [--heavy | --parry]
     with --shots, --sound also saves what is heard"
     )
 }
@@ -249,6 +262,10 @@ fn usage() -> String {
 impl Options {
     /// Whether it starts with a fight and not with the menu: somebody said which.
     pub fn straight(&self) -> bool {
+        // Whoever waits for somebody does so at the title.
+        if self.online.is_some() {
+            return false;
+        }
         self.arena_named || self.fight != sim::Fight::default() || self.ace.is_some() || self.designs.iter().any(Option::is_some)
     }
 
@@ -261,9 +278,16 @@ impl Options {
         }
     }
 
+    /// The strikes that it starts with, before the settings that were kept. Runs that are compared with each other stay as they
+    /// were.
+    pub fn starts_with(&self) -> mech_sim::Strikes {
+        let standard = if self.as_new() { mech_sim::Strikes::Quick } else { mech_sim::Strikes::default() };
+        self.strikes().unwrap_or(standard)
+    }
+
     /// Whether it leaves `garage/` alone, so that it shows the same wherever it is run.
     pub fn as_new(&self) -> bool {
-        self.scripted() || self.tour.is_some()
+        self.scripted() || self.tour.is_some() || self.online.as_ref().is_some_and(|online| online.flown)
     }
 
     /// Whether it plays by itself.
@@ -273,8 +297,42 @@ impl Options {
 
     fn read(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
+        // What only goes with one of the two that begin it.
+        let (mut online, mut of_online) = (online::Wanted::default(), false);
         while let Some(arg) = args.next() {
             match arg.as_str() {
+                "--host" => options.online = Some(default()),
+                "--join" => {
+                    let typed = args.next().ok_or("--join needs the address of the host, as it says there")?;
+                    online.join = Some(mech_net::address(&typed)?);
+                    options.online = Some(default());
+                }
+                "--name" => {
+                    (online.name, of_online) = (Some(args.next().ok_or("--name needs what you want to be called")?), true)
+                }
+                "--flown" => (online.flown, of_online) = (true, true),
+                "--port" | "--lag" | "--jitter" | "--loss" | "--delay" => {
+                    let most = match arg.as_str() {
+                        "--port" => 65_535,
+                        "--loss" => 90,
+                        "--delay" => 10,
+                        _ => 2_000,
+                    };
+                    let number = args.next().and_then(|value| value.parse::<u32>().ok()).filter(|number| *number <= most);
+                    let number = number.ok_or_else(|| format!("{arg} needs a whole number up to {most}"))?;
+                    of_online = true;
+                    match arg.as_str() {
+                        "--port" => online.port = number as u16,
+                        "--lag" => online.lag = number,
+                        "--jitter" => online.jitter = number,
+                        "--loss" => online.loss = number,
+                        _ => online.delay = number,
+                    }
+                }
+                "--window" => {
+                    let size = args.next().and_then(|value| offscreen::read_size(&value));
+                    options.window = Some(size.ok_or("--window needs a size, such as 960x600")?);
+                }
                 "--mech" | "--rival" => {
                     let name = args.next().ok_or_else(|| format!("{arg} needs the name of a design, or a file"))?;
                     options.designs[usize::from(arg == "--rival")] = Some(design::Design::find(&name)?);
@@ -295,6 +353,7 @@ impl Options {
                 "--plain" => options.plain = true,
                 "--nerve" => options.nerve = true,
                 "--finishes" => options.finishes = true,
+                "--pad" => options.pad = true,
                 "--sound" => options.sound = true,
                 "--commit" => options.commit = true,
                 "--breaks" => options.breaks = true,
@@ -417,6 +476,17 @@ impl Options {
                 _ => return Err(format!("unknown option {arg}")),
             }
         }
+        if options.online.is_some() {
+            if options.fight != sim::Fight::Duel || options.ace.is_some() || options.tour.is_some() || options.profile {
+                return Err("--host and --join are for a duel of two people, and nothing else goes with them".into());
+            }
+            if !options.fight.fits(options.arena) {
+                return Err(format!("there is no duel in the {}", options.arena.name()));
+            }
+            options.online = Some(online);
+        } else if of_online {
+            return Err("--port, --name, --flown, --lag, --jitter, --loss and --delay only work with --host or --join".into());
+        }
         if !options.fight.fits(options.arena) {
             let what = if options.fight == sim::Fight::Lesson { "first flight" } else { "room for a battle" };
             return Err(format!("there is no {what} in the {}", options.arena.name()));
@@ -495,7 +565,7 @@ fn main() -> AppExit {
     report::begin(cfg!(feature = "packaged") && !options.as_new());
     let window = Window {
         title: NAME.into(),
-        resolution: (1600, 900).into(),
+        resolution: options.window.map_or((1600, 900), |size| (size.x, size.y)).into(),
         present_mode: if options.no_vsync { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
         ..default()
     };
@@ -506,7 +576,7 @@ fn main() -> AppExit {
         .add_plugins((
             offscreen::plugin,
             (loading::plugin, look::plugin),
-            (sim::plugin, controls::plugin, scene::plugin),
+            (sim::plugin, controls::plugin, scene::plugin, online::plugin),
             (animate::plugin, light::plugin, art::plugin),
             (
                 (camera::plugin, cinema::plugin),
@@ -576,7 +646,7 @@ fn main() -> AppExit {
         ))
         .add_plugins(sound::plugin);
     #[cfg(target_os = "macos")]
-    app.add_plugins(shut_out::plugin);
+    app.add_plugins((shut_out::plugin, sony_pads::plugin));
     // Last, when everything has put its steps in.
     offscreen::one_after_another(&mut app);
     let exit = app.run();
@@ -626,7 +696,33 @@ mod tests {
         let first = read("--first-flight --autotest 9").unwrap();
         assert_eq!((first.fight, first.arena, first.straight()), (sim::Fight::Lesson, mech_sim::Place::Colony, true));
         assert_eq!(read("--set light_rays=0.5 --set bent_air=1").unwrap().set.len(), 2);
+        // Whoever plays can parry unless they say otherwise.
+        let strikes = |line: &str| read(line).unwrap().starts_with().name();
+        assert_eq!(
+            [strikes(""), strikes("--host"), strikes("--arena drum"), strikes("--heavy")],
+            ["parry", "parry", "parry", "heavy"]
+        );
+        assert_eq!([strikes("--autotest 9"), strikes("--autotest 9 --parry")], ["quick", "parry"]);
+        let host = read("--host --arena glacier --lag 80 --loss 3 --name Ada").unwrap();
+        assert!(!host.straight() && !host.as_new());
+        let host = host.online.unwrap();
+        assert_eq!((host.join, host.lag, host.loss, host.delay, host.name.as_deref()), (None, 80, 3, 2, Some("Ada")));
+        let guest = read("--join 127.0.0.1 --flown --level easy --window 960x600").unwrap();
+        assert!(guest.as_new() && guest.window == Some(UVec2::new(960, 600)));
+        let guest = guest.online.unwrap();
+        assert!(guest.flown && guest.join == Some(([127, 0, 0, 1], mech_net::PORT).into()));
+        assert_eq!(read("--join 127.0.0.1:5000").unwrap().online.unwrap().join.unwrap().port(), 5000);
         for wrong in [
+            "--join",
+            "--lag 50",
+            "--flown",
+            "--host --lag",
+            "--host --loss 95",
+            "--host --port 70000",
+            "--host --battle",
+            "--host --ace marrow",
+            "--host --tour out",
+            "--window",
             "--crash",
             "--graphics",
             "--graphics ultra",

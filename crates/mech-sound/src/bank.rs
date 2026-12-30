@@ -721,8 +721,9 @@ impl Sound {
                 sheet.drive(2.6);
             }
             Self::Bared => {
-                // Two guns lock in on the hips, and one plate after another swings out with a gasp.
-                for (after, note) in [(0.0, 118.0), (0.08, 141.0), (0.21, 172.0), (0.29, 196.0), (0.37, 233.0)] {
+                // What it holds sears away, and one plate after another swings out with a gasp.
+                sheet.crackle(1.3, 340.0, 0.3);
+                for (after, note) in [(0.05, 141.0), (0.21, 172.0), (0.29, 196.0), (0.37, 233.0)] {
                     let mut plate = Sheet::new(0.6, note as u32);
                     plate.crack(0.8, 0.003);
                     plate.drop(0.8, (note, 46.0, 0.04), (0.002, 0.09));

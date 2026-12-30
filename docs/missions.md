@@ -16,7 +16,7 @@ way at once if something comes. If you lose and go on, you don't hear it all aga
 How hard it is stands beside Launch, and in the pause. On **easy** what hits you does much less than on **normal**, on **hard** it
 does more, and the rival plays on that level. In breakaway the level is only how well the rival plays. How much of a hit counts on each
 level is `counts` in a mission's `Plan`. It goes up from the first mission to the last, so that the campaign gets harder as it goes on;
-`tests/campaign.rs` measures that.
+`tests/missions/campaign.rs` measures that.
 
 The missions stand in the order of the campaign, in three acts, and the page opens on the first that you haven't won yet. Any of
 them can be flown at any time. Each has three marks to earn: for having **won** it, for having been **fast**, and for having won

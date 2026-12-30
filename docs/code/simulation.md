@@ -50,7 +50,7 @@ tests over extreme values take it from there.
 - `Mech`, `Projectile` and their like are taken apart by name in `World::checksum`, so a new field doesn't compile until it is added.
 - Groups of the tuning only count where they matter: `counts` in there says when, for instance that somebody carries the weapon. A
   group that isn't named there always counts, and so a new number in it moves every known checksum.
-- The known checksums are in `tests/determinism.rs` and in the tests of places, aces and some weapons. **The default mech with everything
+- The known checksums are in `tests/rules/determinism.rs` and in the tests of places, aces and some weapons. **The default mech with everything
   switched off has to play as it always did.** A new rule needs a switch, a weapon or a place that it depends on. When one of
   those tests fails and the change wasn't meant for everybody, the change is wrong, not the number.
 - When it was meant, put the new number in, and say in the pull request that it moved and why. Look at every one that moved: a change to
@@ -61,7 +61,7 @@ tests over extreme values take it from there.
 After any change here, ask these:
 
 1. Does something new in the `World` say whose it is, or whom it is after, by the number of a mech? Then swap it in `World::mirrored`.
-   Each player is the first mech on their own screen. `cargo test -p mech-sim --test mirror` compares both ways round.
+   Each player is the first mech on their own screen. `cargo test -p mech-sim --test rules mirror::` compares both ways round.
 2. Is there a new event that can't be taken back once somebody has seen it, such as a mech or a tower going down? Then it belongs in
    `is_final`, and is shown only once it is certain.
 3. Is there a new choice that changes a duel? Then the host decides it for both, in `Rules`.

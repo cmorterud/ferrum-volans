@@ -283,7 +283,7 @@ fn commit(nose: Vec3, since: f32, for_you: bool, view: &Transform, glow: &mut Qu
 /// The moment to dodge: a ring that closes on whoever the missiles are after, and is shut when a dash throws off the
 /// most of them. `left` is how many seconds the first has to go, once it has committed, and `bold` how thick it is.
 pub fn closing_in(at: Vec3, left: f32, bold: f32, view: &Transform, glow: &mut Quads) {
-    /// By `dodge_table` in `mech-sim/tests/combat.rs` a dash is best 6 to 12 ticks before the first would hit.
+    /// By `dodge_table` in `mech-sim/tests/weapons/combat.rs` a dash is best 6 to 12 ticks before the first would hit.
     const SHUT: f32 = 0.17;
     const OPENS: f32 = 0.45;
     let open = ((left - SHUT) / OPENS).clamp(0.0, 1.0);

@@ -149,7 +149,7 @@ class Reports(unittest.TestCase):
         log.write_text(
             "thread '<unnamed>' (7) panicked at /fixed/src/arith.rs:572:1:\nattempt to multiply with overflow\n"
             "FIRST=7 COUNT=1: it crashed: see above, at tick 9 of umbra\nabout 90 fights played\n"
-            "thread 'nothing_breaks' (6) panicked at crates/mech-sim/tests/wild.rs:467:5:\n1 things were wrong.\n"
+            "thread 'nothing_breaks' (6) panicked at crates/mech-sim/tests/rules/wild.rs:467:5:\n1 things were wrong.\n"
         )
         red, page, _ = self.report(self.second.folder, None, "--wild", log)
         self.assertTrue(red)

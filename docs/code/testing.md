@@ -31,17 +31,20 @@ cargo clippy --profile ci --workspace --all-targets -- -D warnings
 libraries for it are `.github/install-bevy-libraries.sh mesa-vulkan-drivers`.
 
 ```bash
-# A fight or a mission by a script: a picture at every 30th tick from tick 600 to 1200.
-cargo run --release -- --arena forge --no-window 1280x720 --autotest 20 --from 600 --every 30 --only-shots --shots out
+# A fight or a mission by a script: a picture at every 30th tick from tick 600 on.
+cargo run --release -- --arena forge --no-window 1280x720 --autotest 21 --from 600 --every 30 --only-shots --shots out
 
 # A mech, a part or an effect by itself.
 cargo run --release -p art-viewer -- shot groundswell-blade out.png
 
-# The menu, the hangar, the way into a fight.
-cargo run --release -- --tour out --no-window 1280x720 --flight landfall
+# Every page of the menu, only the hangar's, or the flight to one fight, frame by frame.
+cargo run --release -- --tour out --no-window 1280x720
+cargo run --release -- --tour out --no-window 1280x720 --hangar
+cargo run --release -- --tour out --no-window 1280x720 --flight landfall --film
 ```
 
-- `--autotest` takes whole seconds. A run is the same every time, so a tick that shows something is worth writing down. [All the options](../development.md#frame-times).
+- `--autotest` takes whole seconds. A picture of the very last tick is lost, so let it run a second longer than what you want to see.
+- A run is the same every time, so a tick that shows something is worth writing down. [All the options](../development.md#frame-times).
 - Rules that scripted runs leave out have an option each: `--nerve`, `--commit`, `--grab`, `--joust`, `--topples`, `--acts`, `--limbs`, `--parry`,
   `--finishes`. In most missions a scripted run meets no named rival unless you add `--ace NAME`. `cargo run -- --help` lists the rest.
 - `--blades`, `--breaks`, `--hews`, `--bursts` and `--ace NAME` get to a thing sooner than waiting for it to happen.
@@ -49,7 +52,7 @@ cargo run --release -- --tour out --no-window 1280x720 --flight landfall
 - A movement can't be judged from one picture. Take every second tick and watch it as a film:
   `ffmpeg -framerate 30 -pattern_type glob -i 'out/*.png' out.mp4`.
 
-Without a graphics card a picture takes about a second, and the first one half a minute more. The first may still have a black sky. A run takes 4 to 6 GB of
+Without a graphics card a picture takes about a second, and the first one up to a minute more. The first may still have a black sky. A run takes 4 to 6 GB of
 memory, so no more than two or three at once, and none beside a build. Times measured that way mean nothing, but
 `scripts/processor_time.sh` can still tell what a frame costs the processor.
 

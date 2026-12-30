@@ -44,6 +44,8 @@ drawn.** In the middle of a fight that is a freeze, or a thing that shows up lat
 cargo run --release -- --arena forge --no-window 480x270 --autotest 15 --every 15 --only-shots --shots out 2>&1 | grep "middle of a game"
 ```
 
+`screenshot-to-screen` is always among them. That is the taking of the pictures.
+
 The other kind of freeze is work of our own:
 
 - Putting a mech together takes too long for one frame. `needed` in `art.rs` lists every mech that a fight may still bring, and

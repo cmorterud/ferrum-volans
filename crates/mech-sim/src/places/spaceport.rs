@@ -280,6 +280,31 @@ const SITE: &[Solid] = &[
     block(300, -900, 90, 12, 0, 22),
 ];
 
+/// What holds the rocket down, and what it stands on: drawn as the one model called clamps.
+const CLAMPS: &[Solid] = &[
+    // What throws the fire to both sides of the trench, in steps.
+    block(0, 0, 120, 160, 0, 6),
+    block(0, 0, 120, 100, 6, 12),
+    block(0, 0, 120, 62, 12, 18),
+    block(0, 0, 120, 34, 18, 24),
+    block(0, 0, 120, 10, 24, 29),
+    // Beams over the trench.
+    block(0, 128, 120, 10, 27, 40),
+    block(0, 40, 120, 10, 27, 40),
+    block(0, -40, 120, 10, 27, 40),
+    block(0, -128, 120, 10, 27, 40),
+];
+
+/// Four claws round the foot of each booster, and the post under it.
+fn claws() -> impl Iterator<Item = Solid> {
+    let feet = [(78, 78), (-78, 78), (78, -78), (-78, -78)];
+    let around = [(26, 26), (-26, 26), (26, -26), (-26, -26)];
+    feet.into_iter().flat_map(move |(x, z)| {
+        let claw = move |(dx, dz): (i32, i32)| block(x + dx, z + dz, 14, 14, PAD, 76);
+        around.into_iter().map(claw).chain([block(x, z, 26, 26, PAD, 52)])
+    })
+}
+
 /// The edge of the basin that all of this lies in. The cliffs are drawn in these, a little uneven, and further in the
 /// higher they are: see [`cliffs`].
 const MESAS: &[Solid] = &[
@@ -406,8 +431,8 @@ pub(crate) fn arena(stage: Stage) -> Arena {
         Stage::Chase | Stage::Climb => [(Vec3Fp::ints(0, 200, 0), AHEAD), (Vec3Fp::ints(0, 420, -330), BACK)],
         Stage::Orbit => [(Vec3Fp::ints(0, 900, 300), AHEAD), (Vec3Fp::ints(0, SHIP[1] - 220, SHIP[2] + 200), BACK)],
     };
-    let solids =
-        if stage == Stage::Ground { SITE.iter().copied().chain(MESAS.iter().flat_map(cliffs)).collect() } else { Vec::new() };
+    let ground = || SITE.iter().copied().chain(MESAS.iter().flat_map(cliffs)).chain(CLAMPS.iter().copied()).chain(claws());
+    let solids = if stage == Stage::Ground { ground().collect() } else { Vec::new() };
     let arena = Arena::new(fp_int(half), fp_int(ceiling), solids, from).in_place(Place::Spaceport);
     let arena = match stage {
         Stage::Ground => arena,
@@ -440,6 +465,22 @@ mod tests {
                 let holds = |solid: &Solid| solid.max.y >= deck && solid.min.y < deck && solid.under(at, crate::mech::RADIUS);
                 assert!(arena.standing(&whole).any(|(solid, _)| holds(solid)), "nothing at {x}, {z} on the deck at {deck}");
             }
+        }
+    }
+
+    /// The fire goes out over a slope, and claws hold the boosters. All of that is drawn, so nobody may walk through it.
+    #[test]
+    fn what_the_rocket_stands_on_is_in_the_way() {
+        let arena = arena(Stage::Ground);
+        let inside = |x, y, z| {
+            let at = Vec3Fp::ints(x, y, z);
+            arena.solids.iter().any(|solid| solid.closest(at) == at)
+        };
+        for side in [1, -1] {
+            assert!(inside(0, 3, 70 * side) && inside(40, 10, 40 * side) && inside(-40, 20, 12 * side), "the slope");
+            assert!(inside(0, 34, 40 * side) && inside(0, 34, 128 * side), "the beams over the trench");
+            assert!(inside(104, 60, 104 * side) && inside(-104, 60, 52 * side), "the claws");
+            assert!(!inside(0, 10, 100 * side) && !inside(130, 60, 78 * side), "there is room beside it");
         }
     }
 

@@ -294,6 +294,11 @@ pub fn is_rock(block: &Block) -> bool {
     middle.x.abs().max(middle.z.abs()) > 1_250.0
 }
 
+/// Whether it is a part of what the rocket stands on, which has one model for all of it.
+pub fn is_clamp(block: &Block) -> bool {
+    block.min.abs().max(block.max.abs()).xz().max_element() < 140.0
+}
+
 /// What art/blender/spaceport.py calls the model for a block of this size.
 pub fn part_name(size: Vec3) -> String {
     format!("site_{}x{}x{}", size.x.round(), size.z.round(), size.y.round())
@@ -346,7 +351,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
 /// The site, the edge of its basin, and the desert behind that.
 fn ground(scenery: &mut Scenery, commands: &mut Commands, site: Entity, half: f32, blocks: &[Block]) {
     let rock = scenery.frost.add(surfaces::desert(&scenery.workshop.models.textures, &scenery.workshop.scars));
-    for (index, block) in blocks.iter().enumerate() {
+    for (index, block) in blocks.iter().enumerate().filter(|(_, block)| !is_clamp(block)) {
         let size = block.size();
         let away = ((block.min + block.max) / 2.0).with_y(0.0).length();
         if size.y < 24.0 && away > 500.0 {

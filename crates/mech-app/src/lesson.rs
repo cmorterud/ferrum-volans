@@ -18,7 +18,8 @@ use crate::sim::{PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
 use mech_sim::{
-    Bot, Buttons, EventKind, Fp, Input, Mount, Slot, Strike, TICKS_PER_SECOND, Target, Vec3Fp, Weapon, World as SimWorld, fp_int,
+    Bot, Buttons, EventKind, Fp, Input, Level, Mount, Slot, Strike, TICKS_PER_SECOND, Target, Vec3Fp, Weapon, World as SimWorld,
+    fp_int,
 };
 use mech_sound::Sound;
 use std::f32::consts::{PI, TAU};
@@ -37,6 +38,8 @@ const MOST: usize = 5;
 const NEAR: Fp = fp_int(170);
 const FAR: Fp = fp_int(460);
 const COMES: Fp = fp_int(120);
+/// How many lunges that get through are enough.
+const GIVES_UP: u32 = 4;
 /// Whoever is nearer than this has no room for a move.
 const ROOM: Fp = fp_int(70);
 /// Metres from the ground to the middle of a light, and from there to its ring.
@@ -82,12 +85,12 @@ impl Move {
     fn says(self) -> &'static str {
         match self {
             Self::Skate => "Fly to the light.",
-            Self::Dash => "It goes where you look.",
+            Self::Dash => "It goes the way you push. To the side gets you out of a shot's way.",
             Self::Climb => "Up works the same way.",
             Self::Launch => "Look at the light, and go.",
             Self::Fire => "Your guns follow what is locked.",
             Self::Blade => "You are faster with it, and easier to hurt.",
-            Self::Commit => "It takes a full nerve. In a fight, near misses fill it.",
+            Self::Commit => "Near misses fill the arc on the right. Full, it buys you this.",
             Self::Finish => "Any way you like. It dodges now.",
         }
     }
@@ -102,7 +105,8 @@ enum By {
     /// What turns the view.
     Look,
     Both,
-    Weapons,
+    /// Whichever of the three the mech has something for.
+    Weapons([bool; 3]),
     Nothing,
 }
 
@@ -136,6 +140,10 @@ pub struct Lesson {
     /// The last way that the blade was swung.
     strike: Option<Strike>,
     poised: bool,
+    /// How many of the target's lunges have got through, for whoever learns to parry them.
+    missed: u32,
+    blocked: bool,
+    spars: Spars,
     pupil: Pupil,
 }
 
@@ -153,6 +161,9 @@ impl Lesson {
             weapons: default(),
             strike: None,
             poised: false,
+            missed: 0,
+            blocked: false,
+            spars: Spars::default(),
             pupil: Pupil::default(),
         }
     }
@@ -171,8 +182,12 @@ impl Lesson {
     pub fn skip(&mut self) {
         // Nobody needs to look at the end of what didn't happen.
         let ticks = if self.at + 1 >= Move::ALL.len() { ENDS } else { 0 };
-        let pupil = std::mem::take(&mut self.pupil);
-        *self = Self { at: (self.at + 1).min(Move::ALL.len()), ticks, pupil, ..Self::new() };
+        *self = Self { at: (self.at + 1).min(Move::ALL.len()), ticks, ..self.goes_on() };
+    }
+
+    /// A new one with whoever plays both sides of it.
+    fn goes_on(&mut self) -> Self {
+        Self { pupil: std::mem::take(&mut self.pupil), spars: std::mem::take(&mut self.spars), ..Self::new() }
     }
 
     /// What there is to do, in order.
@@ -204,18 +219,14 @@ impl Lesson {
                 ask(Key(Act::RightHand), "lunge at the target"),
                 ask(
                     Key(Act::LeftHand),
-                    if world.tuning.parries() {
-                        "parry: it stops a lunge that lands now. Held, it blocks"
-                    } else {
-                        "sweep all round you"
-                    },
+                    if world.tuning.parries() { "its turn: parry as it comes at you" } else { "sweep all round you" },
                 ),
                 ask(Key(Act::Blade), "put it away: your guns are back"),
             ],
             Some(Move::Commit) => vec![
                 ask(Key(Act::Reprisal), "hold it until time slows, then let go"),
                 ask(Both, "pick where the dash goes"),
-                ask(Weapons, "pick the weapon, and you are off"),
+                ask(Weapons(GUNS.map(|slot| guns(world).any(|gun| gun == slot))), "pick the weapon, and you are off"),
             ],
             Some(Move::Finish) => vec![ask(Nothing, "destroy the target")],
             None => Vec::new(),
@@ -257,8 +268,7 @@ impl Lesson {
             self.rests += 1;
         }
         if self.rests > RESTS || doing == Move::Finish {
-            let pupil = std::mem::take(&mut self.pupil);
-            *self = Self { at: self.at + 1, pupil, ..Self::new() };
+            *self = Self { at: self.at + 1, ..self.goes_on() };
         }
     }
 
@@ -275,6 +285,8 @@ impl Lesson {
                 if doing == Move::Fire || world.target_is_away() || close {
                     Self::send_for_target(world);
                 }
+                // Its lunges are seen coming from far off, and it dodges as anybody does.
+                world.set_level(RIVAL, if doing == Move::Finish { Level::Normal } else { Level::Easy });
                 if doing == Move::Finish {
                     world.practice = Some(Target::Moves);
                     world.mechs[RIVAL].armor = world.tuning_of(RIVAL).armor_max;
@@ -353,13 +365,30 @@ impl Lesson {
                 });
                 done[1] |= self.strike == Some(Strike::Lunge) && world.events.iter().any(|event| cuts(event.kind));
                 let second = |kind| matches!(kind, EventKind::ParryRaised | EventKind::BladeSwung { strike: Strike::Sweep });
-                done[2] |= any(&second);
+                if !world.tuning.parries() {
+                    done[2] |= any(&second);
+                } else if done[1] {
+                    done[2] |= any(&|kind| matches!(kind, EventKind::Parried { .. }));
+                    self.missed +=
+                        u32::from(any(&|kind| matches!(kind, EventKind::Hit { by: RIVAL, weapon: Weapon::Blade, .. })));
+                    // Whoever can't get it to work has at least found the button.
+                    done[2] |= self.missed >= GIVES_UP && any(&second);
+                    self.blocked |= any(&|kind| matches!(kind, EventKind::Blocked { .. }));
+                }
                 done[3] |= struck && !drawn;
                 let far = world.nearest_foe(PLAYER).is_some_and(|far| far > world.tuning_of(PLAYER).lunge_reach);
                 self.hint = if !done[0] && !mech.blade.open() && !mech.blade_ready(&world.tuning_of(PLAYER)) {
                     Some("It got too hot. Give it a moment.")
                 } else if drawn && !done[1] && far {
                     Some("Get closer first.")
+                } else if done[1] && !done[2] && world.tuning.parries() {
+                    Some(if self.blocked {
+                        "Held, it only blocks. Tap it as the blade comes."
+                    } else if self.missed > 0 {
+                        "Tap it when PARRY lights up."
+                    } else {
+                        "It has a blade too. Wait for its lunge."
+                    })
                 } else {
                     None
                 };
@@ -394,11 +423,86 @@ impl Lesson {
         }
     }
 
+    /// Whether it is time to parry: nobody learns when to without a blade that comes at them.
+    fn is_sparring(&self, world: &SimWorld) -> bool {
+        self.now() == Some(Move::Blade) && world.tuning.parries() && self.done[0] && self.done[1] && !self.done[2]
+    }
+
+    /// What it has come to already: the guns, the blade, and what near misses are good for. Before that nothing on the screen speaks
+    /// of them.
+    pub fn has_guns(&self) -> bool {
+        self.has(Move::Fire)
+    }
+
+    pub fn has_blade(&self) -> bool {
+        self.has(Move::Blade)
+    }
+
+    pub fn has_nerve(&self) -> bool {
+        self.has(Move::Commit)
+    }
+
+    fn has(&self, what: Move) -> bool {
+        self.now().is_none_or(|now| now >= what)
+    }
+
+    /// What the target does by itself, in place of standing or flying about: it draws its blade and lunges at the player, for as
+    /// long as they learn to parry that.
+    pub fn target(&mut self, world: &SimWorld) -> Option<Input> {
+        if self.now() != Some(Move::Blade) {
+            return None;
+        }
+        let on = self.is_sparring(world);
+        Some(self.spars.think(world, on))
+    }
+
     /// What somebody who does as they are told does now, for a run that plays by itself.
     pub fn pupil(&mut self, world: &SimWorld) -> Input {
         let mut pupil = std::mem::take(&mut self.pupil);
         let input = pupil.think(self, world);
         self.pupil = pupil;
+        input
+    }
+}
+
+/// The target while it has a blade of its own: it comes near, lunges, and leaves time to think about it.
+#[derive(Clone, Debug, Default)]
+struct Spars {
+    /// Ticks that it has been in reach with nothing between it and its next lunge.
+    waits: u16,
+}
+
+impl Spars {
+    /// How near it comes, and the ticks from one lunge to the next. The first comes sooner than that.
+    const NEAR: Fp = fp_int(78);
+    const RESTS: u16 = 130;
+    const FIRST: u16 = 50;
+
+    fn think(&mut self, world: &SimWorld, on: bool) -> Input {
+        let (mech, player) = (&world.mechs[RIVAL], &world.mechs[PLAYER]);
+        let way = vec3(player.middle()) - vec3(mech.middle());
+        let mut input = look_toward(mech.aim_yaw, mech.aim_pitch, Some(way));
+        // Out of a press there has to be a tick without one.
+        let pulse = world.tick.is_multiple_of(20);
+        if mech.blade.open() != on {
+            self.waits = Self::RESTS - Self::FIRST;
+            input.buttons = if pulse { Buttons::BLADE } else { Buttons::default() };
+            return input;
+        }
+        if !on || !mech.blade.lit() || mech.stagger_ticks > 0 {
+            return input;
+        }
+        let near = world.nearest_foe(RIVAL).is_some_and(|far| far <= Self::NEAR);
+        input.move_forward = if near || mech.blade.strike.is_some() { 0 } else { 110 };
+        // Only at somebody who has something to parry it with.
+        if !near || !world.can_parry(PLAYER) {
+            return input;
+        }
+        self.waits += 1;
+        if self.waits > Self::RESTS {
+            self.waits = 0;
+            input.buttons = Buttons::RIGHT_HAND;
+        }
         input
     }
 }
@@ -450,8 +554,15 @@ impl Pupil {
                     input.buttons = press(pulse(40, 3), Buttons::BLADE);
                 } else if mech.blade.lit() {
                     input.move_forward = if far > 40.0 { 127 } else { 0 };
-                    let strike = if done[1] { Buttons::SHOULDERS } else { Buttons::RIGHT_HAND };
-                    input.buttons = press((done[1] || far < 110.0) && pulse(40, 3), strike);
+                    let (parries, blade) = (world.tuning.parries(), &world.mechs[RIVAL].blade);
+                    input.buttons = if !done[1] {
+                        press(far < 110.0 && pulse(40, 3), Buttons::RIGHT_HAND)
+                    } else if parries {
+                        // As it comes, and not as soon as it is seen.
+                        press(world.could_parry(PLAYER) && blade.windup < 14, Buttons::SHOULDERS)
+                    } else {
+                        press(pulse(40, 3), Buttons::SHOULDERS)
+                    };
                 }
             }
             // What is done with it once time is slow is up to whoever plays the run.
@@ -616,7 +727,10 @@ fn key(with: By, names: Names) -> String {
         By::Look => "MOUSE".into(),
         By::Both if names.on_pad() => "BOTH STICKS".into(),
         By::Both => format!("{} + MOUSE", names.moves()),
-        By::Weapons => [Act::RightHand, Act::LeftHand, Act::Shoulders].map(|act| names.key(act)).join("  "),
+        By::Weapons(has) => {
+            let all = [Act::RightHand, Act::LeftHand, Act::Shoulders].into_iter().zip(has);
+            all.filter(|(_, has)| *has).map(|(act, _)| names.key(act)).collect::<Vec<_>>().join("  ")
+        }
         By::Nothing => String::new(),
     }
 }
@@ -743,11 +857,15 @@ mod tests {
     use crate::design::Design;
     use crate::pads::Make;
     use crate::sim::Fight;
-    use mech_sim::{Loadout, Place};
+    use mech_sim::{Loadout, Place, Strikes};
 
     fn flight(own: Loadout) -> Sim {
+        flight_with(own, Strikes::default())
+    }
+
+    fn flight_with(own: Loadout, strikes: Strikes) -> Sim {
         // As whoever plays has it.
-        let tuning = mech_sim::Tuning { grab_on: mech_sim::Fp::ONE, ..crate::nerve::tuning(true) };
+        let tuning = mech_sim::Tuning { grab_on: mech_sim::Fp::ONE, ..crate::nerve::tuning(true) }.with_strikes(strikes);
         Sim::new(Place::Colony, Fight::Lesson, tuning, &[own, default()])
     }
 
@@ -832,7 +950,8 @@ mod tests {
         assert_eq!(dash(&keys), "K");
         keys.clear(Act::Dash, 0);
         assert_eq!(dash(&keys), "NO KEY");
-        assert_eq!(key(By::Weapons, Names::Keys(&keys)), "L-CLICK  R-CLICK  Q");
+        assert_eq!(key(By::Weapons([true; 3]), Names::Keys(&keys)), "L-CLICK  R-CLICK  Q");
+        assert_eq!(key(By::Weapons([true, true, false]), Names::Keys(&keys)), "L-CLICK  R-CLICK");
         assert_eq!(key(By::Both, Names::Keys(&keys)), "WASD + MOUSE");
         let mut sim = flight(default());
         for _ in Move::ALL {
@@ -842,6 +961,6 @@ mod tests {
             }
             sim.skip_move();
         }
-        assert_eq!(key(By::Weapons, Names::Pad(Make::PlayStation)), "R2  L1  \u{25a1}");
+        assert_eq!(key(By::Weapons([true; 3]), Names::Pad(Make::PlayStation)), "R2  L1  \u{25a1}");
     }
 }

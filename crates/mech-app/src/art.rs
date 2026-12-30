@@ -996,7 +996,8 @@ impl Act {
             if self.flung > round / 2.0 {
                 self.flung -= round;
             }
-            toward(&mut self.flung, if held { 0.3 + (LIES - 0.3) * self.lies } else { 0.0 }, 10.0, 10.0, seconds);
+            // Nobody is back on their feet as fast as they were thrown off them.
+            toward(&mut self.flung, if held { 0.3 + (LIES - 0.3) * self.lies } else { 0.0 }, 10.0, 6.5, seconds);
         }
     }
 
@@ -2017,7 +2018,7 @@ mod tests {
         }
         for name in blocks(&launch.arena)
             .iter()
-            .filter(|block| !places::spaceport::is_rock(block))
+            .filter(|block| !places::spaceport::is_rock(block) && !places::spaceport::is_clamp(block))
             .map(|block| places::spaceport::part_name(block.size()))
         {
             assert!(site.contains(&format!("\"{name}\"")), "art/blender/spaceport.py has to make {name}");

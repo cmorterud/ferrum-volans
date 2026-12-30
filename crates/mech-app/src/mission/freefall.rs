@@ -15,7 +15,9 @@ const TEACHES: i32 = 17;
 
 pub(super) const SHOW: Show = Show {
     par: 200,
+    left,
     state,
+    warns: teaches,
     bar: patience,
     tally: |now| {
         let troops = now.sim.world.battle.iter().flat_map(|battle| &battle.troops);
@@ -32,6 +34,7 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(0, 14.0), lines::FLAK).waits(12.0),
         call(|now| now.at(2, 0.0), lines::DOWN),
         call(|now| now.world.drop().is_some_and(|drop| drop.alarm.is_some()), lines::ALARM).waits(14.0),
+        call(|now| now.at(3, 0.5), lines::CARRIER).waits(8.0),
         call(|now| now.rival(1.0), lines::MARROW_LANDS),
         call(|now| now.rival(0.5), lines::MARROW_TURNS),
         call(|now| now.beaten, lines::MARROW_LEAVES).waits(15.0),
@@ -73,7 +76,29 @@ fn patience(world: &World) -> Option<Bar> {
     Some(Bar { left: ((share - until) / (1.0 - until)).clamp(0.0, 1.0), whose: "", color: LOST, parted: false })
 }
 
-/// How many are awake, and before that what the keys do in the shell, since nothing of it is as in a fight.
+/// How far it is, and of what how many are left: a bare number says neither that parked mechs count nor that a carrier has engines.
+fn left(now: &Now) -> Said {
+    match (now.sim.world.parked_left(), now.mission.left()) {
+        (Some((_, left)), _) => (format!("{left} more to wreck"), PALE),
+        (_, Some((_, 1))) => ("1 more engine to shoot out".into(), PALE),
+        (_, Some((_, left))) => (format!("{left} more engines to shoot out"), PALE),
+        _ => super::left(now),
+    }
+}
+
+/// What the rings are and what the keys do in the shell, since nothing of it is as in a fight. It stands below the order, as large
+/// as a warning: for whoever has just begun to play this is the first thing they have to do by themselves.
+fn teaches(now: &Now) -> Said {
+    let world = &now.sim.world;
+    if now.sim.stage.has_the_screen() || !world.in_the_shell() || world.tick > (TEACHES * TICKS_PER_SECOND) as u32 {
+        return default();
+    }
+    let names = now.controls.names(now.bindings);
+    let keys = format!("{}   steer        {}   jerk it aside", names.moves(), names.key(Act::Dash));
+    (format!("Stay out of the rings        {keys}"), PALE)
+}
+
+/// How high it still is once the shell can be left, and later how many are awake.
 fn state(now: &Now) -> Said {
     let world = &now.sim.world;
     let names = now.controls.names(now.bindings);
@@ -81,11 +106,8 @@ fn state(now: &Now) -> Said {
         let height = world.mechs[0].position.y.to_num::<f32>();
         return (format!("{height:.0} m        {}   break out", names.key(Act::Jump)), GOLD);
     }
-    if !world.in_the_shell() || world.tick > (TEACHES * TICKS_PER_SECOND) as u32 {
-        let awake = freefall::awake(world);
-        return (if awake > 0 { format!("{awake} awake") } else { default() }, if awake > 5 { GOLD } else { PALE });
-    }
-    (format!("{}   steer        {}   jerk it aside", names.moves(), names.key(Act::Dash)), PALE)
+    let awake = freefall::awake(world);
+    (if awake > 0 { format!("{awake} awake") } else { default() }, if awake > 5 { GOLD } else { PALE })
 }
 
 /// What goes on in the sky over the plain. The war on the ground, the flak and the shells are in `freefall.rs`, as they

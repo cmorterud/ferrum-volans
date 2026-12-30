@@ -100,6 +100,8 @@ pub(crate) struct Moment<'a> {
     pub grounded: bool,
     pub drive: &'a Drive,
     pub ground: &'a Ground,
+    /// Where its body goes over its feet for what the arms do, to the right, up and back, in meters.
+    pub urge: Vec3,
     pub dt: f32,
 }
 
@@ -556,6 +558,10 @@ impl Four {
             let gives = &self.legs[self.gives];
             nose -= 0.17 * gives.front * d.stagger;
             side -= 0.17 * gives.right * d.stagger;
+            // Into a blow and back over its hind legs for a swing at it.
+            crouch -= 1.3 * now.urge.y;
+            nose += 0.06 * now.urge.z;
+            side -= 0.04 * now.urge.x;
         }
         // All that weight takes its time to come up again, unless it has to keep pace with its feet.
         let damp = if now.grounded { 0.46 } else { 0.7 };
@@ -568,8 +574,9 @@ impl Four {
         // It hangs back from every push, and leans into it. A gun that kicks moves the body and not the feet.
         let back = (-push.z * 0.007).clamp(-1.3, 1.3) - 0.07 * d.lean.x.clamp(-16.0, 16.0);
         let aside = (-push.x * 0.007).clamp(-1.3, 1.3);
-        self.behind.step(back, 1.9, 0.45, now.dt);
-        self.aside.step(aside, 1.9, 0.45, now.dt);
+        let urge = if now.grounded { now.urge * 1.3 } else { Vec3::ZERO };
+        self.behind.step(back + urge.z, 1.9, 0.45, now.dt);
+        self.aside.step(aside + urge.x, 1.9, 0.45, now.dt);
         self.nose.step(nose, 1.5, 0.42, now.dt);
         self.side.step(side, 1.5, 0.42, now.dt);
     }
@@ -680,6 +687,7 @@ mod tests {
                 grounded: self.grounded,
                 drive: &self.drive,
                 ground: &self.ground,
+                urge: Vec3::ZERO,
                 dt: DT,
             }
         }

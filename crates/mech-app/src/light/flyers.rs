@@ -479,7 +479,17 @@ mod tests {
     const KINDS: [TroopKind; 3] = [TroopKind::Skate, TroopKind::Garfish, TroopKind::Grouper];
 
     fn flying(going: Vec3) -> Doing {
-        Doing { going, top: 100.0, grounded: false, winding: false, nod: -0.4, in_space: true, parked: false, longer: 1.0 }
+        Doing {
+            going,
+            top: 100.0,
+            grounded: false,
+            winding: false,
+            nod: -0.4,
+            in_space: true,
+            parked: false,
+            turned: 0.0,
+            longer: 1.0,
+        }
     }
 
     fn calm() -> Airborne {

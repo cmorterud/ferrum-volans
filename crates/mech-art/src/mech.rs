@@ -1314,12 +1314,17 @@ impl Mech {
             let share = if self.sworded { 1.0 } else { d.bare };
             let twist = d.swing.twist() * share;
             // It cuts from the hips, where those are free to turn.
-            let from_hips = if self.legs.is_some() { twist * self.hips_cut() } else { 0.0 };
+            // On four legs less of it is there, and the chest has already made up for three quarters of what the hips turn.
+            let (from_hips, made_up) = match &self.four {
+                Some(_) => (twist * self.hips_cut() * 0.45, 4.0),
+                None if self.legs.is_some() => (twist * self.hips_cut(), 1.0),
+                None => (0.0, 1.0),
+            };
             let (leans, strides) = d.swing.leans(self.manner.blade);
             let ahead = if n.left { -strides } else { strides } * share * (1.0 - 0.6 * self.planted);
             match n.base.as_str() {
                 "pelvis" => a += Vec3::new(-0.4 * leans * share, from_hips, 0.0),
-                "torso" => a += Vec3::new(-0.6 * leans * share, twist - from_hips, 0.0),
+                "torso" => a += Vec3::new(-0.6 * leans * share, twist - from_hips * made_up, 0.0),
                 "head" => a += Vec3::new(0.7 * leans * share, -twist, 0.0),
                 "thigh" => a.x += 24.0 * ahead,
                 // The one behind trails, the one ahead is drawn up.
@@ -1371,7 +1376,50 @@ impl Mech {
             _ => Vec3::ZERO,
         };
         a + idle * (1.0 - d.boost)
+            + self.wrestles(n)
             + Vec3::new((t * 83.0 + k * 5.0).sin(), (t * 71.0 + k * 3.0).sin(), (t * 97.0 + k).sin()) * d.shake
+    }
+
+    /// What somebody does who is held, and what two do who push against each other. Both take a second and more, and nobody holds
+    /// still for that long.
+    fn wrestles(&self, n: &Node) -> Vec3 {
+        let d = &self.drive;
+        let t = self.time;
+        let side = if n.left { 1.0 } else { 0.0 };
+        let mut a = Vec3::ZERO;
+        if d.limp > 0.0 {
+            // It kicks with one leg after the other and beats about with its arms, and all of that has its own time.
+            let kicks = (t * 8.5 + side * 2.6).sin();
+            let beats = (t * 6.7 + side * 1.9 + 0.7).sin();
+            a += d.limp
+                * match n.base.as_str() {
+                    "torso" => Vec3::new((t * 6.7).sin() * 4.0, (t * 4.3).sin() * 7.0, (t * 5.1 + 1.0).sin() * 3.0),
+                    "head" => Vec3::new((t * 6.7 - 0.8).sin() * 7.0, (t * 4.3 - 0.8).sin() * 9.0, 0.0),
+                    "thigh" => Vec3::new(kicks * 13.0, 0.0, 0.0),
+                    "shin" => Vec3::new((t * 8.5 + side * 2.6 - 1.1).sin() * 14.0 - 6.0, 0.0, 0.0),
+                    "upper_arm" => Vec3::new(beats * 11.0, 0.0, (t * 5.3 + side * 2.2).sin() * 8.0),
+                    "forearm" => Vec3::new((t * 6.7 + side * 1.9 - 0.4).sin() * 12.0, 0.0, 0.0),
+                    _ => Vec3::ZERO,
+                };
+        }
+        if d.locks > 0.0 {
+            // Two who look at each other are half a turn apart, so one gains what the other has to give.
+            let (_, yaw) = self.level_turn();
+            let heaves = (t * 6.0 + yaw).sin();
+            let digs = (t * 6.0 + yaw + if n.left { 0.6 } else { 2.4 }).sin();
+            a += d.locks
+                * match n.base.as_str() {
+                    "pelvis" => Vec3::new(-heaves * 12.0, (t * 3.0 + yaw).sin() * 8.0, 0.0),
+                    "torso" => Vec3::new(-heaves * 15.0, -(t * 3.0 + yaw).sin() * 14.0, (t * 3.0 + yaw).cos() * 3.0),
+                    "head" => Vec3::new(heaves * 12.0, (t * 3.0 + yaw).sin() * 4.0, 0.0),
+                    "upper_arm" => Vec3::X * heaves * 8.0,
+                    "forearm" => Vec3::X * -heaves * 15.0,
+                    "thigh" => Vec3::X * digs * 20.0,
+                    "shin" => Vec3::X * -(digs + 1.0) * 15.0,
+                    _ => Vec3::ZERO,
+                };
+        }
+        a
     }
 
     /// What its own weight does to a stance: whatever hangs from the body or stands on it is left behind by every push and comes
@@ -1533,7 +1581,7 @@ impl Mech {
         let own = self.manner.blade;
         let (_, back, _) = self.blow();
         // Walking, it carries itself over from one foot to the other.
-        let walk = Vec3::X * -0.55 * d.walk * d.stride.cos();
+        let walk = if self.legs.is_some() { Vec3::X * -0.55 * d.walk * d.stride.cos() } else { Vec3::ZERO };
         // It is pushed back over its heels by a great gun, and goes after its fists.
         let kick = Vec3::Z * 0.45 * d.kick.min(1.6);
         let fists = if self.hammers {
@@ -1541,9 +1589,16 @@ impl Mech {
         } else {
             Vec3::ZERO
         };
-        (walk + kick) * self.manner.heft
+        // Standing about, it shifts its weight from one leg to the other now and then, and breathes.
+        let t = self.time;
+        let stands = (1.0 - d.walk.max(d.skate).max(d.steady).max(d.launch)).clamp(0.0, 1.0);
+        let shifting = smooth(-0.5, 0.5, (t * 0.62).sin()) - 0.5;
+        let idles = Vec3::new(shifting * 0.55, (t * 1.3).sin() * 0.07, (t * 0.41).sin() * 0.12) * stands;
+        (walk + kick + idles) * self.manner.heft
             + d.swing.shifts() * d.bare * own
             + (Vec3::Z * (0.045 * back).clamp(-1.6, 1.0) + fists) * own
+            // After whoever it has just thrown.
+            + Vec3::new(0.0, -0.5, -1.5) * d.hurls
     }
 
     /// The long plates of a coat lie on the legs under them, whatever those do.
@@ -1752,6 +1807,10 @@ impl Mech {
                     if self.drive.grips.max(self.drive.hurls).max(self.drive.locks) > 0.2 =>
                 {
                     (420.0, 0.8)
+                }
+                // Arms that go out for somebody have a quarter of a second for it.
+                "torso" | "shoulder" | "upper_arm" | "forearm" | "hand" if self.drive.reaches > 0.1 && self.drive.limp < 0.2 => {
+                    (230.0, 0.7)
                 }
                 "thigh" | "shin" | "upper_arm" | "forearm" if self.drive.limp > 0.2 => (150.0, 0.45),
                 "pelvis" | "torso" => (62.0, 0.72),
@@ -2031,9 +2090,10 @@ impl Mech {
         // It draws up as it closes.
         let closed = CLOSES * self.closed(0.0);
         let bell = Vec3::new(1.03 - closed, 0.97 + closed, 1.03 - closed);
+        let urge = self.shifts();
         let hips = self.four.as_mut().map(|(four, _)| {
             let (at, turn, going, grounded) = (self.at, self.turn, self.going, self.grounded);
-            let now = Moment { at, turn, going, grounded, drive: &self.drive, ground: &self.ground, dt: dt.max(1e-4) };
+            let now = Moment { at, turn, going, grounded, drive: &self.drive, ground: &self.ground, urge, dt: dt.max(1e-4) };
             four.step(&now);
             four.hips_at(&now)
         });

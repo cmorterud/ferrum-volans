@@ -449,7 +449,8 @@ The game is the same code. What a browser lacks is made up for in a few places:
   a worker, which makes the sounds and the music (`web/making.js`), and once in the browser's audio thread, which mixes them
   (`web/mixing.js`). `mech-sound/src/parcel.rs` carries what is made from one to the other. A browser plays nothing before the first click.
 - **Frames.** A page can't wait for the graphics card, so `web/pace.js` begins no frame while three are still being drawn.
-  Without it Chrome lets up to 60 pile up, and then the page stands still.
+  Without it Chrome lets up to 60 pile up, and then the page stands still. While it waits it keeps nudging Chrome, or Chrome is
+  late to notice that a frame is drawn.
 
 Three things in `vendor/bevy_render` are only for this ([why](../vendor/README.md)).
 

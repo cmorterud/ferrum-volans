@@ -1,18 +1,56 @@
 name: Mac profile
 
-# ON THIS BRANCH ONLY, until browser.yml is on main and can be started by itself. main has the real one under this name.
+# Says what a frame's time goes on when an Apple chip draws it, with `mech-app --profile`. The rented
+# T4 (gpu-profile.yml) can't tell: Apple's chips draw in tiles, and other things are dear on them.
+#
+# GitHub's own Mac runner has an M1 whose graphics it lends out to a virtual machine. It costs
+# nothing, and is slower than a real Mac: the shares of a frame are worth reading, not the frame rate.
+#
+# It runs only by hand, on any branch: `gh workflow run mac-profile.yml --ref BRANCH`. GitHub gives an account five
+# Macs at a time, and every pull request needs one of them before it can be merged ("Game (macOS)" in ci.yml). A
+# profile keeps one for most of an hour, so time main after a merge rather than a pull request before it. If you
+# give a branch's copy of this several jobs, set `max-parallel: 1`: together they are what kept merges waiting.
+# The tables are in the log of the last step.
 on:
   workflow_dispatch:
-    inputs:
-      what:
-        type: string
-        default: compare
 
 permissions:
   contents: read
 
+# One at a time in the whole repository, whatever the branch. The others wait their turn, and none is dropped.
+concurrency:
+  group: mac-profile
+  queue: max
+
 jobs:
-  browser:
-    uses: ./.github/workflows/browser.yml
-    with:
-      what: ${{ inputs.what }}
+  profile:
+    name: Time it on an Apple chip
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The version comes from rust-toolchain.toml.
+      - run: rustup show
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: mac-profile-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
+      # Optimized, but without the slowest step of a real release, which changes nothing here.
+      - name: Build
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: cargo build --locked --release -p mech-app
+      - name: Profile
+        run: scripts/mac_profile.sh target/release/mech-app mac-profile
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mac-profile
+          path: mac-profile
+          retention-days: 14

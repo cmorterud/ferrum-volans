@@ -39,6 +39,6 @@ mkdir -p "$to"
 cp "$made/mech_speakers.wasm" web/* "$to/"
 if [ "$art" = yes ]; then
     mkdir -p "$to/assets/mech_art"
-    cp -R crates/mech-art/assets/models crates/mech-art/assets/textures "$to/assets/mech_art/"
+    cp -R crates/mech-assets/assets/models crates/mech-assets/assets/textures "$to/assets/mech_art/"
 fi
 du -sh "$to"

@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn everything_that_breaks_has_a_model_and_scraps() {
-        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/props.glb")).unwrap();
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-assets/assets/models/props.glb")).unwrap();
         let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
         let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
         let places = mech_sim::Place::ALL.map(mech_sim::Place::arena);

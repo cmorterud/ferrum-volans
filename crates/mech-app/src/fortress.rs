@@ -419,19 +419,19 @@ mod tests {
 
     #[test]
     fn every_gun_has_its_models() {
-        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/cape.glb")).unwrap();
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-assets/assets/models/cape.glb")).unwrap();
         let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
         let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
         for name in ["gun_base", "needle", "scythe", "rake", "lamp_house", "lamp_lens", "gate", "rim"] {
             assert!(text.contains(&format!("\"{name}\"")), "art/blender/cape.py has to make {name}");
         }
-        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/keep.glb")).unwrap();
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-assets/assets/models/keep.glb")).unwrap();
         let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
         let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
         for name in ["dynamo", "dynamo_heart", "brace_foot", "hinge"] {
             assert!(text.contains(&format!("\"{name}\"")), "art/blender/keep.py has to make {name}");
         }
-        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-art/assets/models/spaceport.glb")).unwrap();
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-assets/assets/models/spaceport.glb")).unwrap();
         let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
         let text = std::str::from_utf8(&file[20..20 + length]).unwrap();
         let guns = ["gun_base", "needle", "scythe", "rake", "generator", "breaker", "breaker_gun", "gunship", "gunship_gun"];

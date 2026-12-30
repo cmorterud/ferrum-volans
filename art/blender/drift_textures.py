@@ -1,6 +1,6 @@
 """Draws the green planet under the field of wrecks: one square of it that repeats, seen from low orbit.
 
-python drift_textures.py ../../crates/mech-art/assets/textures
+python drift_textures.py ../../crates/mech-assets/assets/textures
 """
 
 import sys

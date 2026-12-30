@@ -123,7 +123,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
-            !/crates/mech-art/assets/
+            !/crates/mech-assets/assets/
       - uses: actions/download-artifact@v8
         with:
           name: nightly-game

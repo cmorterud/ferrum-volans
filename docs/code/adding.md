@@ -37,7 +37,7 @@ In the art:
 2. A file in `places` with its paint, its sky, its sun and its `raise`, and what only it loads in `Place::own`.
 3. Models are made by a script in `art/blender`, which reads the blocks from the simulation's code. New names of
    materials go in `SLOTS` of `kit.py`, and the new file in `export.py`. See [Models and art](../../art/README.md#change-it).
-4. Every file in `mech-art/assets` is named in the list in `mech-art/src/lib.rs`, new materials get a plugin there, and
+4. Every model and picture is named in the list in `mech-assets/src/lib.rs` and every shader in the one in `mech-art/src/lib.rs`, new materials get a plugin there, and
    `rehearse.rs` [draws them once while the place loads](drawing.md#freezes). Tests notice if one is missing.
 
 Around it:

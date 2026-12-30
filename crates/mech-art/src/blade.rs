@@ -155,18 +155,55 @@ impl Swing {
     }
 
     /// How far the body leans into it, in degrees, and how far the right leg is ahead of the left one, from -1 to 1: only
-    /// the cut that ends somebody takes all of it.
-    pub(crate) fn leans(self) -> (f32, f32) {
-        match self {
+    /// the cut that ends somebody takes all of it. `much` is how much of its body it puts into any other.
+    pub(crate) fn leans(self, much: f32) -> (f32, f32) {
+        let (leans, strides) = match self {
             Swing::Sever { across, body, firm, .. } => {
-                ((26.0 * body - 9.0) * firm, across.x.signum() * (2.0 * body - 1.0) * firm)
+                return ((26.0 * body - 9.0) * firm, across.x.signum() * (2.0 * body - 1.0) * firm);
             }
             // Back, with the right leg behind, until all of it comes down.
-            Swing::Gather(done) => (-15.0 * done, -0.7 * done),
+            Swing::Gather(done) => return (-15.0 * done, -0.7 * done),
+            Swing::Cleave(done) => (45.0 * done - 15.0, 1.4 * done - 0.7),
+            // The arm that cuts takes its side of the body along, and the leg under it.
+            Swing::Draws(Slash::Down) => (-9.0, -0.6),
+            Swing::Lunge(Slash::Down) => (-4.0, -0.6),
+            Swing::Through(Slash::Down, done) => (27.0 * done - 9.0, 1.2 * done - 0.6),
+            Swing::Draws(Slash::Back) | Swing::Lunge(Slash::Back) => (15.0, 0.5),
+            Swing::Through(Slash::Back, done) => (15.0 - 19.0 * done, 0.5 - 0.9 * done),
             // The last of three has all of its weight behind it.
-            Swing::Draws(Slash::Over) | Swing::Lunge(Slash::Over) => (-8.0, 0.0),
-            Swing::Through(Slash::Over, done) => (24.0 * done - 8.0, 0.0),
-            _ => (0.0, 0.0),
+            Swing::Draws(Slash::Over) | Swing::Lunge(Slash::Over) => (-9.0, -0.4),
+            Swing::Through(Slash::Over, done) => (33.0 * done - 9.0, done - 0.4),
+            Swing::Raised => (4.0, 0.4),
+            Swing::Sweep(done) => (4.0 + 9.0 * done, 0.4 - 0.9 * done),
+            Swing::Guard => (6.0, -0.3),
+            Swing::Parry(done) => (6.0 - 10.0 * done, -0.3),
+            Swing::Thrown(done) => (-18.0 * done, -0.5 * done),
+            Swing::Low | Swing::Drag | Swing::Rip => (0.0, 0.0),
+        };
+        (leans * much, strides * much)
+    }
+
+    /// How far the body goes to the right, up and back over its feet, in meters.
+    pub(crate) fn shifts(self) -> Vec3 {
+        // Down in the middle of a cut, and only half of the way up after it.
+        let sinks = |done: f32, deep: f32| deep * (0.35 + 0.65 * (PI * done.clamp(0.0, 1.0)).sin());
+        match self {
+            Swing::Low => Vec3::new(0.0, -0.25, 0.0),
+            Swing::Draws(Slash::Down) => Vec3::new(0.35, -0.5, 0.7),
+            Swing::Lunge(Slash::Down) => Vec3::new(0.2, -0.6, 0.2),
+            Swing::Through(Slash::Down, done) => Vec3::new(0.35 - 0.8 * done, -sinks(done, 1.2), 0.7 - 1.7 * done),
+            Swing::Draws(Slash::Back) | Swing::Lunge(Slash::Back) => Vec3::new(-0.45, -0.9, -0.5),
+            Swing::Through(Slash::Back, done) => Vec3::new(1.0 * done - 0.45, 0.8 * done - 0.9, -0.5 - 0.3 * done),
+            Swing::Draws(Slash::Over) | Swing::Lunge(Slash::Over) => Vec3::new(0.0, 0.1, 0.7),
+            Swing::Through(Slash::Over, done) => Vec3::new(0.2 * done, 0.1 - 1.5 * done, 0.7 - 1.9 * done),
+            Swing::Raised => Vec3::new(-0.4, -0.5, 0.2),
+            Swing::Sweep(done) => Vec3::new(0.9 * done - 0.4, -sinks(done, 1.1), 0.2 - 0.8 * done),
+            Swing::Gather(done) => Vec3::new(0.2, 0.15, 0.8) * done,
+            Swing::Cleave(done) => Vec3::new(0.2 - 0.2 * done, 0.15 - 1.9 * done * done, 0.8 - 2.0 * done),
+            Swing::Guard => Vec3::new(0.0, -0.7, 0.3),
+            Swing::Parry(done) => Vec3::new(0.3 * done, 0.4 * done - 0.7, 0.3 - 0.7 * done),
+            Swing::Thrown(done) => Vec3::new(0.4, -0.5, 1.1) * done,
+            Swing::Sever { .. } | Swing::Drag | Swing::Rip => Vec3::ZERO,
         }
     }
 
@@ -261,9 +298,20 @@ fn severing(ahead: Vec3, across: Vec3, done: f32) -> Held {
 
 impl Held {
     /// Goes on toward where the swing wants the arm.
-    pub(crate) fn follow(&mut self, swing: Swing, fast: f32, dt: f32) {
-        let want = swing.held(fast);
-        let share = 1.0 - (-swing.haste() * dt).exp();
+    /// `hurry` is how fast it does, which the arm keeps for it.
+    pub(crate) fn follow(&mut self, swing: Swing, fast: f32, dt: f32, hurry: &mut f32) {
+        /// How fast an arm that has nothing left to strike at gets going, and how far ahead of the body it goes round it.
+        const GATHERS: f32 = 26.0;
+        const ROUND: f32 = 0.35;
+        let mut want = swing.held(fast);
+        if swing == Swing::Low {
+            // It has to stop first, and swings down and round in front.
+            *hurry = if *hurry > swing.haste() + 1.0 { 0.0 } else { (*hurry + GATHERS * dt).min(swing.haste()) };
+            want.fist.z -= ROUND * (want.fist.x - self.fist.x - 1.0).max(0.0);
+        } else {
+            *hurry = swing.haste();
+        }
+        let share = 1.0 - (-*hurry * dt).exp();
         self.fist = self.fist.lerp(want.fist, share);
         self.turn = self.turn.slerp(want.turn, share);
     }

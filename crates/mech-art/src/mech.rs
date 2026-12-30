@@ -18,6 +18,7 @@ use crate::scars::{Scar, Scars};
 use crate::shape::{Shape, Touch};
 use crate::sleeves::{self, Belt, SALVO};
 use crate::swing::{Moves, Swing};
+use crate::two::{self, Stance, Two};
 use bevy::{math::Affine3A, prelude::*};
 use std::{f32::consts::TAU, sync::Arc};
 
@@ -37,6 +38,8 @@ pub struct Drive {
     /// Lying on its back in the air, or leaning far back on its feet, so that the engines blow ahead under it.
     pub recline: f32,
     pub land: f32,
+    /// How near it is to coming down on its feet, from 0 to 1.
+    pub alights: f32,
     pub aim: f32,
     /// At what, and with what.
     pub aims: Aims,
@@ -385,6 +388,25 @@ const LAND: &[Joint] = &[
     ("skirt_rear", [-20.0, 0.0, 0.0]),
     ("engine", [-8.0, 0.0, 14.0]),
 ];
+/// Coming down, just before it is there: both legs reach for the ground with their feet level.
+const ALIGHT: &[Joint] = &[
+    ("pelvis", [-5.0, 0.0, 0.0]),
+    ("torso", [-3.0, 0.0, 0.0]),
+    ("head", [4.0, 0.0, 0.0]),
+    ("thigh_R", [27.0, -12.0, 13.0]),
+    ("shin_R", [-30.0, 0.0, 0.0]),
+    ("foot_R", [12.0, 0.0, -12.0]),
+    ("thigh_L", [9.0, 12.0, -14.0]),
+    ("shin_L", [-22.0, 0.0, 0.0]),
+    ("foot_L", [18.0, 0.0, 13.0]),
+    ("upper_arm", [-18.0, 0.0, 34.0]),
+    ("forearm", [54.0, 4.0, 0.0]),
+    ("hand", [-34.0, 0.0, -20.0]),
+    ("skirt_front", [26.0, 0.0, 0.0]),
+    ("skirt_side", [0.0, 0.0, 22.0]),
+    ("skirt_rear", [-14.0, 0.0, 0.0]),
+    ("engine", [-6.0, 0.0, 14.0]),
+];
 /// Laid over whatever else it is doing: both guns level and forward.
 const AIM: &[Joint] =
     &[("upper_arm", [26.0, 0.0, 10.0]), ("forearm", [56.0, 6.0, 0.0]), ("hand", [-80.0, 0.0, -6.0]), ("torso", [-2.0, 0.0, 0.0])];
@@ -647,6 +669,8 @@ struct Node {
     puffers: Vec<Puffer>,
     /// Which arm it hangs from, 0 the right one and 1 the left. Not the upper arm itself, of which a stump stays.
     arm: Option<usize>,
+    /// Which leg it is on, 0 the right one and 1 the left, and which of the four joints of that it hangs from or is.
+    leg: Option<[usize; 2]>,
     /// Which of the things that its mech holds it is a part of.
     held: Option<usize>,
     glows: bool,
@@ -672,6 +696,9 @@ pub struct Mech {
     pub grounded: bool,
     /// How fast it goes, for whatever hangs from it, and for four legs, which are put down one by one.
     pub going: Vec3,
+    /// The same over what it stands on, which is all that two legs have to keep up with.
+    pub over: Vec3,
+    pub manner: Manner,
     /// What is under it. Only four legs ask.
     pub ground: Ground,
     /// In open space nothing hangs down.
@@ -701,6 +728,12 @@ pub struct Mech {
     planted: f32,
     /// How far all of it was lifted for that in the last step, once every joint was where it should be.
     lifted: f32,
+    /// How its weight moves, and where its feet are if it has two: which parts are the thigh, the shin, the foot and the toes of
+    /// the right leg and the left one.
+    two: Two,
+    /// How fast the arm with the blade answers.
+    hurry: f32,
+    legs: Option<[[usize; 4]; 2]>,
     /// How the engines are swung from where the stance has them, right and left.
     swing: [Gimbal; 2],
     /// The arm with the blade.
@@ -825,16 +858,19 @@ fn look_up(pose: &[Joint], name: &str, base: &str, left: bool) -> Option<Vec3> {
 fn walking(base: &str, left: bool, stride: f32) -> Option<Vec3> {
     let (sin, cos) = (stride + if left { std::f32::consts::PI } else { 0.0 }).sin_cos();
     let out = if left { -1.0 } else { 1.0 };
-    let thigh = 12.0 + 23.0 * sin;
-    let shin = -(18.0 + 34.0 * cos.max(0.0));
+    // Just after a foot has come down its knee gives under all that weight.
+    let gives = (-(2.0 * stride - 0.8).cos()).max(0.0);
+    let thigh = 12.0 + 23.0 * sin + 5.0 * gives;
+    let shin = -(18.0 + 34.0 * cos.max(0.0) + 11.0 * gives);
     Some(match base {
-        "pelvis" => Vec3::new(-5.0, 6.0 * stride.sin(), 2.0 * stride.cos()),
-        "torso" => Vec3::new(-2.0, -10.0 * stride.sin(), 0.0),
+        "pelvis" => Vec3::new(-5.0 - 2.0 * gives, 8.0 * stride.sin(), 4.0 * stride.cos()),
+        "torso" => Vec3::new(-2.0 - 3.0 * gives, -14.0 * stride.sin(), -3.0 * stride.cos()),
+        "head" => Vec3::new(2.0 + 4.0 * gives, 4.0 * stride.sin(), -stride.cos()),
         "thigh" => Vec3::new(thigh, -4.0 * out, 6.0 * out),
         "shin" => Vec3::new(shin, 0.0, 0.0),
         // Flat on the deck, and toes up a little as it swings through.
-        "foot" => Vec3::new(5.0 - thigh - shin + 8.0 * cos.max(0.0), 0.0, -6.0 * out),
-        "upper_arm" => Vec3::new(-14.0 - 9.0 * sin, 0.0, 13.0 * out),
+        "foot" => Vec3::new(5.0 - thigh - shin + 8.0 * cos.max(0.0), 0.0, -6.0 * out - 4.0 * stride.cos()),
+        "upper_arm" => Vec3::new(-14.0 - 11.0 * sin, 0.0, 13.0 * out),
         _ => return None,
     })
 }
@@ -927,6 +963,8 @@ impl Mech {
                         upper if upper.base == "upper_arm" => Some(usize::from(upper.left)),
                         other => other.arm,
                     });
+                    let own = LEG.iter().position(|joint| *joint == base).map(|joint| [usize::from(left), joint]);
+                    let leg = own.or(parent.and_then(|above| nodes[above].leg));
                     nodes.push(Node {
                         base,
                         left,
@@ -945,6 +983,7 @@ impl Mech {
                         swing: p.swing.or_else(|| hangs(&p.name, p.rest, above)),
                         puffers: p.puffers,
                         arm,
+                        leg,
                         held: None,
                         glows: p.glows,
                         name: p.name,
@@ -993,6 +1032,9 @@ impl Mech {
             low: 1.0,
             pulse: 0.0,
             four: four_legs(&nodes),
+            two: Two::default(),
+            hurry: 0.0,
+            legs: two_legs(&nodes),
             bow: Bow::default(),
             steady: default(),
             barrels: [false, true].map(|left| barrel_of(&nodes, left)),
@@ -1010,6 +1052,8 @@ impl Mech {
             turn: Quat::IDENTITY,
             grounded: true,
             going: Vec3::ZERO,
+            over: Vec3::ZERO,
+            manner: Manner::default(),
             ground: Ground::default(),
             weightless: false,
             cloak: None,
@@ -1080,6 +1124,7 @@ impl Mech {
             _ => {}
         }
         (self.planted, self.swing, self.held) = (other.planted, other.swing, other.held);
+        (self.two, self.over) = (other.two.clone(), other.over);
         (self.grasp, self.bow, self.steady) = (other.grasp, other.bow, other.steady);
         (self.brace, self.couch) = (other.brace, other.couch);
         (self.turned, self.chest_turned, self.drums_turned) = (other.turned, other.chest_turned, other.drums_turned);
@@ -1161,6 +1206,7 @@ impl Mech {
             (LAUNCH, d.launch),
             (BRAKE, d.brake),
             (if self.planted > 0.5 { DIG } else { RECLINE }, d.recline),
+            (ALIGHT, d.alights * feet),
             (CHARGE, d.charge),
             (LAND, d.land * feet),
         ] {
@@ -1172,7 +1218,14 @@ impl Mech {
                     LAUNCH => look(SPEARHEAD),
                     _ => None,
                 };
-                a = a.lerp(ahead.or_else(|| look(pose)).unwrap_or_default(), w.min(1.0));
+                let mut own = ahead.or_else(|| look(pose)).unwrap_or_default();
+                if self.legs.is_some() && self.two.mirrored > 0.0 && pose == SKATE && LEG.contains(&n.base.as_str()) {
+                    // Going to its left, the left leg is the first.
+                    let joint = LEG.iter().position(|joint| *joint == n.base).unwrap_or_default();
+                    let other = look_up(pose, PAIR[usize::from(!n.left)][joint], &n.base, !n.left).unwrap_or_default();
+                    own = own.lerp(other * Vec3::new(1.0, -1.0, -1.0), self.two.mirrored);
+                }
+                a = a.lerp(own, w.min(1.0));
             }
         }
         if d.walk > 0.0
@@ -1209,6 +1262,7 @@ impl Mech {
         if self.four.is_some() {
             a = self.on_four_legs(n, a);
         }
+        let stance = a;
         // The hips and chest share the lean. Planted legs stay where they are and let the hips move.
         let lean = Vec3::new(-d.lean.x, 0.0, -d.lean.y);
         match n.base.as_str() {
@@ -1259,11 +1313,13 @@ impl Mech {
             a += look_up(BARED, &n.name, &n.base, n.left).unwrap_or_default() * d.bare;
             let share = if self.sworded { 1.0 } else { d.bare };
             let twist = d.swing.twist() * share;
-            let (leans, strides) = d.swing.leans();
+            // It cuts from the hips, where those are free to turn.
+            let from_hips = if self.legs.is_some() { twist * self.hips_cut() } else { 0.0 };
+            let (leans, strides) = d.swing.leans(self.manner.blade);
             let ahead = if n.left { -strides } else { strides } * share * (1.0 - 0.6 * self.planted);
             match n.base.as_str() {
-                "pelvis" => a.x -= 0.4 * leans * share,
-                "torso" => a += Vec3::new(-0.6 * leans * share, twist, 0.0),
+                "pelvis" => a += Vec3::new(-0.4 * leans * share, from_hips, 0.0),
+                "torso" => a += Vec3::new(-0.6 * leans * share, twist - from_hips, 0.0),
                 "head" => a += Vec3::new(0.7 * leans * share, -twist, 0.0),
                 "thigh" => a.x += 24.0 * ahead,
                 // The one behind trails, the one ahead is drawn up.
@@ -1271,6 +1327,7 @@ impl Mech {
                 _ => {}
             }
         }
+        a = self.carried_on(n, stance, a);
         // It puts its chest out and its arms aside for the guns in there.
         match n.base.as_str() {
             "torso" => a.x += 5.0 * d.gates,
@@ -1315,6 +1372,82 @@ impl Mech {
         };
         a + idle * (1.0 - d.boost)
             + Vec3::new((t * 83.0 + k * 5.0).sin(), (t * 71.0 + k * 3.0).sin(), (t * 97.0 + k).sin()) * d.shake
+    }
+
+    /// What its own weight does to a stance: whatever hangs from the body or stands on it is left behind by every push and comes
+    /// after it, the hips turn after the feet and the chest doesn't, and legs in the air trail behind. `stance` is without
+    /// what leans or bends the body, which is as the chest sees it and not as the hips do.
+    fn carried_on(&self, n: &Node, stance: Vec3, a: Vec3) -> Vec3 {
+        let d = &self.drive;
+        let two = &self.two;
+        let push = self.turn.inverse() * two.push;
+        let loose = (1.0 - d.limp.max(d.grips).max(d.locks)).clamp(0.0, 1.0);
+        let of = |push: f32, much: f32, most: f32| {
+            let much = push * much * loose * self.manner.heft;
+            much / (1.0 + (much / most).abs())
+        };
+        let turning = two.turning.to_degrees();
+        let turned = if self.legs.is_some() { two.hips() * self.stands() } else { 0.0 };
+        match n.base.as_str() {
+            "pelvis" if self.legs.is_some() => {
+                let added = Quat::from_rotation_y(-turned.to_radians()) * (a - stance).with_y(0.0);
+                Vec3::new(stance.x + added.x, a.y + turned, stance.z + added.z)
+            }
+            "torso" => a + Vec3::new(of(-push.z, 0.03, 8.0), -turned - of(turning, 0.02, 7.0), of(push.x, 0.03, 7.0)),
+            // It looks where it turns before the rest of it gets there, and keeps its eyes level.
+            "head" => a + Vec3::new(of(push.z, 0.02, 6.0), of(turning, 0.045, 16.0), of(-push.x, 0.02, 5.0)),
+            "upper_arm" => a + Vec3::new(of(push.z, 0.05, 13.0) - of(push.y, 0.02, 7.0), 0.0, of(-push.x, 0.04, 10.0)),
+            "forearm" => a + Vec3::X * (of(push.z, 0.03, 9.0) - of(push.y, 0.03, 9.0)),
+            "skirt_front" | "skirt_side" | "skirt_rear" => {
+                a + Vec3::new(of(push.z, 0.06, 14.0) - of(push.y, 0.02, 8.0), 0.0, of(-push.x, 0.05, 12.0))
+            }
+            "thigh" | "shin" if self.legs.is_some() => {
+                let free = (1.0 - self.planted) * (1.0 - 0.7 * d.launch) * loose;
+                let (_, yaw) = self.level_turn();
+                let (thigh, shin) = two.trails(n.left, yaw, self.going);
+                a + free * if n.base == "thigh" { Vec3::new(thigh.x, 0.0, thigh.y) } else { Vec3::X * shin }
+            }
+            _ => a,
+        }
+    }
+
+    /// How far it stands upright, from 0 to 1, and the way that it looks, in radians.
+    fn level_turn(&self) -> (f32, f32) {
+        let ahead = self.turn * Vec3::NEG_Z;
+        (smooth(0.9, 0.985, (self.turn * Vec3::Y).y), (-ahead.x).atan2(-ahead.z))
+    }
+
+    /// What its legs have to know about this step of time.
+    fn moment(&self, dt: f32) -> two::Moment {
+        let d = &self.drive;
+        let (upright, yaw) = self.level_turn();
+        let blade = if d.bare > 0.0 { d.bare * self.manner.blade } else { 0.0 };
+        two::Moment {
+            at: self.at,
+            yaw,
+            over: self.over,
+            going: self.going,
+            planted: if self.floats { 0.0 } else { smooth(0.0, 1.0, self.planted) * self.stands() * upright },
+            walk: d.walk.clamp(0.0, 1.0),
+            skate: d.skate.clamp(0.0, 1.0),
+            cut: d.swing.twist().to_radians() * d.bare * self.hips_cut(),
+            // Walking, it carries itself over from one foot to the other.
+            urge: d.swing.shifts() * blade - Vec3::X * 0.55 * d.walk * d.stride.cos() * self.manner.heft,
+            hips: self.manner.hips,
+            heft: self.manner.heft,
+            dt,
+        }
+    }
+
+    /// How much its legs stand or hang by themselves, and are not thrown about or stretched out behind.
+    fn stands(&self) -> f32 {
+        let d = &self.drive;
+        1.0 - d.launch.max(d.limp).max(d.leap).max(d.locks).clamp(0.0, 1.0)
+    }
+
+    /// How much of the turn of a cut comes out of the hips.
+    fn hips_cut(&self) -> f32 {
+        (0.4 * self.manner.blade).min(0.7)
     }
 
     /// How far a part of an arm is raised to shoot, or how much the rest of it helps.
@@ -1456,7 +1589,8 @@ impl Mech {
     /// Where its root is: over the ground, if it doesn't stand on it.
     fn root(&self) -> Vec3 {
         if !self.floats {
-            return self.at;
+            let off = if self.legs.is_some() { self.two.off() } else { Vec3::ZERO };
+            return self.at + self.turn * off;
         }
         let bob = 0.3 * (self.time * 0.9).sin() + 0.45 * self.closed(0.2);
         self.at + Vec3::Y * (HUNG.1 + (HUNG.0 - HUNG.1) * self.low + bob)
@@ -1566,6 +1700,7 @@ impl Mech {
         self.flash = (self.flash - dt * 5.0).max(0.0);
         self.spin += dt * (2.0 + 70.0 * self.drive.thrust.max(self.drive.charge * 0.7).min(1.4));
         self.bow = self.bend();
+        self.two.feel(&self.moment(dt));
         self.steady.iter_mut().for_each(|arm| arm.settle(dt));
         for i in 0..self.nodes.len() {
             let want = self.want(&self.nodes[i]);
@@ -1662,6 +1797,7 @@ impl Mech {
         let alone = self.great.is_none() || self.coiled;
         let arm = &mut self.steady[usize::from(left)];
         arm.thrown = arm.thrown.max((hard * 3.0).min(1.0));
+        self.two.shove(Vec3::new(0.0, 0.0, 5.0 * hard));
         for n in &mut self.nodes {
             let own = alone && n.left == left;
             n.speed += hard
@@ -1683,18 +1819,23 @@ impl Mech {
 
     /// Something strikes it, going `way` in the world: the body gives that way, and the head and the loose plates
     /// whip after it. Around 1 is a great shell.
-    pub fn jolt(&mut self, way: Vec3, hard: f32) {
+    /// `at` is where it struck, from the middle of the mech.
+    pub fn jolt(&mut self, way: Vec3, hard: f32, at: Vec3) {
+        let hard = hard * self.manner.heft;
         let way = self.turn.inverse() * way * hard;
+        // Struck off its middle it is turned round, too.
+        let round = (self.turn.inverse() * at).cross(way).y.clamp(-4.0, 4.0);
         // Pushed back it tips back, and pushed to its right it tips over to the right.
         let tips = Vec3::new(way.z, 0.0, -way.x);
+        self.two.shove(way.with_y(0.0) * 9.0);
         for n in &mut self.nodes {
             n.speed += match n.base.as_str() {
                 "pelvis" => tips * 75.0,
-                "torso" => tips * 150.0 + Vec3::Y * 60.0 * way.x,
-                "head" => tips * -170.0,
+                "torso" => tips * 230.0 + Vec3::Y * 75.0 * round,
+                "head" => tips * -230.0,
                 // What hangs is left behind.
-                "upper_arm" => tips * 150.0,
-                "forearm" => tips * 190.0,
+                "upper_arm" => tips * 210.0,
+                "forearm" => tips * 230.0,
                 "skirt_front" | "skirt_side" | "skirt_rear" => tips * 150.0,
                 _ => Vec3::ZERO,
             };
@@ -1949,6 +2090,7 @@ impl Mech {
                 n.world.translation.y += self.lifted;
             }
         }
+        self.plant_feet(dt);
         for n in &mut self.nodes {
             match n.sent(&self.drive) {
                 Some(Jet::Away(at, turn, size)) => {
@@ -1960,6 +2102,67 @@ impl Mech {
             }
         }
         self.fold_lost_arms();
+    }
+
+    /// Puts both feet flat on the ground, where they stay until they take a step, and bends the legs for that.
+    fn plant_feet(&mut self, dt: f32) {
+        /// How high the ankle is over the sole, and how far it is behind the joint of the toes.
+        const ANKLE: f32 = 1.15;
+        const BALL: f32 = 1.0;
+        let Some(legs) = self.legs else { return };
+        let now = self.moment(dt);
+        let at = |i: usize| Vec3::from(self.nodes[i].world.translation);
+        let points = |i: usize| {
+            let ahead = self.nodes[i].world.transform_vector3(Vec3::NEG_Z);
+            (-ahead.x).atan2(-ahead.z)
+        };
+        let mut stances =
+            legs.map(|[thigh, shin, foot, _]| Stance { hip: at(thigh), knee: at(shin), ankle: at(foot), yaw: points(foot) });
+        let placed = self.two.place(&now, stances);
+        let firm = now.planted * (1.0 - now.walk) * self.manner.footing;
+        if firm <= 0.0 {
+            self.two.stoop(0.0, dt);
+            return;
+        }
+        // On its toes, where the stance has it like that.
+        let heels = legs.map(|[.., toe]| (-self.nodes[toe].angle.x).clamp(0.0, 40.0).to_radians());
+        let mut ankles = [Vec3::ZERO; 2];
+        let mut short = 0.0_f32;
+        for i in 0..2 {
+            let to = placed[i].at.with_y(self.at.y + ANKLE + BALL * heels[i].sin() + placed[i].lift);
+            ankles[i] = stances[i].ankle.lerp(to, firm);
+            short = short.max(two::short_of(&stances[i], ankles[i]));
+        }
+        // As low as it has to be for both to reach the ground.
+        let short = self.two.stoop(short.min(3.0), dt);
+        self.lifted -= short;
+        self.nodes.iter_mut().for_each(|n| n.world.translation.y -= short);
+        for stance in &mut stances {
+            for joint in [&mut stance.hip, &mut stance.knee, &mut stance.ankle] {
+                joint.y -= short;
+            }
+        }
+        let mut moved = [[Affine3A::IDENTITY; 4]; 2];
+        for (i, [_, _, foot, toe]) in legs.into_iter().enumerate() {
+            let [thigh, shin] = two::reach(&stances[i], ankles[i]);
+            let turned = |world: Affine3A, to: Quat| {
+                let from = Quat::from_mat3a(&world.matrix3);
+                from.slerp(to, firm)
+            };
+            let was = self.nodes[foot].world;
+            let ankle = shin.transform_point3(stances[i].ankle);
+            let level = Quat::from_rotation_y(placed[i].yaw);
+            let sole = Affine3A::from_rotation_translation(turned(was, level * Quat::from_rotation_x(-heels[i])), ankle);
+            let toes = self.nodes[toe].world;
+            let joint = sole.transform_point3(self.nodes[toe].rest);
+            let tips = Affine3A::from_rotation_translation(turned(toes, level), joint);
+            moved[i] = [thigh, shin, sole * was.inverse(), tips * toes.inverse()];
+        }
+        for n in &mut self.nodes {
+            if let Some([side, joint]) = n.leg {
+                n.world = moved[side][joint] * n.world;
+            }
+        }
     }
 
     /// What was lost is as good as nothing, and at the shoulder.
@@ -2080,7 +2283,7 @@ impl Mech {
     /// Bends the right arm to where the blade is swung, and puts out what only shows with it.
     fn wield(&mut self, dt: f32) {
         let mut held = self.held;
-        held.follow(self.drive.swing, self.drive.fast, dt);
+        held.follow(self.drive.swing, self.drive.fast, dt, &mut self.hurry);
         self.held = held;
         // Where the arm is the sword, it is never put away.
         let share = if self.sworded { 1.0 } else { blade::drawn(self.drive.bare) };
@@ -2624,9 +2827,9 @@ impl Mech {
         self.four.is_some()
     }
 
-    /// The feet of a four-legged mech that have come down since this was last asked.
+    /// The feet that have come down since this was last asked. Of two legs only those that it moved to turn or to stand better.
     pub fn footfalls(&mut self) -> Vec<Footfall> {
-        self.four.as_mut().map(|(four, _)| four.footfalls()).unwrap_or_default()
+        self.four.as_mut().map_or_else(|| self.two.footfalls(), |(four, _)| four.footfalls())
     }
 
     /// The thrusters on its shoulders, which push where the main engines can't: where each blows from, which way and how
@@ -3066,6 +3269,41 @@ fn over_posts() -> Hold {
         sights: Vec3::ZERO,
         alone: None,
     }
+}
+
+/// How much of its weight a mech shows. 1 is as it is meant to be, and 0 leaves it out.
+#[derive(Clone, Copy, Debug)]
+pub struct Manner {
+    /// How far it gives, hangs back and swings after its own moves and after hits.
+    pub heft: f32,
+    /// How far its hips turn to where it slides.
+    pub hips: f32,
+    /// Whether its feet stay where they are put down.
+    pub footing: f32,
+    /// How much of its body it puts into a cut.
+    pub blade: f32,
+}
+
+impl Default for Manner {
+    fn default() -> Self {
+        Self { heft: 1.0, hips: 1.0, footing: 1.0, blade: 1.0 }
+    }
+}
+
+/// The joints of a leg, from the hip down.
+const LEG: [&str; 4] = ["thigh", "shin", "foot", "toe"];
+/// The right ones and the left ones.
+const PAIR: [[&str; 4]; 2] = [["thigh_R", "shin_R", "foot_R", "toe_R"], ["thigh_L", "shin_L", "foot_L", "toe_L"]];
+
+/// The joints of two legs that stand on the ground, if it has those.
+fn two_legs(nodes: &[Node]) -> Option<[[usize; 4]; 2]> {
+    let mut legs = [[0; 4]; 2];
+    for (leg, names) in legs.iter_mut().zip(PAIR) {
+        for (part, name) in leg.iter_mut().zip(names) {
+            *part = nodes.iter().position(|n| n.name == name)?;
+        }
+    }
+    (!nodes.iter().any(|n| n.base == KEEL)).then_some(legs)
 }
 
 /// Four legs, if these are the parts of a mech that has them.

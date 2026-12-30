@@ -163,6 +163,9 @@ fn begin(dice: &mut Dice) -> Fight {
             world.set_mission_level(level);
             if kind.brings_a_friend() {
                 world.expect(1..2, ace, &mechs, mechs.len() as u32 - 1, 0);
+                if let Some((ace, mech)) = kind.led_by() {
+                    world.expect(mech..mech + 1, ace, &forms(ace)[..1], 0, 0);
+                }
             } else if kind.is_a_duel() {
                 world.cast(1, ace, &mechs[..1], 0);
             } else {

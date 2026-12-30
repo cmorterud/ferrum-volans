@@ -1,8 +1,8 @@
 //! The look of the game: the mech, the colony, the sky, and everything that burns or blows up.
 //!
 //! It knows nothing of the simulation. The game tells a [`mech::Mech`] where it is and how it is
-//! driven, a [`moves::Spray`] what just happened to it, and [`scars::Scars`] what was hit. Models and pictures come from `mech-assets`.
-//! They and the shaders are built into the program, so it runs from anywhere.
+//! driven, a [`moves::Spray`] what just happened to it, and [`scars::Scars`] what was hit. Models and pictures come from `mech-assets`,
+//! materials and shaders from `mech-paints`. All of them are built into the program, so it runs from anywhere.
 
 pub mod aim;
 pub mod background;
@@ -60,108 +60,61 @@ use std::path::{Path, PathBuf};
 /// page.
 pub(crate) const ROOT: &str = if cfg!(target_arch = "wasm32") { "mech_art" } else { "embedded://mech_art" };
 
-macro_rules! built_in {
-    ($($file:literal)*) => { [$(($file, include_bytes!(concat!("../assets/", $file)).as_slice())),*] };
-}
-
-/// Keeps the shaders that only other shaders use.
-#[derive(Resource)]
-struct Shared(#[expect(dead_code)] [Handle<Shader>; 3]);
-
 /// Gets everything ready to be loaded and drawn. Nothing is loaded until [`models::load`] asks.
 pub struct ArtPlugin;
 
 impl Plugin for ArtPlugin {
     fn build(&self, app: &mut App) {
         let registry = app.world_mut().get_resource_or_init::<EmbeddedAssetRegistry>();
-        let shaders = built_in![
-            "shaders/battle.wesl" "shaders/colony.wesl" "shaders/scars.wesl" "shaders/cut.wesl" "shaders/coats.wesl"
-            "shaders/cloth.wesl" "shaders/earth.wesl" "shaders/fx.wesl" "shaders/frost.wesl" "shaders/heavens.wesl"
-            "shaders/steam.wesl" "shaders/drum.wesl" "shaders/gale.wesl" "shaders/clouds.wesl" "shaders/dusk.wesl"
-            "shaders/star.wesl" "shaders/melt.wesl" "shaders/rush.wesl" "shaders/streaks.wesl" "shaders/track.wesl"
-            "shaders/tether.wesl" "shaders/black_hole.wesl" "shaders/ice_sea.wesl" "shaders/sea_mirror.wesl"
-            "shaders/sea_mech.wesl" "shaders/cape.wesl" "shaders/gust.wesl" "shaders/descent.wesl"
-            "shaders/plasma.wesl" "shaders/fireball.wesl" "shaders/scorch.wesl" "shaders/wake.wesl"
-            "shaders/blaze.wesl" "shaders/ascent.wesl" "shaders/halyard.wesl" "shaders/rend.wesl"
-            "shaders/umbra.wesl" "shaders/flood.wesl" "shaders/karman.wesl" "shaders/plunge.wesl"
-            "shaders/drift.wesl" "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"
-        ];
-        for (file, bytes) in shaders.into_iter().chain(mech_assets::FILES.iter().copied()) {
+        for (file, bytes) in mech_assets::FILES.iter().copied() {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }
-        app.add_plugins((
-            MaterialPlugin::<surfaces::BattleMaterial>::default(),
-            MaterialPlugin::<surfaces::ColonyMaterial>::default(),
-            MaterialPlugin::<sky::EarthMaterial>::default(),
-            MaterialPlugin::<fx::FxMaterial>::default(),
-            MaterialPlugin::<surfaces::FrostMaterial>::default(),
-            MaterialPlugin::<heavens::HeavensMaterial>::default(),
-            MaterialPlugin::<places::SteamMaterial>::default(),
-            places::headlong::materials,
-            MaterialPlugin::<places::drum::DrumMaterial>::default(),
-            MaterialPlugin::<places::drum::GaleMaterial>::default(),
-            MaterialPlugin::<places::refinery::CloudMaterial>::default(),
-            MaterialPlugin::<places::glacier::DuskMaterial>::default(),
-            MaterialPlugin::<places::forge::StarMaterial>::default(),
-            MaterialPlugin::<places::forge::HeatMaterial>::default(),
-            MaterialPlugin::<places::tether::TetherMaterial>::default(),
-        ))
-        // Bevy takes no more than 15 at a time.
-        .add_plugins((
-            MaterialPlugin::<places::black_hole::HoleMaterial>::default(),
-            MaterialPlugin::<places::frozen_sea::SeaMaterial>::default(),
-            MaterialPlugin::<places::frozen_sea::MirrorMaterial>::default(),
-            MaterialPlugin::<places::bulkhead::GustMaterial>::default(),
-        ))
-        .add_plugins((MaterialPlugin::<places::drift::OrbitMaterial>::default(), cloak::plugin))
-        .add_plugins(MaterialPlugin::<places::cape::CapeMaterial>::default())
-        .add_plugins(MaterialPlugin::<background::BackgroundMaterial>::default())
-        .add_plugins(places::gravamen::materials)
-        .add_plugins((places::candlemas::materials, places::spaceport::materials))
-        .add_plugins((
-            places::outskirts::plugin,
-            places::fireball::materials,
-            places::halyard::materials,
-            places::umbra::materials,
-            places::cantonment::materials,
-            places::karman::materials,
-        ))
-        .add_plugins((severed::plugin, limbs::plugin, moving::plugin, MaterialPlugin::<voyage::VoyageMaterial>::default()))
-        .init_resource::<fx::Fx>()
-        .init_resource::<shadows::Shapes>()
-        .init_resource::<scars::Scars>()
-        .init_resource::<impacts::Impacts>()
-        .init_resource::<loose::Loose>()
-        .add_systems(
-            Update,
-            (
-                models::prepare,
-                places::blow,
-                places::tether::climb,
-                places::drift::turn,
-                places::drum::pull,
-                places::refinery::burn,
-                places::forge::burn,
-                (places::bulkhead::follow, places::evening::go_on),
-            ),
-        )
-        // Whatever this frame has put up gets its shape before the sun sees it, or it would be drawn into the shadows in
-        // full for a frame, with steps that the graphics card has never prepared.
-        .add_systems(
-            PostUpdate,
-            (shadows::take_over, places::frozen_sea::reflect, voyage::come_aboard)
-                .chain()
-                .in_set(shadows::TakeOver)
-                .before(AssetEventSystems)
-                .before(TransformSystems::Propagate)
-                .before(VisibilitySystems::VisibilityPropagate),
-        )
-        .add_systems(PostUpdate, places::refinery::close_in)
-        .add_systems(PostUpdate, (scars::upload, places::tether::flow, places::cape::flow, places::cape::feed));
-        // Other shaders are written with these. They are found by name, once they are loaded.
-        let assets = app.world().resource::<AssetServer>();
-        let shared = ["scars", "coats", "sea_mirror"].map(|name| assets.load(format!("embedded://mech_art/shaders/{name}.wesl")));
-        app.insert_resource(Shared(shared));
+        app.add_plugins(mech_paints::plugin)
+            .add_plugins((
+                cloak::plugin,
+                places::headlong::plugin,
+                places::gravamen::plugin,
+                places::candlemas::plugin,
+                places::spaceport::plugin,
+                places::outskirts::plugin,
+                places::fireball::plugin,
+                places::halyard::plugin,
+                places::umbra::plugin,
+                places::cantonment::plugin,
+                places::karman::plugin,
+            ))
+            .add_plugins((severed::plugin, limbs::plugin, moving::plugin))
+            .init_resource::<fx::Fx>()
+            .init_resource::<shadows::Shapes>()
+            .init_resource::<scars::Scars>()
+            .init_resource::<impacts::Impacts>()
+            .init_resource::<loose::Loose>()
+            .add_systems(
+                Update,
+                (
+                    models::prepare,
+                    places::blow,
+                    places::tether::climb,
+                    places::drift::turn,
+                    places::drum::pull,
+                    places::refinery::burn,
+                    places::forge::burn,
+                    (places::bulkhead::follow, places::evening::go_on),
+                ),
+            )
+            // Whatever this frame has put up gets its shape before the sun sees it, or it would be drawn into the shadows in
+            // full for a frame, with steps that the graphics card has never prepared.
+            .add_systems(
+                PostUpdate,
+                (shadows::take_over, places::frozen_sea::reflect, voyage::come_aboard)
+                    .chain()
+                    .in_set(shadows::TakeOver)
+                    .before(AssetEventSystems)
+                    .before(TransformSystems::Propagate)
+                    .before(VisibilitySystems::VisibilityPropagate),
+            )
+            .add_systems(PostUpdate, places::refinery::close_in)
+            .add_systems(PostUpdate, (scars::upload, places::tether::flow, places::cape::flow, places::cape::feed));
     }
 }
 
@@ -174,15 +127,5 @@ mod tests {
     fn it_can_all_be_added() {
         let ground = (MinimalPlugins, AssetPlugin::default(), ImagePlugin::default(), bevy::mesh::MeshPlugin);
         App::new().add_plugins(ground).init_asset::<Shader>().add_plugins(ArtPlugin);
-    }
-
-    /// One that isn't in the list is never found, and whatever is painted with it stays away.
-    #[test]
-    fn every_shader_is_built_in() {
-        let list = include_str!("lib.rs");
-        for file in std::fs::read_dir(format!("{}/assets/shaders", env!("CARGO_MANIFEST_DIR"))).unwrap() {
-            let name = format!("\"shaders/{}\"", file.unwrap().file_name().display());
-            assert!(list.contains(&name), "{name} is not in the list at the top of lib.rs");
-        }
     }
 }

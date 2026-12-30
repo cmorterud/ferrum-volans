@@ -3735,6 +3735,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "mech-assets",
+ "mech-paints",
 ]
 
 [[package]]
@@ -3746,6 +3747,13 @@ name = "mech-net"
 version = "0.1.0"
 dependencies = [
  "mech-sim",
+]
+
+[[package]]
+name = "mech-paints"
+version = "0.1.0"
+dependencies = [
+ "bevy",
 ]
 
 [[package]]

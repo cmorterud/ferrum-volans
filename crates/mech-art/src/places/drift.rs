@@ -15,9 +15,9 @@ use bevy::{
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
     platform::collections::HashMap,
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
-    shader::ShaderRef,
 };
+use mech_paints::drift::Orbit;
+pub use mech_paints::drift::OrbitMaterial;
 use std::f32::consts::TAU;
 
 /// One square of the planet, which repeats.
@@ -43,44 +43,6 @@ fn planet() -> Vec3 {
 
 /// The sine of half its width: it is 142 degrees across.
 const PLANET: f32 = 0.945;
-
-/// Matches `Orbit` in drift.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-struct Orbit {
-    sun: Vec4,
-    planet: Vec4,
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct OrbitMaterial {
-    #[uniform(0)]
-    orbit: Orbit,
-    #[texture(1, dimension = "cube")]
-    #[sampler(2)]
-    stars: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    land: Handle<Image>,
-}
-
-impl Material for OrbitMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/drift.wesl".into()
-    }
-    /// As for [`heavens::HeavensMaterial`]: after everything solid, and behind it.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-}
 
 /// Turns slowly for as long as it is there, by so many radians a second about each axis.
 #[derive(Component)]

@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/mech-sim", "crates/mech-net", "crates/mech-sound", "crates/mech-speakers", "crates/mech-assets", "crates/mech-art", "crates/mech-app", "art/viewer"]
+members = ["crates/mech-sim", "crates/mech-net", "crates/mech-sound", "crates/mech-speakers", "crates/mech-assets", "crates/mech-paints", "crates/mech-art", "crates/mech-app", "art/viewer"]
 # A plain `cargo run` plays the game.
-default-members = ["crates/mech-sim", "crates/mech-net", "crates/mech-sound", "crates/mech-assets", "crates/mech-art", "crates/mech-app"]
+default-members = ["crates/mech-sim", "crates/mech-net", "crates/mech-sound", "crates/mech-assets", "crates/mech-paints", "crates/mech-art", "crates/mech-app"]
 exclude = ["vendor"]
 
 [workspace.package]
@@ -36,7 +36,10 @@ debug = "line-tables-only"
 opt-level = 0
 debug = false
 
-# Most of the time to build the app's checks went on optimizing these two, and their tests are hardly slower without.
+# Most of the time to build the app's checks went on optimizing these three, and their tests are hardly slower without.
+[profile.ci.package.mech-paints]
+opt-level = 0
+
 [profile.ci.package.mech-art]
 opt-level = 0
 

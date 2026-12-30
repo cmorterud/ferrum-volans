@@ -83,7 +83,8 @@ Without a graphics card of your own, run "Film the trailer" by hand in the Actio
 | `crates/mech-sim` | The simulation. 60 ticks a second, fixed-point, no floats, no clocks, no drawing. |
 | `crates/mech-net` | A [duel over a network](online.md): what two copies send each other, and how both keep the same fight. No clocks and no drawing, so that tests play it over a bad line in no time. |
 | `crates/mech-assets` | The models and pictures, built into the program. They are 700 MB, so they are packed once and not with every change to the look. |
-| `crates/mech-art` | The look: materials, sky and effects, and how the models are put together. It draws what it is told and decides nothing. |
+| `crates/mech-paints` | Every material with shaders of its own, and the shaders. Bevy makes a lot of code for each, so they are built once and not with every change to the look. |
+| `crates/mech-art` | The look: places, sky and effects, and how the models are put together. It draws what it is told and decides nothing. |
 | `crates/mech-sound` | Every sound, made in code, and the mixing. It listens to the simulation and has no audio files. |
 | `crates/mech-speakers` | The same mixing as a small program of its own, for the [browser](#in-a-browser). |
 | `crates/mech-app` | The game around it, on [Bevy](https://bevy.org): window, input, drawing, and the way to the speakers. |

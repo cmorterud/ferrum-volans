@@ -1,0 +1,12 @@
+# Every material with shaders of its own, and the shaders. What Bevy makes of each takes long to build, so they are apart from
+# the code that uses them.
+[package]
+name = "mech-paints"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["3d", "jpeg"] }

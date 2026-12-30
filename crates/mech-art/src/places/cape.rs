@@ -16,12 +16,11 @@ use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    mesh::{Indices, PrimitiveTopology},
     prelude::*,
-    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError},
-    shader::ShaderRef,
 };
+use mech_paints::cape::{BEAMS, BOXES, MECHS, Settings, WAKE};
+pub use mech_paints::cape::{CapeMaterial, Part};
 
 pub(crate) const PICTURES: [Picture; 2] = [("storm.jpg", Kind::Color), ("waves.png", Kind::Numbers)];
 
@@ -71,84 +70,6 @@ pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
         "beacon_hot" => lit(Vec3::new(9.0, 2.6, 0.7)),
         _ => return None,
     })
-}
-
-// These match cape.wesl.
-const BOXES: usize = 24;
-const BEAMS: usize = 12;
-const WAKE: usize = 20;
-const MECHS: usize = 4;
-
-/// Matches `Cape` in cape.wesl.
-#[derive(ShaderType, Debug, Clone)]
-struct Settings {
-    sun: Vec4,
-    light: Vec4,
-    counts: Vec4,
-    mechs: [Vec4; MECHS],
-    low: [Vec4; BOXES],
-    high: [Vec4; BOXES],
-    from_gun: [Vec4; BEAMS],
-    to_end: [Vec4; BEAMS],
-    wake: [Vec4; WAKE],
-}
-
-/// Which of the shaders in cape.wesl a thing gets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Part {
-    Sky,
-    Sea,
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-#[bind_group_data(Part)]
-pub struct CapeMaterial {
-    #[uniform(0)]
-    settings: Settings,
-    #[texture(1)]
-    #[sampler(2)]
-    storm: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    waves: Handle<Image>,
-    part: Part,
-}
-
-impl From<&CapeMaterial> for Part {
-    fn from(material: &CapeMaterial) -> Self {
-        material.part
-    }
-}
-
-impl Material for CapeMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/cape.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        if self.part == Part::Sky { AlphaMode::Blend } else { AlphaMode::Opaque }
-    }
-    /// The sky moves with the camera, so it has to be told to be behind everything.
-    fn depth_bias(&self) -> f32 {
-        if self.part == Part::Sky { -1.0e7 } else { 0.0 }
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &MaterialPipeline,
-        pipeline: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        key: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        let part = if key.bind_group_data == Part::Sky { "SKY" } else { "SEA" };
-        if let Some(fragment) = &mut pipeline.fragment {
-            fragment.shader_defs.push(part.into());
-        }
-        Ok(())
-    }
 }
 
 /// A beam as the sea shows it.

@@ -13,9 +13,8 @@ use bevy::{
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
     mesh::{Indices, MeshTag, PrimitiveTopology},
     prelude::*,
-    render::render_resource::AsBindGroup,
-    shader::ShaderRef,
 };
+pub use mech_paints::drum::{DrumMaterial, GaleMaterial};
 use std::f32::consts::PI;
 
 /// The axis is this high over the arena. art/blender/drum_land.py has the drum's measures.
@@ -85,81 +84,6 @@ pub fn sun() -> Vec3 {
 /// What art/blender/drum.py calls the building for a block of this size.
 pub fn building_name(size: Vec3) -> String {
     format!("city_{}x{}x{}", size.x.round(), size.z.round(), size.y.round())
-}
-
-/// Matches drum.wesl.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct DrumMaterial {
-    /// The air, the great hole overhead, and the z of a wall that ends the drum on this side, or 0.
-    #[uniform(0)]
-    drum: [Vec4; 3],
-    #[texture(1)]
-    #[sampler(2)]
-    land: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    clouds: Handle<Image>,
-    #[texture(5, dimension = "cube")]
-    #[sampler(6)]
-    stars: Handle<Image>,
-    #[texture(7)]
-    #[sampler(8)]
-    globe: Handle<Image>,
-}
-
-impl Material for DrumMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/drum.wesl".into()
-    }
-    /// The sky is drawn after everything solid, and before anything else that can be seen through.
-    /// What is under the hole is solid, or the sky would be drawn over it.
-    fn alpha_mode(&self) -> AlphaMode {
-        if self.drum[0].w > 0.5 { AlphaMode::Opaque } else { AlphaMode::Blend }
-    }
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-}
-
-/// Matches gale.wesl.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct GaleMaterial {
-    #[uniform(0)]
-    dust: Vec4,
-    #[texture(1)]
-    #[sampler(2)]
-    maps: Handle<Image>,
-}
-
-impl Material for GaleMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/gale.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &bevy::pbr::MaterialPipeline,
-        descriptor: &mut bevy::render::render_resource::RenderPipelineDescriptor,
-        _: &bevy::mesh::MeshVertexBufferLayoutRef,
-        _: bevy::pbr::MaterialPipelineKey<Self>,
-    ) -> Result<(), bevy::render::render_resource::SpecializedMeshPipelineError> {
-        // Seen from inside as well.
-        descriptor.primitive.cull_mode = None;
-        Ok(())
-    }
 }
 
 /// What the hole in the ground is doing. The game says so every frame.

@@ -37,8 +37,8 @@ In the art:
 2. A file in `places` with its paint, its sky, its sun and its `raise`, and what only it loads in `Place::own`.
 3. Models are made by a script in `art/blender`, which reads the blocks from the simulation's code. New names of
    materials go in `SLOTS` of `kit.py`, and the new file in `export.py`. See [Models and art](../../art/README.md#change-it).
-4. Every model and picture is named in the list in `mech-assets/src/lib.rs` and every shader in the one in `mech-art/src/lib.rs`, new materials get a plugin there, and
-   `rehearse.rs` [draws them once while the place loads](drawing.md#freezes). Tests notice if one is missing.
+4. Every model and picture is named in the list in `mech-assets/src/lib.rs`. A new material goes in `mech-paints`, with its shader and
+   its `MaterialPlugin` in the lists of `mech-paints/src/lib.rs`, and `rehearse.rs` [draws it once while the place loads](drawing.md#freezes). Tests notice if one is missing.
 
 Around it:
 
@@ -129,7 +129,7 @@ Between 45 and 55 % against the default mech is where most of them are.
 
 1. A file in `designs`, and its line in `BUILT_IN` in `design.rs`. The keys for paint and marks are all optional, and have to stay so: players
    have files of their own.
-2. If it has pieces of its own: a script in `art/blender`, its model file in the list of `mech-art/src/lib.rs`, and a line in `APART` in
+2. If it has pieces of its own: a script in `art/blender`, its model file in the list of `mech-assets/src/lib.rs`, and a line in `APART` in
    `kit.rs`, so that it is only loaded once somebody wears it. A mech whose every piece is made around one idea is also in
    `SIGNATURE` in `design.rs`.
 3. Look at it from all sides, in every pose:

@@ -18,13 +18,12 @@ use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    mesh::{Indices, PrimitiveTopology},
     platform::collections::HashMap,
     prelude::*,
-    render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError},
-    shader::ShaderRef,
 };
+use mech_paints::umbra::{Dark, Flood};
+pub use mech_paints::umbra::{DarkMaterial, FloodMaterial};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// The height of the barrel's axis, and where the light comes out of it, as in crates/mech-sim/src/places/umbra.rs.
@@ -112,91 +111,6 @@ fn glow(gathered: f32) -> Vec3 {
     Vec3::new(0.35, 0.15, 0.05) * (1.0 - g) + Vec3::new(16.0, 8.2, 3.2) * g * g
 }
 
-/// Matches `Dark` in umbra.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-struct Dark {
-    sun: Vec4,
-    planet: Vec4,
-    /// Where the light of a shot comes from, and how strong that is.
-    shot: Vec4,
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct DarkMaterial {
-    #[uniform(0)]
-    dark: Dark,
-    #[texture(1, dimension = "cube")]
-    #[sampler(2)]
-    stars: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    land: Handle<Image>,
-}
-
-impl Material for DarkMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/umbra.wesl".into()
-    }
-    /// As for [`heavens::HeavensMaterial`]: after everything solid, and behind it.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-}
-
-/// Matches `Flood` in flood.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-struct Flood {
-    /// Where it comes out, and how wide it is there.
-    from: Vec4,
-    /// The way it goes, and how much wider it gets.
-    way: Vec4,
-    /// What is in its way, and how large that is. 0 for nothing.
-    shade: Vec4,
-    /// How strong it is, how far it has come, and its seconds.
-    now: Vec4,
-}
-
-/// The light of a shot, seen from the side or from inside.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct FloodMaterial {
-    #[uniform(0)]
-    flood: Flood,
-}
-
-impl Material for FloodMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/flood.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Add
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    /// Its far side is what is drawn, so that it is there for whoever is inside too.
-    fn specialize(
-        _: &MaterialPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = Some(Face::Front);
-        Ok(())
-    }
-}
-
 /// One of the wrecks that burn away.
 #[derive(Component)]
 pub(crate) struct Wreck(usize);
@@ -237,10 +151,8 @@ const SETS: usize = 3;
 const PIECES: usize = 9;
 const FLY: f32 = 16.0;
 
-pub(crate) fn materials(app: &mut App) {
-    app.add_plugins((MaterialPlugin::<DarkMaterial>::default(), MaterialPlugin::<FloodMaterial>::default()))
-        .init_resource::<Gloom>()
-        .add_systems(Update, (light_up, burn_away, sail, lead).run_if(resource_exists::<Lit>));
+pub(crate) fn plugin(app: &mut App) {
+    app.init_resource::<Gloom>().add_systems(Update, (light_up, burn_away, sail, lead).run_if(resource_exists::<Lit>));
 }
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, hulks: &[Hulk]) -> Backdrop {

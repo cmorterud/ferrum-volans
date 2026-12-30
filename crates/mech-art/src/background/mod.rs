@@ -16,18 +16,12 @@ use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
     light::{NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    mesh::{Indices, PrimitiveTopology},
     prelude::*,
-    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError},
-    shader::ShaderRef,
 };
+pub use mech_paints::background::{BackgroundMaterial, GROUPS, POINTS, Part, ROUTES};
+use mech_paints::background::{GroupUniform, Route, Settings};
 use models::Shape;
-
-// These match background.wesl.
-pub const GROUPS: usize = 16;
-pub const ROUTES: usize = 48;
-pub const POINTS: usize = 512;
 
 /// The points that a way is drawn with, unless it is straight.
 const FINE: usize = 14;
@@ -274,86 +268,6 @@ pub(crate) enum Kind {
     Beam,
     Blast,
     Glare,
-}
-
-#[derive(ShaderType, Clone, Copy, Debug)]
-struct GroupUniform {
-    at: Mat4,
-    when: Vec4,
-}
-
-#[derive(ShaderType, Clone, Copy, Debug)]
-struct Route {
-    way: Vec4,
-    how: Vec4,
-    up: Vec4,
-}
-
-/// Matches `Background` in background.wesl.
-#[derive(ShaderType, Clone, Debug)]
-struct Settings {
-    clock: Vec4,
-    fill: Vec4,
-    groups: [GroupUniform; GROUPS],
-    routes: [Route; ROUTES],
-    points: [Vec4; POINTS],
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-#[bind_group_data(Part)]
-pub struct BackgroundMaterial {
-    #[uniform(0)]
-    settings: Settings,
-    part: Part,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Part {
-    Solids,
-    Lights,
-}
-
-impl From<&BackgroundMaterial> for Part {
-    fn from(material: &BackgroundMaterial) -> Self {
-        material.part
-    }
-}
-
-impl Material for BackgroundMaterial {
-    fn vertex_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/background.wesl".into()
-    }
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/background.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        if self.part == Part::Solids { AlphaMode::Opaque } else { AlphaMode::Premultiplied }
-    }
-    /// Right after the sky, so that smoke and shots of the fight are drawn over it.
-    fn depth_bias(&self) -> f32 {
-        if self.part == Part::Solids { 0.0 } else { -4.0e6 }
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &MaterialPipeline,
-        pipeline: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        key: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        if key.bind_group_data == Part::Lights {
-            pipeline.vertex.shader_defs.push("LIGHTS".into());
-            if let Some(fragment) = &mut pipeline.fragment {
-                fragment.shader_defs.push("LIGHTS".into());
-            }
-            pipeline.primitive.cull_mode = None;
-        }
-        Ok(())
-    }
 }
 
 /// The corners of one of the two meshes.

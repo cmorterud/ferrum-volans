@@ -15,9 +15,9 @@ use bevy::{
     mesh::{Indices, MeshTag, PrimitiveTopology},
     platform::collections::HashMap,
     prelude::*,
-    render::render_resource::AsBindGroup,
-    shader::ShaderRef,
 };
+use mech_paints::forge::Hot;
+pub use mech_paints::forge::{HeatMaterial, StarMaterial};
 use std::f32::consts::PI;
 
 /// Toward the star. It stands over the far end, so both sides fight across its light.
@@ -102,77 +102,6 @@ pub struct Flame {
 pub struct Burner {
     /// It only burns while the metal falls.
     splash: bool,
-}
-
-/// Matches `Forge` in forge.wesl.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct StarMaterial {
-    #[uniform(0)]
-    star: Vec4,
-    #[texture(1, dimension = "cube")]
-    #[sampler(2)]
-    stars: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    fire: Handle<Image>,
-}
-
-impl Material for StarMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/star.wesl".into()
-    }
-    /// As for the other skies: drawn last, behind everything.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-}
-
-/// Which hot thing a [`HeatMaterial`] is, as melt.wesl has it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Hot {
-    Sheet = 0,
-    Glow = 1,
-    Stream = 2,
-    Flame = 3,
-}
-
-/// Everything here that gives off its own light and moves.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct HeatMaterial {
-    #[uniform(0)]
-    kind: Vec4,
-    #[texture(1)]
-    #[sampler(2)]
-    fire: Handle<Image>,
-    alpha: AlphaMode,
-}
-
-impl HeatMaterial {
-    fn new(kind: Hot, fire: &Handle<Image>) -> Self {
-        let alpha = if matches!(kind, Hot::Glow | Hot::Flame) { AlphaMode::Add } else { AlphaMode::Opaque };
-        Self { kind: Vec4::new(kind as u32 as f32, 0.0, 0.0, 0.0), fire: fire.clone(), alpha }
-    }
-}
-
-impl Material for HeatMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/melt.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        self.alpha
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
 }
 
 /// What art/blender/forge.py calls the part of the works for a block of this size.

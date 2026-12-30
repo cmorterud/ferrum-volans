@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn every_paint_is_made_ready_while_the_game_loads() {
         let mut found = Vec::new();
-        for folder in ["src", "../mech-art/src"] {
+        for folder in ["src", "../mech-paints/src", "../mech-art/src"] {
             paints(&Path::new(env!("CARGO_MANIFEST_DIR")).join(folder), &mut found);
         }
         assert!(found.len() > 15, "{found:?}");

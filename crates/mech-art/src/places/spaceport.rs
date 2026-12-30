@@ -25,9 +25,9 @@ use bevy::{
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
     mesh::{Indices, MeshTag, PrimitiveTopology},
     prelude::*,
-    render::render_resource::{AsBindGroup, ShaderType},
-    shader::ShaderRef,
 };
+use mech_paints::spaceport::Air;
+pub use mech_paints::spaceport::AscentMaterial;
 use std::f32::consts::TAU;
 
 /// Clouds and what fire is made of, and softer clouds.
@@ -119,47 +119,6 @@ pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
         "warden_lit" => lit(Vec3::new(1.4, 2.6, 2.3)),
         _ => return gravamen::paint(name, t),
     })
-}
-
-/// Matches `Ascent` in ascent.wesl.
-#[derive(ShaderType, Debug, Clone, Default)]
-struct Air {
-    sun: Vec4,
-    turn: Vec4,
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct AscentMaterial {
-    #[uniform(0)]
-    air: Air,
-    #[texture(1, dimension = "cube")]
-    #[sampler(2)]
-    stars: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    land: Handle<Image>,
-    #[texture(5)]
-    #[sampler(6)]
-    clouds: Handle<Image>,
-}
-
-impl Material for AscentMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/ascent.wesl".into()
-    }
-    /// As for [`heavens::HeavensMaterial`]: after everything solid, and behind it.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-    fn depth_bias(&self) -> f32 {
-        -1.0e7
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
 }
 
 /// What stays behind on the ground.
@@ -282,10 +241,8 @@ struct Rising {
     sky: Handle<AscentMaterial>,
 }
 
-pub(crate) fn materials(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<AscentMaterial>::default())
-        .init_resource::<Ascent>()
-        .add_systems(Update, (rise, part, burn, billow, throw_over).run_if(resource_exists::<Rising>));
+pub(crate) fn plugin(app: &mut App) {
+    app.init_resource::<Ascent>().add_systems(Update, (rise, part, burn, billow, throw_over).run_if(resource_exists::<Rising>));
 }
 
 /// Whether it is a table of rock at the edge of the basin, which is made when it is put up. What is built has a model.

@@ -11,12 +11,10 @@ use bevy::{
     camera::visibility::NoFrustumCulling,
     ecs::entity::hash_map::EntityHashMap,
     light::{NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    mesh::{Indices, PrimitiveTopology},
     prelude::*,
-    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError},
-    shader::ShaderRef,
 };
+pub use mech_paints::bulkhead::GustMaterial;
 use std::f32::consts::PI;
 
 /// The wall's inner face is at this z. art/blender/bulkhead.py has the wall's other measures.
@@ -93,47 +91,6 @@ const FLYING: [(What, &str, usize); 5] = [
     (What::Slate, "wreck_slab_b", 12),
     (What::Tram, "wreck_tram", 10),
 ];
-
-/// Matches gust.wesl.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct GustMaterial {
-    /// How far the air has come in metres, how strong it blows, the gap between the doors, and how far what it
-    /// carried has fallen since it came to rest.
-    #[uniform(0)]
-    gust: [Vec4; 2],
-}
-
-impl Material for GustMaterial {
-    fn vertex_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/gust.wesl".into()
-    }
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/gust.wesl".into()
-    }
-    /// Scraps are solid and streaks only add light.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Premultiplied
-    }
-    /// Right after the sky, so that smoke and shots are drawn over them.
-    fn depth_bias(&self) -> f32 {
-        -5.0e6
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &MaterialPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = None;
-        Ok(())
-    }
-}
 
 /// What of all this one thing is, so that it can be put where it belongs.
 #[derive(Component, Clone, Copy, PartialEq)]

@@ -15,12 +15,11 @@ use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
     light::{CascadeShadowConfigBuilder, GeneratedEnvironmentMapLight, NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    mesh::{Indices, PrimitiveTopology},
     prelude::*,
-    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError},
-    shader::ShaderRef,
 };
+use mech_paints::tether::{BOXES, MECHS, Settings};
+pub use mech_paints::tether::{Part, TetherMaterial};
 use std::f32::consts::{PI, TAU};
 
 pub const PICTURES: [Picture; 2] = [("dusk.jpg", Kind::Color), ("waves.png", Kind::Numbers)];
@@ -56,97 +55,6 @@ pub struct Surging {
     pub runs: Option<f32>,
     /// How far out of the air whoever looks at it is, from 0 to 1. The sky is black there.
     pub leaves: f32,
-}
-
-// These match tether.wesl.
-const BOXES: usize = 48;
-const MECHS: usize = 8;
-
-/// Matches `Tether` in tether.wesl.
-#[derive(ShaderType, Debug, Clone)]
-struct Settings {
-    sun: Vec4,
-    light: Vec4,
-    surge: Vec4,
-    mechs: [Vec4; MECHS],
-    low: [Vec4; BOXES],
-    high: [Vec4; BOXES],
-}
-
-/// Which of the shaders in tether.wesl a thing gets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Part {
-    Sky,
-    Water,
-    Curtain,
-    Strand,
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-#[bind_group_data(Part)]
-pub struct TetherMaterial {
-    #[uniform(0)]
-    settings: Settings,
-    #[texture(1)]
-    #[sampler(2)]
-    dusk: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
-    waves: Handle<Image>,
-    part: Part,
-}
-
-impl From<&TetherMaterial> for Part {
-    fn from(material: &TetherMaterial) -> Self {
-        material.part
-    }
-}
-
-impl Material for TetherMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/tether.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        match self.part {
-            Part::Sky | Part::Strand => AlphaMode::Blend,
-            Part::Water => AlphaMode::Opaque,
-            Part::Curtain => AlphaMode::Add,
-        }
-    }
-    /// The sky moves with the camera, so it has to be told to be behind everything. The cable comes next.
-    fn depth_bias(&self) -> f32 {
-        match self.part {
-            Part::Sky => -1.0e7,
-            Part::Strand => -9.0e6,
-            Part::Water | Part::Curtain => 0.0,
-        }
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &MaterialPipeline,
-        pipeline: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        key: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        let part = match key.bind_group_data {
-            Part::Sky => "SKY",
-            Part::Water => "WATER",
-            Part::Curtain => "CURTAIN",
-            Part::Strand => "STRAND",
-        };
-        if let Some(fragment) = &mut pipeline.fragment {
-            fragment.shader_defs.push(part.into());
-        }
-        if key.bind_group_data == Part::Curtain {
-            pipeline.primitive.cull_mode = None;
-        }
-        Ok(())
-    }
 }
 
 /// The sky of another place, out of a picture that is laid out like dusk.jpg. It has no squall in it.

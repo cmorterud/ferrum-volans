@@ -6,15 +6,11 @@ use bevy::{
     camera::visibility::NoFrustumCulling,
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     light::{NotShadowCaster, NotShadowReceiver},
-    mesh::{Indices, MeshVertexBufferLayoutRef},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    mesh::Indices,
     prelude::*,
-    render::render_resource::{
-        AsBindGroup, Extent3d, PrimitiveTopology, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension,
-        TextureFormat,
-    },
-    shader::ShaderRef,
+    render::render_resource::{Extent3d, PrimitiveTopology, TextureDimension, TextureFormat},
 };
+pub use mech_paints::fx::FxMaterial;
 use std::sync::LazyLock;
 
 /// Small repeatable random numbers.
@@ -457,15 +453,6 @@ impl Fx {
     }
 }
 
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct FxMaterial {
-    #[uniform(0)]
-    sun: Vec4,
-    #[texture(1)]
-    #[sampler(2)]
-    clouds: Handle<Image>,
-}
-
 /// One tile of cloud, with how it slopes across and down, and a softer one for bending the first.
 /// Working clouds out for every dot on the screen is what made big explosions slow.
 pub(crate) fn clouds() -> Image {
@@ -532,30 +519,6 @@ fn work_out_clouds() -> Image {
         ..default()
     });
     image
-}
-
-impl Material for FxMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://mech_art/shaders/fx.wesl".into()
-    }
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Premultiplied
-    }
-    fn enable_prepass() -> bool {
-        false
-    }
-    fn enable_shadows() -> bool {
-        false
-    }
-    fn specialize(
-        _: &MaterialPipeline,
-        d: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        d.primitive.cull_mode = None;
-        Ok(())
-    }
 }
 
 #[derive(Component)]

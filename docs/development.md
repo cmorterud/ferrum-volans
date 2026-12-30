@@ -356,6 +356,34 @@ runs the same here, with [cargo-nextest](https://nexte.st) installed. `cargo tes
 The badges in the README read most of their numbers out of the code on `main`. The lines of code are counted by `scripts/lines_of_code.sh`:
 `.github/workflows/badges.yml` runs it after every merge and keeps the number in a branch of its own, `badges`.
 
+## The nightly check
+
+Every night `.github/workflows/nightly.yml` plays every mission, arena, battle, hunt, rival and mech by script on GitHub's free machines,
+walks through all pages of the menu, and starts the game in a window on a Mac and on Windows. What came of it is on
+[the branch `nightly`](https://github.com/cmorterud/ferrum-volans/tree/nightly). It is no check of a pull request, and nights without a change to the game are left out.
+
+- **Broke** is what nobody can have meant: a crash, a number that runs over, an error in the log, a mission that never ends or that the
+  script loses three ways, a picture with nothing on it, a frame that costs the processor clearly more. The run is red until it is mended.
+- **Looks different** shows a picture next to the one before. That isn't red. If you meant it there is nothing to do, as the next night is compared with
+  the new one. If you didn't, the list of what was merged since is on the same page.
+
+Two pictures are only compared if they show the same moment: the camera and all mechs are where they were. Once a change makes a fight go another way,
+what comes after that is only checked for being empty. The machines have no graphics card, so what costs only a card more goes unseen here.
+
+The game says itself what there is to play, so a new mission, arena, hunt, rival or design needs no line anywhere. A new option of the
+game that brings something new on the screen goes in `everything` in `scripts/nightly/play.py`. To play some of it yourself, and to compare two builds:
+
+```bash
+python3 scripts/nightly/play.py ../main/target/release/mech-app before --only mission-landfall,arena-drum
+python3 scripts/nightly/play.py target/release/mech-app now --only mission-landfall,arena-drum
+python3 scripts/nightly/report.py --last before --tonight now --out report --commit "$(git rev-parse HEAD)"
+```
+
+It needs Python 3 with Pillow and NumPy. `gh workflow run nightly.yml --ref BRANCH` does all of it for a branch, against last night's main, in the run's own summary. It takes about ten machines
+for an hour or so, so leave that for when few pull requests wait.
+
+GitHub turns a schedule off when nothing was committed to a repository for 60 days. The button to turn it on again is in the Actions tab.
+
 ## Builds for somebody else
 
 `.github/workflows/builds.yml` makes one archive each for Windows, Mac (Apple chips only) and Linux, with the program, a text on

@@ -1,0 +1,305 @@
+name: Nightly check
+
+# Plays every mission, arena, battle, rival and mech by script each night, and says what broke since the night before: what crashes,
+# what never ends, what shows nothing, what looks different, and what costs the processor more. The page about it is the
+# branch "nightly", which has nothing else in it and only ever one commit: https://github.com/cmorterud/ferrum-volans/tree/nightly
+#
+# It is red when something broke, and GitHub writes to whoever set the schedule. It is no check of a pull request and must never
+# be a required one. A picture that only looks different doesn't make it red. Both are shown side by side, and tonight's is
+# what tomorrow's is compared with, so whoever meant the change has nothing to do.
+#
+# All of it runs on GitHub's free machines, which have no graphics card: the processor draws, slowly and small. So it can't tell what
+# costs a real card more. That is gpu-profile.yml, which costs money.
+#
+# It starts at 4:23 in the morning in Detroit, 5:23 in summer, when hardly any pull request waits for a machine, and leaves
+# out nights without a change to the game. By hand it runs on any branch, and compares that with last night's main:
+#
+#     gh workflow run nightly.yml --ref BRANCH
+#
+# Then only the run itself has the page, and nothing is kept. scripts/nightly has what the steps do, and docs/development.md how to run
+# them on your own computer.
+on:
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_NET_RETRY: 10
+  CARGO_TERM_COLOR: always
+  # Optimized, but without the slowest step of a real release. Numbers that run over stop the game here, where a real release
+  # goes on with a wrong one.
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+  CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+
+jobs:
+  decide:
+    name: Is there anything new?
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      go: ${{ steps.decide.outputs.go }}
+      # The commit of the last night, and where its pictures are.
+      before: ${{ steps.decide.outputs.before }}
+      kept: ${{ steps.decide.outputs.kept }}
+    steps:
+      # Only the history: what changed is all that it looks at.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts/nightly
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: scripts/nightly/decide.sh >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build tonight's game and the last one
+    needs: decide
+    if: needs.decide.outputs.go == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install what Bevy needs
+        run: .github/install-bevy-libraries.sh
+      - run: rustup show
+      # From nothing: a cache of this would push out what the checks of pull requests keep.
+      - name: Build
+        run: |
+          cargo build --locked --release -p mech-app
+          mkdir game
+          mv target/release/mech-app game/now
+      # Only to time both on the same machine. Bevy is there already, so this takes a few minutes.
+      - name: Build the last one
+        if: needs.decide.outputs.before != ''
+        continue-on-error: true
+        env:
+          BEFORE: ${{ needs.decide.outputs.before }}
+        run: |
+          git fetch --depth 1 origin "$BEFORE"
+          git checkout --detach "$BEFORE"
+          cargo build --locked --release -p mech-app
+          mv target/release/mech-app game/before
+      # For the other jobs. The last one deletes it.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nightly-game
+          path: game
+          retention-days: 1
+          if-no-files-found: error
+
+  play:
+    name: Play everything (${{ matrix.part }} of 4)
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+        with: &without-art
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/crates/mech-art/assets/
+      - uses: actions/download-artifact@v8
+        with:
+          name: nightly-game
+          path: game
+      - name: Install what draws without a graphics card
+        run: .github/install-bevy-libraries.sh mesa-vulkan-drivers
+      - uses: actions/setup-python@v6
+        with: &python
+          python-version: "3.13"
+      - run: pip install --require-hashes -r scripts/nightly/requirements.txt
+      - name: Play
+        run: |
+          chmod +x game/*
+          python3 scripts/nightly/play.py game/now tonight --part ${{ matrix.part }}/4
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-play-${{ matrix.part }}
+          path: tonight
+          retention-days: 14
+          if-no-files-found: ignore
+
+  cost:
+    name: Time both builds (${{ matrix.part }} of 3)
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with: *without-art
+      - uses: actions/download-artifact@v8
+        with:
+          name: nightly-game
+          path: game
+      - name: Install a driver that draws nothing
+        run: .github/install-bevy-libraries.sh mesa-vulkan-drivers gcc
+      - uses: actions/setup-python@v6
+        with: *python
+      - run: pip install --require-hashes -r scripts/nightly/requirements.txt
+      - name: Time them
+        run: |
+          chmod +x game/*
+          mkdir costs
+          python3 scripts/nightly/cost.py game/now game/before "costs/${{ matrix.part }}.json" --part ${{ matrix.part }}/3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nightly-cost-${{ matrix.part }}
+          path: costs
+          retention-days: 14
+
+  # The only place where a window is opened. The checks of pull requests never do, and once no Mac could start the game any more. One
+  # Mac a night, at an hour when nobody else needs it.
+  elsewhere:
+    name: Start it on ${{ matrix.system }}
+    needs: decide
+    if: needs.decide.outputs.go == 'yes'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: macOS, os: macos-15 }
+          - { system: Windows, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - name: Build
+        run: cargo build --locked --release -p mech-app
+      - uses: actions/setup-python@v6
+        with: *python
+      - run: pip install --require-hashes -r scripts/nightly/requirements.txt
+      - name: Play a little, without a window and with one
+        run: |
+          program=target/release/mech-app
+          if [ "$RUNNER_OS" = Windows ]; then program+=.exe; fi
+          python scripts/nightly/play.py "$program" "elsewhere/${{ matrix.system }}" --elsewhere --at-once 1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-elsewhere-${{ matrix.system }}
+          path: elsewhere
+          retention-days: 14
+          if-no-files-found: ignore
+
+  report:
+    name: What broke?
+    needs: [decide, build, play, cost, elsewhere]
+    # Also when a job before it failed, which is worth a report as well.
+    if: ${{ !cancelled() && needs.decide.outputs.go == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      # To put the page on the branch "nightly".
+      contents: write
+      # To read the last night's pictures, and to delete the built games.
+      actions: write
+    steps:
+      # The history is for the list of what was merged since.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts/nightly
+      - uses: actions/setup-python@v6
+        with: *python
+      - run: pip install --require-hashes -r scripts/nightly/requirements.txt
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: nightly-play-*
+          path: tonight
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: nightly-cost-*
+          path: costs
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: nightly-elsewhere-*
+          path: elsewhere
+          merge-multiple: true
+      - name: The night before
+        if: needs.decide.outputs.kept != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEPT: ${{ needs.decide.outputs.kept }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$KEPT/zip" > last.zip
+          unzip -q last.zip -d last
+      - name: Compare
+        id: compare
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          mkdir -p tonight costs elsewhere last
+          jq -r 'to_entries[] | select(.value.result != "success") | .key' <<< "$NEEDS" > missing.txt
+          if python3 scripts/nightly/report.py --tonight tonight --last last --costs costs --elsewhere elsewhere --out out \
+            --commit "$GITHUB_SHA" --missing-from missing.txt --link "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          then echo "broke=no" >> "$GITHUB_OUTPUT"; elif [ -f out/page/README.md ]; then echo "broke=yes" >> "$GITHUB_OUTPUT"; else exit 1; fi
+      - name: Put the page on its branch
+        if: github.ref == 'refs/heads/main'
+        run: scripts/nightly/publish.sh out/page
+      # The pictures on that branch are the ones that this shows too. A run by hand on another branch has them in its download.
+      - name: Say it here as well
+        run: |
+          sed -E "s#\]\(pictures/#](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/nightly/pictures/#g" out/page/README.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nightly-page
+          path: out/page
+          retention-days: 14
+      # What the next night is compared with. GitHub keeps nothing for longer.
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: nightly-kept
+          path: out/keep
+          retention-days: 90
+      # Nobody has decided yet that the game may be downloaded.
+      - name: Delete the built games
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=nightly-game" --jq '.artifacts[].id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done
+      - name: Red if something broke
+        if: steps.compare.outputs.broke == 'yes'
+        run: |
+          grep '^- \*\*' out/page/README.md | head -20 | sed 's/^- /::error::/'
+          exit 1

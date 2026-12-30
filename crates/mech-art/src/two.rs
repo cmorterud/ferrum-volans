@@ -103,6 +103,8 @@ pub(crate) struct Two {
     cut: f32,
     /// How far it has bent its knees for both feet to reach the ground, in meters.
     stoops: f32,
+    /// How much of where its feet are is up to them, and not to the stance.
+    firm: f32,
     /// How far the hips are turned to the left of the chest: after the feet, and toward the way that it slides.
     after: f32,
     toward: f32,
@@ -194,6 +196,12 @@ impl Two {
         self.aside.speed += way.x;
         self.behind.speed += way.z;
         self.sink.speed += 0.35 * way.length();
+    }
+
+    /// How firmly its feet stand now, if that is how firmly they should. It takes them a moment.
+    pub fn firm(&mut self, wanted: f32, dt: f32) -> f32 {
+        self.firm += (wanted - self.firm).clamp(-9.0 * dt, 9.0 * dt);
+        self.firm
     }
 
     /// How far it bends its knees now if it has to for this much. It goes down at once, and rises when it can.

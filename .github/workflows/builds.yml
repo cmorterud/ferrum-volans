@@ -60,7 +60,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-      actions: read
     outputs:
       systems: ${{ steps.pick.outputs.systems }}
       draft: ${{ steps.draft.outputs.draft }}
@@ -75,16 +74,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "draft=$(tools/builds/share.sh draft)" >> "$GITHUB_OUTPUT"
-      - name: Trial only, how full the caches are and who sees a draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DRAFT: ${{ steps.draft.outputs.draft }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage"
-          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[] | [.size_in_bytes / 1e6, .ref, .last_accessed_at, .key] | @tsv'
-          curl -s "https://api.github.com/repos/$GITHUB_REPOSITORY/releases"
-          curl -s "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT"
-          curl -s "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT/assets"
       - id: pick
         env:
           WANTED: ${{ inputs.systems || 'all' }}
@@ -98,7 +87,6 @@ jobs:
   build:
     name: Build for ${{ matrix.system }}
     needs: which
-    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -132,7 +120,7 @@ jobs:
         with:
           shared-key: builds-${{ hashFiles('vendor/**') }}
           cache-directories: built-vendor
-          save-if: ${{ github.ref == 'refs/heads/main' || matrix.system == 'macos' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Put the built bevy_render back
         run: |
           find vendor -type f -exec touch -t 202001010000 {} +
@@ -188,42 +176,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DRAFT: ${{ needs.which.outputs.draft }}
         run: tools/builds/share.sh add "packed/$ARCHIVE"
-
-  script:
-    name: Trial only, the script on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    permissions:
-      contents: write
-      actions: read
-    defaults:
-      run:
-        shell: bash
-    env:
-      GH_TOKEN: ${{ github.token }}
-      BRANCH: ${{ github.ref_name }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts
-      - run: |
-          /bin/bash --version | head -1
-          time /bin/bash scripts/play.sh --autotest 2 --no-window 640x360 --graphics low
-          echo "exit $?"
-      - run: |
-          time /bin/bash scripts/play.sh --autotest 2 --no-window 640x360 --graphics low
-          git status --short --ignored
-          ls -la . logs builds/"$BRANCH"/*
-          if [ "$RUNNER_OS" = macOS ]; then
-            xattr -r builds | head
-            ls -la ~/Library/Application\ Support | grep -i ferrum || echo "nothing in the system's folder"
-          fi
-      - if: runner.os == 'macOS'
-        run: |
-          # With a window, from the script, as somebody would.
-          /bin/bash scripts/play.sh --autotest 2 --graphics low 2>&1 | grep -a "Playing\|ready to draw\|^autotest\|ERROR\|panicked"

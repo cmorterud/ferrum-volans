@@ -147,6 +147,9 @@ stepped again from the copy, which is what `mech-net` does whenever the other pi
 - When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
   move if movement, the weapons or the bot do.
+- Bots and the scripted pilot fly the way they are meant to. `mech-sim/tests/wild.rs` has somebody who presses anything at any
+  moment, in every kind of fight, and sees whether that crashes, traps or breaks anything: `MINUTES=30 cargo test --profile ci -p
+  mech-sim --test wild -- --ignored --nocapture`. Each fight has a number, and `FIRST=<number> COUNT=1` plays that one again.
 - An arena is a list of blocks, props, and what is dangerous: vents or molten metal. It can have lanes, which carry a mech along. With a floor below 0 (`Arena::with_floor`) its ground is made of
   blocks too, and has holes between them. Thin ice is a prop, and its rules are in `mech-sim/src/crust.rs`. The colony's is in `mech-sim/src/arena.rs` and each other place
   has a file in `mech-sim/src/places`. Its look is in `mech-art/src/places`. A new one goes in both, and in

@@ -375,6 +375,28 @@ fn a_sweep_steps_in_toward_an_enemy_just_out_of_reach() {
 }
 
 #[test]
+fn a_sweep_toward_somebody_who_is_suddenly_far_away_keeps_its_speed() {
+    let mut world = duel(40);
+    draw(&mut world);
+    let swings =
+        |world: &World| world.events.iter().any(|event| matches!(event.kind, EventKind::BladeSwung { strike: Strike::Sweep }));
+    for _ in 0..60 {
+        world.step(&[hold(Buttons::SHOULDERS), other(0, Buttons::default())]);
+        if swings(&world) {
+            break;
+        }
+    }
+    assert!(swings(&world));
+    // As when a mission puts somebody somewhere else.
+    world.mechs[1].position = Vec3Fp::ints(0, 0, -3_500);
+    for _ in 0..3 {
+        world.step(&[Input::default(), other(0, Buttons::default())]);
+    }
+    let ahead = -world.mechs[0].velocity.z;
+    assert!(ahead > world.tuning.sweep_speed / 2, "it goes at {ahead} m/s");
+}
+
+#[test]
 fn a_sweep_cuts_missiles_out_of_the_air_and_not_light() {
     let left = |weapon: Weapon| {
         let mut world = duel(600);

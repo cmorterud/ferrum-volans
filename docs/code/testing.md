@@ -13,13 +13,16 @@ How to see a change, how to tell what it does to the balance, and what the check
 ## What to run
 
 ```bash
-cargo test --profile ci -p mech-sim --test tell          # one file of the simulation's tests
-cargo test --profile ci -p mech-app words                # the app's tests with "words" in their name
+cargo test --profile ci -p mech-sim --test weapons tell::   # one file of the simulation's tests
+cargo test --profile ci -p mech-app words                        # the app's tests with "words" in their name
 cargo clippy --profile ci --workspace --all-targets -- -D warnings
 ```
 
 - **Tests go with `--profile ci`**, as on GitHub. The simulation is optimized there and still stops when a number overflows. A `release` build
   counts on with the wrong number, so it is for tables and frame times only.
+- The simulation's tests are in seven folders under `crates/mech-sim/tests`: `moves`, `blades`, `weapons`, `places`, `enemies`, `missions` and
+  `rules`. Each is one program, because linking a program for every file took longer than building the simulation. A new file goes
+  in the folder that fits and gets a `mod` line in the `main.rs` there. A test fails if that is forgotten.
 - Lint the whole workspace, with the art viewer in it, also after merging `main` in. Two changes that each work alone may not together.
 - Tests that need several kinds of `Plugin` build an `App` by hand. A resource that a system newly asks for is missing there: put it in, as in
   `art/barrels.rs`.
@@ -73,18 +76,18 @@ they take in front is in the comment above each:
 - Fewer than 60 fights is luck. Compare before and after with the same command.
 - The players in there are scripts. They don't aim like a person, never get tired of a trick, and don't learn. What they tell is whether something
   became harder or easier, not how hard it is.
-- `tests/campaign.rs` also says how much harder all hits could be before half of the flights were lost. That still tells something where
+- `tests/missions/campaign.rs` also says how much harder all hits could be before half of the flights were lost. That still tells something where
   nearly every flight is won.
 - [Development](../development.md#commands) lists the tables.
 
 ## Play wildly
 
-Bots and the scripted pilot fly the way they are meant to. `crates/mech-sim/tests/wild.rs` has somebody who presses anything at any moment, in every
+Bots and the scripted pilot fly the way they are meant to. `crates/mech-sim/tests/rules/wild.rs` has somebody who presses anything at any moment, in every
 kind of fight, and sees whether that crashes, traps or breaks anything:
 
 ```sh
-MINUTES=30 cargo test --profile ci -p mech-sim --test wild -- --ignored --nocapture
-FIRST=463 COUNT=1 TRACE=1 cargo test --profile ci -p mech-sim --test wild -- --ignored --nocapture   # one fight again, told as it goes
+MINUTES=30 cargo test --profile ci -p mech-sim --test rules wild:: -- --ignored --nocapture
+FIRST=463 COUNT=1 TRACE=1 cargo test --profile ci -p mech-sim --test rules wild:: -- --ignored --nocapture   # one fight again, told as it goes
 ```
 
 It takes the `ci` profile because that one stops at a number that has become too large, where a release build goes on with nonsense.

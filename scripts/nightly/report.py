@@ -225,7 +225,7 @@ class Report:
             self.wild(self.args.wild.read_text(errors="replace"))
 
     def wild(self, log):
-        """What came of pressing any button at any moment: crates/mech-sim/tests/wild.rs. Other fights each night, so what it finds can be old."""
+        """What came of pressing any button at any moment: crates/mech-sim/tests/rules/wild.rs. Other fights each night, so what it finds can be old."""
         self.fights = re.search(r"about (\d+) fights played", log)
         if not self.fights:
             self.breaks("wild play", "job", "did not get to its end")

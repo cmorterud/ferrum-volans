@@ -44,10 +44,11 @@ opt-level = 0
 opt-level = 0
 
 # The other way round: its tests play whole battles for minutes, and take a quarter less work like this. Overflow
-# checks and debug assertions stay on.
+# checks and debug assertions stay on. In four pieces it is built in two thirds of the time that it takes in one, and
+# its tests are as fast.
 [profile.ci.package.mech-sim]
 opt-level = 3
-codegen-units = 1
+codegen-units = 4
 
 [profile.release]
 lto = "thin"

@@ -2,7 +2,9 @@
 #![allow(clippy::float_arithmetic)]
 
 use mech_sim::math::yaw_of;
-use mech_sim::{Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Stance, TroopKind, Tuning, Vec3Fp, Weapon, World, fp_int};
+use mech_sim::{
+    Arena, Bot, Buttons, EventKind, Fp, Input, Loadout, Slot, Stance, Strikes, TroopKind, Tuning, Vec3Fp, Weapon, World, fp_int,
+};
 
 /// `SET="cut_on=0,cut_next=0.3"` tries other numbers.
 fn tuning() -> Tuning {
@@ -151,6 +153,167 @@ fn a_full_mech_gets_the_whole_lunge_with_light_ones_about_too() {
     assert_eq!(alone.hits[0].0, 1);
 }
 
+/// Two with their blades out, as the game has it: with parries. The rival is so far ahead, and nobody else is there.
+fn pair(far: i32, mech: Loadout) -> World {
+    let mut world = World::with_loadouts(Arena::flat(4_000), tuning().with_strikes(Strikes::Parry), &[mech, Loadout::default()]);
+    world.mechs[1].position = Vec3Fp::ints(0, 0, 900);
+    draw(&mut world);
+    world.mechs[1].position = Vec3Fp::ints(0, 0, -far);
+    world.mechs[1].blade.stance = Stance::Drawn;
+    world
+}
+
+/// The energy that the player has left, tick by tick, with these buttons.
+fn spends(world: &mut World, ticks: u32, buttons: impl Fn(u32) -> Buttons) -> Vec<f64> {
+    let step = |tick| {
+        world.step(&[Input { buttons: buttons(tick), move_forward: 127, ..Input::default() }, Input::default()]);
+        world.mechs[0].energy.to_num()
+    };
+    (0..ticks).map(step).collect()
+}
+
+fn clicks(button: Buttons) -> impl Fn(u32) -> Buttons {
+    move |tick| if tick < 2 { button } else { Buttons::default() }
+}
+
+#[test]
+fn a_lunge_at_a_full_mech_stops_there_and_the_next_one_comes_soon() {
+    for far in [20, 60, 100] {
+        let whole = lunge(&mut pair(far, Loadout::default()), false);
+        let (_, hit) = whole.hits[0];
+        assert!(whole.past < 6.0, "{far}: {whole:?}");
+        assert!((10..=24).contains(&(whole.next.unwrap() - hit)), "{far}: {whole:?}");
+    }
+}
+
+#[test]
+fn only_one_that_ends_them_goes_on_through() {
+    let mut world = pair(60, Loadout::default());
+    world.mechs[1].armor = Fp::ONE;
+    let whole = lunge(&mut world, true);
+    assert!(!world.mechs[1].alive() && world.mechs[0].position.z < -75, "{whole:?} {:?}", world.mechs[0].position);
+}
+
+#[test]
+fn one_that_they_got_out_of_the_way_of_does_not_fly_on() {
+    let mut world = pair(60, Loadout::default());
+    let mut flies = false;
+    for tick in 0..90 {
+        world.step(&[Input { buttons: clicks(Buttons::RIGHT_HAND)(tick), ..Input::default() }, Input::default()]);
+        flies |= world.mechs[0].blade.lunging();
+        if world.mechs[0].blade.lunging() && world.mechs[0].position.z < -30 {
+            world.mechs[1].position.x = fp_int(45);
+        }
+    }
+    let past = -60.0 - world.mechs[0].position.z.to_num::<f64>();
+    assert!(flies && world.mechs[1].armor == world.tuning.armor_max && past < 30.0, "{past} past them");
+}
+
+#[test]
+fn it_takes_as_much_energy_as_a_dash_of_that_length() {
+    let mut costs = Vec::new();
+    for part in [None, Some((Slot::Engines, "snuffer")), Some((Slot::Torso, "skipjack_torso"))] {
+        let mut mech = Loadout::default();
+        if let Some((slot, name)) = part {
+            mech.set(slot, name).unwrap();
+        }
+        let mut world = pair(90, mech);
+        let full = world.mechs[0].energy.to_num::<f64>();
+        let mut dashes = world.clone();
+        // From the first tick that costs something to where it hits.
+        let lunge = spends(&mut world, 60, clicks(Buttons::RIGHT_HAND));
+        let lunge = lunge.into_iter().fold(full, f64::min);
+        let ticks = 14;
+        let dash = spends(&mut dashes, ticks + 6, |_| Buttons::QUICK_BOOST);
+        let starts = dash.iter().position(|left| *left < full).unwrap();
+        let dash = dash[starts + ticks as usize - 1];
+        println!("{part:?}: a lunge {:.1}, a dash {:.1}", full - lunge, full - dash);
+        assert!((lunge - dash).abs() < 1.5 && full - lunge > 7.0, "{part:?}: {full} to {lunge}, a dash {dash}");
+        costs.push(full - lunge);
+    }
+    assert!(costs[1] < costs[0] * 0.9 && costs[2] < costs[0] * 0.9, "{costs:?}");
+}
+
+#[test]
+fn a_quick_cut_and_the_answer_to_a_parry_take_none() {
+    let mut world = field(tuning(), (0, 900), &[(TroopKind::Lancer, 0, -60)]);
+    draw(&mut world);
+    let full = world.mechs[0].energy;
+    let light = lunge(&mut world, true);
+    assert!(light.hits.len() == 1 && world.mechs[0].energy == full);
+
+    let mut world = pair(40, Loadout::default());
+    let full = world.mechs[0].energy;
+    let mut parried = false;
+    for tick in 0..120 {
+        let comes = world.mechs[1].blade.lunging() || world.mechs[1].blade.windup == 1;
+        let own = match () {
+            () if parried => Buttons::RIGHT_HAND,
+            () if comes => Buttons::SHOULDERS,
+            () => Buttons::default(),
+        };
+        let other = Input { yaw: 0x8000, buttons: clicks(Buttons::RIGHT_HAND)(tick), ..Input::default() };
+        world.step(&[Input { buttons: own, ..Input::default() }, other]);
+        parried |= world.mechs[1].blade.thrown();
+        assert_eq!(world.mechs[0].energy, full);
+        if world.events.iter().any(|event| event.mech == 1 && matches!(event.kind, EventKind::Hit { .. })) {
+            return;
+        }
+    }
+    panic!("nothing hit them, parried: {parried}");
+}
+
+#[test]
+fn with_an_empty_tank_it_strikes_where_it_stands() {
+    for (far, hits) in [(14, true), (60, false)] {
+        for burnout in [false, true] {
+            let mut world = pair(far, Loadout::default());
+            let mut struck = (false, false);
+            for tick in 0..50 {
+                (world.mechs[0].energy, world.mechs[0].burnout) = (Fp::ONE, burnout);
+                if tick == 0 {
+                    assert_eq!(world.lunge_connects(0).is_some(), hits, "the brackets at {far} m");
+                }
+                let input = Input { buttons: clicks(Buttons::RIGHT_HAND)(tick), ..Input::default() };
+                world.step(&[input, Input::default()]);
+                assert!(!world.mechs[0].blade.lunging());
+                struck.0 |= world.events.iter().any(|event| matches!(event.kind, EventKind::BladeSwung { .. }));
+                struck.1 |= world.events.iter().any(|event| event.mech == 1 && matches!(event.kind, EventKind::Hit { .. }));
+            }
+            assert_eq!(struck, (true, hits), "at {far} m");
+            assert!(world.mechs[0].position.length() < 6, "it went to {:?}", world.mechs[0].position);
+        }
+    }
+}
+
+#[test]
+fn it_never_takes_the_last_of_the_energy() {
+    let mut world = pair(100, Loadout::default());
+    world.mechs[0].energy = world.tuning_of(0).quick_cost + Fp::ONE;
+    let left = spends(&mut world, 40, clicks(Buttons::RIGHT_HAND));
+    assert!(left.iter().all(|left| *left > 0.0) && !world.mechs[0].burnout, "{left:?}");
+}
+
+#[test]
+fn a_bot_keeps_enough_to_get_away_with() {
+    let lunges = |energy: i32| {
+        let mut world = pair(70, Loadout::default());
+        let mut bot = Bot::new(5, 0);
+        let mut count = 0;
+        for _ in 0..600 {
+            world.mechs[0].energy = fp_int(energy);
+            world.mechs[1].armor = world.tuning.armor_max;
+            let input = bot.think(&world, 0);
+            world.step(&[input, Input::default()]);
+            let begins = |kind| matches!(kind, EventKind::BladeRaised { strike: mech_sim::Strike::Lunge });
+            count += world.events.iter().filter(|event| event.mech == 0 && begins(event.kind)).count();
+        }
+        count
+    };
+    assert!(lunges(200) > 2, "{}", lunges(200));
+    assert_eq!(lunges(20), 0);
+}
+
 /// `cargo test --release -p mech-sim --test cuts one_lunge -- --ignored --nocapture`, with SET="cut_on=0" for the way it was.
 #[test]
 #[ignore = "prints a table"]
@@ -162,6 +325,39 @@ fn one_lunge() {
         let mut world = field(tuning(), (0, -far), &[]);
         draw(&mut world);
         println!("full  {far}: {:?}", lunge(&mut world, false));
+    }
+}
+
+/// `cargo test --release -p mech-sim --test cuts whole_lunge -- --ignored --nocapture`, with SET. As the game has it: with parries.
+#[test]
+#[ignore = "prints a table"]
+fn whole_lunge() {
+    println!(
+        "in ticks from the click: flies | hits | can lunge again | metres past them by then, and how fast it still goes 0.25 s after the hit"
+    );
+    for lit in [false, true] {
+        for far in [20, 60, 100] {
+            let mut world = field(tuning().with_strikes(Strikes::Parry), (0, -far), &[]);
+            draw(&mut world);
+            if lit {
+                world.mechs[1].blade.stance = Stance::Drawn;
+            }
+            let mut copy = world.clone();
+            let whole = lunge(&mut world, false);
+            let hit = whole.hits[0].1;
+            for tick in 0..hit + 15 {
+                let buttons = if tick < 2 { Buttons::RIGHT_HAND } else { Buttons::default() };
+                copy.step(&[Input { buttons, ..Input::default() }, Input::default()]);
+            }
+            println!(
+                "{far:>3} m, {} | {:?} | {hit} | {:?} | {:.0} m, {:.0} m/s",
+                if lit { "blade out" } else { "guns out " },
+                whole.flies.unwrap(),
+                whole.next.unwrap_or(999),
+                whole.past,
+                copy.mechs[0].velocity.length().to_num::<f64>()
+            );
+        }
     }
 }
 

@@ -629,6 +629,11 @@ tuning! {
         lunge_time = "0.35", "0.05" ..= "2" by "0.0167" "s", "LUNGE: how long it flies at most";
         lunge_turn = "100", "0" ..= "720" by "5" "deg/s", "LUNGE: how fast it follows. Lower is easier to dodge";
         lunge_wait = "0.95", "0" ..= "10" by "0.05" "s", "LUNGE: from one strike to the next";
+        lunge_next = "0.3", "0" ..= "10" by "0.0167" "s", "LUNGE: and how long after it went into somebody, if that is sooner";
+        lunge_glide = "25", "0" ..= "430" by "5" "m/s", "LUNGE: how fast the mech still goes after that. One that ends somebody goes on through them";
+        lunge_past = "10", "0" ..= "100" by "5" "% of the speed", "LUNGE: what is left once whoever it was after is behind it, uncut. 100: it flies on to its end";
+        lunge_cost = "100", "0" ..= "500" by "5" "% of a dash", "LUNGE: the energy it takes, of what a dash held for as long would. Without enough for the start of one the mech strikes where it stands";
+        lunge_stands = "12", "0" ..= "100" by "1" "m", "LUNGE: how far the blade reaches then";
         lunge_miss = "0.45", "0" ..= "5" by "0.05" "s", "LUNGE: how long the mech slides if it cut nobody";
         lunge_damage = "390", "0" ..= "5000" by "10" "armor", "LUNGE: damage";
         lunge_impact = "70", "0" ..= "500" by "2" "impact", "LUNGE: how far it goes toward a stagger";

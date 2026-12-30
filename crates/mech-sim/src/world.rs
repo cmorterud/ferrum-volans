@@ -1274,11 +1274,13 @@ impl World {
                     reels,
                     rest,
                     leaves,
+                    flight,
                     cut,
                     step,
                     weight,
                 } = blade;
                 sum.add(*stance as i64);
+                sum.add(*flight as i64);
                 sum.add(strike.map_or(-1, |strike| strike as i64));
                 sum.add(target.map_or(-1, i64::from));
                 for value in [shift, windup, left, wait, still, reels, rest] {

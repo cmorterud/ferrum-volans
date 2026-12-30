@@ -1,6 +1,6 @@
 //! One mech: what it is told, what it remembers, and how it moves.
 
-use crate::blade::Blade;
+use crate::blade::{Blade, Flight};
 use crate::body;
 use crate::combat::{Weapon, degrees};
 use crate::commit::Commit;
@@ -470,6 +470,10 @@ impl Mech {
         let before = self.velocity;
         if lunges {
             self.velocity = self.blade.way.scaled(tuning.lunge_speed);
+            // After the first burst of it, as in a dash.
+            if self.blade.flight == Flight::Paid && self.blade.left + ticks(tuning.quick_time) < ticks(tuning.lunge_time) {
+                self.pay(per_tick(mul(tuning.dash_drain, tuning.lunge_cost / 100)), tuning);
+            }
             self.grounded &= self.velocity.y <= 0;
         } else if commits {
             self.follow_through(tuning);
@@ -1188,6 +1192,14 @@ impl Mech {
             self.burnout = true;
             self.hovering = false;
             event(EventKind::Burnout);
+        }
+    }
+
+    /// Takes energy for a lunge, which never empties the tank all the way: there is always a little left to get away with.
+    pub(crate) fn pay(&mut self, amount: Fp, tuning: &Tuning) {
+        if amount > 0 {
+            self.regen_wait = ticks(tuning.regen_delay).max(1);
+            self.energy = (self.energy - amount).max(Fp::ONE.min(self.energy));
         }
     }
 

@@ -780,7 +780,7 @@ impl Act {
             d.swing = Swing::Guard;
         }
         toward(&mut d.fast, (over.length() / top).min(1.0), 5.0, 5.0, seconds);
-        let lunges = blade.cutting() && blade.strike == Some(Strike::Lunge);
+        let lunges = blade.lunging();
         if blade.open() {
             self.aiming = 0.0;
             if lunges || blade.steps_in().is_some() {
@@ -1573,7 +1573,7 @@ fn pose(
                     spray.blast(&body, fx, engines.exhaust, 0.55 + 0.45 * charge.to_num::<f32>());
                 }
                 EventKind::BurnsAstern => spray.blast(&body, fx, engines.exhaust, 0.9),
-                EventKind::BladeSwung { strike: Strike::Lunge } => {
+                EventKind::BladeSwung { strike: Strike::Lunge } if mech.blade.lunging() => {
                     spray.dodge(&body, fx, vec3(mech.blade.way), 1.0);
                 }
                 EventKind::BladeSwung { strike: Strike::Sweep } => {

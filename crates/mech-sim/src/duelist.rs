@@ -149,7 +149,9 @@ impl Bot {
             return;
         }
         self.duelist.holds = 0;
-        if takes && sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
+        // It keeps enough energy to get away with afterwards.
+        let reaches = sight && far < mul(own.lunge_reach, Fp::lit("0.9")) && world.can_spare_a_lunge(me, target);
+        if takes && reaches {
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
             return;
         }
@@ -180,7 +182,7 @@ impl Bot {
             self.duelist.patience = 20 + self.roll(40);
             return;
         }
-        if guarded && sight && far < mul(own.lunge_reach, Fp::lit("0.9")) && self.roll(100) < habits.heaves {
+        if guarded && reaches && self.roll(100) < habits.heaves {
             self.duelist.holds = world.hold_for_heavy(me) + self.roll(20);
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
             return;
@@ -196,7 +198,7 @@ impl Bot {
         let guesses = own.parries() && round == 0 && far < 90 && self.roll(100) < own.parry_guess.to_num::<u16>();
         if guesses || !own.parries() && (round >= 2 || (round == 1 && self.roll(100) < 45)) {
             input.buttons = input.buttons.with(Buttons::SHOULDERS);
-        } else if sight && far < mul(own.lunge_reach, Fp::lit("0.9")) {
+        } else if reaches {
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
         }
     }

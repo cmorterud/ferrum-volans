@@ -413,19 +413,36 @@ for an hour or so, so leave that for when few pull requests wait.
 GitHub starts only some of the runs that a schedule asks for, at any minute it likes. So the schedule asks every quarter of an hour from midnight to nine in Detroit,
 and the first that comes plays the night. The others end within seconds. It also turns a schedule off when nothing was committed to a repository for 60 days. The button to turn it on again is in the Actions tab.
 
+## Play main without building it
+
+```bash
+scripts/play.sh                    # what follows goes to the game: scripts/play.sh --arena drift
+```
+
+It downloads the newest build of `main` for your system, unless you have it already, and starts it. Without internet it starts the last one that you
+downloaded. It says which commit you play, and whether a newer merge is still being built. The campaign, your mechs and the settings are the
+ones of this checkout, the same as with `cargo run`. On Windows, run it in Git Bash.
+
+It needs [gh](https://cli.github.com), signed in once with `gh auth login`, and an account that may write to this repository, because the builds are on a
+draft release. Nobody else sees one. Leave it a draft: once it is published, everybody can download what is on it.
+
+`.github/workflows/builds.yml` puts the builds there after each merge that changes the game, and keeps the newest three for each system. The systems don't wait for each
+other. If several merges come while one is being built, only the last of them gets a build. No pull request waits for any of this.
+
 ## Builds for somebody else
 
 `.github/workflows/builds.yml` makes one archive each for Windows, Mac (Apple chips only) and Linux, with the program, a text on
-how to start it, and the licenses. It runs only when it is started by hand (`gh workflow run builds.yml`), publishes nothing, and
-throws the archives away in the end unless `keep` is set. With `keep` they stay with the run for three days, where anybody with a
-GitHub account can download them as long as this repository is public.
+how to start it, and the licenses. It does so [after every merge](#play-main-without-building-it), and by hand for any branch:
+`gh workflow run builds.yml --ref BRANCH`. Then it also tries all three and throws the archives away, unless `share` is set. With `share` they go on a
+draft release of that branch, "Builds of BRANCH", which only people who may write to this repository can see. An archive never stays with
+the run: as long as the repository is public, anybody with a GitHub account can download what a run keeps.
 
 Such a build has the feature `packaged`: it keeps `garage/`, `logs/` and `crashes/` where the system wants programs to keep things, shows the
 folder of a crash report when it writes one, and opens no second window for the log on Windows. No certificate stands behind it, so
 Windows and macOS warn before the first start. The text that goes along says what to click.
 
 `tools/builds/package.py` packs them, and fails if a file in there says who made the game. `tools/builds/try.sh` then unpacks each on its own system,
-plays a fight without a window and with one, and makes it crash to read the report.
+plays a fight without a window and with one, and makes it crash to read the report. After a merge only the Mac's is tried.
 
 ## In a browser
 

@@ -1,19 +1,36 @@
 name: Builds
 
-# Makes the game for Windows, Mac and Linux the way a friend would get it: one archive for each, with the program, how to
-# start it and the licenses. Then it unpacks each one on its own system, plays it for a moment and makes it crash once.
+# Makes the game for Mac, Windows and Linux the way a friend would get it: one archive for each, with the program, how to
+# start it and the licenses.
 #
-# It runs only by hand: `gh workflow run builds.yml`. It publishes nothing. Unless `keep` is set, the archives are gone
-# when it ends, and only pictures and texts of the trial are left. With `keep` they stay with the run for three days, and
-# as long as this repository is public, ANYBODY with a GitHub account can download them there.
+# After every merge to main that changes the game, it puts them on the draft release "Builds of main", where
+# scripts/play.sh fetches the newest. Only people who may write to this repository see a draft. Never keep an archive with
+# the run instead: as long as the repository is public, ANYBODY with a GitHub account could download it there. Each system
+# is on its own, so the Mac's build can be had while the others are still at it. It is never a required check.
 #
-# It takes one of the five Macs that GitHub gives an account at a time, for about half an hour. Pull requests wait for
-# those ("Game (macOS)" in ci.yml), so don't start it while many are open.
+# By hand, `gh workflow run builds.yml --ref BRANCH` also plays each one on its own system for a moment and makes it crash
+# once. It keeps nothing but pictures and texts of that, unless `share` puts the archives on a draft of that branch.
+#
+# GitHub gives an account five Macs at a time, and pull requests wait for those. So main takes one of them at most: while it
+# builds, the next merge waits, and a newer one takes the place of the one that waits.
 on:
+  push:
+    branches: [main]
+    # What can't change the program. The checks of ci.yml may have no such list, but nothing waits for this one.
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - "!art/**"
+      - "!web/**"
+      - "!scripts/**"
+      - "!crates/*/tests/**"
+      - "!.github/**"
+      - ".github/workflows/builds.yml"
   workflow_dispatch:
     inputs:
-      keep:
-        description: Keep the archives for three days. Anybody with a GitHub account can download them.
+      share:
+        description: Put the archives on the draft release of this branch, which only people with write access see
         type: boolean
         default: false
       systems:
@@ -25,8 +42,9 @@ on:
 permissions:
   contents: read
 
+# By hand, one after the other. After a merge, each system waits for itself: see the job.
 concurrency:
-  group: builds-${{ inputs.systems }}
+  group: builds-${{ github.event_name == 'push' && github.run_id || inputs.systems }}
   queue: max
 
 env:
@@ -34,17 +52,31 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # So that a system that is left out doesn't wait for a machine, least of all for a Mac.
+  # So that a system that is left out doesn't wait for a machine, least of all for a Mac. It also makes the draft, so that
+  # two systems that finish together don't each make one.
   which:
     name: Which ones
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
     outputs:
       systems: ${{ steps.pick.outputs.systems }}
+      draft: ${{ steps.draft.outputs.draft }}
     steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'push' || inputs.share
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/builds
+      - id: draft
+        if: github.event_name == 'push' || inputs.share
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "draft=$(tools/builds/share.sh draft)" >> "$GITHUB_OUTPUT"
       - id: pick
         env:
-          WANTED: ${{ inputs.systems }}
+          WANTED: ${{ inputs.systems || 'all' }}
           # The oldest Linux that GitHub has: a program runs on systems as old as the one that built it, and not on older ones.
           ALL: >-
             [{"system": "linux", "os": "ubuntu-22.04", "archive": "ferrum-volans-linux.tar.gz"},
@@ -59,10 +91,16 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.which.outputs.systems) }}
+    # One at a time after merges. GitHub keeps only the newest of those that wait, and calls the others cancelled.
+    concurrency:
+      group: build-${{ matrix.system }}-${{ github.event_name == 'push' && 'main' || github.run_id }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    permissions:
+      contents: write
     env:
       SYSTEM: ${{ matrix.system }}
+      ARCHIVE: ${{ matrix.archive }}
       MACOSX_DEPLOYMENT_TARGET: "13.0"
     defaults:
       run:
@@ -75,13 +113,31 @@ jobs:
       - name: Install what Bevy needs
         if: runner.os == 'Linux'
         run: .github/install-bevy-libraries.sh
-      # Nothing is kept for the next time: this runs seldom, and would push out what the checks of pull requests keep.
+      # Keeps the built libraries, mostly Bevy, as ci.yml does, where the reasons are. Only main's are kept, so that they
+      # don't push out what the checks of pull requests keep.
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        id: cache
+        with:
+          shared-key: builds-${{ hashFiles('vendor/**') }}
+          cache-directories: built-vendor
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Put the built bevy_render back
+        run: |
+          find vendor -type f -exec touch -t 202001010000 {} +
+          if [ -d built-vendor ]; then mkdir -p target/release && cp -Rp built-vendor/. target/release/; fi
       - name: Build
         run: |
           export FERRUM_COMMIT="${GITHUB_SHA::7}"
           # Without this, Windows asks for a package of Microsoft's that not everybody has.
           if [ "$SYSTEM" = windows ]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
           cargo build --locked --release -p mech-app --features packaged
+      - name: Keep the built bevy_render
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf built-vendor
+          mkdir -p built-vendor/deps built-vendor/.fingerprint
+          cp -Rp target/release/deps/*bevy_render-* built-vendor/deps/
+          cp -Rp target/release/.fingerprint/bevy_render-* built-vendor/.fingerprint/
       - name: Pack
         run: |
           export FERRUM_COMMIT="${GITHUB_SHA::7}"
@@ -89,7 +145,10 @@ jobs:
           program=target/release/mech-app
           if [ "$SYSTEM" = windows ]; then program+=.exe; fi
           "$python" tools/builds/package.py "$SYSTEM" "$program" packed
+      # After a merge only on the Mac, where it takes two minutes. The others draw without a graphics card and take a quarter of
+      # an hour, and the nightly check plays the game there anyway.
       - name: Try it
+        if: github.event_name != 'push' || matrix.system == 'macos'
         timeout-minutes: 40
         run: |
           if [ "$SYSTEM" != linux ]; then
@@ -104,8 +163,6 @@ jobs:
               libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 \
               mesa-vulkan-drivers xvfb xauth > /dev/null
             tools/builds/try.sh linux 'packed/$ARCHIVE' trial"
-        env:
-          ARCHIVE: ${{ matrix.archive }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -113,12 +170,9 @@ jobs:
           path: trial
           retention-days: 7
           if-no-files-found: ignore
-      - name: Keep the archive
-        uses: actions/upload-artifact@v7
-        if: inputs.keep
-        with:
-          path: packed/${{ matrix.archive }}
-          # It is an archive already.
-          archive: false
-          retention-days: 3
-          if-no-files-found: error
+      - name: Put it on the draft release
+        if: needs.which.outputs.draft != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ needs.which.outputs.draft }}
+        run: tools/builds/share.sh add "packed/$ARCHIVE"

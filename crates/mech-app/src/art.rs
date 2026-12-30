@@ -1886,7 +1886,7 @@ mod tests {
 
     /// The names in a file of models, which are in the text at its front.
     fn names(file: &str) -> String {
-        let file = std::fs::read(format!("{}/../mech-art/assets/models/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let file = std::fs::read(format!("{}/../mech-assets/assets/models/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let length = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
         String::from_utf8(file[20..20 + length].to_vec()).unwrap()
     }

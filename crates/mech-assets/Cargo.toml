@@ -1,0 +1,9 @@
+# The models and pictures, built into a library of their own because nothing else in the project is as large.
+[package]
+name = "mech-assets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+

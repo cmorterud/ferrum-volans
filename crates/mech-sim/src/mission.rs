@@ -179,12 +179,14 @@ struct Plan {
     /// Which of their mechs they come in, if it is always the same one: 0 is the first.
     form: Option<u32>,
     /// Percent of all that hits the player which still counts, on easy, normal and hard. What a duel or a place leaves of a
-    /// hit comes on top of that. These set how hard one mission is next to the others: see `tests/campaign.rs`.
+    /// hit comes on top of that. These set how hard one mission is next to the others: see `tests/missions/campaign.rs`.
     counts: [i32; 3],
     /// The same for full mechs on the player's side, and for more on the other. They have the numbers before and after the
     /// rival's.
     friends: &'static [(Vec3Fp, u16)],
     more: &'static [(Vec3Fp, u16)],
+    /// Who else is in it, in the place of the other side's first full mech, if whoever turns up is a friend.
+    leads: Option<Ace>,
     /// What stands there, and which way each looks.
     fixtures: fn() -> Vec<(FixtureKind, Vec3Fp, u16)>,
     /// How high the place is at first, in kilometres, if it falls.
@@ -215,6 +217,7 @@ const USUAL: Plan = Plan {
     counts: [50, 75, 100],
     friends: &[],
     more: &[],
+    leads: None,
     fixtures: Vec::new,
     height: None,
     begins: |_| {},
@@ -342,6 +345,11 @@ impl MissionKind {
     /// Whether whoever turns up in it is on the player's side.
     pub fn brings_a_friend(self) -> bool {
         !self.plan().friends.is_empty()
+    }
+
+    /// Who leads the other side where whoever turns up is a friend, and as which of the full mechs.
+    pub fn led_by(self) -> Option<(Ace, usize)> {
+        self.plan().leads.map(|ace| (ace, self.crew().1))
     }
 
     /// The line where the run in is over.

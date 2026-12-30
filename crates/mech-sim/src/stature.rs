@@ -62,24 +62,21 @@ impl Weapon {
 }
 
 impl World {
-    /// How many degrees up and down it can point as it stands now, if there is any end to that.
-    fn bends(&self, index: usize) -> Option<(Fp, Fp)> {
+    /// How many degrees up and down it can point as it stands now.
+    fn bends(&self, index: usize) -> (Fp, Fp) {
         let tuning = &self.tuning;
-        if tuning.aim_limits == 0 {
-            return None;
-        }
-        Some(if self.arena.space.is_some() {
+        if self.arena.space.is_some() {
             (tuning.aim_down, tuning.aim_down)
         } else if self.mechs[index].grounded {
             (tuning.aim_up, tuning.aim_down_ground)
         } else {
             (tuning.aim_up, tuning.aim_down)
-        })
+        }
     }
 
     /// As near to `way` as it can point. `way` is as long as 1.
     pub(crate) fn bent(&self, index: usize, way: Vec3Fp) -> Vec3Fp {
-        let Some((up, down)) = self.bends(index) else { return way };
+        let (up, down) = self.bends(index);
         let (level, rise) = cos_sin(degrees(if way.y > 0 { up } else { down }) as u16);
         if way.y.abs() <= rise {
             return way;
@@ -91,7 +88,7 @@ impl World {
 
     /// Whether this is steeper than it can point.
     pub(crate) fn too_steep(&self, index: usize, way: Vec3Fp) -> Option<Steep> {
-        let (up, down) = self.bends(index)?;
+        let (up, down) = self.bends(index);
         let limit = if way.y > 0 { up } else { down };
         let (_, rise) = cos_sin(degrees(limit) as u16);
         (way.normalized().y.abs() > rise).then_some(if way.y > 0 { Steep::High } else { Steep::Low })
@@ -100,7 +97,7 @@ impl World {
     /// The same for a light mech, which stands as stiff as it is and only tips its hull. `way` is where it wants to shoot.
     pub(crate) fn too_steep_for_light_ones(&self, way: Vec3Fp) -> bool {
         let (_, rise) = cos_sin(degrees(self.tuning.aim_up) as u16);
-        self.tuning.aim_limits > 0 && way.normalized().y.abs() > rise
+        way.normalized().y.abs() > rise
     }
 
     /// Whether what this mech has locked is too steeply over or under it for its guns, or, with nothing locked, what it

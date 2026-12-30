@@ -313,7 +313,7 @@ impl Bot {
         // Whoever backs off is caught up with.
         let near_enough = far > 55 && far < 150;
         if near_enough && self.mind.rest == 0 && mech.quick_cooldown == 0 && mech.energy > mul(whole, Fp::lit("0.45")) {
-            self.burst(&world.tuning, (0, 127), 28, input);
+            self.dash((0, 127), 28);
             self.mind.rest = 80 + self.roll(50);
         }
     }
@@ -341,7 +341,7 @@ impl Bot {
         let closing = (target.velocity - mech.velocity).dot((mech.position - target.position).normalized()) > 0;
         if closing && self.mind.rest == 0 && mech.quick_cooldown == 0 && mech.energy > mul(whole, Fp::lit("0.3")) {
             let back = if cornered { 0 } else { -127 };
-            self.burst(&world.tuning, (self.strafe * 90, back), 30, input);
+            self.dash((self.strafe * 90, back), 30);
             self.mind.rest = 55 + self.roll(40);
         }
     }
@@ -380,7 +380,7 @@ impl Bot {
             if self.mind.strikes == 0 || (spent > 1 && mech.beam.is_none() && mech.line.is_none()) {
                 (self.mind.strikes, self.mind.rest) = (0, if turned { AWAY_LESS + self.roll(60) } else { AWAY + self.roll(120) });
                 self.mind.cover = None;
-                self.burst(&world.tuning, (0, -127), 30, input);
+                self.dash((0, -127), 30);
             } else if world.hides_from_everybody(me) {
                 self.step_out(world, me, target, input);
             }
@@ -408,10 +408,10 @@ impl Bot {
         if there || !arrived {
             self.settle();
         } else if self.has_sight() && mech.quick_cooldown == 0 && self.mind.dashes == 0 && mech.energy > whole / 3 {
-            self.burst(&world.tuning, (input.move_right, input.move_forward), 40, input);
+            self.dash((input.move_right, input.move_forward), 40);
             self.mind.dashes = 80;
         }
-        if !self.climbs_over(&world.tuning) {
+        if !self.climbs_over() {
             input.buttons = input.buttons.without(Buttons::JUMP);
         }
     }
@@ -603,7 +603,7 @@ impl Bot {
             input.buttons = input.buttons.with(Slot::RightHand.button());
         }
         // At a walk, and straight there.
-        if self.climbs_over(&world.tuning) || self.has_lost_sight() {
+        if self.climbs_over() || self.has_lost_sight() {
             input.move_right /= 2;
         } else {
             input.move_right = 0;
@@ -641,7 +641,7 @@ impl Bot {
             return;
         }
         // Up and over what is in the way, like anybody, and after whoever has got far away.
-        if self.climbs_over(&world.tuning) || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
+        if self.climbs_over() || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
             return;
         }
         let from = target.position.flat();
@@ -714,7 +714,7 @@ impl Bot {
         }
         self.mind.holds = own;
         input.buttons = input.buttons.without(Buttons::AFTERBURNER);
-        if self.climbs_over(&world.tuning) || self.has_lost_sight() {
+        if self.climbs_over() || self.has_lost_sight() {
             return;
         }
         // At a walk.
@@ -764,7 +764,7 @@ impl Bot {
                 input.buttons = input.buttons.with(Slot::Shoulders.button());
             }
         }
-        if self.climbs_over(&world.tuning) || self.has_lost_sight() {
+        if self.climbs_over() || self.has_lost_sight() {
             return;
         }
         // Never back, and never aside.
@@ -840,7 +840,7 @@ impl Bot {
             self.stand_firm();
             return;
         }
-        if self.climbs_over(&world.tuning) {
+        if self.climbs_over() {
             return;
         }
         input.buttons = input.buttons.without(Buttons::JUMP);
@@ -888,7 +888,7 @@ impl Bot {
             self.stand_firm();
             return;
         }
-        if self.climbs_over(&world.tuning) || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
+        if self.climbs_over() || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
             return;
         }
         // In a slight curve, now this way and now that.
@@ -898,7 +898,7 @@ impl Bot {
         let whole = world.tuning_of(me).energy_max;
         let rested = self.mind.rest == 0 && mech.quick_cooldown == 0 && mech.energy > mul(whole, Fp::lit("0.35"));
         if !raised && rested && far > 120 && far < 340 {
-            self.burst(&world.tuning, (0, 127), 40, input);
+            self.dash((0, 127), 40);
             self.mind.rest = if turned { 45 } else { 80 } + self.roll(40);
         }
     }
@@ -935,7 +935,7 @@ impl Bot {
             self.stand_firm();
             return;
         }
-        if self.climbs_over(&world.tuning) || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
+        if self.climbs_over() || self.has_lost_sight() || mech.charging || mech.burn_ticks > 0 {
             return;
         }
         // At a walk with its arms folded, and as fast as it can with the sword in its hands.
@@ -953,7 +953,7 @@ impl Bot {
         let whole = world.tuning_of(me).energy_max;
         let rested = self.mind.rest == 0 && mech.quick_cooldown == 0 && mech.energy > mul(whole, Fp::lit("0.35"));
         if !raised && rested && far > 105 && far < 330 {
-            self.burst(&world.tuning, (0, 127), 45, input);
+            self.dash((0, 127), 45);
             self.mind.rest = if drawn { 50 } else { 110 } + self.roll(40);
         }
     }

@@ -5,7 +5,7 @@ How the code is put together, and how to tune, measure, test and package the gam
 ## Tune it
 
 F2 opens every number that shapes movement, weapons, what breaks, the bot, camera and body motion, live while you
-play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, how it follows the view (`VIEW`), going up (`UP`), what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`), what the exhaust does (`EXHAUST`), and `dash_holds`: at 0 a dash is a short burst for each press, as it used to be, and there is no chain, no burst, no glide, no heat and a harmless exhaust, every dash is level, and Space is a jump and a slow climb. `dash_level` at 90 only keeps dashes level. `dash_swing` is how far the view tips with it. The section `aim` has how steeply a mech can shoot, and `aim_limits` at 0 lets it shoot straight up again. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. Four effects change the whole picture, and 0 leaves one out: `blast_light` (blasts, shots and beams light up what is around them), `light_rays` (rays from the sun and from big blasts), `speed_blur` (the edges of the picture streak at high speed) and `bent_air` (rings of bent air around blasts, wobbling air behind engines), which is off by default. They fade while frames run late. `background` at 0 leaves out what goes on far from the fight. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](arenas.md#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
+play. PgUp and PgDn go from one section to the next. `bot_fights` at 0 makes the bot hold its fire. The section `dash` has the held dash, how it follows the view (`VIEW`), going up (`UP`), what it does to the aim (`AIM`), the chain into the afterburner (`CHAIN`), the well-timed launch (`BURST`), gliding (`GLIDE`), hot engines (`HEAT`) and what the exhaust does (`EXHAUST`). `dash_level` at 90 keeps dashes level. `dash_swing` is how far the view tips with it. The section `aim` has how steeply a mech can shoot. `gun_kick` is how hard your own guns throw the camera back, and `dodge_ring` how bold the ring is that closes when missiles come. Four effects change the whole picture, and 0 leaves one out: `blast_light` (blasts, shots and beams light up what is around them), `light_rays` (rays from the sun and from big blasts), `speed_blur` (the edges of the picture streak at high speed) and `bent_air` (rings of bent air around blasts, wobbling air behind engines), which is off by default. They fade while frames run late. `background` at 0 leaves out what goes on far from the fight. The section `levels` has what sets the easy and the normal bot apart, and `cover` how much of a battle's fire is meant for you. The section `ice` has how long thin ice holds, and `space` how a mech flies [without gravity](arenas.md#without-gravity): `space_drain` makes flying cost energy, and `space_brake` at 0 lets it drift for ever. The ones
 marked `WEIGHT` decide how heavy the mech feels, and the ones marked `AFTERBURNER` decide the launch.
 F5 saves what you changed to `tuning.toml`, which is read at the next start. Delete the file to go
 back to the defaults.
@@ -82,7 +82,8 @@ Without a graphics card of your own, run "Film the trailer" by hand in the Actio
 | --- | --- |
 | `crates/mech-sim` | The simulation. 60 ticks a second, fixed-point, no floats, no clocks, no drawing. |
 | `crates/mech-net` | A [duel over a network](online.md): what two copies send each other, and how both keep the same fight. No clocks and no drawing, so that tests play it over a bad line in no time. |
-| `crates/mech-art` | The look: models, materials, sky and effects. It draws what it is told and decides nothing. |
+| `crates/mech-assets` | The models and pictures, built into the program. They are 700 MB, so they are packed once and not with every change to the look. |
+| `crates/mech-art` | The look: materials, sky and effects, and how the models are put together. It draws what it is told and decides nothing. |
 | `crates/mech-sound` | Every sound, made in code, and the mixing. It listens to the simulation and has no audio files. |
 | `crates/mech-speakers` | The same mixing as a small program of its own, for the [browser](#in-a-browser). |
 | `crates/mech-app` | The game around it, on [Bevy](https://bevy.org): window, input, drawing, and the way to the speakers. |
@@ -97,7 +98,7 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
 
 - In a duel over a network the player is still the first mech of the world that the game draws, on both sides:
   `World::mirrored` in `mech-sim/src/mirror.rs` swaps the two seats. **Whatever is new in a `World` and says whose it is, by the number of a
-  mech, has to be swapped there too.** `mech-sim/tests/mirror.rs` plays fights that way round and compares.
+  mech, has to be swapped there too.** `mech-sim/tests/rules/mirror.rs` plays fights that way round and compares.
 - What can't be taken back once it was seen, such as somebody going down, is only told once it is certain: `is_final` in
   `mech-net/src/session.rs`. A new event of that kind goes in there.
 - Two copies only play each other if `mech_net::fingerprint` is the same for both. It comes from a short fight, so whatever changes how
@@ -105,7 +106,7 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
 - A number that changes how a mech moves or fights goes in `mech-sim/src/tuning.rs`. The panel, the saved file
   and the tests over extreme values pick it up from there.
 - `World::checksum` won't compile until a new `Mech` field is added to it.
-- When a change to the simulation is meant, `tests/determinism.rs` has the known checksums to update.
+- When a change to the simulation is meant, `tests/rules/determinism.rs` has the known checksums to update.
   The two that end in `is_still_what_it_was_when_it_was_approved` play in an arena with no props, and only
   move if movement, the weapons or the bot do.
 
@@ -177,7 +178,7 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
   the known checksums are those of a hard bot.
 - An ace (`mech-sim/src/aces.rs`) is the same bot with a `Manner` (`mech-sim/src/style.rs`): how far off it stays, how it launches,
   when it shoots. Nobody's manner is the plain bot, to the last bit. For another ace add one to `Ace`, a manner, mechs in
-  `designs/aces` and a `Billing` in `mech-app/src/aces.rs`. The tests in `mech-sim/tests/aces.rs` then hold it to what all of
+  `designs/aces` and a `Billing` in `mech-app/src/aces.rs`. The tests in `mech-sim/tests/enemies/aces.rs` then hold it to what all of
   them have to be: different from the bot, and possible to beat in every mech. `World::cast` puts one in any fight.
   How they come, change and leave is in `mech-sim/src/acts.rs`, the looks at that in `mech-app/src/entrance.rs`, and the dust and
   lightning in `mech-app/src/flourish.rs`. A mission that shows its rival arrive by itself calls that shot `rival`.
@@ -191,7 +192,7 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
 - What a kind of light mech can do, its size, armor and gun, is in `mech-sim/src/troops/kinds.rs`, with the numbers in the `[kinds]`
   part of the tuning. `World::enlist(index, kind)` makes a light mech one of another kind, before the fight begins or later, and it stays
   that when it comes back. A mission lists its own in `foes` of its plan. To balance
-  them: `cargo test --release -p mech-sim --test kinds -- --ignored --nocapture kinds_table`, which has one, three and ten of each
+  them: `cargo test --release -p mech-sim --test enemies -- --ignored --nocapture kinds::kinds_table`, which has one, three and ten of each
   shoot at somebody who stands, moves or dodges. How each looks is in `mech-app/src/light/land.rs` and `flyers.rs`, with the joints
   of `art/blender/land.py` and `flyers.py`, and in `light/blocks.rs` for the plain look.
 - Who may aim at the player of a battle is up to `mech-sim/src/cover.rs`. It does nothing until the app calls `World::cover`, so duels,
@@ -202,11 +203,11 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
 
 - A mission is a `World` made with `World::for_mission`. Each has two files of its own. `mech-sim/src/mission/<name>.rs` has its
   `Plan`: a place, a start, what stands there, the goals to reach one after another, and what only this mission sets up, does at a
-  goal or can be lost by. It also says who the rival is, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
+  goal or can be lost by. It also says who the rival is, who `leads` the other side where the rival comes as a friend, and how much of a hit counts on easy and normal. `mech-app/src/mission/<name>.rs` has its `Show`: what the screen says under the order, the marks, the bar
   at the top, and how long its end is looked at. What either leaves out is as in `USUAL` and `SHOWN` in the `mission.rs` beside that
   folder, which run all of them and never ask which one it is. Another mission is a new `MissionKind`, these two files, and its
   place among the others in `ACTS` in `mech-app/src/campaign.rs`. That file also has the hunts (`HUNTS`) and which win crosses
-  out whom (`LIST`), keeps what the player has done, and sends one `MissionWon` each time a mission or a hunt is won: how it went,
+  out whom (`LIST`, and `UNTOLD` for those who aren't of the eight), keeps what the player has done, and sends one `MissionWon` each time a mission or a hunt is won: how it went,
   whether it was the first time, and which marks are new. Whatever comes of a win goes by that. Which win
   opens which mech is the table `PRIZES` in there, and with `LOCKED` off all of them are there from the start. `par` in a mission's `Show` is the time to be fast in. Guns and
   what else a base has are in `mech-sim/src/fixtures.rs`, and count as units after the light mechs, from `World::first_fixture`. Its
@@ -236,26 +237,26 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
   `mech-app/src/candlemas.rs` tells `mech-art/src/places/candlemas.rs` where everything is, and has the three moments that the
   camera shows by itself. What goes on around the two, and how the last hall opens, is in `candlemas/aboard.rs`: the crew, the lifts,
   the boats and the ship that was with them. Each hall has its own paint (`TONES`) and its own light (`MOODS`). All of the fire, smoke and embers is one
-  material, `shaders/blaze.wesl`. To balance it: `cargo test --release -p mech-sim --test flashover -- --ignored --nocapture how_it_goes`,
+  material, `shaders/blaze.wesl`. To balance it: `cargo test --release -p mech-sim --test missions -- --ignored --nocapture flashover::how_it_goes`,
   with `LEVEL=Easy` or `SET="hall_time=60 duel_rival=70"` in front.
 - The wind of blowout is in `mech-sim/src/gale.rs`: how hard it pulls where (`flow`), what it does to whoever is in it (`carry`),
   gusts, wreckage, the cables that whip back and the doors. `tower.rs` has the tower that falls and can be ridden. Its numbers are the `[gale]` part of the tuning, and nothing of it runs in any other fight. The
   place is `mech-sim/src/places/bulkhead.rs`. `mech-app/src/outrush.rs` tells `mech-art/src/places/bulkhead.rs` what is open, cut
   and flying, and has the camera's moments. Scraps and streaks are one mesh that `shaders/gust.wesl` moves. The street life is in
   `mech-art/src/places/evening.rs`: cars, a tram, windows that go dark and lifeboats, which nobody can touch. To balance it: `cargo test --release -p mech-sim
-  --test blowout -- --ignored --nocapture how_it_goes`, with `RUNS=24` or `SET="air_speed=60 wreck_gap=1"` in front.
+  --test missions -- --ignored --nocapture blowout::how_it_goes`, with `RUNS=24` or `SET="air_speed=60 wreck_gap=1"` in front.
 - The rocket of liftoff stands still and the ground, the clouds and the stars go by. `mech-sim/src/launch.rs` has its stages, its hull,
   the chase and all that comes for it, with the numbers in the `[launch]` part of the tuning. `mech-app/src/abroad.rs` draws the war
   behind it. `mech-app/src/liftoff.rs` has the shots that the camera takes by itself, and tells
   `mech-art/src/places/spaceport.rs` how high it is and what burns, and `shaders/ascent.wesl` paints the sky for every height. To balance it:
-  `cargo test --release -p mech-sim --test liftoff -- --ignored --nocapture how_it_goes`.
+  `cargo test --release -p mech-sim --test missions -- --ignored --nocapture liftoff::how_it_goes`.
 - The fortress of aftershock moves, with everything on it. `mech-sim/src/giant.rs` has its frame, its legs, and what each step and
   each heave does; `maw.rs` beside it has its main gun, and `places/outskirts.rs` its blocks as seen from the middle of its main deck, and the town. A mech near its
   hull moves in the hull's frame, so its decks are like any others. `mech-app/src/ostinato.rs` tells
   `mech-art/src/places/outskirts.rs` where all of it is between two ticks, raises its dust and smoke, and has the moments that the camera shows by itself; `maw.rs` there draws
   the gun's beam and what that does to the town. The blast it ends in is
   `mech-art/src/places/fireball.rs`: solid skins with holes and not see-through clouds, so the largest of them covers the screen
-  about once. To balance the mission: `cargo test --release -p mech-sim --test aftershock -- --ignored --nocapture how_it_goes`, with
+  about once. To balance the mission: `cargo test --release -p mech-sim --test missions -- --ignored --nocapture aftershock::how_it_goes`, with
   `SET="ankle_armor=1200 maw_damage=200"` in front.
 - The station of breakaway is `mech-sim/src/places/halyard.rs`, and what a blade does to it is `rend.rs` there: the lines it can go
   along, what is cut of them, and how the arm goes to pieces. The first `LEGS` of the lines are one after
@@ -265,27 +266,27 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
   `shaders/rend.wesl` takes away where it is cut, so cutting makes no new shapes. `mech-app/src/halyard.rs` tells it what is cut, and
   has the sparks, the blasts, the moments that are only watched and the view at the end. What goes on around it all is
   `halyard/life.rs` beside that. To balance it:
-  `cargo test --release -p mech-sim --test breakaway -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
+  `cargo test --release -p mech-sim --test missions -- --ignored --nocapture breakaway::how_it_goes`, with `LEVEL=Easy` or
   `SET="wreck_time=90"` in front.
 - The dead fleet of umbra is `mech-sim/src/places/umbra.rs`, and what the cannon does is `gnomon.rs` there: when it fires, which wreck
   shades whom, what burns away, and the one shot from the seat. The scripted pilot's way through it is `prowl.rs`.
   `mech-art/src/places/umbra.rs` has its light: the cone is one shape, and `shaders/flood.wesl` adds up what lies along each line
   of sight. The one light that casts shadows is turned to come from the cannon while it fires, so the shadows on the wrecks are the
   true ones. `mech-app/src/umbra.rs` tells it all that, and has the sparks, the four shots of the camera and the view from the seat.
-  To balance it: `cargo test --release -p mech-sim --test umbra -- --ignored --nocapture how_it_goes`, with `LEVEL=Easy` or
+  To balance it: `cargo test --release -p mech-sim --test missions -- --ignored --nocapture umbra::how_it_goes`, with `LEVEL=Easy` or
   `SET="gnomon_rival=30"` in front.
 - The way down in freefall is `mech-sim/src/drop.rs`: how fast a shell falls at which height, the waves of flak, when it can be
   left and what it strikes, the alarm, and the carrier. The player's mech really is that high up, so nothing is drawn far from
   where it is. The light mechs of the base sleep (`Troop::sleeps`), and after the alarm they get up row by row. The place is
   `mech-sim/src/places/cantonment.rs`. `mech-app/src/freefall.rs` tells `mech-art/src/places/cantonment.rs` how high up it is, and
   has the three scripted shots. The other shells share one mesh and one material, and `shaders/plunge.wesl` paints Earth, the clouds
-  and the sky for every height. To balance it: `cargo test --release -p mech-sim --test freefall -- --ignored --nocapture`, with
+  and the sky for every height. To balance it: `cargo test --release -p mech-sim --test missions freefall:: -- --ignored --nocapture`, with
   `ONLY=default` in front for one mech only.
 - The last duel is `mech-sim/src/plunge.rs`: how far down the two are, what each half of it allows, and the moments in which
   nobody has the stick, where it moves both of them itself. All of the fire is painted on the sky (`shaders/karman.wesl`), so it
   is always behind the two and costs no more the more of it there is. `mech-art/src/places/karman.rs` has the light, the wreckage
   and the thin fire round each mech, and `mech-app/src/plunge.rs` the cameras, the slow time, the words and the end. To balance
-  it: `cargo test --release -p mech-sim --test last_light -- --ignored --nocapture how_it_goes`, with `LEVEL=easy` or
+  it: `cargo test --release -p mech-sim --test missions -- --ignored --nocapture last_light::how_it_goes`, with `LEVEL=easy` or
   `SET="plunge_open=70"` in front.
 
 ### What is seen in a fight
@@ -333,11 +334,11 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
   A mission asks for more than that with `music` in its `Show`: how heated it is at least and at most, and how many seconds are
   left until something comes down. All of it leads up to that and stops right before. `sound/wish.rs` has the words for it, and
   `cargo test -p mech-app what_the_music_does -- --ignored --nocapture` writes down what it does in a flight of each mission.
-  The eight rivals and the final duel have songs in place of a theme, each in a file of its own in `songs`, with its own number of
+  The twelve rivals and the final duel have songs in place of a theme, each in a file of its own in `songs`, with its own number of
   bars, beats, instruments and last words. Below a heat of 2.4 a song winds itself up for as long as that takes, and it opens on
   whatever moment takes it past that. With a rival that is when half of their armor is gone, and it stays open for as long as both
   stand. A line is written as notes and sixteenths with the vowel to sing (`7:4A 5:2 _:2 |`), and `songs/mod.rs` has the words for
-  who takes it: one voice, a crowd, or the fiddle, whistle, trumpet and machine of `solo.rs`. `singer.rs` is the voice, which has no
+  who takes it: one voice, a crowd, or the fiddle, whistle, trumpet, machine, whistling lips and bagpipe of `solo.rs`. `singer.rs` is the voice, which has no
   words: a throat that opens and shuts, and rings whose pitch moves as a mouth does. A mission asks for a song that isn't its
   rival's with `Wish::plays`, and with `Wish::soon` a while before, since it takes a few seconds to work out.
 - A sound is a few layers in `mech-sound/src/bank.rs`, and `manner` there says how loud it is, how many may
@@ -352,16 +353,16 @@ cargo clippy --all-targets -- -D warnings
 cargo run -p mech-sim --example movement_report     # what the tuning adds up to, in seconds and metres
 cargo run --release -p mech-sound --example render -- sounds   # every sound, the engines and a minute of a fight, as WAV files
 cargo run --release -p mech-sound --example music -- music     # the music, from calm to its height; --layers for each part, --only Volans for one theme, --fight for a fight to it
-cargo test --release -p mech-sim --test loadout -- --ignored --nocapture  # how each part and weapon fares against the default
-cargo test --release -p mech-sim --test level -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
-cargo test --release -p mech-sim --test aces -- --ignored --nocapture     # how often each ace loses, in each mech and on each level
-cargo test --release -p mech-sim --test aces level_table -- --ignored --nocapture   # how often a simple pilot wins each mission on each level
-cargo test --release -p mech-sim --test campaign -- --ignored --nocapture   # how hard, how long and how quiet each mission is, in the mechs that are there by then
-cargo test --release -p mech-sim --test battle -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
-cargo test --release -p mech-sim --test crowd -- --ignored --nocapture    # how a player fares in a battle: far out, beside friends, alone in the middle
-cargo test --release -p mech-sim --test grab -- --ignored --nocapture     # how often bots grab each other, and what that does to who wins
-cargo test --release -p mech-sim --test topple -- --ignored --nocapture   # how often towers come down on somebody, and what that does to who wins
-cargo test --release -p mech-sim --test combat -- --ignored --nocapture   # when a dodge works, how bots fare, what 5,000 shots cost
+cargo test --release -p mech-sim --test weapons loadout:: -- --ignored --nocapture  # how each part and weapon fares against the default
+cargo test --release -p mech-sim --test enemies level:: -- --ignored --nocapture    # how a player who forgets a weapon fares against each level
+cargo test --release -p mech-sim --test enemies aces:: -- --ignored --nocapture     # how often each ace loses, in each mech and on each level
+cargo test --release -p mech-sim --test enemies aces::level_table -- --ignored --nocapture   # how often a simple pilot wins each mission on each level
+cargo test --release -p mech-sim --test missions campaign:: -- --ignored --nocapture   # how hard, how long and how quiet each mission is, in the mechs that are there by then
+cargo test --release -p mech-sim --test enemies battle:: -- --ignored --nocapture   # how battles between bots go, and what a step of one costs
+cargo test --release -p mech-sim --test enemies crowd:: -- --ignored --nocapture    # how a player fares in a battle: far out, beside friends, alone in the middle
+cargo test --release -p mech-sim --test moves grab:: -- --ignored --nocapture     # how often bots grab each other, and what that does to who wins
+cargo test --release -p mech-sim --test places topple:: -- --ignored --nocapture   # how often towers come down on somebody, and what that does to who wins
+cargo test --release -p mech-sim --test weapons combat:: -- --ignored --nocapture   # when a dodge works, how bots fare, what 5,000 shots cost
 ```
 
 Fixed-point math and the basics of the sound are adapted from `calculus-belli` and the gamepad sticks from `bellum-magnum`, both by

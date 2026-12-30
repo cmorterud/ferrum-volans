@@ -68,7 +68,7 @@ fn hurry(mut sim: ResMut<Sim>, options: Res<Options>, mut since: Local<u32>, mut
         return;
     }
     let fights = |rival: &&Rival| rival.arrives == 0 && sim.world.mechs[rival.mech].alive();
-    let Some(mech) = sim.ace().filter(fights).map(|rival| rival.mech) else {
+    let Some(mech) = sim.foe().filter(fights).map(|rival| rival.mech) else {
         *since = sim.world.tick;
         return;
     };
@@ -405,7 +405,7 @@ pub fn cue(sim: &Sim) -> Option<Shot> {
     if outcome == Some(Outcome::Lost) || !sim.player().alive() {
         return None;
     }
-    let rival = sim.ace()?;
+    let rival = sim.foe()?;
     let (ace, mech) = (rival.ace, rival.mech);
     let ticks = |seconds: f32| (seconds * TICKS_PER_SECOND as f32) as i32;
     let seconds = |ticks: i32| ticks as f32 / TICKS_PER_SECOND as f32;
@@ -500,7 +500,7 @@ fn look(
     let Some((mech, part)) = sim.watching() else { return };
     let feet = shown.0[mech].position;
     let now = time.elapsed_secs();
-    let Frame { eye, at, lens, shakes } = match (sim.ace(), sim.world.comes_in(mech)) {
+    let Frame { eye, at, lens, shakes } = match (sim.foe(), sim.world.comes_in(mech)) {
         (Some(rival), Some(left)) => {
             let (at, ahead) = start(&sim, mech);
             let t = (fixed.overstep_fraction() - left as f32) / TICKS_PER_SECOND as f32;

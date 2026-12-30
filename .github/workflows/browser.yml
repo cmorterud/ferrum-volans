@@ -103,7 +103,7 @@ jobs:
         timeout-minutes: 35
         run: |
           cd ../driver
-          web="$GITHUB_WORKSPACE/web-build" art="$GITHUB_WORKSPACE/crates/mech-art/assets" out="$GITHUB_WORKSPACE/played"
+          web="$GITHUB_WORKSPACE/web-build" art="$GITHUB_WORKSPACE/crates/mech-assets/assets" out="$GITHUB_WORKSPACE/played"
           read -ra words <<< "$WHAT"
           case "${words[0]}" in
             compare) node compare.mjs "$GITHUB_WORKSPACE/target/release/mech-app" "$web" "$art" "$out" ;;

@@ -1867,7 +1867,7 @@ mod tests {
         assert!(play.sim().alone() && Some(play.sim().place()) == hunt.place(), "nobody is there to be seen");
         play.tap(Start);
         assert_eq!(play.menu().page, Some(Page::Mission), "not open yet");
-        play.app.insert_resource(Campaign::with(MissionKind::Blowout));
+        play.app.insert_resource(Campaign::with(MissionKind::Perigee));
         play.tap(Start);
         assert!(play.is_on() && play.sim().fight() == hunt && play.sim().ace().is_some());
         play.app.world_mut().resource_mut::<Campaign>().tell(hunt);

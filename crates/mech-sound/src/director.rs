@@ -756,7 +756,7 @@ impl Director {
             EventKind::Destroyed { .. } if !world.is_mech(event.mech) => vec![place(Sound::BigBlast).pitch(0.8)],
             EventKind::Destroyed { .. } => vec![place(Sound::Destroyed)],
             // The blast that would have been the end of it, and the engines that take it away.
-            EventKind::Withdrew { .. } if world.comes_and_goes() => {
+            EventKind::Withdrew { .. } if world.comes_and_goes(event.mech) => {
                 vec![place(Sound::BigBlast), place(Sound::Crumple).pitch(0.7)]
             }
             EventKind::Withdrew { .. } => vec![place(Sound::BigBlast), place(Sound::Launch).pitch(0.85)],

@@ -4,7 +4,8 @@ The mech, the colony and the look of the fight. Everything here is original and 
 except the pictures of Earth.
 
 - `blender/` builds the models and draws the textures.
-- `../crates/mech-art` holds the results, and draws them: materials, damage, effects and poses. The game uses it.
+- `../crates/mech-assets` holds the results, models and pictures.
+- `../crates/mech-art` draws them: materials, damage, effects and poses. The game uses it.
 - `viewer/` shows them outside a fight, for judging the look.
 
 ## See it
@@ -45,20 +46,20 @@ Shapes are in `blender/mech.py`, `blender/colony.py`, `blender/arena.py`, `blend
 (Python 3.13, `pip install bpy numpy pillow`), so nothing else has to be installed:
 
     cd blender
-    python export.py ../../crates/mech-art/assets/models mech colony arena props parts great blade trestle ammonite hermit thumbsplitter man_o_war fiddler wrecklight volans penitent verdict vigil cinder marshal seawall cloudburst skipjack marlin groundswell crosscurrent carapace shipfall drum refinery forge tether headlong drift cape keep gravamen candlemas bulkhead spaceport outskirts halyard umbra bolt_ons light land flyers
-    python textures.py ../../crates/mech-art/assets/textures
-    python marks.py ../../crates/mech-art/assets/textures
-    python place_textures.py ../../crates/mech-art/assets/textures
-    python drum_textures.py ../../crates/mech-art/assets/textures
-    python cloud_textures.py ../../crates/mech-art/assets/textures   # also needs scipy
-    python drift_textures.py ../../crates/mech-art/assets/textures   # and so does this
-    python dusk.py ../../crates/mech-art/assets/textures
-    python frozen_sea.py ../../crates/mech-art/assets/textures
-    python storm.py ../../crates/mech-art/assets/textures
-    python gravamen_textures.py ../../crates/mech-art/assets/textures   # also needs scipy
-    python candlemas_textures.py ../../crates/mech-art/assets/textures   # also needs scipy
-    python dawn.py ../../crates/mech-art/assets/textures
-    python halyard_textures.py ../../crates/mech-art/assets/textures   # also needs scipy
+    python export.py ../../crates/mech-assets/assets/models mech colony arena props parts great blade trestle ammonite hermit thumbsplitter man_o_war fiddler wrecklight volans penitent verdict vigil cinder marshal seawall cloudburst skipjack marlin groundswell crosscurrent carapace shipfall drum refinery forge tether headlong drift cape keep gravamen candlemas bulkhead spaceport outskirts halyard umbra bolt_ons light land flyers
+    python textures.py ../../crates/mech-assets/assets/textures
+    python marks.py ../../crates/mech-assets/assets/textures
+    python place_textures.py ../../crates/mech-assets/assets/textures
+    python drum_textures.py ../../crates/mech-assets/assets/textures
+    python cloud_textures.py ../../crates/mech-assets/assets/textures   # also needs scipy
+    python drift_textures.py ../../crates/mech-assets/assets/textures   # and so does this
+    python dusk.py ../../crates/mech-assets/assets/textures
+    python frozen_sea.py ../../crates/mech-assets/assets/textures
+    python storm.py ../../crates/mech-assets/assets/textures
+    python gravamen_textures.py ../../crates/mech-assets/assets/textures   # also needs scipy
+    python candlemas_textures.py ../../crates/mech-assets/assets/textures   # also needs scipy
+    python dawn.py ../../crates/mech-assets/assets/textures
+    python halyard_textures.py ../../crates/mech-assets/assets/textures   # also needs scipy
 
 The arenas' blocks are read from `crates/mech-sim/src/arena.rs` and `crates/mech-sim/src/places`, and a test fails
 when one of them has no model yet. Ice has none: `crates/mech-art/src/ice.rs` breaks it into shape when the

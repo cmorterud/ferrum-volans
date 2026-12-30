@@ -95,7 +95,7 @@ impl World {
     /// Has somebody get up again who is beaten for the first time. Says whether they do.
     pub(crate) fn gets_up(&mut self, mech: usize) -> bool {
         let now = self.tick;
-        let acts = self.comes_and_goes();
+        let acts = self.comes_and_goes(mech);
         let Some(hunt) = self.hunt.as_mut().filter(|hunt| acts && hunt.mech == mech && hunt.lamps == 0) else { return false };
         if hunt.rose.is_some() {
             return false;

@@ -3,7 +3,7 @@
 Red is how much of the ground they hide, green how the sun lights them, and blue a grain that is drawn
 out one way, for whatever burns.
 
-python gravamen_textures.py ../../crates/mech-art/assets/textures
+python gravamen_textures.py ../../crates/mech-assets/assets/textures
 """
 
 import sys

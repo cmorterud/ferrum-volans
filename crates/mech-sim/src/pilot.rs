@@ -1020,7 +1020,7 @@ impl Pilot {
                 side = if course.0 > 0 { -127 } else { 127 };
                 buttons = buttons.with(Buttons::QUICK_BOOST);
             }
-            self.slides = if world.tuning.dash_holds > 0 { side } else { 0 };
+            self.slides = side;
         }
         let degree = |count: i32| count * 65_536 / 360;
         let most = turn_per_tick(fp_int(110));

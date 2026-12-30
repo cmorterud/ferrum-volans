@@ -5,23 +5,31 @@
 //! `|` stands between bars and does nothing but help whoever reads it.
 
 mod anneke;
+mod cinder;
 mod daybreak;
 mod hush;
 mod marrow;
+mod marshal;
 mod merrin;
 mod odile;
 mod patience;
 mod penitent;
+mod verdict;
+mod vigil;
 mod volans;
 
 pub use anneke::ANNEKE;
+pub use cinder::CINDER;
 pub use daybreak::DAYBREAK;
 pub use hush::HUSH;
 pub use marrow::MARROW;
+pub use marshal::MARSHAL;
 pub use merrin::MERRIN;
 pub use odile::ODILE;
 pub use patience::PATIENCE;
 pub use penitent::PENITENT;
+pub use verdict::VERDICT;
+pub use vigil::VIGIL;
 pub use volans::VOLANS;
 
 use super::band::{Drum, Voice};
@@ -273,6 +281,8 @@ mod tests {
             "trumpet" => solo(Solo::Trumpet),
             "machine" => solo(Solo::Machine),
             "whisper" => solo(Solo::Whisper),
+            "lips" => solo(Solo::Lips),
+            "chanter" => solo(Solo::Chanter),
             _ => sing(&syllables, &singer, 77),
         };
         for index in 1..number("CROWD", 1.0) as u32 {
@@ -303,9 +313,19 @@ mod tests {
             let bytes: Vec<_> = all.iter().flat_map(|sample| sample.to_le_bytes()).collect();
             std::fs::write(format!("{folder}/{name}.f32").to_lowercase(), bytes).expect("written");
         };
-        for (voice, low) in
-            [(Bell, 61), (Harp, 59), (Pizz, 50), (Quill, 62), (Reeds, 57), (Swarm, 55), (Organ, 49), (Strings, 60)]
-        {
+        for (voice, low) in [
+            (Bell, 61),
+            (Harp, 59),
+            (Pizz, 50),
+            (Quill, 62),
+            (Reeds, 57),
+            (Swarm, 55),
+            (Organ, 49),
+            (Strings, 60),
+            (Twang, 42),
+            (Tines, 84),
+            (Drones, 45),
+        ] {
             let line = [0, 3, 7, 12, 10, 7, 5, 3, 7, 12, 15, 12];
             let sounds: Vec<_> = line
                 .iter()
@@ -317,7 +337,9 @@ mod tests {
                 .collect();
             write(format!("{voice:?}"), &sounds);
         }
-        for drum in [Drum::Clap, Drum::Stomp, Drum::Knock, Drum::Thump, Drum::Tick] {
+        for drum in
+            [Drum::Clap, Drum::Stomp, Drum::Knock, Drum::Thump, Drum::Tick, Drum::Shot, Drum::Field, Drum::Blade, Drum::Steam]
+        {
             let sounds: Vec<_> = (0..12).map(|index| (index as f32 * 0.45, drum.play(index % 4 * 3))).collect();
             write(format!("{drum:?}"), &sounds);
         }

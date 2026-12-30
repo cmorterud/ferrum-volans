@@ -133,8 +133,8 @@ impl Bot {
     }
 
     /// Whether something is in its way that it has to get over.
-    pub(crate) fn climbs_over(&self, tuning: &Tuning) -> bool {
-        self.climb_ticks > rises(tuning, 20)
+    pub(crate) fn climbs_over(&self) -> bool {
+        self.climb_ticks > rises(20)
     }
 
     pub(crate) fn has_sight(&self) -> bool {
@@ -342,11 +342,11 @@ impl Bot {
             self.strafe_ticks = manner.keeps_on.0 + self.roll(manner.keeps_on.1);
             // Now and then it takes to the air.
             if !sword && self.roll(100) < manner.climbs && mech.energy > mul(tuning.energy_max, Fp::lit("0.6")) {
-                self.climb_ticks = rises(tuning, 25 + self.roll(50));
+                self.climb_ticks = rises(25 + self.roll(50));
             }
             // Or changes sides in a dash. Its aim suffers, so it doesn't do that all the time.
             let rested = mech.energy > mul(tuning.energy_max, Fp::lit("0.7")) && !mech.charging && mech.burn_ticks == 0;
-            if tuning.dash_holds > 0 && rested && self.roll(100) < manner.slides {
+            if rested && self.roll(100) < manner.slides {
                 let ahead = if far > range { 90 } else { -60 };
                 let ticks = 24 + self.roll(36);
                 self.dash((self.strafe * 127, ahead), ticks);
@@ -374,19 +374,18 @@ impl Bot {
         if self.stuck_ticks > 25 {
             self.strafe = -self.strafe;
             // Bursts would keep the tank empty where the top is too far for them: it fills up first.
-            let filled = tuning.dash_holds == 0 || mech.energy > tuning.energy_max / 2;
-            (self.stuck_ticks, self.climb_ticks) = (0, if filled { rises(tuning, 70) } else { 0 });
+            let filled = mech.energy > tuning.energy_max / 2;
+            (self.stuck_ticks, self.climb_ticks) = (0, if filled { rises(70) } else { 0 });
         }
         // Where a tap of the thrusters is enough for that, one that only hops isn't followed.
-        let higher = if tuning.dash_holds > 0 { 50 } else { 25 };
-        let above = target.position.y > mech.position.y + fp_int(higher);
+        let above = target.position.y > mech.position.y + fp_int(50);
         if (above || self.lost_ticks > 90) && mech.energy > mul(tuning.energy_max, Fp::lit("0.55")) {
-            self.climb_ticks = self.climb_ticks.max(rises(tuning, 20));
+            self.climb_ticks = self.climb_ticks.max(rises(20));
         }
         let spare = mech.energy > mul(tuning.energy_max, Fp::lit("0.25"));
         // Out of a crevasse, unless that is where the fight is.
         if mech.position.y < 0 && target.position.y > mech.position.y + fp_int(10) && spare {
-            self.climb_ticks = self.climb_ticks.max(rises(tuning, 20));
+            self.climb_ticks = self.climb_ticks.max(rises(20));
         }
         // Right over or under each other they would never meet: every so often it backs out from there.
         if self.lost_ticks > 480 && self.lost_ticks % 360 < 150 {
@@ -400,7 +399,7 @@ impl Bot {
         }
         // High enough. The tank fills up there too, so that nothing else would ever bring it down from the clouds.
         let enough = fp_int(if sight { 90 } else { 200 });
-        if tuning.dash_holds > 0 && world.arena.space.is_none() && mech.position.y > target.position.y + enough {
+        if world.arena.space.is_none() && mech.position.y > target.position.y + enough {
             self.climb_ticks = 0;
         }
         // A jump takes a new press, and climbing takes a held one.
@@ -425,7 +424,7 @@ impl Bot {
                 self.dash_left = 0;
             }
         } else if from_far && ready && sight && mech.burn_ticks == 0 && !mech.coasting {
-            if tuning.dash_holds > 0 && self.dash_left == 0 && !mech.dashing() && mech.quick_windup == 0 {
+            if self.dash_left == 0 && !mech.dashing() && mech.quick_windup == 0 {
                 self.come_in(tuning);
             }
             if self.dash_left == 0 || mech.dash_ticks > 0 {
@@ -434,7 +433,7 @@ impl Bot {
         }
         // Somebody right in its face gets the flame of its engines, and the distance is its own again.
         // Whoever fights up close wants to be there, and stays.
-        let in_my_face = tuning.dash_holds > 0 && range > 50 && far < 45 && self.dash_left == 0 && self.dodge_rest == 0;
+        let in_my_face = range > 50 && far < 45 && self.dash_left == 0 && self.dodge_rest == 0;
         if in_my_face && sight && spare && !mech.charging && mech.burn_ticks == 0 && self.roll(100) < 12 {
             self.dash((self.strafe * 40, -127), 26);
             self.dodge_rest = 50;
@@ -463,16 +462,6 @@ impl Bot {
     /// is going on.
     pub(crate) fn dash(&mut self, way: (i8, i8), ticks: u16) {
         (self.dash_way, self.dash_left) = (way, ticks);
-    }
-
-    /// The same where a dash can't be held, which makes it a tap.
-    pub(crate) fn burst(&mut self, tuning: &Tuning, way: (i8, i8), ticks: u16, input: &mut Input) {
-        if tuning.dash_holds > 0 {
-            self.dash(way, ticks);
-        } else {
-            (input.move_right, input.move_forward) = way;
-            input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
-        }
     }
 
     pub(crate) fn let_go(&mut self) {
@@ -518,7 +507,7 @@ impl Bot {
     fn goes_up(&mut self, world: &World, me: usize) -> bool {
         let (mech, tuning) = (&world.mechs[me], &world.tuning);
         let low = mech.position.y < 120;
-        let ready = tuning.dash_holds > 0 && world.arena.space.is_none() && mech.vault_rest == 0 && low;
+        let ready = world.arena.space.is_none() && mech.vault_rest == 0 && low;
         let spare = mech.energy > mul(world.tuning_of(me).energy_max, Fp::lit("0.4"));
         ready && spare && !mech.held.has(Buttons::JUMP) && fp_int(i32::from(self.roll(100))) < tuning.vault_bot
     }
@@ -535,18 +524,15 @@ impl Bot {
                 let (way, aim) = (one.lane.way(), forward(self.yaw));
                 let out = Vec2Fp::new(-way.z, way.x).scaled(if own.z < 0 { Fp::NEG_ONE } else { Fp::ONE });
                 let push = |share: Fp| (share * 127).to_num::<i8>();
-                self.burst(&world.tuning, (push(out.dot(Vec2Fp::new(-aim.z, aim.x))), push(out.dot(aim))), 22, input);
+                self.dash((push(out.dot(Vec2Fp::new(-aim.z, aim.x))), push(out.dot(aim))), 22);
             } else if self.dodge_in == 0 && world.is_ringed(me) {
                 // Out of the open side of the fan.
                 let ahead = if self.roll(100) < 50 { 127 } else { -127 };
-                self.burst(&world.tuning, (self.strafe * 30, ahead), 12, input);
+                self.dash((self.strafe * 30, ahead), 12);
             } else if self.dodge_in == 0 && self.goes_up(world, me) {
                 input.buttons = input.buttons.with(Buttons::JUMP);
-            } else if self.dodge_in == 0 && world.tuning.dash_holds > 0 {
-                self.dash_aside(&world.tuning_of(me), &world.mechs[me], input.move_forward);
             } else if self.dodge_in == 0 {
-                (input.move_right, input.move_forward) = (self.strafe * 127, 0);
-                input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+                self.dash_aside(&world.tuning_of(me), &world.mechs[me], input.move_forward);
             }
             return;
         }
@@ -565,7 +551,7 @@ impl Bot {
         if fp_int(i32::from(self.roll(100))) < habits.dodge / if often { 2 } else { 1 } {
             if world.about_to_be_swept(me) || world.reaped_at(me).is_some_and(|(stroke, now)| now && stroke.is_jumped()) {
                 // There is no way round it, only over it.
-                self.climb_ticks = self.climb_ticks.max(rises(&world.tuning, 26));
+                self.climb_ticks = self.climb_ticks.max(rises(26));
                 return;
             }
             self.dodge_in = 1 + self.roll(7) + habits.late;
@@ -949,8 +935,8 @@ impl Bot {
 }
 
 /// How long to hold a climb that took this long before one began with a burst.
-fn rises(tuning: &Tuning, ticks: u16) -> u16 {
-    if tuning.dash_holds > 0 { ticks * 2 / 5 } else { ticks }
+fn rises(ticks: u16) -> u16 {
+    ticks * 2 / 5
 }
 
 /// Goes up from hot metal, from where it is about to be over it, and from a wave that is coming.

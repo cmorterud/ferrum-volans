@@ -114,7 +114,7 @@ that is only out stops nothing (`Lunge and parry` under `Blade strikes` in the s
   that has begun is seen through before the blade goes away.
 
 The numbers are in the `parry` group. On Normal somebody with slow reactions who waits and parries wins about 90 duels of 100,
-somebody who blocks what they see coming and then strikes about 70, somebody who only clicks left about 35, and somebody who only blocks none: `cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
+somebody who blocks what they see coming and then strikes about 70, somebody who only clicks left about 35, and somebody who only blocks none: `cargo test --release -p mech-sim --test blades parry::tables -- --ignored --nocapture`.
 
 **Two other ways to duel** are in the same setting, and can be picked in the middle of a fight too. With `Lunge and sweep` there is no button
 to block with. A blade that is out and not in the middle of a strike catches whatever strikes at your front by itself, and both mechs slide
@@ -134,7 +134,7 @@ next strike. So get past a guard by dashing round to the side, or wear it down. 
 
 So quick beats heavy, heavy beats guard, and guard beats quick. A click that comes a little too early still counts, so once is enough.
 Easy bots hardly ever make you pay for clicking, hard ones nearly always. The numbers are in the `heavy` group, and
-`cargo test --release -p mech-sim --test heavy -- --ignored --nocapture` prints who beats whom.
+`cargo test --release -p mech-sim --test blades heavy:: -- --ignored --nocapture` prints who beats whom.
 
 The bots draw theirs, too, and back away from yours. On the lower levels they do it less often. The numbers are in the `blade` group
 of the F2 panel.
@@ -147,7 +147,7 @@ works in every arena and against every ace, and whoever comes back comes back wi
 off. What the two buttons do is what `Blade strikes` in the settings says, and this is a good place to learn to parry.
 
 With that on, somebody with slow reactions who waits and parries wins more than 90 of 100 against the normal bot, and somebody who only
-clicks left about 35: `SABERS=1 cargo test --release -p mech-sim --test parry tables -- --ignored --nocapture`.
+clicks left about 35: `SABERS=1 cargo test --release -p mech-sim --test blades parry::tables -- --ignored --nocapture`.
 
 ## Easy, normal and hard
 

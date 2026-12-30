@@ -92,7 +92,7 @@ gives way under anybody. What burns is in `swath.rs`, the light in `river.rs`, a
 nothing more. The magazine changes by itself when it is empty. Its bullets are the fastest thing that flies: from about 600 m there is
 time to dash once you see the flash, and from closer in only for those who never fly straight. Its shield takes a third of what Seawall's does.
 
-`cargo test --release -p mech-sim --test guard lineup_table -- --ignored --nocapture` has bots fight with all of them.
+`cargo test --release -p mech-sim --test weapons guard::lineup_table -- --ignored --nocapture` has bots fight with all of them.
 
 | Slot | Choices, the default first |
 | --- | --- |

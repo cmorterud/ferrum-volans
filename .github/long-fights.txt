@@ -5,24 +5,25 @@
 # One that takes more than about 20 seconds of processor time and is there for balance belongs here. One that checks a known
 # checksum must not be here: those have to pass on all three systems before a merge.
 #
-# The part (each is a job of its own on Linux, and they should take about as long), the file in crates/mech-sim/tests, and
-# the test. One that is renamed counts as a short one again, so nothing is left out by mistake.
-1 aces       every_ace_can_be_beaten_in_every_mech_and_wins_some
-1 aces       each_ace_fights_in_a_way_of_their_own
-1 aces       aces_fight_everywhere
-1 aces       an_ace_turns_up_once_in_a_battle_and_somebody_else_has_the_mech_before_and_after
-1 aftershock it_can_be_won_with_any_mech
-1 aftershock whoever_dodges_nothing_often_loses
-1 perigee    it_can_be_won_and_lost_with_any_mech
-1 perigee    every_ready_made_mech_can_win_it_on_normal
-2 battle     a_battle_can_be_fought_in_every_place
-2 blowout    it_can_be_won_with_any_mech_and_lost
-2 crowd      a_battle_hurts_less_at_the_edge_and_on_a_lower_level_and_the_sky_stays_full
-2 flashover  it_can_be_won_with_any_mech_and_lost
-2 flashover  an_easier_rival_is_easier
-2 flashover  a_ready_made_mech_wins_with_nothing_but_its_blade
-2 loadout    every_item_wins_fights_and_loses_some
-2 mission    it_can_be_won_and_lost
-2 places     bots_can_fight_everywhere
-2 rearguard  it_can_be_won_with_any_mech
-2 together   the_brackets_count_the_longer_wind_up
+# The part (each is a job of its own on Linux, and they should take about as long), the folder in crates/mech-sim/tests, and
+# the test with its file in front. One that is renamed counts as a short one again, so nothing is left out by mistake. To
+# share them out, go by the processor time of each and not by how long it took beside the others: `time` says both.
+1 enemies  aces::an_ace_turns_up_once_in_a_battle_and_somebody_else_has_the_mech_before_and_after
+1 enemies  aces::every_ace_can_be_beaten_in_every_mech_and_wins_some
+2 missions blowout::it_can_be_won_with_any_mech_and_lost
+2 missions rearguard::it_can_be_won_with_any_mech
+2 weapons  loadout::every_item_wins_fights_and_loses_some
+3 blades   together::the_brackets_count_the_longer_wind_up
+3 enemies  aces::aces_fight_everywhere
+3 enemies  aces::each_ace_fights_in_a_way_of_their_own
+3 enemies  battle::a_battle_can_be_fought_in_every_place
+3 enemies  crowd::a_battle_hurts_less_at_the_edge_and_on_a_lower_level_and_the_sky_stays_full
+3 missions aftershock::it_can_be_won_with_any_mech
+3 missions aftershock::whoever_dodges_nothing_often_loses
+3 missions flashover::a_ready_made_mech_wins_with_nothing_but_its_blade
+3 missions flashover::an_easier_rival_is_easier
+3 missions flashover::it_can_be_won_with_any_mech_and_lost
+3 missions mission::it_can_be_won_and_lost
+3 missions perigee::every_ready_made_mech_can_win_it_on_normal
+3 missions perigee::it_can_be_won_and_lost_with_any_mech
+3 places   places::bots_can_fight_everywhere

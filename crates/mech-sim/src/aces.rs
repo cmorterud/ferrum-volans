@@ -116,7 +116,7 @@ impl Rival {
         self.beaten as usize % self.forms.len()
     }
 
-    pub(crate) fn loadout(&self) -> Loadout {
+    pub fn loadout(&self) -> Loadout {
         self.forms[self.form()]
     }
 
@@ -262,7 +262,7 @@ impl World {
 
     /// Counts a defeat of an ace, and says how long they stay away. Nothing if nobody known flies this mech.
     pub(crate) fn beat(&mut self, mech: usize) -> Option<u16> {
-        let acts = self.comes_and_goes();
+        let acts = self.comes_and_goes(mech);
         // The last one doesn't get away.
         let last = self.plunge().is_some();
         let rival = self.rivals.iter_mut().find(|rival| rival.mech == mech && rival.due.is_none())?;
@@ -287,8 +287,8 @@ impl World {
         const AWAY: Fp = fp_int(190);
         const UP: Fp = fp_int(170);
         const THRUST: Fp = fp_int(130);
-        let acts = self.comes_and_goes();
         for index in 0..self.rivals.len() {
+            let acts = self.comes_and_goes(self.rivals[index].mech);
             let rival = &mut self.rivals[index];
             let mech = &mut self.mechs[rival.mech];
             if rival.due.is_some() {

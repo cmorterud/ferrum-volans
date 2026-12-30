@@ -51,16 +51,13 @@ impl Mech {
         };
         // Hot engines throw out more.
         let power = if self.runs_hot(tuning) { mul(power, Fp::ONE + tuning.blast_hot / 100) } else { power };
-        let on = tuning.dash_holds > 0 && self.alive() && way != Vec3Fp::ZERO && power > 0;
+        let on = self.alive() && way != Vec3Fp::ZERO && power > 0;
         on.then_some(Exhaust { from: self.middle(), way, reach, power })
     }
 }
 
 impl World {
     pub(crate) fn blow_back(&mut self) {
-        if self.tuning.dash_holds == 0 {
-            return;
-        }
         for index in 0..self.mechs.len() {
             if self.is_harmless(index) {
                 continue;

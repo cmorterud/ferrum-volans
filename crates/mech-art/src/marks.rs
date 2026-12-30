@@ -636,7 +636,7 @@ mod tests {
     use bevy::image::{CompressedImageFormats, ImageType};
 
     fn picture(name: &str) -> Image {
-        let file = std::fs::read(format!("{}/assets/textures/{name}.png", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let file = std::fs::read(format!("{}/../mech-assets/assets/textures/{name}.png", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let (kind, usage) = (ImageType::Extension("png"), RenderAssetUsages::default());
         Image::from_buffer(&file, kind, CompressedImageFormats::NONE, true, ImageSampler::Default, usage).unwrap()
     }

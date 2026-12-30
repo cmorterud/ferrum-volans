@@ -47,7 +47,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
-            !/crates/mech-art/assets/
+            !/crates/mech-assets/assets/
       # The version comes from rust-toolchain.toml.
       - run: rustup show
       - name: Formatting
@@ -78,16 +78,17 @@ jobs:
         shell: bash
         run: .github/test-simulation.sh short
 
-  # The tests listed in .github/long-fights.txt, in two halves. Macs are scarce, so before a merge only Linux plays them.
+  # The tests listed in .github/long-fights.txt, in three parts. Macs are scarce, so before a merge only Linux plays them.
   long-fights:
     name: Long fights (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
-        name: ${{ fromJSON(github.event_name == 'pull_request' && '["Linux 1", "Linux 2"]' || '["Linux 1", "Linux 2", "macOS", "Windows"]') }}
+        name: ${{ fromJSON(github.event_name == 'pull_request' && '["Linux 1", "Linux 2", "Linux 3"]' || '["Linux 1", "Linux 2", "Linux 3", "macOS", "Windows"]') }}
         include:
           - { name: Linux 1, os: ubuntu-latest, part: 1 }
           - { name: Linux 2, os: ubuntu-latest, part: 2 }
+          - { name: Linux 3, os: ubuntu-latest, part: 3 }
     runs-on: ${{ matrix.os || (matrix.name == 'macOS' && 'macos-latest' || 'windows-latest') }}
     timeout-minutes: 45
     steps:

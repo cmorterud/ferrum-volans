@@ -1301,7 +1301,7 @@ impl World {
             return;
         }
         let spared = victim == 0 && (self.spared || self.has_shut_them() || self.rides_the_lift());
-        if self.flight_is_over() || spared || self.rises(victim).is_some() {
+        if self.flight_is_over() || spared || self.rises(victim).is_some() || self.leads_them_in(victim) {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];

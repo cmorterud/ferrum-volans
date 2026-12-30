@@ -37,7 +37,7 @@ In the art:
 2. A file in `places` with its paint, its sky, its sun and its `raise`, and what only it loads in `Place::own`.
 3. Models are made by a script in `art/blender`, which reads the blocks from the simulation's code. New names of
    materials go in `SLOTS` of `kit.py`, and the new file in `export.py`. See [Models and art](../../art/README.md#change-it).
-4. Every file in `mech-art/assets` is named in the list in `mech-art/src/lib.rs`, new materials get a plugin there, and
+4. Every model and picture is named in the list in `mech-assets/src/lib.rs` and every shader in the one in `mech-art/src/lib.rs`, new materials get a plugin there, and
    `rehearse.rs` [draws them once while the place loads](drawing.md#freezes). Tests notice if one is missing.
 
 Around it:
@@ -57,8 +57,8 @@ What makes a good one:
 - It costs no more to draw than the colony. No more than two lights from far off, and only one of them casts shadows.
 - Use `Place::index` for its place in a list. The order in the `enum` is another one.
 
-`cargo test --profile ci -p mech-sim --test places` has bots fight in it, `--test battle` whole battles. In the app, a test wants a model for
-every block. A new place also wants a known checksum in `tests/places.rs`.
+`cargo test --profile ci -p mech-sim --test places places::` has bots fight in it, `--test enemies battle::` whole battles. In the app, a test wants a model for
+every block. A new place also wants a known checksum in `tests/places/places.rs`.
 
 ## A mission
 
@@ -72,7 +72,7 @@ A mission is two files with the same name and a line in the campaign:
    can be measured.
 4. A `Show` in `mech-app/src/mission`: marks, warnings, the end, the camera's moments, the radio, the music, the background. What it
    leaves out is as in `SHOWN`.
-5. Its briefing in the menu (`menu/view.rs`) and its place in `ACTS`. `ORDER` in `tests/campaign.rs` has the same order once more.
+5. Its briefing in the menu (`menu/view.rs`) and its place in `ACTS`. `ORDER` in `tests/missions/campaign.rs` has the same order once more.
 6. Its story in [Missions](../missions.md).
 
 What the ones that are there have in common:
@@ -87,8 +87,8 @@ What the ones that are there have in common:
 To see how hard it is:
 
 ```bash
-ONLY=landfall cargo test --release -p mech-sim --test campaign table -- --ignored --nocapture
-ONLY=landfall LEVEL=normal COUNT=120 cargo test --release -p mech-sim --test aces level_table -- --ignored --nocapture
+ONLY=landfall cargo test --release -p mech-sim --test missions campaign::table -- --ignored --nocapture
+ONLY=landfall LEVEL=normal COUNT=120 cargo test --release -p mech-sim --test enemies aces::level_table -- --ignored --nocapture
 ```
 
 The first also says how much harder everything could hit before half of the flights are lost, how long nothing goes on, and how many
@@ -105,7 +105,7 @@ A weapon with rules of its own:
 1. A `Weapon` **at the end** of its `enum`, since its number is in the checksums, and an entry in `ITEMS`.
 2. Its numbers as a group of the tuning, with a line in `counts` in `World::checksum`, so that fights without it stay what they were.
 3. **A way out for whoever it is fired at.** A heavy gun glows, flashes, and then its aim stands still: `tell_of` has the times, and
-   `tests/tell.rs` plays a dash on the flash. Whatever is stranger than that says so in `World::alarm`. The
+   `tests/weapons/tell.rs` plays a dash on the flash. Whatever is stranger than that says so in `World::alarm`. The
    heavier it hits, the longer the flash: from 0.1 s for plasma to 0.4 s for the rifle.
 4. Where it points: `Weapon::points` (whether steepness binds it), `World::aim`, and the end of the drawn barrel as its muzzle.
 5. What it does to shields if it isn't a flying shot (`World::meets_a_shield`), to what is built into a mission (`on_what_is_built`), and
@@ -120,7 +120,7 @@ A weapon with rules of its own:
 Balance, with the ids of the items:
 
 ```bash
-ONLY=stampede,thresher cargo test --release -p mech-sim --test loadout balance_table -- --ignored --nocapture
+ONLY=stampede,thresher cargo test --release -p mech-sim --test weapons loadout::balance_table -- --ignored --nocapture
 ```
 
 Between 45 and 55 % against the default mech is where most of them are.
@@ -135,7 +135,7 @@ Between 45 and 55 % against the default mech is where most of them are.
 3. Look at it from all sides, in every pose:
    `cargo run --release -p art-viewer -- shot NAME out.png`, with `-back`, `-blade`, `-burns40` and more after the name.
 4. If it has a big gun, add it to `art/clearance.rs`, which plays 17 scenes and measures whether an arm goes through the gun.
-5. `lineup_table` in `tests/guard.rs` has the ready-made mechs fight each other.
+5. `lineup_table` in `tests/weapons/guard.rs` has the ready-made mechs fight each other.
 
 The pieces of a mech are told apart by name: engines bring all of their petals, shields and fins move by theirs. Copy the names from a
 script that makes something alike. In the paint, `heat` glows only with thrust, and `sensor` always. Slow mechs need less `climb_drain`, or they never get up.
@@ -155,7 +155,7 @@ script that makes something alike. In the paint, `heat` glows only with thrust, 
 7. [Fighting](../fighting.md#rival-aces).
 
 ```bash
-ONLY=cinder COUNT=60 cargo test --release -p mech-sim --test aces aces_table -- --ignored --nocapture      # also battle_table, mission_table
+ONLY=cinder COUNT=60 cargo test --release -p mech-sim --test enemies aces::aces_table -- --ignored --nocapture      # also battle_table, mission_table
 cargo run --release -- --ace cinder --acts --autotest 40 --no-window 1280x720 --shots out --every 6 --only-shots
 ```
 
@@ -169,7 +169,7 @@ whole entrance as a film, not a picture of it: most of what goes wrong is betwee
 2. Its look: a `Build` in `light/land.rs` or `light/flyers.rs`, six small meshes with joints, and one in `light/blocks.rs` for the plain look. How it
    falls is in `light/falls.rs`.
 3. Who meets it: `Army` for battles, `foes` in the plan of a mission, or `World::enlist`.
-4. `kinds_table` in `tests/kinds.rs`, and [Battles](../battles.md#enemies-that-nobody-pilots).
+4. `kinds_table` in `tests/enemies/kinds.rs`, and [Battles](../battles.md#enemies-that-nobody-pilots).
 
 ## A key or a button
 

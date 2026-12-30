@@ -3,6 +3,7 @@
 //! What comes against it, and what the cable does about that, is in `stand.rs`.
 
 use super::{Goal, Objective, Outcome, PLAIN, Plan, USUAL};
+use crate::aces::Ace;
 use crate::arena::Place;
 use crate::math::Vec3Fp;
 use crate::stand::{self, Part};
@@ -18,6 +19,8 @@ pub(super) const PLAN: Plan = Plan {
     friends: &[(Vec3Fp::ints(0, 0, 700), 0)],
     rival: (Vec3Fp::ints(-70, 0, -1_320), 0x8000),
     more: &[(Vec3Fp::ints(70, 0, -1_320), 0x8000)],
+    // The first of the two who break the line.
+    leads: Some(Ace::Marshal),
     foes: FOES,
     counts: [85, 140, 155],
     fixtures: stand::fixtures,

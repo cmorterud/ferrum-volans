@@ -15,7 +15,7 @@ use crate::giant::{Deck, Frame};
 use crate::loadout::{Loadout, Slot};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul, per_tick, ticks, turn_toward, wide_mul, yaw_of};
 use crate::mech::{Input, Mech, forward};
-use crate::mission::{Mission, Objective, Outcome};
+use crate::mission::{Mission, Outcome};
 use crate::surge::{Current, Surge};
 use crate::topple::{Fate, Footing};
 use crate::tuning::Tuning;
@@ -398,7 +398,9 @@ impl World {
         }
         match part {
             Part::Line => {
-                let ahead = (self.mechs[0].position.z - fp_int(330)).max(fp_int(-900));
+                // Ahead of where the player will be by the time that they are there.
+                let me = &self.mechs[0];
+                let ahead = (me.position.z + me.velocity.z.min(Fp::ZERO) - fp_int(330)).max(fp_int(-900));
                 for (heavy, side) in HEAVIES.into_iter().zip([-1, 1]) {
                     // Not on top of what lies about there.
                     let places = [70, 120, 170, 220, 270].map(|out| Vec3Fp { x: fp_int(side * out), y: Fp::ZERO, z: ahead });
@@ -618,7 +620,8 @@ impl World {
             if part >= Part::Line && mech.alive() || part == Part::Line {
                 continue;
             }
-            let falls = part == Part::Friend && mech.down_ticks < AWAY / 2;
+            // Whoever is still seen getting away takes longer than anybody else to come back, but nobody takes as long as that.
+            let falls = part == Part::Friend && mech.down_ticks < AWAY - 1;
             mech.down_ticks = AWAY;
             if falls && self.mechs[0].alive() {
                 let whole = self.rigs[0].body.armor_max;
@@ -832,6 +835,12 @@ impl World {
         }
     }
 
+    /// Whether this is whoever leads the other side, on the way in. What is left of the line shoots at them from all sides,
+    /// and nobody would see them for that.
+    pub(crate) fn leads_them_in(&self, mech: usize) -> bool {
+        self.stand.is_some() && self.comes_in(mech).is_some()
+    }
+
     /// What gets through to a full mech here, and what it keeps of its armor whatever comes: nobody falls before their
     /// time.
     pub(crate) fn holds_on(&self, victim: usize, damage: Fp) -> Option<(Fp, Fp)> {
@@ -918,14 +927,6 @@ impl World {
     /// Whether the player is on the way up, and nothing that happens down there is theirs any more.
     pub(crate) fn rides_the_lift(&self) -> bool {
         self.stand.is_some() && self.mission.as_ref().is_some_and(|mission| mission.outcome == Some(Outcome::Won))
-    }
-
-    /// What of a last stand is the one to do now.
-    pub fn stand_part(&self) -> Option<Part> {
-        match self.mission.as_ref()?.goal()?.objective {
-            Objective::Stand(part) => Some(part),
-            _ => None,
-        }
     }
 }
 

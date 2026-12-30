@@ -391,12 +391,26 @@ impl World {
                 self.ruins.bursts.push(burst);
                 continue;
             }
+            self.step_up_onto(index, burst.path[1].y);
             let at = self.mechs[index].middle();
             self.tell(index, EventKind::BurstOut { at, way });
             if burst.age < burst.comes + FOLLOWS {
                 // The arm still has to come round.
                 self.ruins.bursts.push(Burst { goal: Meets::Thing, ..burst });
             }
+        }
+    }
+
+    /// Nobody is stopped in a wall, so whoever strikes in there or runs out of fuel can sink into a floor that they would have come
+    /// out over. They are put back on top of that, or it would throw them out at its nearest edge, however far off that is.
+    fn step_up_onto(&mut self, index: usize, height: Fp) {
+        let (at, size) = (self.mechs[index].position, Size::MECH);
+        let is_in = |solid: &Solid| {
+            solid.max.y > at.y && solid.max.y <= height && solid.min.y < at.y + size.height && solid.under(at.flat(), size.radius)
+        };
+        let floor = self.arena.solids.iter().filter(|solid| is_in(solid)).map(|solid| solid.max.y).max();
+        if let Some(floor) = floor.filter(|_| self.mechs[index].alive()) {
+            self.mechs[index].position.y = floor;
         }
     }
 

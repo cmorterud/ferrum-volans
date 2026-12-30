@@ -56,6 +56,8 @@ pub mod freefall {
     pub const DOWN: &[Line] = &[registrar("Parked mechs, and nobody in them yet. Keep it that way.")];
     /// The lights of the base come on.
     pub const ALARM: &[Line] = &[registrar("There go the lights. They know.")];
+    /// The carrier starts its engines. What to do about it has to be clear to somebody who plays for the first time.
+    pub const CARRIER: &[Line] = &[registrar("The carrier wants to leave. It can't without its engines.")];
     pub const MARROW_LANDS: &[Line] = &[rival(MARROW, "So you're the one they kept. Show me why.")];
     /// At half armor, where they stop playing.
     pub const MARROW_TURNS: &[Line] = &[rival(MARROW, "There you are. Now I'm awake too.")];

@@ -6,7 +6,8 @@
 //! shells that were hit are in the way by the same rule.
 //!
 //! Down there everybody on the other side is parked. Once the alarm is on they wake up row by row, the one farthest
-//! from the player first. Whoever is destroyed stays destroyed.
+//! from the player first. Whoever is destroyed stays destroyed. Only the carrier has a crew of its own, who jump off its back
+//! once its engines run: without them nobody would be near while those are shot at.
 
 use crate::fixtures::FixtureKind;
 use crate::level::Level;
@@ -161,6 +162,8 @@ const GAP: i32 = 78;
 pub(crate) const RISES: u16 = 110;
 const LATER: u16 = 14;
 const STIRS: u32 = 210;
+/// And from when the shell struck until whoever hovers over all that counts as down.
+const HOVERS: u32 = 180;
 /// Friends who land with the player, and ticks from one to the next.
 const FRIENDS: usize = 6;
 /// So many ticks after it lifted off the carrier is down again, that far behind its pad.
@@ -351,11 +354,15 @@ impl World {
         if landed.is_some() {
             drop.struck = Some(self.tick);
         }
-        if drop.ride == Ride::Out && drop.struck.is_some() && self.mechs[0].position.y < 14 {
+        // A roof is as good as the ground, and whoever would rather stay in the air is there soon enough.
+        let mech = &self.mechs[0];
+        let there = |struck: u32| mech.grounded || mech.position.y < 14 || self.tick >= struck + HOVERS;
+        if drop.ride == Ride::Out && drop.struck.is_some_and(there) {
             drop.ride = Ride::Down;
         }
         self.wake_them(&mission, &mut drop);
         let gone = self.fly_the_carrier(&mut mission, &mut drop);
+        self.send_the_crew(&mission, &drop);
         mission.drop = Some(drop);
         self.mission = Some(mission);
         for (flak, missed) in near {
@@ -548,6 +555,37 @@ impl World {
             }
         }
         woken.into_iter().for_each(|mech| self.tell(mech, EventKind::OnTheDrop(Moment::Wakes)));
+    }
+
+    /// The carrier's crew jump down on the side that looks at the base, one after the other. They take the places of light mechs
+    /// that are gone.
+    fn send_the_crew(&mut self, mission: &Mission, drop: &Drop) {
+        /// Ticks after the engines start, and from one to the next.
+        const FIRST: u32 = 60;
+        const EACH: u32 = 22;
+        /// Metres from one to the next, and how fast they jump, away from it and up.
+        const APART: i32 = 21;
+        const JUMPS: (i32, i32) = (24, 12);
+        let many = match mission.level {
+            Level::Easy => 5,
+            Level::Normal => 8,
+            Level::Hard => 10,
+        };
+        let on = matches!(mission.goal().map(|goal| goal.objective), Some(Objective::Destroy(FixtureKind::Lifter)));
+        let Some(since) = drop.starts.filter(|_| on).and_then(|starts| self.tick.checked_sub(starts + FIRST)) else { return };
+        let (which, first) = ((since / EACH) as i32, self.mechs.len());
+        if !since.is_multiple_of(EACH) || which >= many {
+            return;
+        }
+        let Some(battle) = &mut self.battle else { return };
+        let gone = |(_, troop): &(usize, &mut Troop)| troop.side == 1 && !troop.alive();
+        let Some((index, troop)) = battle.troops.iter_mut().enumerate().find(gone) else { return };
+        // From the middle to both ends in turns.
+        let off = (which + 1) / 2 * if which % 2 == 0 { 1 } else { -1 };
+        let at = cantonment::BACK + Vec3Fp::ints(off * APART, 0, 0);
+        let armor = troop.kind.armor(&self.tuning);
+        troop.jump_in(at, Vec3Fp::ints(0, JUMPS.1, JUMPS.0), 0x8000, armor);
+        self.tell(first + index, EventKind::Respawned);
     }
 
     /// The carrier starts its engines, goes with what is left of them, and comes down. Says which sections are gone.

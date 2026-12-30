@@ -67,6 +67,8 @@ fn music(now: &radio::Scene) -> Wish {
             let falls = world.ruins.toppling.iter().map(|falls| i64::from(falls.left)).min();
             wish.least(2.0).strikes_in(falls)
         }
+        // Whoever leads them brings their own march, but it never gets to the song: the next one is Marrow's.
+        StandPart::Line if world.aces().any(|rival| rival.arrives == 0) => wish.least(1.4).most(2.0),
         StandPart::Line => wish.least(0.6).most(1.0),
         StandPart::Friend => {
             let comes = world.arrivals().iter().find(|arrival| arrival.unit == rearguard::FRIEND);

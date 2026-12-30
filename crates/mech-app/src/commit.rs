@@ -155,7 +155,8 @@ impl Flight {
 }
 
 pub fn plugin(app: &mut App) {
-    let waits = app.world().resource::<Options>().scripted();
+    // In a browser nothing can: its other tasks only go on once the frame is over.
+    let waits = app.world().resource::<Options>().scripted() && cfg!(not(target_arch = "wasm32"));
     app.insert_resource(Plan { waits, ..default() })
         .add_systems(Startup, build)
         .add_systems(RunFixedMainLoop, decide.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop))

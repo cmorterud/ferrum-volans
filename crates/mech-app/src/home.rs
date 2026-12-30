@@ -3,6 +3,9 @@
 //! Started with `cargo run`, that is the folder it is started from. A build that is handed to somebody (the `packaged`
 //! feature) is started with a double click, and then the folder it starts in is anywhere: on a Mac it is the root of the
 //! disk, where nothing can be written. So it goes to the folder that the system has for what programs keep.
+//!
+//! `scripts/play.sh` starts such a build from a checkout and names the checkout's folder in `FERRUM_FOLDER`. So the game
+//! goes on with the same campaign, mechs and settings as with `cargo run`.
 
 use std::path::PathBuf;
 
@@ -22,6 +25,9 @@ pub fn go() {
 }
 
 fn folder(system: &str, set: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    if let Some(named) = set("FERRUM_FOLDER") {
+        return Some(named);
+    }
     let from_home = |rest: &str| set("HOME").map(|home| home.join(rest));
     let all = match system {
         "windows" => set("LOCALAPPDATA").or_else(|| set("APPDATA")),
@@ -45,5 +51,16 @@ mod tests {
             folder("windows", |name| (name == "LOCALAPPDATA").then(|| "there".into())).unwrap(),
             PathBuf::from("there").join(crate::NAME)
         );
+    }
+
+    #[test]
+    fn a_folder_that_is_named_goes_first() {
+        let set = |name: &str| match name {
+            "FERRUM_FOLDER" => Some(PathBuf::from("/home/ada/checkout")),
+            _ => Some(PathBuf::from("/home/ada")),
+        };
+        for system in ["windows", "macos", "linux"] {
+            assert_eq!(folder(system, set).unwrap(), PathBuf::from("/home/ada/checkout"));
+        }
     }
 }

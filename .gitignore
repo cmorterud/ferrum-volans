@@ -1,4 +1,6 @@
 /target
+# What scripts/play.sh downloads.
+/builds
 logs/
 /garage
 /crashes

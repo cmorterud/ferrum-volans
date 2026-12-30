@@ -35,7 +35,7 @@ use mech_art::sky::SkyImages;
 use mech_art::voyage::{self, Goal, Outside, Piece, Voyage, VoyageMaterial};
 use mech_sound::{EngineLevel, Sound};
 use std::collections::VecDeque;
-use std::time::Instant;
+use web_time::Instant;
 
 /// Seconds until the brightness covers everything if somebody cuts it short, and until it is gone again in the fight.
 const CUT: f32 = 0.16;

@@ -234,6 +234,17 @@ pub struct Options {
     pub window: Option<UVec2>,
 }
 
+/// What it is asked to do: on the command line, or in a browser in the page's address, `?--arena+colony`.
+#[cfg(not(target_arch = "wasm32"))]
+fn asked() -> Vec<String> {
+    std::env::args().skip(1).collect()
+}
+#[cfg(target_arch = "wasm32")]
+fn asked() -> Vec<String> {
+    let line = web_sys::window().and_then(|page| page.location().search().ok()).unwrap_or_default();
+    line.trim_start_matches('?').split(['+', '&']).filter(|word| !word.is_empty()).map(String::from).collect()
+}
+
 /// What the game is called, in the window's title and in large letters in the menu. Only a working name.
 pub const NAME: &str = "ferrum volans";
 
@@ -545,14 +556,15 @@ enum Draw {
 
 fn main() -> AppExit {
     home::go();
-    let mut options = match Options::read(std::env::args().skip(1)) {
+    let mut options = match Options::read(asked().into_iter()) {
         Ok(options) => options,
         Err(why) => {
             eprintln!("{why}\n{}", usage());
             std::process::exit(2);
         }
     };
-    if let Some(folder) = options.shots.as_ref().or(options.tour.as_ref())
+    if cfg!(not(target_arch = "wasm32"))
+        && let Some(folder) = options.shots.as_ref().or(options.tour.as_ref())
         && let Err(why) = std::fs::create_dir_all(folder)
     {
         eprintln!("could not make {}: {why}", folder.display());
@@ -566,6 +578,8 @@ fn main() -> AppExit {
     let window = Window {
         title: NAME.into(),
         resolution: options.window.map_or((1600, 900), |size| (size.x, size.y)).into(),
+        // In a browser it fills the page.
+        fit_canvas_to_parent: true,
         present_mode: if options.no_vsync { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
         ..default()
     };

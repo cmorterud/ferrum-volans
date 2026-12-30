@@ -11,7 +11,7 @@ use mech_sim::{Ace, EventKind};
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use web_time::{SystemTime, UNIX_EPOCH};
 
 const FILE: &str = "record.toml";
 

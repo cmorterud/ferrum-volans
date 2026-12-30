@@ -29,7 +29,7 @@ use mech_art::shadows::Caster;
 use mech_sim::{Buttons, EventKind, Input, Slot, Weapon, World as SimWorld};
 use std::f32::consts::TAU;
 use std::sync::Arc;
-use std::time::Instant;
+use web_time::Instant;
 
 /// The middle of a mech above its feet, where the line goes.
 const MIDDLE: Vec3 = Vec3::new(0.0, 10.0, 0.0);

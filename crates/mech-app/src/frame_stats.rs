@@ -8,7 +8,8 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::window::{PresentMode, PrimaryWindow};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+use web_time::{SystemTime, UNIX_EPOCH};
 
 /// Loading and the first shaders are not play.
 const SETTLE: Duration = Duration::from_secs(3);

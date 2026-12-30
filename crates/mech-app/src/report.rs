@@ -30,7 +30,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, TryLockError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use web_time::Instant;
+use std::time::Duration;
+use web_time::{SystemTime, UNIX_EPOCH};
 
 const LOG: &str = "logs/last-run.log";
 const RUNNING: &str = "logs/running";
@@ -480,6 +482,10 @@ fn leave_anyway(exit: &AppExit) {
         AppExit::Success => 0,
         AppExit::Error(code) => code.get().into(),
     };
+    // A page stays until somebody closes it.
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     std::thread::spawn(move || {
         std::thread::sleep(CLOSING);
         std::process::exit(code);

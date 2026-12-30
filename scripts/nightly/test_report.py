@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Two made-up nights, and what report.py has to say about the second: python3 scripts/nightly/test_report.py"""
+"""Two made-up nights, what report.py has to say about the second, and how publish.sh puts that on its branch:
+
+    python3 scripts/nightly/test_report.py
+"""
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -142,8 +146,14 @@ class Reports(unittest.TestCase):
         red, page, _ = self.nights("--wild", log)
         self.assertFalse(red)
         self.assertIn("it never ends", page)
-        log.write_text("FIRST=7 COUNT=1: it crashed: see above, at tick 9 of umbra\nabout 90 fights played\n")
-        self.assertTrue(self.report(self.second.folder, None, "--wild", log)[0])
+        log.write_text(
+            "thread '<unnamed>' (7) panicked at /fixed/src/arith.rs:572:1:\nattempt to multiply with overflow\n"
+            "FIRST=7 COUNT=1: it crashed: see above, at tick 9 of umbra\nabout 90 fights played\n"
+            "thread 'nothing_breaks' (6) panicked at crates/mech-sim/tests/wild.rs:467:5:\n1 things were wrong.\n"
+        )
+        red, page, _ = self.report(self.second.folder, None, "--wild", log)
+        self.assertTrue(red)
+        self.assertIn("it crashed: attempt to multiply with overflow, at tick 9", page)
         log.write_text("error: could not compile\n")
         self.assertTrue(self.report(self.second.folder, None, "--wild", log)[0])
 
@@ -154,6 +164,25 @@ class Reports(unittest.TestCase):
         red, page, keep = self.nights("--missing-from", self.at / "missing.txt")
         self.assertTrue(red)
         self.assertTrue((keep / "mission-landfall/goal-01-00000.jpg").exists())
+
+    def test_a_page_with_pictures_gets_to_its_branch(self):
+        """From a copy that has only scripts/nightly checked out, as in the workflow."""
+        there, here = self.at / "there.git", self.at / "here"
+        git = lambda *args: subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+        git("init", "--bare", str(there))
+        git("init", str(here))
+        for name in ("scripts/nightly/a", "crates/b", "out/page/README.md", "out/page/pictures/c.jpg"):
+            (here / name).parent.mkdir(parents=True, exist_ok=True)
+            (here / name).write_text(name)
+        git("-C", str(here), "add", "scripts", "crates")
+        git("-C", str(here), "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-m", "a")
+        git("-C", str(here), "remote", "add", "origin", str(there))
+        git("-C", str(here), "sparse-checkout", "set", "scripts/nightly")
+        told = self.at / "told"
+        env = os.environ | {"RUNNER_TEMP": str(self.at), "GITHUB_SHA": "1234567890", "GITHUB_OUTPUT": str(told)}
+        subprocess.run([str(HERE / "publish.sh"), "out/page"], cwd=here, env=env, check=True, capture_output=True)
+        self.assertEqual(git("-C", str(there), "ls-tree", "-r", "--name-only", "nightly").split(), ["README.md", "pictures/c.jpg"])
+        self.assertIn(git("-C", str(there), "rev-parse", "nightly").strip(), told.read_text())
 
 
 if __name__ == "__main__":

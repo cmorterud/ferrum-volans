@@ -211,9 +211,7 @@ pub struct Options {
     pub acts: bool,
     /// A scripted run in which mechs lose an arm early on. Whoever plays has a setting for it.
     pub limbs: bool,
-    /// Blades with quick strikes and heavy ones, which is a trial. Whoever plays has a setting for it.
-    pub heavy: bool,
-    /// Blades of which the right button parries, in a scripted run too. Whoever plays has them, unless their settings say otherwise.
+    /// Blades of which the right button parries, in a scripted run too. Whoever plays has them.
     pub parry: bool,
     /// With `--autotest`: the player cuts down scenery with the blade while the rival stands still.
     pub hews: bool,
@@ -277,12 +275,12 @@ fn usage() -> String {
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}] [--blades-only]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK] [--check]] [--seed NUMBER] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
        mech-app --host | --join ADDRESS [--port PORT] [--name NAME] [--mech DESIGN] [--flown [--level {levels}]] [--window WIDTHxHEIGHT]
-    [--lag MILLISECONDS] [--jitter MILLISECONDS] [--loss PERCENT] [--delay TICKS]; --host also with [--arena {arenas}] [--heavy | --parry]
+    [--lag MILLISECONDS] [--jitter MILLISECONDS] [--loss PERCENT] [--delay TICKS]; --host also with [--arena {arenas}]
     with --shots, --sound also saves what is heard"
     )
 }
@@ -297,20 +295,9 @@ impl Options {
         self.arena_named || self.fight != sim::Fight::default() || self.ace.is_some() || self.designs.iter().any(Option::is_some)
     }
 
-    /// The strikes of a blade that somebody asked for.
-    pub fn strikes(&self) -> Option<mech_sim::Strikes> {
-        match (self.parry, self.heavy) {
-            (true, _) => Some(mech_sim::Strikes::Parry),
-            (_, true) => Some(mech_sim::Strikes::Heavy),
-            _ => None,
-        }
-    }
-
-    /// The strikes that it starts with, before the settings that were kept. Runs that are compared with each other stay as they
-    /// were.
-    pub fn starts_with(&self) -> mech_sim::Strikes {
-        let standard = if self.as_new() { mech_sim::Strikes::Quick } else { mech_sim::Strikes::default() };
-        self.strikes().unwrap_or(standard)
+    /// What there is to a duel of blades. Scripted runs that are compared with each other stay as they were.
+    pub fn strikes(&self) -> mech_sim::Strikes {
+        if self.as_new() && !self.parry { mech_sim::Strikes::Quick } else { mech_sim::Strikes::Parry }
     }
 
     /// Whether it leaves `garage/` alone, so that it shows the same wherever it is run.
@@ -392,7 +379,6 @@ impl Options {
                 "--topples" => options.topples = true,
                 "--acts" => options.acts = true,
                 "--limbs" => options.limbs = true,
-                "--heavy" => options.heavy = true,
                 "--parry" => options.parry = true,
                 "--roam" => options.fight = sim::Fight::Roam,
                 "--practice" => {
@@ -730,13 +716,10 @@ mod tests {
         let first = read("--first-flight --autotest 9").unwrap();
         assert_eq!((first.fight, first.arena, first.straight()), (sim::Fight::Lesson, mech_sim::Place::Colony, true));
         assert_eq!(read("--set light_rays=0.5 --set bent_air=1").unwrap().set.len(), 2);
-        // Whoever plays can parry unless they say otherwise.
-        let strikes = |line: &str| read(line).unwrap().starts_with().name();
-        assert_eq!(
-            [strikes(""), strikes("--host"), strikes("--arena drum"), strikes("--heavy")],
-            ["parry", "parry", "parry", "heavy"]
-        );
-        assert_eq!([strikes("--autotest 9"), strikes("--autotest 9 --parry")], ["quick", "parry"]);
+        // Whoever plays can parry.
+        let parries = |line: &str| read(line).unwrap().strikes() == mech_sim::Strikes::Parry;
+        assert_eq!(["", "--host", "--arena drum", "--autotest 9 --parry"].map(parries), [true; 4]);
+        assert!(!parries("--autotest 9"));
         let host = read("--host --arena glacier --lag 80 --loss 3 --name Ada").unwrap();
         assert!(!host.straight() && !host.as_new());
         let host = host.online.unwrap();

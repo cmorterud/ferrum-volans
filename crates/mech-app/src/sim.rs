@@ -826,7 +826,7 @@ pub fn plugin(app: &mut App) {
     }
     tuning.acts_on = grab::switch(options.acts || !options.as_new());
     // Whoever plays has a setting for them.
-    tuning = tuning.with_strikes(options.starts_with());
+    tuning = tuning.with_strikes(options.strikes());
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
     app.insert_resource(
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())

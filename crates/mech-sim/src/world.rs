@@ -18,7 +18,6 @@ use crate::grab;
 use crate::great_shot;
 use crate::greatsword::Stroke;
 use crate::harpoon::Line;
-use crate::heavy::Weight;
 use crate::holes::Ruins;
 use crate::hunt::Hunt;
 use crate::lanes::Ride;
@@ -179,9 +178,6 @@ pub enum EventKind {
     BladeSwung {
         strike: Strike,
     },
-    /// Its strike turned into a heavy one that it gathers for as long as it is held, and then it let go of that.
-    Gathers,
-    LetsGo,
     /// This mech's blade caught another's strike at this place, and both slid back.
     Blocked {
         by: usize,
@@ -865,7 +861,7 @@ impl World {
                         Some(great_shot::burdened(&rig.body))
                     }
                     None if mech.grab.busy() => Some(grab::burdened(&rig.body, &self.tuning)),
-                    None if mech.blade.gathers() || mech.blade.blocks() => mech.weighed_down(&rig.body),
+                    None if mech.blade.blocks() => Some(mech.behind_a_block(&rig.body)),
                     None => mech.beam.is_some().then(|| rig.braced(mech.loadout.weapon(Slot::RightHand))),
                 };
                 let tuning = braced.as_ref().unwrap_or(&rig.body);
@@ -974,7 +970,6 @@ impl World {
         let counts = |group: &str| match group {
             "blade" => blades,
             "cut" => blades && self.battle.is_some(),
-            "heavy" => blades && self.tuning.weighs_strikes(),
             "parry" => blades && self.tuning.parries(),
             "levels" => eased || paid,
             "ice" => thin,
@@ -1280,7 +1275,7 @@ impl World {
                     flight,
                     cut,
                     step,
-                    weight,
+                    parry,
                 } = blade;
                 sum.add(*stance as i64);
                 sum.add(*flight as i64);
@@ -1295,11 +1290,8 @@ impl World {
                 sum.vec3(*way);
                 sum.add(cut.len() as i64);
                 cut.iter().for_each(|victim| sum.add(i64::from(*victim)));
-                if self.tuning.opens_strikers() {
-                    let Weight {
-                        heavy,
-                        loose,
-                        held,
+                if self.tuning.parries() {
+                    let crate::Parrying {
                         parries,
                         again,
                         met,
@@ -1314,11 +1306,9 @@ impl World {
                         bare,
                         early,
                         stale,
-                    } = weight;
-                    if self.tuning.parries() {
-                        sum.fp(*worn);
-                        sum.add(i64::from(*mends) << 4 | i64::from(*hurried) << 3 | i64::from(*blocks) << 2 | *press as i64);
-                    }
+                    } = parry;
+                    sum.fp(*worn);
+                    sum.add(i64::from(*mends) << 4 | i64::from(*hurried) << 3 | i64::from(*blocks) << 2 | *press as i64);
                     sum.add(
                         i64::from(*again) << 36
                             | i64::from(*parries) << 20
@@ -1327,8 +1317,8 @@ impl World {
                             | i64::from(*early_parry) << 1
                             | i64::from(*reels),
                     );
-                    sum.add(i64::from(stale[0]) << 3 | i64::from(stale[1]) << 2 | i64::from(*heavy) << 1 | i64::from(*loose));
-                    sum.add(i64::from(*held) << 16 | i64::from(*bare));
+                    sum.add(i64::from(stale[0]) << 3 | i64::from(stale[1]) << 2);
+                    sum.add(i64::from(*bare));
                     sum.add(early.map_or(-1, |(strike, left)| i64::from(left) << 1 | strike as i64));
                 }
                 if *leaves {

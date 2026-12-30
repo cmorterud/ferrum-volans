@@ -11,16 +11,15 @@
 //! Between two blades it needs no more than that either. One that is out and not in the middle of a strike catches
 //! whatever strikes at its front, by itself, and both slide back. Each strike it catches heats it, and at its hottest
 //! the guard breaks: the mech reels, and the next strike goes in. So the ways past it are round to the side, or to
-//! keep at it. Two that strike at the same moment lock, and throw each other back. With heavy strikes switched on a
-//! guard is broken in another way: see `heavy.rs`.
+//! keep at it. Two that strike at the same moment lock, and throw each other back. That is how
+//! scripted runs have it. Whoever plays has a parry in place of the sweep and of that guard: see `parry.rs`.
 
 use crate::combat::{Weapon, lead, touch};
 use crate::cores::CoreKind;
 use crate::drones::Drone;
-use crate::heavy::{Press, Weight};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, cos_sin, fp_int, mul, radians_per_tick, ticks};
 use crate::mech::{Input, Mech, Mount, forward, look};
-use crate::parry::Strikes;
+use crate::parry::{Parrying, Press};
 use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::{EventKind, World};
@@ -93,8 +92,8 @@ pub struct Blade {
     pub(crate) flight: Flight,
     /// Whom this strike has cut already.
     pub(crate) cut: Vec<u8>,
-    /// What there is to a strike where some of them are heavy.
-    pub weight: Weight,
+    /// What only counts where there are parries.
+    pub parry: Parrying,
 }
 
 impl Blade {
@@ -120,22 +119,22 @@ impl Blade {
 
     /// Whether its last strike was parried, and it still reels from that.
     pub fn thrown(&self) -> bool {
-        self.weight.reels && self.weight.bare > 0
+        self.parry.reels && self.parry.bare > 0
     }
 
     /// Whether it is held up to parry, and turns aside what comes now.
     pub fn parries(&self) -> bool {
-        self.weight.parries > 0
+        self.parry.parries > 0
     }
 
     /// Whether it is held up as a block, which stops strikes for as long as there is something left of it.
     pub fn blocks(&self) -> bool {
-        self.weight.blocks
+        self.parry.blocks
     }
 
     /// Whether it can't be used for a moment because its parry met nothing.
     pub fn missed(&self) -> bool {
-        !self.weight.reels && self.weight.bare > 0
+        !self.parry.reels && self.parry.bare > 0
     }
 
     /// Whether it flies at somebody. Without the energy for that, a lunge is struck from where the mech stands.
@@ -151,7 +150,7 @@ impl Blade {
     pub(crate) fn end_strike(&mut self) {
         (self.strike, self.windup, self.left, self.target, self.way) = (None, 0, 0, None, Vec3Fp::ZERO);
         (self.step, self.flight) = (Fp::ZERO, Flight::Free);
-        (self.weight.heavy, self.weight.loose, self.weight.held, self.weight.parries) = (false, false, 0, 0);
+        self.parry.parries = 0;
         self.cut.clear();
     }
 }
@@ -246,7 +245,7 @@ impl World {
         let blade = &mut mech.blade;
         blade.wait = blade.wait.saturating_sub(1);
         blade.shift = blade.shift.saturating_sub(1);
-        blade.weight.bare = blade.weight.bare.saturating_sub(1);
+        blade.parry.bare = blade.parry.bare.saturating_sub(1);
         if never_out {
             // Whatever knocked it out of the mech's hand, it is back.
             (blade.stance, blade.shift) = (Stance::Drawn, 0);
@@ -254,7 +253,7 @@ impl World {
         let pressed = pressed && !never_out;
         if blade.reels > 0 {
             blade.reels -= 1;
-            if blade.reels == 0 && (endless || tuning.opens_strikers() && blade.lit()) {
+            if blade.reels == 0 && (endless || tuning.parries() && blade.lit()) {
                 blade.heat = if endless { Fp::ZERO } else { blade.heat };
                 self.tell(index, EventKind::BladeLit);
             }
@@ -291,10 +290,10 @@ impl World {
                 if staggered {
                     blade.end_strike();
                 }
-                // A strike or a parry that has begun is seen through first, and so is a stagger. One that is only gathered is called off.
+                // A strike or a parry that has begun is seen through first, and so is a stagger.
                 blade.leaves |= pressed && !endless;
                 let rips = self.ruins.rips.iter().any(|rip| usize::from(rip.by) == index);
-                let free = (blade.strike.is_none() && blade.weight.parries == 0 || blade.leaves && blade.gathers()) && !rips;
+                let free = blade.strike.is_none() && blade.parry.parries == 0 && !rips;
                 if free && blade.heat == Fp::ONE && !endless {
                     self.stow_blade(index, tuning.blade_vent, true);
                 } else if free && (blade.leaves && !staggered || needs_hand) {
@@ -324,7 +323,7 @@ impl World {
         // What a shield has taken stays with it: a worn one isn't mended by the blade.
         (mech.beam, mech.sights) = (None, Default::default());
         (mech.blade.stance, mech.blade.shift) = (Stance::Drawing, ticks(tuning.blade_draw).max(1));
-        mech.blade.weight.stale = [tuning.parries(); 2];
+        mech.blade.parry.stale = [tuning.parries(); 2];
         if gates {
             self.tell(index, EventKind::Gates { open: false });
         }
@@ -368,10 +367,6 @@ impl World {
         let mech = &mut self.mechs[index];
         let Some(strike) = mech.blade.strike else { return };
         if mech.blade.windup > 0 {
-            if self.gather(index, input) {
-                return;
-            }
-            let mech = &mut self.mechs[index];
             mech.blade.windup -= 1;
             if mech.blade.windup == 0 {
                 self.swing(index, strike);
@@ -397,8 +392,7 @@ impl World {
         } else if mech.blade.strike.is_some() && mech.blade.left == 0 {
             if strike == Strike::Lunge && mech.blade.cut.is_empty() && mech.blade.lunging() {
                 // Into thin air, and for a moment it only slides.
-                let slides = if mech.blade.weight.heavy { tuning.heavy_miss } else { tuning.lunge_miss };
-                mech.landing_ticks = mech.landing_ticks.max(ticks(slides));
+                mech.landing_ticks = mech.landing_ticks.max(ticks(tuning.lunge_miss));
                 mech.velocity = mech.velocity.scaled(Fp::lit("0.5"));
             }
             mech.blade.end_strike();
@@ -415,10 +409,10 @@ impl World {
     fn wind_up(&mut self, index: usize, strike: Strike) {
         let tuning = self.rigs[index].body;
         // Whoever strikes lets go of a parry or a block, and has to press again for the next one.
-        let weight = &mut self.mechs[index].blade.weight;
-        (weight.parries, weight.blocks) = (0, false);
-        if weight.press == Press::Raised {
-            weight.press = Press::Spent;
+        let parry = &mut self.mechs[index].blade.parry;
+        (parry.parries, parry.blocks) = (0, false);
+        if parry.press == Press::Raised {
+            parry.press = Press::Spent;
         }
         let target = match strike {
             Strike::Lunge => self.prey(index, tuning.lunge_reach),
@@ -583,7 +577,7 @@ impl World {
         let mech = &self.mechs[index];
         let Some(target) = mech.blade.target.map(usize::from).filter(|_| mech.blade.lunging()) else { return false };
         let unit = self.unit(target);
-        self.is_mech(target) && !mech.blade.weight.heavy && (unit.middle() - mech.middle()).dot(mech.blade.way) < 0
+        self.is_mech(target) && (unit.middle() - mech.middle()).dot(mech.blade.way) < 0
     }
 
     fn in_front(&self, index: usize, target: usize) -> bool {
@@ -621,7 +615,6 @@ impl World {
     fn cut(&mut self, index: usize, strike: Strike, before: &[Vec3Fp]) {
         self.cut_props(index, strike);
         let tuning = self.rigs[index].body;
-        let heavy = self.mechs[index].blade.weight.heavy;
         let (reach, damage, impact, push, arc) = match strike {
             Strike::Lunge => (
                 if self.mechs[index].blade.flight == Flight::Stands {
@@ -631,8 +624,8 @@ impl World {
                 } else {
                     LUNGE_CUTS
                 },
-                if heavy { tuning.heavy_damage } else { tuning.lunge_damage },
-                if heavy { tuning.heavy_impact } else { tuning.lunge_impact },
+                tuning.lunge_damage,
+                tuning.lunge_impact,
                 tuning.lunge_push,
                 fp_int(200),
             ),
@@ -716,17 +709,13 @@ impl World {
         }
     }
 
-    /// A strike that is still being gathered is lost when a blade goes into the mech, and so is an opening.
+    /// An opening is over when a blade goes into the mech: one is good for one strike.
     fn spoil(&mut self, victim: usize) {
         if let Some(mech) = self.mechs.get_mut(victim) {
-            if mech.blade.gathers() {
-                mech.blade.end_strike();
-            }
-            // One opening is good for one strike.
             if self.tuning.parries() && mech.blade.is_bare() {
                 (mech.stagger_ticks, mech.blade.reels) = (0, 0);
             }
-            mech.blade.weight.bare = 0;
+            mech.blade.parry.bare = 0;
         }
     }
 
@@ -765,13 +754,6 @@ impl World {
         if !other.blade.cutting() || !faces {
             return false;
         }
-        let heavy = [index, victim].map(|who| self.mechs[who].blade.weight.heavy);
-        if heavy[0] != heavy[1] {
-            // One that has let go of a heavy strike can't be stopped by a quick one any more.
-            let (by, whose, contact) = if heavy[0] { (index, victim, -gap.flat()) } else { (victim, index, gap.flat()) };
-            self.catch(by, whose, Strike::Lunge, contact, before, share);
-            return true;
-        }
         let apart = gap.flat().normalized();
         let at = between(met[0], met[1], Fp::lit("0.5")) + Vec3Fp::up(fp_int(10));
         for ((who, way), met) in [(index, -apart), (victim, apart)].into_iter().zip(met) {
@@ -779,7 +761,7 @@ impl World {
             mech.position = met;
             // Not as far as it goes, or both would break at once.
             let hottest = Fp::lit("0.97").max(mech.blade.heat);
-            let heat = if tuning.opens_strikers() { Fp::ZERO } else { tuning.clash_heat / 100 };
+            let heat = if tuning.parries() { Fp::ZERO } else { tuning.clash_heat / 100 };
             mech.blade.heat = (mech.blade.heat + heat).min(hottest);
             mech.blade.rest = ticks(tuning.guard_rest);
             mech.blade.end_strike();
@@ -801,7 +783,7 @@ impl World {
     pub(crate) fn guards_toward(&self, me: usize, from: Vec2Fp) -> bool {
         let Some(mech) = self.mechs.get(me) else { return false };
         let blade = &mech.blade;
-        let up = if self.tuning.parries() { blade.parries() || blade.blocks() } else { !blade.cutting() && !blade.gathers() };
+        let up = if self.tuning.parries() { blade.parries() || blade.blocks() } else { !blade.cutting() };
         let up = up && mech.alive() && blade.lit() && mech.stagger_ticks == 0 && !blade.is_bare();
         up && self.faces(me, from)
     }
@@ -841,10 +823,6 @@ impl World {
         if tuning.parries() {
             return mul(tuning.block_lunge / 100, Fp::ONE + mul(self.mechs[by].blade.rush, tuning.blade_rush / 100));
         }
-        if tuning.opens_strikers() {
-            // It holds or it doesn't.
-            return if self.mechs[by].blade.weight.heavy { Fp::ONE } else { Fp::ZERO };
-        }
         let heat = if strike == Strike::Lunge { tuning.guard_lunge } else { tuning.guard_sweep };
         // In air that burns a blade gets too hot much sooner.
         let air = self.plunge().map_or(Fp::ZERO, |plunge| mul(plunge.heat, tuning.plunge_wears / 100));
@@ -866,20 +844,17 @@ impl World {
         let heat = self.strain(index, strike);
         // A block is a guard that is worn down by itself, and a parry opens whoever struck.
         let guard = &self.mechs[victim].blade;
-        let blocks = tuning.parries() && (!guard.parries() || guard.weight.hurried);
-        let weighs = tuning.opens_strikers() && !blocks;
-        let breaks = match tuning.strikes() {
-            Strikes::Quick => self.mechs[victim].blade.heat + heat >= Fp::ONE,
-            Strikes::Heavy => heat > 0,
-            Strikes::Parry => blocks && self.mechs[victim].blade.weight.worn + heat >= Fp::ONE,
-        };
+        let blocks = tuning.parries() && (!guard.parries() || guard.parry.hurried);
+        let opens = tuning.parries() && !blocks;
+        let worn = if tuning.parries() { guard.parry.worn } else { guard.heat };
+        let breaks = !opens && worn + heat >= Fp::ONE;
         // Whoever breaks a guard stays close, and can strike again before it is back.
         let (push, slide, wait) = if breaks {
             (tuning.guard_push / 3, tuning.guard_slide / 2, tuning.guard_wait / 4)
         } else {
             (tuning.guard_push, tuning.guard_slide, tuning.guard_wait)
         };
-        let eased = if tuning.parries() && !blocks { tuning.parry_push / 100 } else { Fp::ONE };
+        let eased = if opens { tuning.parry_push / 100 } else { Fp::ONE };
         let (push, slide) = (mul(push, eased), mul(slide, eased));
         let met = [index, victim].map(|who| between(before[who], self.mechs[who].position, share));
         let at = between(met[0], met[1], Fp::lit("0.5")) + Vec3Fp::up(fp_int(10));
@@ -895,28 +870,24 @@ impl World {
         let blade = &mut self.mechs[index].blade;
         blade.end_strike();
         blade.wait = ticks(wait);
-        if weighs && !breaks {
-            blade.weight.bare = ticks(tuning.heavy_bare);
-            blade.wait = blade.wait.max(blade.weight.bare);
-        }
-        if tuning.parries() && !blocks {
+        if opens {
             for who in [index, victim] {
                 self.mechs[who].blade.still = ticks(tuning.parry_stop);
             }
         }
         let blade = &mut self.mechs[victim].blade;
         blade.end_strike();
-        if weighs {
+        if opens {
             // Whoever caught it can use that at once, even if they had just raised their own.
             blade.wait = 0;
         } else if blocks {
-            blade.weight.worn = (blade.weight.worn + heat).min(Fp::ONE);
-            blade.weight.mends = ticks(tuning.block_rest);
+            blade.parry.worn = (blade.parry.worn + heat).min(Fp::ONE);
+            blade.parry.mends = ticks(tuning.block_rest);
         } else {
             blade.heat = (blade.heat + heat).min(Fp::ONE);
         }
         blade.rest = ticks(tuning.guard_rest);
-        if tuning.parries() && !blocks {
+        if opens {
             self.tell(victim, EventKind::Parried { by: index, at });
             self.thrown_aside(index, victim);
         } else {
@@ -924,13 +895,6 @@ impl World {
         }
         if breaks {
             self.break_guard(victim, index);
-            if weighs {
-                let (damage, near) = (
-                    mul(mul(tuning.heavy_damage, tuning.heavy_through / 100), self.eased(index, victim, contact)),
-                    edge_of(&self.unit(victim), at),
-                );
-                self.sear(victim, index, Weapon::Blade, near, damage, Fp::ZERO, Vec2Fp::ZERO);
-            }
         }
     }
 
@@ -941,12 +905,12 @@ impl World {
         mech.stagger(&tuning);
         mech.stagger_ticks = reels;
         mech.blade.reels = reels;
-        (mech.blade.weight.blocks, mech.blade.weight.press) = (false, Press::Spent);
+        (mech.blade.parry.blocks, mech.blade.parry.press) = (false, Press::Spent);
         // Some of it is there again as soon as the mech stands, or the next strike would break it as well.
-        mech.blade.weight.worn = Fp::lit("0.5");
+        mech.blade.parry.worn = Fp::lit("0.5");
         self.tell(index, EventKind::GuardBroken { by });
         // One that is broken by a single strike comes back, or that would be the end of the duel. So does a block.
-        if !self.blades_last() && !tuning.opens_strikers() {
+        if !self.blades_last() && !tuning.parries() {
             self.stow_blade(index, tuning.blade_vent, true);
         }
     }

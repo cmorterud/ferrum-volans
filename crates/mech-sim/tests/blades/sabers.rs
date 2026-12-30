@@ -56,7 +56,7 @@ fn nothing_but_blades_does_anything_in_any_arena() {
     std::thread::scope(|scope| {
         for (seed, place) in Place::ALL.into_iter().filter(|place| !Place::OF_MISSIONS.contains(place)).enumerate() {
             scope.spawn(move || {
-                let mut world = duel(place.arena(), Strikes::ALL[seed % 3], Default::default());
+                let mut world = duel(place.arena(), Strikes::ALL[seed % Strikes::ALL.len()], Default::default());
                 let lost = fight(&mut world, 60, seed as u32 * 2 + 7);
                 println!(
                     "{}: {lost:.0?} lost, {:?} kills",

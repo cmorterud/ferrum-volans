@@ -186,9 +186,9 @@ fn only_two_who_charge_lock_and_only_with_the_switch_on() {
 
 /// With their blades out they lock as well, whichever way strikes are counted.
 #[test]
-fn blades_lock_too_with_and_without_heavy_strikes() {
-    for heavy in [Fp::ZERO, Fp::ONE] {
-        let mut world = facing(Tuning { heavy_on: heavy, ..on() }, 460, vec![]);
+fn blades_lock_too_with_and_without_parries() {
+    for parry in [Fp::ZERO, Fp::ONE] {
+        let mut world = facing(Tuning { parry_on: parry, ..on() }, 460, vec![]);
         for tick in 0..60 {
             world.step(&press([tick == 1; 2], Buttons::BLADE));
         }

@@ -585,8 +585,6 @@ struct Act {
     torn: bool,
     /// The last strike with the blade, and seconds since it was over.
     struck: Option<(Strike, f32)>,
-    /// Whether that was a heavy one.
-    heavily: bool,
     /// How its blade last met another, and seconds since then.
     met: Option<(Met, f32)>,
 }
@@ -766,14 +764,13 @@ impl Act {
         };
         if let Some(strike) = blade.strike {
             self.struck = Some((strike, 0.0));
-            self.heavily = blade.weight.heavy;
         } else if let Some((_, ago)) = &mut self.struck {
             // The blade is slow to go through what it cuts.
             *ago += if blade.still > 0 { seconds * 0.6 } else { seconds };
         }
         d.swing = match mech.carving(rig) {
             Some(carving) => cuts::swing_of(carving),
-            None => swing_of(mech, own, self.struck, self.heavily, slash, past),
+            None => swing_of(mech, own, self.struck, slash, past),
         };
         if let Some((met, ago)) = &mut self.met {
             // While they are locked nothing moves.
@@ -782,7 +779,7 @@ impl Act {
                 *met = if *met == Met::Locked { Met::Thrown } else { *met };
             }
             // Whoever's strike was caught hangs there for as long as they are open.
-            if *ago > 0.36 && blade.weight.bare == 0 || blade.strike.is_some() || !blade.lit() {
+            if *ago > 0.36 && blade.parry.bare == 0 || blade.strike.is_some() || !blade.lit() {
                 self.met = None;
             } else {
                 d.swing = match met {
@@ -913,10 +910,7 @@ impl Act {
             toward(&mut d.brake, engines.astern, 10.0, 6.0, seconds);
             (d.vanes, d.petals) = (d.vanes.max(engines.astern), engines.astern);
         }
-        d.shake = 0.35 * blade.gathered(own).map_or(0.0, |done| done.to_num::<f32>())
-            + 0.35 * charge * charge
-            + 0.45 * engines.burn
-            + 0.1 * d.thrust.min(1.0);
+        d.shake = 0.35 * charge * charge + 0.45 * engines.burn + 0.1 * d.thrust.min(1.0);
         if mech.dash_ticks > 0 {
             d.shake += 0.12;
         }

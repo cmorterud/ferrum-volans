@@ -148,7 +148,7 @@ fn begin(dice: &mut Dice) -> Fight {
     let (own_name, own) = mech(dice, sort == "mission");
     let (their_name, theirs) = mech(dice, false);
     let level = dice.pick(&[Level::Easy, Level::Normal, Level::Hard]);
-    let strikes = dice.pick(&[Strikes::Parry, Strikes::Parry, Strikes::Heavy, Strikes::Quick]);
+    let strikes = dice.pick(&[Strikes::Parry, Strikes::Parry, Strikes::Quick]);
     let (tuning, place, ace) = (tuning(strikes), dice.pick(&Place::ALL), dice.pick(&Ace::ALL));
     let mut name = format!("{sort} in {} against {their_name}", place.name());
     let duel = |place: Place| World::with_loadouts(place.arena(), tuning, &[own, theirs]);

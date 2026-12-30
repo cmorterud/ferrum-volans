@@ -6,8 +6,6 @@
 //!
 //! Where there is a parry in place of the sweep it answers with that, by its level.
 //!
-//! With heavy strikes switched on it breaks a guard with one of those instead, and strikes at whoever gathers one.
-//!
 //! What can be learned about it: it strikes out of a dash straight in, and after its last strike it stands there for a
 //! moment and doesn't turn, so whoever steps round it then finds no guard. The further the ship has burned, the
 //! shorter that is.
@@ -52,11 +50,6 @@ pub(crate) struct Fencer {
     /// Ticks that it holds a step to the side for, and which way.
     steps: u16,
     way: Vec2Fp,
-    /// Ticks for which it holds on to a heavy strike, and whether it has decided how to strike at the guard before it.
-    holds: u16,
-    weighed: Option<bool>,
-    /// Ticks for which it has seen a heavy strike being gathered.
-    watched: u16,
     /// Ticks until it strikes at somebody whose own strike was caught, if it has thought about that, and whether it will.
     opening: Option<(u16, bool)>,
     /// Ticks it has pushed without getting anywhere.
@@ -85,8 +78,6 @@ struct Skill {
     sees: u16,
     /// Percent of guards that it goes round before it strikes.
     rounds: u16,
-    /// Percent of its strikes at a guard that are heavy ones.
-    heaves: u16,
     /// Percent of the strikes that its blade catches after which it strikes back at once.
     uses: u16,
 }
@@ -114,7 +105,6 @@ impl Skill {
                 parries: 12,
                 sees: 65,
                 rounds: 60,
-                heaves: 60,
                 uses: 70,
             };
         }
@@ -132,7 +122,6 @@ impl Skill {
             parries: 14 + hall * 6 - less,
             sees: 30 + hall * 12 - less,
             rounds: 14 + hall * 12 - less,
-            heaves: 35 + hall * 10 - less * 2,
             uses: (60 + hall * 8).saturating_sub(less * 5),
         }
     }
@@ -165,7 +154,7 @@ impl Bot {
         }
         // Over its last strike it doesn't turn after anybody, and that is the way past its guard. Not where a strike
         // that is caught is one already.
-        if self.fencer.phase != Phase::Rests || own.opens_strikers() {
+        if self.fencer.phase != Phase::Rests || own.parries() {
             self.look_at(foe, mech, turn_per_tick(fp_int(260)));
         }
         let mut input = self.at_ease();
@@ -201,7 +190,7 @@ impl Bot {
         if self.uses_the_opening(world, me, target, &skill, far, sight) {
             go(&mut input, ahead);
             input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
-            (self.fencer.phase, self.fencer.holds) = (Phase::Strikes, 0);
+            self.fencer.phase = Phase::Strikes;
             return input;
         }
         if self.answer_a_blade(world, me, target, &skill, ahead, &mut input) {
@@ -238,7 +227,7 @@ impl Bot {
                 };
                 if sees || self.fencer.left == 0 {
                     self.fencer.phase = Phase::Closes;
-                    (self.fencer.thought, self.fencer.weighed) = (false, None);
+                    self.fencer.thought = false;
                     self.fencer.more = self.roll(skill.strikes);
                     self.fencer.left = 170;
                 }
@@ -258,17 +247,8 @@ impl Bot {
                         (self.fencer.steps, self.fencer.way) = (18, (side.scaled(fp_int(3)) + ahead).normalized());
                     }
                 }
-                let heavy = own.weighs_strikes() && guarded && ready && spares && far < LUNGES && {
-                    let weighed = self.fencer.weighed.unwrap_or_else(|| self.roll(100) < skill.heaves);
-                    self.fencer.weighed = Some(weighed);
-                    weighed
-                };
                 if self.fencer.steps > 0 && guarded {
                     // Not before it is round it.
-                } else if heavy && sight {
-                    self.fencer.holds = world.hold_for_heavy(me) + self.roll(24);
-                    input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
-                    self.fencer.phase = Phase::Strikes;
                 } else if ready && far < sweeps {
                     input.buttons = input.buttons.with(Buttons::SHOULDERS);
                     self.fencer.phase = Phase::Strikes;
@@ -284,10 +264,7 @@ impl Bot {
             }
             Phase::Strikes => {
                 go(&mut input, ahead);
-                if struck && self.fencer.holds > 0 {
-                    self.fencer.holds -= 1;
-                    input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
-                } else if struck || mech.blade.still > 0 {
+                if struck || mech.blade.still > 0 {
                     // Until it is over.
                 } else if self.fencer.more > 0
                     && far < APART
@@ -326,7 +303,7 @@ impl Bot {
     /// Whether it strikes at once, because its blade just caught another or broke a guard.
     fn uses_the_opening(&mut self, world: &World, me: usize, target: usize, skill: &Skill, far: Fp, sight: bool) -> bool {
         let bare = world.mechs.get(target).is_some_and(|other| other.blade.is_bare());
-        if !world.tuning.opens_strikers() || !bare {
+        if !world.tuning.parries() || !bare {
             self.fencer.opening = None;
             return false;
         }
@@ -359,21 +336,6 @@ impl Bot {
         let mech = &world.mechs[me];
         let Some(blade) = world.mechs.get(target).map(|other| &other.blade) else { return false };
         let far = (world.mechs[target].position - mech.position).length();
-        if blade.gathers() && far < LUNGES && self.fencer.phase != Phase::Rests {
-            // A quick strike of its own ends that, if it sees it in time.
-            if self.fencer.watched == 0 {
-                self.fencer.watched = if self.roll(100) < skill.sees { 14 + self.roll(14) } else { u16::MAX };
-            }
-            self.fencer.watched -= u16::from(self.fencer.watched > 1);
-            if self.fencer.watched == 1 && mech.blade.strike.is_none() && mech.blade.wait == 0 {
-                input.buttons = input.buttons.with(Buttons::RIGHT_HAND);
-                (self.fencer.phase, self.fencer.holds) = (Phase::Strikes, 0);
-                go(input, ahead);
-                return true;
-            }
-        } else {
-            self.fencer.watched = 0;
-        }
         let near = far < 34;
         let comes =
             blade.strike == Some(Strike::Lunge) && blade.target == Some(me as u8) || blade.strike == Some(Strike::Sweep) && near;

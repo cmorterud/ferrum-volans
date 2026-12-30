@@ -16,7 +16,7 @@ fn tuning(strikes: Strikes) -> Tuning {
 fn a_tick_comes_out_the_same_with_the_mechs_in_each_others_place() {
     let pairs = [
         ("seawall", "cloudburst", Place::Colony, Strikes::Quick),
-        ("falconer", "carapace", Place::Drum, Strikes::Heavy),
+        ("falconer", "carapace", Place::Drum, Strikes::Parry),
         ("groundswell", "marlin", Place::Glacier, Strikes::Parry),
         ("crosscurrent", "skipjack", Place::Shipfall, Strikes::Parry),
         ("man_o_war", "highwayman", Place::Drift, Strikes::Quick),

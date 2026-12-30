@@ -1991,37 +1991,21 @@ mod tests {
     }
 
     #[test]
-    fn right_click_parries_in_every_fight_once_the_settings_say_so() {
-        let strikes = settings::ALL.iter().position(|(setting, _)| *setting == settings::Setting::Strikes).unwrap();
+    fn right_click_parries_in_every_fight() {
         let mut play = Play::new();
         play.app
             .init_resource::<bevy::input::mouse::AccumulatedMouseMotion>()
             .init_resource::<bevy::input::mouse::AccumulatedMouseScroll>();
-        let parries = |play: &Play| play.sim().world.tuning.parries();
-        let turn_to = |play: &mut Play, parry: bool| {
-            assert!(play.menu().in_settings());
-            for _ in 0..settings::ALL.len() + 2 {
-                if play.row() == Row::Setting(strikes) {
-                    break;
-                }
-                play.tap(DPadDown);
-            }
-            assert_eq!(play.row(), Row::Setting(strikes));
-            for _ in 0..3 {
-                if parries(play) != parry {
-                    play.tap(DPadRight);
-                }
-            }
-            assert_eq!(parries(play), parry);
-        };
+        // As the game starts with it for whoever plays.
+        play.app.world_mut().resource_mut::<Sim>().world.set_strikes(mech_sim::Strikes::Parry);
         let stop = |play: &mut Play| {
             play.controls().playing = false;
             play.wait(1);
         };
 
-        // From the settings into free play.
+        // By the settings into free play.
         play.taps([DPadDown, DPadDown, South]);
-        turn_to(&mut play, true);
+        assert!(play.menu().in_settings());
         play.taps([East, DPadUp, South, Start]);
         assert!(play.is_on() && play.sim().fight() == Fight::Duel);
         assert!(right_click_parries(&mut play), "a duel");
@@ -2048,16 +2032,6 @@ mod tests {
             play.app.insert_resource(Sim::new(default(), Fight::Duel, tuning, &[design.loadout; 2]));
             play.controls().playing = true;
             assert!(right_click_parries(&mut play), "{}", design.name);
-        }
-
-        // Off and on again in the middle of a fight, from the pause.
-        for parry in [false, true] {
-            stop(&mut play);
-            play.app.world_mut().resource_mut::<Menu>().open(Page::Settings);
-            play.wait(5);
-            turn_to(&mut play, parry);
-            play.controls().playing = true;
-            assert_eq!(right_click_parries(&mut play), parry, "from the pause");
         }
     }
 

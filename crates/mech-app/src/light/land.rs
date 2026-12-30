@@ -135,6 +135,7 @@ mod tests {
                     nod: 0.0,
                     in_space: false,
                     parked: false,
+                    turned: 0.0,
                     longer: build.bones.longer(),
                 };
                 (0..60).for_each(|_| gait.step(&stands, 1.0 / 60.0));

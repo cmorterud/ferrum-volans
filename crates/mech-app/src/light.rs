@@ -203,6 +203,19 @@ struct Gait {
     catch: Vec2,
     /// How far they still have to go.
     late: f32,
+    /// How far each foot is turned from the hull, to the left and in radians: standing, it stays where it is until it takes a step.
+    turned: [f32; 2],
+    /// Which one does, from where, and how far it is with that.
+    step: Option<(usize, f32, f32)>,
+    /// Seconds for which it hasn't stood quite right.
+    uneasy: f32,
+    /// How far it leans into a start and against a stop, and how fast that grows. And its velocity a moment ago.
+    tilts: Vec2,
+    tilting: Vec2,
+    went: Vec3,
+    /// Which way its hull faced in the last frame.
+    yaw: Option<f32>,
+    clock: f32,
     flash: f32,
     /// 1 is parked.
     asleep: f32,
@@ -310,6 +323,8 @@ struct Doing {
     nod: f32,
     in_space: bool,
     parked: bool,
+    /// How far it has turned to its left in this frame, in radians.
+    turned: f32,
     /// How much longer its legs are than usual.
     longer: f32,
 }
@@ -346,6 +361,13 @@ impl Gait {
         const STIFF: f32 = 62.0;
         const SOFT: f32 = 6.5;
         let seconds = seconds.min(0.05);
+        self.turn_its_feet(doing, seconds);
+        let drawn = going - self.went;
+        self.went += drawn * (1.0 - (-5.0 * seconds).exp());
+        let tilt = if doing.grounded { (drawn.xz() * 0.013).clamp_length_max(0.3) } else { Vec2::ZERO };
+        self.tilting += ((tilt - self.tilts) * 75.0 - self.tilting * 7.5) * seconds;
+        self.tilts += self.tilting * seconds;
+        self.clock = (self.clock + seconds).rem_euclid(60.0);
         self.reel -= (self.lean * STIFF + self.reel * SOFT) * seconds;
         self.lean = (self.lean + self.reel * seconds).clamp_length_max(0.62);
         let behind = self.lean * 3.4 - self.catch;
@@ -353,6 +375,37 @@ impl Gait {
         self.catch += behind * (1.0 - (-8.0 * seconds).exp());
         let wakes = seconds / WAKES;
         self.asleep = if doing.parked { (self.asleep + wakes).min(1.0) } else { (self.asleep - wakes).max(0.0) };
+    }
+
+    /// Standing, its feet stay where they are as its hull turns, and it takes steps after that, one foot at a time.
+    fn turn_its_feet(&mut self, doing: &Doing, seconds: f32) {
+        /// How far a foot is turned at once, how far after a while, and how long that is and a step takes, in seconds.
+        const FAR: f32 = 0.42;
+        const NEAR: f32 = 0.12;
+        const PATIENCE: f32 = 0.35;
+        const STEP: f32 = 0.24;
+        self.turned = self.turned.map(|foot| (foot - doing.turned).clamp(-1.1, 1.1));
+        if self.pace > 0.2 || !doing.grounded {
+            self.turned = self.turned.map(|foot| foot * (-11.0 * seconds).exp());
+            (self.step, self.uneasy) = (None, 0.0);
+            return;
+        }
+        if let Some((leg, from, done)) = &mut self.step {
+            *from -= doing.turned;
+            *done += seconds / STEP;
+            let share = done.min(1.0);
+            self.turned[*leg] = *from * (1.0 - share * share * (3.0 - 2.0 * share));
+            if share >= 1.0 {
+                self.step = None;
+            }
+            return;
+        }
+        let first = usize::from(self.turned[1].abs() > self.turned[0].abs());
+        let most = self.turned[first].abs();
+        self.uneasy = if most > NEAR { self.uneasy + seconds } else { 0.0 };
+        if most > FAR || self.uneasy > PATIENCE {
+            self.step = Some((first, self.turned[first], 0.0));
+        }
     }
 
     /// A blow throws it off its balance. `way` is as its hull sees it.
@@ -371,20 +424,25 @@ impl Gait {
         let bent = if upright { 0.22 + 0.25 * run + 0.9 * self.squat } else { 0.42 + 0.35 * run + 1.3 * self.squat };
         let down = bent + 1.0 * self.lean.length() + 1.75 * low;
         let high = (bones.hips - down + bob).max(2.2);
-        let lean = Vec3::new(self.lean.x, 0.0, self.lean.y);
+        let lean = Vec3::new(self.lean.x + self.tilts.x, 0.0, self.lean.y + self.tilts.y);
+        let hips = Quat::from_rotation_y(self.hips);
+        // Its weight goes over to the foot that is down. Standing there, it shifts from one to the other now and then.
+        let stands = (1.0 - run).max(0.0) * (1.0 - low) * (1.0 - self.air);
+        let over = hips * Vec3::X * 0.32 * self.stride.cos() * run + Vec3::X * 0.13 * (self.clock * 0.8).sin() * stands;
         let tipped = Quat::from_scaled_axis(Vec3::Y.cross(lean)) * Quat::from_euler(EulerRot::XZY, -self.tip.x, -self.tip.y, 0.0);
         let sway = Quat::from_rotation_z(self.stride.sin() * 0.06 * run) * Quat::from_rotation_y(self.stride.sin() * 0.07 * run);
         let back = if upright { 0.1 } else { 0.2 } * self.kick;
         // Who holds a gun bends with it, so that it stays in both hands.
         let bows = if upright { 0.65 } else { 0.3 };
         let hull = Transform {
-            translation: Vec3::Y * high + lean * 1.9,
+            translation: Vec3::Y * high + lean * 1.9 + over,
             rotation: tipped * sway * x(bows * self.nod + back - 0.15 * run - 0.2 * low),
             scale: Vec3::ONE,
         };
-        let hips = Quat::from_rotation_y(self.hips);
         let mut feet = [(Vec3::ZERO, Quat::IDENTITY); 2];
-        for (foot, side) in feet.iter_mut().zip([-1.0_f32, 1.0]) {
+        for (leg, (foot, side)) in feet.iter_mut().zip([-1.0_f32, 1.0]).enumerate() {
+            let hips = hips * Quat::from_rotation_y(self.turned[leg]);
+            let goes = self.step.filter(|step| step.0 == leg).map_or(0.0, |step| (step.2.min(1.0) * PI).sin() * 0.8);
             let phase = self.stride + if side > 0.0 { PI } else { 0.0 };
             // It goes back along the ground and forward above it. Standing, one is a little ahead.
             let ahead = -phase.sin() * 2.5 * run - side * 0.55 * (1.0 - run).max(0.0);
@@ -394,7 +452,7 @@ impl Gait {
             let caught = Vec3::new(self.catch.x, 0.0, self.catch.y) * step;
             let hop = (self.late * 0.55 * (1.6 * step - 0.6)).min(1.1);
             let wide = bones.hip + 0.3 - 0.2 * run + 0.35 * low;
-            let ground = hips * Vec3::new(side * wide, 0.0, -ahead) + caught + Vec3::Y * (bones.ankle + lift.max(hop));
+            let ground = hips * Vec3::new(side * wide, 0.0, -ahead) + caught + Vec3::Y * (bones.ankle + lift.max(hop).max(goes));
             // What always flies trails its legs.
             let trail = if build.kind.flies() { 1.6 } else { 0.0 };
             let hangs = Vec3::new(side * 1.7, -3.7 + 0.25 * side + 0.3 * trail, 0.9 + 0.5 * side + trail);
@@ -409,7 +467,8 @@ impl Gait {
             hull.rotation * x(0.32 - 0.62 * self.trained + 0.3 * self.kick + 0.5 * low)
         };
         let slide = if upright { 0.6 } else { 0.35 } * self.kick;
-        Pose { hull, ankles: feet.map(|(at, _)| at), toes: feet.map(|(_, toes)| toes), knees: hips * Vec3::NEG_Z, gun, slide }
+        let knees = hips * Quat::from_rotation_y(0.5 * (self.turned[0] + self.turned[1]));
+        Pose { hull, ankles: feet.map(|(at, _)| at), toes: feet.map(|(_, toes)| toes), knees: knees * Vec3::NEG_Z, gun, slide }
             .times(build.bones.longer())
     }
 }
@@ -612,7 +671,16 @@ fn pose(
         };
         let gait = &mut gaits[of];
         match event.kind {
-            EventKind::Launched { .. } => gait.kick = 1.0,
+            EventKind::Launched { .. } => {
+                gait.kick = 1.0;
+                // The larger the gun, the harder it throws whoever holds it.
+                gait.reel.y += match sim.light()[of].kind {
+                    TroopKind::Stoker => 2.0,
+                    TroopKind::Lancer => 1.1,
+                    TroopKind::Rocketeer => 0.6,
+                    _ => 0.12,
+                };
+            }
             EventKind::Hit { damage, by, .. } | EventKind::Blasted { damage, by } => {
                 let (way, power) = (from(by), damage.to_num::<f32>() / whole(of));
                 gait.hit(Quat::from_rotation_y(-at.body_yaw) * way, power);
@@ -724,6 +792,11 @@ fn pose(
             nod: nod(sim, troop),
             in_space: sim.world.is_flier(troop),
             parked: troop.sleeps(),
+            turned: gait.yaw.replace(at.body_yaw).map_or(0.0, |yaw| {
+                let turned = (at.body_yaw - yaw + PI).rem_euclid(TAU) - PI;
+                // It was put somewhere else.
+                if turned.abs() > 0.5 { 0.0 } else { turned }
+            }),
             longer: build.bones.longer(),
         };
         gait.step(&doing, seconds);
@@ -880,7 +953,8 @@ mod tests {
     }
 
     fn walking(going: Vec3) -> Doing {
-        Doing { going, top: 34.0, grounded: true, winding: false, nod: 0.0, in_space: false, parked: false, longer: 1.0 }
+        let (winding, in_space, parked) = (false, false, false);
+        Doing { going, top: 34.0, grounded: true, winding, nod: 0.0, in_space, parked, turned: 0.0, longer: 1.0 }
     }
 
     fn soles(stance: &Stance, build: &Build) -> [f32; 2] {
@@ -920,6 +994,27 @@ mod tests {
         };
         let (light, heavy) = (farthest(0.3), farthest(0.95));
         assert!(light > 0.35 && heavy > light * 1.4 && heavy < 2.3, "{light} and {heavy} m");
+    }
+
+    #[test]
+    fn standing_it_takes_steps_to_turn_and_no_foot_slides() {
+        let build = blocks::build(TroopKind::Lancer);
+        let (mut gait, mut was, mut steps, mut yaw) = (Gait::default(), None::<[Vec3; 2]>, 0, 0.0_f32);
+        for tick in 0..240 {
+            let turned = if tick < 90 { 1.6 / 60.0 } else { 0.0 };
+            yaw += turned;
+            gait.step(&Doing { turned, ..walking(Vec3::ZERO) }, 1.0 / 60.0);
+            let stance = gait.pose(&build).at(Transform::from_rotation(Quat::from_rotation_y(yaw)), &build);
+            let feet = [0, 1].map(|leg| stance.0[slot::FEET + leg].translation);
+            let goes = gait.step.map(|step| step.0);
+            steps += usize::from(gait.step.is_some_and(|step| step.2 == 0.0));
+            for leg in [0, 1] {
+                let slid = was.map_or(0.0, |was| was[leg].distance(feet[leg]));
+                assert!(goes == Some(leg) || slid < 0.02 || gait.turned[leg].abs() < 0.01, "{leg} slid {slid} m at {tick}");
+            }
+            was = Some(feet);
+        }
+        assert!(steps >= 4 && gait.turned.iter().all(|foot| foot.abs() < 0.13), "{steps} steps, {:?}", gait.turned);
     }
 
     #[test]

@@ -70,7 +70,6 @@ macro_rules! tuning {
 
 tuning! {
     dash {
-        dash_holds = "1", "0" ..= "1" by "1" "", "1: hold the dash to keep burning and steer it. 0: the old one, a short burst for each press";
         dash_speed = "165", "10" ..= "400" by "5" "m/s", "Speed of a held dash, once its first burst is over";
         dash_turn = "150", "0" ..= "720" by "10" "deg/s", "How fast a held dash curves to where you push";
         dash_reverse = "900", "50" ..= "5000" by "50" "m/s2", "WEIGHT: how hard it throws itself round when you push the other way";
@@ -147,7 +146,7 @@ tuning! {
         burn_speed = "400", "50" ..= "900" by "10" "m/s", "AFTERBURNER: speed on a full charge";
         burn_accel = "2400", "50" ..= "10000" by "50" "m/s2", "AFTERBURNER: how hard the launch kicks";
         burn_time = "1.3", "0.1" ..= "6" by "0.1" "s", "AFTERBURNER: how long a full charge burns";
-        burn_weakest = "55", "10" ..= "100" by "5" "% of full", "AFTERBURNER: how long an empty charge burns. With the old dash its speed, too";
+        burn_weakest = "55", "10" ..= "100" by "5" "% of full", "AFTERBURNER: how long an empty charge burns";
         burn_turn = "70", "0" ..= "720" by "5" "deg/s", "AFTERBURNER: how fast it steers to the aim";
         burn_coast_brake = "150", "10" ..= "2000" by "10" "m/s2", "AFTERBURNER: how fast the speed bleeds off after, and after a held dash";
         burn_cost = "40", "0" ..= "100" by "2" "energy", "AFTERBURNER: what a launch costs";
@@ -158,7 +157,7 @@ tuning! {
         climb_drain = "19", "0" ..= "200" by "1" "energy/s", "Cost of going up";
         hover_accel = "190", "10" ..= "1000" by "10" "m/s2", "How fast a hover stops a fall";
         hover_drain = "7", "0" ..= "200" by "1" "energy/s", "Cost of hovering";
-        air_boost_drain = "5", "0" ..= "200" by "1" "energy/s", "What boosting in the air takes off the refill there. With the old dash it is a cost, and nothing refills meanwhile";
+        air_boost_drain = "5", "0" ..= "200" by "1" "energy/s", "What boosting in the air takes off the refill there";
         gravity = "62", "0" ..= "300" by "2" "m/s2", "Pull downward";
         fall_speed = "95", "5" ..= "250" by "5" "m/s", "Fastest fall";
         heavy_landing = "50", "0" ..= "250" by "5" "m/s", "WEIGHT: landing faster than this makes the mech recover";
@@ -174,7 +173,6 @@ tuning! {
         step_height = "2.5", "0" ..= "8" by "0.5" "m", "Ledges this low are walked straight over";
     }
     aim {
-        aim_limits = "1", "0" ..= "1" by "1" "", "1: a mech can only bend so far to shoot up or down. 0: it shoots any way at all";
         aim_up = "55", "10" ..= "90" by "1" "deg", "How steeply up it can point its guns";
         aim_down = "80", "10" ..= "90" by "1" "deg", "How steeply down in the air, and any way in open space";
         aim_down_ground = "45", "10" ..= "90" by "1" "deg", "How steeply down on its feet";
@@ -664,7 +662,6 @@ tuning! {
         clash_wait = "0.5", "0" ..= "5" by "0.05" "s", "BLADES THAT MEET: how long until either can strike again";
     }
     cut {
-        cut_on = "1", "0" ..= "1" by "1" "", "LIGHT CUT: 1 makes a lunge at a light mech a quick cut that stops there. 0: it flies on through them as if nothing had been there";
         cut_windup = "0.1", "0" ..= "2" by "0.0167" "s", "LIGHT CUT: from the press to the mech flying at them";
         cut_stop = "0.0667", "0" ..= "0.5" by "0.0167" "s", "LIGHT CUT: how long the blade catches in what it cuts";
         cut_next = "0.2", "0" ..= "5" by "0.0167" "s", "LIGHT CUT: how long after it went in until the next strike";
@@ -711,7 +708,6 @@ tuning! {
         parry_stop = "0.15", "0" ..= "1" by "0.0167" "s", "PARRY: how long both hang there as the blades meet";
         parry_answers = "0.05", "0" ..= "2" by "0.0167" "s", "PARRY: from the click to the lunge at whoever reels from one. Everybody else sees it coming for longer";
         parry_push = "100", "0" ..= "200" by "5" "% of the push", "PARRY: how hard it throws both apart, against what a guard does";
-        block_on = "1", "0" ..= "1" by "1" "", "BLOCK: 1 lets a parry that is held go on as a block, which stops strikes and nothing else, and wears away. 0: it only ends";
         block_lunge = "34", "0" ..= "200" by "1" "% of it", "BLOCK: what a lunge wears away. Whoever has none left has it broken";
         block_holds = "8", "0.5" ..= "120" by "0.5" "s", "BLOCK: how long it lasts if it is only held up. That alone doesn't break it, but the next strike does";
         block_mends = "4", "0.5" ..= "60" by "0.5" "s", "BLOCK: how long all of it takes to come back, while it is down";

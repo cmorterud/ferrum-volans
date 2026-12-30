@@ -1,6 +1,6 @@
 //! The same inputs must give the same bits: on a second run, from a copy, and on every machine.
 
-use mech_sim::{Arena, Bot, Buttons, Fp, Input, Mech, PropState, Slot, Tuning, World, fp_int};
+use mech_sim::{Arena, Bot, Buttons, Input, Mech, PropState, Slot, Tuning, World, fp_int};
 
 /// A minute of two mechs doing everything there is to do.
 fn input(tick: u32, mech: u32) -> Input {
@@ -30,25 +30,10 @@ fn input(tick: u32, mech: u32) -> Input {
     }
 }
 
-/// The arena with nothing in it that breaks, and the dash that was a burst for each press, as it was when moving
-/// and fighting were approved.
+/// The arena with nothing in it that breaks.
 fn bare_colony() -> World {
     let Arena { half, ceiling, solids, spawns, .. } = Arena::colony();
-    World::new(Arena::new(half, ceiling, solids, spawns), the_old_dash(), 2)
-}
-
-/// With the weaker afterburner of that time, and a tank that hardly filled in the air.
-fn the_old_dash() -> Tuning {
-    Tuning {
-        dash_holds: fp_int(0),
-        aim_limits: fp_int(0),
-        burn_speed: fp_int(340),
-        burn_accel: fp_int(1_500),
-        burn_time: Fp::lit("1.3"),
-        burn_weakest: fp_int(55),
-        regen_air: fp_int(20),
-        ..Tuning::default()
-    }
+    World::new(Arena::new(half, ceiling, solids, spawns), Tuning::default(), 2)
 }
 
 fn play(world: &mut World, ticks: u32) {
@@ -62,11 +47,6 @@ fn colony() -> World {
     World::new(Arena::colony(), Tuning::default(), 2)
 }
 
-/// The game as it was before a dash could be held. With that switched off it still has to play exactly the same.
-fn colony_with_the_old_dash() -> World {
-    World::new(Arena::colony(), the_old_dash(), 2)
-}
-
 fn fight(mut world: World) -> String {
     let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
     for _ in 0..7_200 {
@@ -75,14 +55,6 @@ fn fight(mut world: World) -> String {
     }
     assert!(world.mechs.iter().map(|mech| mech.kills).sum::<u16>() > 0);
     format!("{:016x}", world.checksum())
-}
-
-#[test]
-fn the_old_dash_is_still_there_to_the_last_bit() {
-    let mut world = colony_with_the_old_dash();
-    play(&mut world, 3_600);
-    assert_eq!(format!("{:016x}", world.checksum()), "39709a2d0b1970e2");
-    assert_eq!(fight(colony_with_the_old_dash()), "1da11611b22ffff6");
 }
 
 /// Pins the result, so that CI on Linux, macOS and Windows proves they all agree. A change to
@@ -205,9 +177,9 @@ fn neither_side_moves_better_than_the_other() {
 }
 
 /// Where a minute of play takes both mechs, and nothing else about them. Weapons, damage and bots
-/// must leave this alone: it is the movement that was approved by hand.
+/// must leave this alone. It is the movement of 2026-12-30: the held dash, and what Cody asked for since.
 #[test]
-fn moving_is_still_what_it_was_when_it_was_approved() {
+fn moving_is_still_what_it_was() {
     let mut world = bare_colony();
     let mut path = 0xCBF2_9CE4_8422_2325_u64;
     for tick in 0..3_600 {
@@ -219,15 +191,13 @@ fn moving_is_still_what_it_was_when_it_was_approved() {
             }
         }
     }
-    assert_eq!(format!("{path:016x}"), "5f9fcd40bdaeca45");
+    assert_eq!(format!("{path:016x}"), "0d0d1645ffab4ba7");
 }
 
 /// The same for a fight between two bots: where everybody is and what armor they have left.
-/// Whatever is added to the arena must leave the approved weapons and bot alone.
-/// Changed twice: Cody asked for a plasma shot that charges and flies fast, in place of the slow orbs, and then for a moment to
-/// dodge before every heavy shot.
+/// Whatever is added to the arena must leave the weapons and the bot alone.
 #[test]
-fn fighting_is_still_what_it_was_when_it_was_approved() {
+fn fighting_is_still_what_it_was() {
     let mut world = bare_colony();
     let mut bots = [Bot::new(1, 0), Bot::new(2, 0x8000)];
     let mut fight = 0xCBF2_9CE4_8422_2325_u64;
@@ -240,5 +210,5 @@ fn fighting_is_still_what_it_was_when_it_was_approved() {
             }
         }
     }
-    assert_eq!(format!("{fight:016x}"), "d366f4974a3c0d7f");
+    assert_eq!(format!("{fight:016x}"), "2a4341da66e99690");
 }

@@ -191,7 +191,7 @@ pub(crate) fn pilot(world: &World, me: usize, target: &Unit, sees: bool, mut inp
     // So is a dodge that goes up or down as well as aside.
     if input.buttons.has(Buttons::QUICK_BOOST) {
         // One that is held keeps to its way for a while.
-        let turn = if tuning.dash_holds > 0 { world.tick / 45 + me as u32 } else { world.tick };
+        let turn = world.tick / 45 + me as u32;
         let which = [Buttons::JUMP, Buttons::HOVER, Buttons::default()][(turn % 3) as usize];
         input.buttons = input.buttons.without(Buttons::JUMP).without(Buttons::HOVER).with(which);
         if mech.dash_ticks == 0 {
@@ -292,7 +292,7 @@ impl Mech {
             // That press was for the dash.
             self.jump_pressed = 0;
         }
-        if tuning.dash_holds > 0 && self.jump_pressed > 0 && self.vault_rest == 0 && !self.burnout {
+        if self.jump_pressed > 0 && self.vault_rest == 0 && !self.burnout {
             self.jump_pressed = 0;
             let jump = self.jump_speed(tuning);
             self.vault(jump, tuning, event);
@@ -304,7 +304,7 @@ impl Mech {
     /// Sees to its way up while it bursts or climbs, and until what is left of that is gone. Then it is false, and
     /// up is a way like any other. `leans` is how fast the stick alone would take it up.
     fn rise(&mut self, leans: Fp, tuning: &Tuning, event: &mut impl FnMut(EventKind)) -> bool {
-        if tuning.dash_holds == 0 || self.braced() {
+        if self.braced() {
             self.flung = false;
             return false;
         }

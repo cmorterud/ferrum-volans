@@ -1,7 +1,7 @@
 //! Whoever is behind the engines is thrown back and burnt.
 #![allow(clippy::float_arithmetic)]
 
-use mech_sim::{Arena, Buttons, EventKind, Fp, Input, Tuning, Vec3Fp, World, fp_int};
+use mech_sim::{Arena, Buttons, Fp, Input, Tuning, Vec3Fp, World, fp_int};
 
 /// One mech at the middle, looking along -z, and another `right` and `back` of it.
 fn pair(right: i32, back: i32) -> World {
@@ -66,18 +66,4 @@ fn hot_engines_blow_harder() {
     };
     let (cold, hot) = (hurt("0"), hurt("0.8"));
     assert!((hot / cold - 1.4).abs() < 0.03, "{cold} and {hot}");
-}
-
-#[test]
-fn with_the_old_dash_there_is_none_of_it() {
-    let mut world = pair(0, 14);
-    world.tuning.dash_holds = Fp::ZERO;
-    let mut told = false;
-    for (ticks, input) in launch() {
-        for _ in 0..ticks {
-            world.step(&[input, Input::default()]);
-            told |= world.events.iter().any(|event| matches!(event.kind, EventKind::Blasted { .. } | EventKind::Singed { .. }));
-        }
-    }
-    assert!(!told && world.mechs[1].velocity == Vec3Fp::ZERO);
 }

@@ -27,7 +27,7 @@ pub fn whole(kit: &Kit) -> Mech {
 }
 
 fn read(kit: &Kit, has_surface: fn(Zone) -> bool) -> Mech {
-    let folder = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/models"));
+    let folder = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../mech-assets/assets/models"));
     let read = |name: &str| {
         let file = std::fs::read(folder.join(name).with_extension("glb")).expect("a model that is in the repository");
         Gltf::from_slice(&file).expect("a model that can be read")

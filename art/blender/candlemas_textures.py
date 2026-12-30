@@ -3,7 +3,7 @@
 Red is tongues of flame, drawn out upward and pulled about, green the finer licks between them, and blue
 the billows of smoke.
 
-python candlemas_textures.py ../../crates/mech-art/assets/textures
+python candlemas_textures.py ../../crates/mech-assets/assets/textures
 """
 
 import sys

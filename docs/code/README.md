@@ -25,7 +25,9 @@ mech-sim     the fight: 60 ticks a second, whole numbers, no drawing, no clock
    ├── mech-sound   listens to a fight and makes every sound and the music
    └── mech-app     the game: window, input, menu, camera, and all that turns a fight into a picture
           ↑ uses
-       mech-art     models, materials, shaders, places, effects, poses. Knows nothing of the simulation
+       mech-art     materials, shaders, places, effects, poses. Knows nothing of the simulation
+          ↑ uses
+       mech-assets  models and pictures, 700 MB of them, built into the program
 ```
 
 `mech-art` doesn't depend on `mech-sim`. It has its own `Place` and takes plain numbers, so the art viewer (`art/viewer`) can draw

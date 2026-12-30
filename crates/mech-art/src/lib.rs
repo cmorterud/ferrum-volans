@@ -1,8 +1,8 @@
 //! The look of the game: the mech, the colony, the sky, and everything that burns or blows up.
 //!
 //! It knows nothing of the simulation. The game tells a [`mech::Mech`] where it is and how it is
-//! driven, a [`moves::Spray`] what just happened to it, and [`scars::Scars`] what was hit. Models, pictures and shaders are built
-//! into the program, so it runs from anywhere.
+//! driven, a [`moves::Spray`] what just happened to it, and [`scars::Scars`] what was hit. Models and pictures come from `mech-assets`.
+//! They and the shaders are built into the program, so it runs from anywhere.
 
 pub mod aim;
 pub mod background;
@@ -86,37 +86,7 @@ impl Plugin for ArtPlugin {
             "shaders/umbra.wesl" "shaders/flood.wesl" "shaders/karman.wesl" "shaders/plunge.wesl"
             "shaders/drift.wesl" "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"
         ];
-        // A browser fetches these one by one, as they are needed: together they are most of a gigabyte.
-        #[cfg(target_arch = "wasm32")]
-        let models: [(&str, &[u8]); 0] = [];
-        #[cfg(not(target_arch = "wasm32"))]
-        let models = built_in![
-            "models/mech.glb" "models/parts.glb" "models/great.glb" "models/trestle.glb" "models/ammonite.glb"
-            "models/hermit.glb" "models/thumbsplitter.glb" "models/man_o_war.glb" "models/fiddler.glb"
-            "models/wrecklight.glb" "models/volans.glb" "models/penitent.glb" "models/verdict.glb" "models/vigil.glb"
-            "models/cinder.glb" "models/marshal.glb" "models/seawall.glb" "models/cloudburst.glb"
-            "models/skipjack.glb" "models/marlin.glb" "models/groundswell.glb" "models/crosscurrent.glb"
-            "models/carapace.glb" "models/moving.glb" "models/blade.glb" "models/bolt_ons.glb" "models/light.glb"
-            "models/land.glb" "models/flyers.glb" "models/colony.glb" "models/arena.glb" "models/props.glb"
-            "models/shipfall.glb" "models/drum.glb" "models/refinery.glb" "models/forge.glb" "models/tether.glb"
-            "models/headlong.glb" "textures/sea_gas.jpg" "textures/sea_sky.jpg" "models/cape.glb" "models/keep.glb"
-            "textures/storm.jpg" "textures/armor_color.png" "textures/armor_normal.png" "textures/armor_orm.png"
-            "textures/hull_color.png" "textures/hull_normal.png" "textures/hull_orm.png" "textures/inner_color.png"
-            "textures/inner_normal.png" "textures/inner_orm.png" "textures/windows.png" "textures/decals.png"
-            "textures/marks.png" "textures/sky.png" "textures/probe.png" "textures/earth_day.jpg"
-            "textures/earth_clouds.jpg" "textures/ice_maps.png" "textures/ice_normal.png" "textures/giant.jpg"
-            "textures/rings.png" "textures/steam.png" "textures/vent.png" "textures/vent_glow.png"
-            "textures/stone_color.png" "textures/stone_normal.png" "textures/stone_orm.png"
-            "textures/glass_color.png" "textures/glass_normal.png" "textures/glass_orm.png" "textures/glass_glow.png"
-            "textures/facade_color.png" "textures/facade_orm.png" "textures/road_color.png" "textures/lawn_color.png"
-            "textures/land.jpg" "textures/clouds.png" "textures/cloud_sky.jpg" "textures/cloud_sea.png"
-            "textures/fire.png" "textures/dusk.jpg" "textures/waves.png" "models/bulkhead.glb" "models/gravamen.glb"
-            "textures/descent.jpg" "models/candlemas.glb" "textures/blaze.jpg" "models/spaceport.glb"
-            "models/outskirts.glb" "textures/dawn.jpg" "models/halyard.glb" "textures/night.jpg"
-            "models/moorings.glb" "models/umbra.glb" "models/cantonment.glb" "models/drift.glb"
-            "textures/verdant.jpg"
-        ];
-        for (file, bytes) in shaders.into_iter().chain(models) {
+        for (file, bytes) in shaders.into_iter().chain(mech_assets::FILES.iter().copied()) {
             registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
         }
         app.add_plugins((
@@ -206,15 +176,13 @@ mod tests {
         App::new().add_plugins(ground).init_asset::<Shader>().add_plugins(ArtPlugin);
     }
 
-    /// One that isn't in the list is never found, and the place that needs it stays empty.
+    /// One that isn't in the list is never found, and whatever is painted with it stays away.
     #[test]
-    fn every_asset_is_built_in() {
+    fn every_shader_is_built_in() {
         let list = include_str!("lib.rs");
-        for folder in ["models", "shaders", "textures"] {
-            for file in std::fs::read_dir(format!("{}/assets/{folder}", env!("CARGO_MANIFEST_DIR"))).unwrap() {
-                let name = format!("\"{folder}/{}\"", file.unwrap().file_name().display());
-                assert!(list.contains(&name), "{name} is not in the list at the top of lib.rs");
-            }
+        for file in std::fs::read_dir(format!("{}/assets/shaders", env!("CARGO_MANIFEST_DIR"))).unwrap() {
+            let name = format!("\"shaders/{}\"", file.unwrap().file_name().display());
+            assert!(list.contains(&name), "{name} is not in the list at the top of lib.rs");
         }
     }
 }

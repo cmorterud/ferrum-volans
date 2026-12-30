@@ -27,8 +27,8 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
-            !/crates/mech-art/assets/models/
-            !/crates/mech-art/assets/textures/
+            !/crates/mech-assets/assets/models/
+            !/crates/mech-assets/assets/textures/
       - name: Count, and put the number on the branch
         run: |
           lines="$(scripts/lines_of_code.sh)"

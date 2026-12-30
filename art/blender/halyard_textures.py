@@ -1,7 +1,7 @@
 """Draws the night side of the planet under the Halyard: one square of it that repeats, seen from orbit. Red is the light
 of its cities, green how thick the clouds are, and blue is 1 on land.
 
-python halyard_textures.py ../../crates/mech-art/assets/textures
+python halyard_textures.py ../../crates/mech-assets/assets/textures
 """
 
 import sys

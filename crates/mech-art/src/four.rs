@@ -105,13 +105,13 @@ pub(crate) struct Moment<'a> {
 
 /// A value that is pulled to its target and carries on past it, as something heavy does.
 #[derive(Clone, Copy, Default, Debug)]
-struct Spring {
-    at: f32,
-    speed: f32,
+pub(crate) struct Spring {
+    pub at: f32,
+    pub speed: f32,
 }
 
 impl Spring {
-    fn step(&mut self, target: f32, hertz: f32, damping: f32, dt: f32) {
+    pub fn step(&mut self, target: f32, hertz: f32, damping: f32, dt: f32) {
         let k = hertz * TAU;
         self.speed += ((target - self.at) * k * k - 2.0 * damping * k * self.speed) * dt;
         self.at += self.speed * dt;

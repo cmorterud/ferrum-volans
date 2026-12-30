@@ -85,6 +85,19 @@ A freeze in a measurement is only real if it comes back at the same tick. Rented
 - A tick has events, and a frame may have none, one or several ticks. Take them from `Happened`, never from `World::events` in a frame.
 - Light that flares for a single frame looks like a fault. Let it go over a few.
 
+## How a mech moves
+
+The simulation says where a mech is and what it does. How that looks is worked out here, in steps of 1/60 s:
+
+1. `Act::read` in `mech-app/src/art.rs` turns the state of a mech into weights from 0 to 1, a `Drive`: how much it skates, brakes, lands.
+2. `Mech::want` in `mech-art/src/mech.rs` mixes the stances by those weights. A stance is a table of angles, such as `SKATE` or `LAND`.
+3. Every joint is a spring toward that (`Mech::step`). Heavy parts answer slowly and go a little too far, which is most of the weight.
+4. Two legs go through `mech-art/src/two.rs`: feet stay where they are put down until they take a step, the hips turn to where it
+   slides, and the body hangs back from every push. Four legs have `four.rs`. The arm with the blade follows `blade.rs`.
+
+So a stance doesn't have to have its feet at the same height or in the right place. `heft`, `hip_turn`, `footing` and `blade_body` in
+[F2](../development.md#tune-it) turn those down or off, to compare.
+
 ## Cameras
 
 - The picture is drawn to an image, which may be smaller than the window, and a second camera lays it under the readouts. So

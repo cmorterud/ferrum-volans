@@ -92,7 +92,8 @@ fetch() {
   case "$system" in
     mac) ditto -x -k "$new/archive" "$new/unpacked" ;;
     linux) tar xzf "$new/archive" -C "$new/unpacked" ;;
-    windows) unzip -q "$new/archive" -d "$new/unpacked" ;;
+    # The one that comes with Windows. Git Bash has no unzip, and its own tar can't read a zip file.
+    windows) "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$new/archive")" -C "$(cygpath -w "$new/unpacked")" ;;
   esac || return 1
   [ -x "$new/unpacked/ferrum volans/$program" ] || { say "The game isn't in it."; return 1; }
   mv "$new/unpacked/ferrum volans" "$new/game"
@@ -118,6 +119,7 @@ else
       find "$builds/$branch" -mindepth 1 -maxdepth 1 ! -name "$here" -exec rm -rf {} + 2> /dev/null || true
     else
       say "The download didn't work."
+      rm -rf "$builds/new"
     fi
   fi
   later "$run"

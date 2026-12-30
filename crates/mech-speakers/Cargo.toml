@@ -1,0 +1,15 @@
+# The game's sound for a browser, as a small program of its own: it works out the sounds in one thread and mixes them in
+# another, while the game has the page's. web/sound.js, web/making.js and web/mixing.js run it.
+[package]
+name = "mech-speakers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mech-sound = { path = "../mech-sound" }

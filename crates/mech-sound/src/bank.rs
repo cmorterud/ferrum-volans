@@ -1468,6 +1468,11 @@ impl Bank {
         Self { clips: Sound::ALL.iter().copied().map(make).collect() }
     }
 
+    /// The versions of each sound, as they were worked out elsewhere.
+    pub(crate) fn of(clips: Vec<Vec<Vec<f32>>>) -> Self {
+        Self { clips }
+    }
+
     /// The versions of one sound.
     pub fn versions(&self, sound: Sound) -> &[Vec<f32>] {
         &self.clips[sound as usize]

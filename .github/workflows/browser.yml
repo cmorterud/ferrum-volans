@@ -1,0 +1,120 @@
+name: Browser
+
+# Plays the game in Chrome on an Apple chip: against the desktop build in the same fights, or alone, to see what its long
+# frames spend their time on and whether it is heard. By hand only: Macs are few, and every pull request needs one.
+#
+# GitHub's Mac is a virtual machine with an M1 and slower than a real one. How much longer the browser takes than the desktop
+# game does says something, its frame rate doesn't.
+#
+# The repository is public, so a run keeps only frame times, logs and pictures. The browser build goes from one job to the
+# next in the cache, which nobody can download.
+on:
+  workflow_dispatch:
+    inputs: &inputs
+      what:
+        description: compare, or hear, or stutter with the kinds of scripts/browser/stutter.mjs
+        type: string
+        default: compare
+  workflow_call:
+    inputs: *inputs
+
+permissions:
+  contents: read
+
+# One Mac at a time, together with mac-profile.yml.
+concurrency:
+  group: mac-profile
+  queue: max
+
+env:
+  CARGO_NET_RETRY: 10
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Not on the Mac, which others are waiting for.
+  web:
+    name: Build for the browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      key: ${{ steps.name.outputs.key }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: name
+        env:
+          KEY: browser-${{ hashFiles('crates/**/*.rs', 'crates/**/*.wesl', 'vendor/**', 'web/**', 'Cargo.*', 'scripts/browser/build.sh') }}
+        run: echo "key=$KEY" >> "$GITHUB_OUTPUT"
+      - id: made
+        uses: actions/cache@v6
+        with:
+          path: web-build
+          key: ${{ steps.name.outputs.key }}
+          enableCrossOsArchive: true
+      - name: Build
+        if: steps.made.outputs.cache-hit != 'true'
+        run: scripts/browser/build.sh web-build --names --bare
+
+  play:
+    name: Play it on an Apple chip
+    needs: web
+    runs-on: macos-15
+    timeout-minutes: 80
+    env:
+      WHAT: ${{ inputs.what }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: web-build
+          key: ${{ needs.web.outputs.key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      # Before the long build, so that a Mac without what it takes is given back at once.
+      - name: Get what drives Chrome, and see what Chrome draws with
+        run: |
+          mkdir ../driver && cp scripts/browser/*.mjs ../driver && cd ../driver
+          npm init -y > /dev/null && npm install --no-audit --no-fund playwright-core@1 2>&1 | tail -1
+          node card.mjs
+      - run: rustup show
+        if: inputs.what == 'compare'
+      - uses: actions/cache@v6
+        if: inputs.what == 'compare'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: mac-profile-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
+          restore-keys: mac-profile-
+      # As mac-profile.yml does.
+      - name: Build for the desktop
+        if: inputs.what == 'compare'
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: cargo build --locked --release -p mech-app
+      - name: Play
+        timeout-minutes: 35
+        run: |
+          cd ../driver
+          web="$GITHUB_WORKSPACE/web-build" art="$GITHUB_WORKSPACE/crates/mech-art/assets" out="$GITHUB_WORKSPACE/played"
+          read -ra words <<< "$WHAT"
+          case "${words[0]}" in
+            compare) node compare.mjs "$GITHUB_WORKSPACE/target/release/mech-app" "$web" "$art" "$out" ;;
+            hear) node hear.mjs "$web" "$art" "$out" ;;
+            stutter) node stutter.mjs "$web" "$art" "$out" "${words[@]:1}" ;;
+            *) echo "What is $WHAT?" && exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: played
+          path: |
+            played/**/*.png
+            played/*.txt
+          retention-days: 7
+          if-no-files-found: ignore

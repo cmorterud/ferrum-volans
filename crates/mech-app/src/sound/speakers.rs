@@ -4,14 +4,31 @@
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
-use mech_sound::music::Suite;
-use mech_sound::{Bank, Levels, Mixer, Play};
+pub use mech_sound::Bank;
+pub use mech_sound::music::Suite;
+use mech_sound::music::Theme;
+use mech_sound::{Levels, Mixer, Play};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// Something that is being worked out, on a thread of its own.
+pub type Making<T> = Receiver<T>;
+
+pub fn make_bank() -> Making<Bank> {
+    let (done, making) = channel();
+    std::thread::spawn(move || done.send(Bank::new()));
+    making
+}
+
+pub fn make_suite(theme: Theme) -> Making<Suite> {
+    let (done, making) = channel();
+    std::thread::spawn(move || done.send(Suite::new(theme)));
+    making
+}
 
 // Levels in a box would have the sound's thread free memory, which can take too long there.
 #[expect(clippy::large_enum_variant)]

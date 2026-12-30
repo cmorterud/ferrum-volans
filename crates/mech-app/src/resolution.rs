@@ -16,8 +16,8 @@ use bevy::camera::{ImageRenderTarget, RenderTarget, ShadowLodOrigin, Viewport, v
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureFormat};
 use bevy::window::PrimaryWindow;
-use web_time::Instant;
 use std::time::Duration;
+use web_time::Instant;
 
 /// The most pixels the 3D picture has, and what F6 changes to next.
 const MOST: [(f32, &str); 4] =

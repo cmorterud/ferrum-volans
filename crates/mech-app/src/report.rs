@@ -30,8 +30,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, TryLockError};
-use web_time::Instant;
 use std::time::Duration;
+use web_time::Instant;
 use web_time::{SystemTime, UNIX_EPOCH};
 
 const LOG: &str = "logs/last-run.log";

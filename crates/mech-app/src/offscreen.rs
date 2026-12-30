@@ -14,8 +14,8 @@ use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use web_time::Instant;
 use std::time::Duration;
+use web_time::Instant;
 
 /// What the camera draws to when there is no window.
 #[derive(Resource)]

@@ -19,6 +19,10 @@ wgpu_wrapper! {
 #[derive(Resource, Clone)]
 pub struct RenderDevice {
     device: WgpuDevice,
+    /// Ferrum volans: in a browser each look at these is some forty calls out of the program, and every pass and every
+    /// skinned mesh looks. Described in `vendor/README.md`.
+    #[cfg(target_arch = "wasm32")]
+    may: (wgpu::Features, wgpu::Limits),
 }
 
 impl From<wgpu::Device> for RenderDevice {
@@ -30,6 +34,8 @@ impl From<wgpu::Device> for RenderDevice {
 impl RenderDevice {
     pub fn new(device: wgpu::Device) -> Self {
         Self {
+            #[cfg(target_arch = "wasm32")]
+            may: (device.features(), device.limits()),
             device: WgpuDevice::new(device),
         }
     }
@@ -39,6 +45,9 @@ impl RenderDevice {
     /// Functions may panic if you use unsupported features.
     #[inline]
     pub fn features(&self) -> wgpu::Features {
+        #[cfg(target_arch = "wasm32")]
+        return self.may.0;
+        #[cfg(not(target_arch = "wasm32"))]
         self.device.features()
     }
 
@@ -47,6 +56,9 @@ impl RenderDevice {
     /// If any of these limits are exceeded, functions may panic.
     #[inline]
     pub fn limits(&self) -> wgpu::Limits {
+        #[cfg(target_arch = "wasm32")]
+        return self.may.1.clone();
+        #[cfg(not(target_arch = "wasm32"))]
         self.device.limits()
     }
 

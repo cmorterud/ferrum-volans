@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>ferrum volans</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden }
+  canvas { outline: none }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #aaa; font: 16px system-ui; pointer-events: none }
+  #trouble { position: fixed; left: 8px; top: 8px; max-width: 60%; color: #ffb4a8; font: 13px ui-monospace, monospace; white-space: pre-wrap; pointer-events: none }
+</style>
+<body>
+<div id="loading">Loading</div>
+<div id="trouble"></div>
+<script type="module">
+  // What goes wrong is written on the page, the first few times.
+  const trouble = document.getElementById("trouble"), loading = document.getElementById("loading");
+  let told = 0;
+  const tell = (what) => { if (told++ < 4) trouble.textContent += `${String(what).slice(0, 400)}\n\n`; };
+  addEventListener("error", (event) => tell(event.message));
+  // The mouse can only be caught after a click, and the game asks for it earlier.
+  addEventListener("unhandledrejection", ({ reason }) => {
+    if (!/Pointer Lock|user gesture|exited the lock/i.test(reason?.message ?? "")) tell(reason?.message ?? reason);
+  });
+  if (navigator.gpu) {
+    const ask = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (wish) {
+      const device = await ask.call(this, wish);
+      device.addEventListener("uncapturederror", (event) => tell(`Graphics: ${event.error.message}`));
+      device.lost.then((why) => tell(`Graphics lost: ${why.reason} ${why.message}`));
+      return device;
+    };
+  }
+  if (!navigator.gpu) loading.textContent = "This browser has no WebGPU, which the game draws with. Chrome has it.";
+  else {
+    try {
+      await import("./pace.js");
+      await import("./sound.js");
+      const { default: begin } = await import("./mech-app.js");
+      await begin();
+      loading.remove();
+    } catch (why) {
+      loading.textContent = `It did not start: ${why}`;
+    }
+  }
+</script>

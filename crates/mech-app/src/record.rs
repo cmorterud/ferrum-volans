@@ -4,6 +4,7 @@
 use crate::Options;
 use crate::design::{Designs, GARAGE};
 use crate::editor::Editor;
+use crate::kept;
 use crate::menu::Menu;
 use crate::sim::{Fight, Happened, PLAYER, Sim};
 use bevy::prelude::*;
@@ -83,8 +84,7 @@ impl Record {
             table.insert("beaten".into(), toml::Table::from_iter(aces).into());
         }
         let text = table.to_string();
-        let folder = file.parent().expect("a file in a folder");
-        if let Err(why) = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(file, text)) {
+        if let Err(why) = kept::write(file, &text) {
             warn!("could not save {}: {why}", file.display());
         }
     }
@@ -92,7 +92,7 @@ impl Record {
 
 /// The wins, and how often each ace was beaten.
 fn read(file: &Path) -> Result<(u32, BTreeMap<String, u32>), String> {
-    let text = match std::fs::read_to_string(file) {
+    let text = match kept::read(file) {
         Ok(text) => text,
         Err(why) if why.kind() == ErrorKind::NotFound => return Ok(default()),
         Err(why) => return Err(why.to_string()),

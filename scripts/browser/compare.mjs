@@ -12,7 +12,7 @@ import { FREE, chrome, plain, serve, watch } from "./page.mjs";
 
 const [program, build, assets, out] = process.argv.slice(2).map((path) => resolve(path));
 const seconds = Number(process.env.SECONDS ?? 30);
-const rounds = Number(process.env.ROUNDS ?? 2);
+const rounds = Number(process.env.ROUNDS ?? 3);
 const sizes = (process.env.SIZES ?? "1920x1200").split(" ").map((size) => size.split("x").map(Number));
 const patience = Number(process.env.PATIENCE ?? 420) * 1000;
 const fights = { duel: [], battle: ["--battle"] };
@@ -59,25 +59,33 @@ async function browser(options, [width, height], name, pictures) {
     const line = plain(message.text());
     lines.push(line);
     note("browser", line);
-    if (/ready to draw/.test(line)) ready = await tab.evaluate(() => ({ busy: S.busy, at: performance.now() })).catch(() => undefined);
-    if (/autotest: tick/.test(line)) end("done");
+    if (/ready to draw/.test(line)) ready = await tab.evaluate(() => ((S.on = true), { busy: S.busy, at: performance.now() })).catch(() => undefined);
+    if (/whole run/.test(line)) end("done");
   });
   tab.on("pageerror", (error) => end(`failed: ${error.message}`));
   tab.on("crash", () => end("the tab crashed"));
-  tab.on("download", (file) => saves.push(file.saveAs(join(out, `${name}-${file.suggestedFilename()}`))));
+  tab.on("download", (file) => {
+    saves.push(file.saveAs(join(out, `${name}-${file.suggestedFilename()}`)));
+    // A run that only takes pictures says nothing at its end.
+    if (saves.length === pictures) end("done");
+  });
   const began = Date.now();
   await tab.goto(`${address}/?${options.join("+")}`);
   const how = await Promise.race([over, new Promise((done) => setTimeout(() => done("too slow"), patience))]);
   if (how !== "done") console.log(`  browser: ${how} after ${Math.round((Date.now() - began) / 1000)} s`);
   // The last line comes after this one, and a picture a moment after that.
   await new Promise((done) => setTimeout(done, pictures ? 8000 : 1000));
-  const now = await Promise.race([tab.evaluate(() => ({ busy: S.busy, at: performance.now() })), new Promise((done) => setTimeout(done, 5000))]).catch(() => undefined);
+  const now = await Promise.race([tab.evaluate(() => ({ busy: S.busy, at: performance.now(), frames: S.frames })), new Promise((done) => setTimeout(done, 5000))]).catch(() => undefined);
   await Promise.allSettled(saves);
   // Shows that what was timed was drawn right.
   if (!pictures) await tab.screenshot({ path: join(out, `end-${name}.png`), timeout: 10_000 }).catch((why) => console.log(`  no picture of the end: ${why.message.slice(0, 80)}`));
   await Promise.race([tab.close(), new Promise((done) => setTimeout(done, 5000))]);
   writeFileSync(join(out, `${name}.txt`), lines.join("\n"));
   const busy = now && ready ? Math.round((100 * (now.busy - ready.busy)) / (now.at - ready.at)) : undefined;
+  // Whether the page itself was slow, or waited for the graphics card.
+  const long = (now?.frames ?? []).slice(1).filter(([gap]) => gap > 80), own = long.filter(([gap, step]) => step > 0.7 * gap);
+  if (long.length) console.log(`  browser: ${long.length} frames over 80 ms, ${own.length} of them with the page's own work`);
+  writeFileSync(join(out, `${name}-frames.txt`), (now?.frames ?? []).map(([gap, step]) => `${gap.toFixed(1)} ${step.toFixed(1)}`).join("\n"));
   return { summary: summary.exec(lines.join("\n"))?.[1], busy };
 }
 
@@ -90,7 +98,7 @@ for (const [fight, more] of process.env.PICTURES === "" ? [] : Object.entries(fi
   console.log(`== pictures, ${fight}`);
   const shots = ["--autotest", last, "--shots", "pictures", "--every", every, "--from", from, "--only-shots", ...more];
   desktop(["--no-window", pictured.join("x"), ...shots.map((word) => (word === "pictures" ? join(out, `desktop-${fight}`) : word))], `pictures-desktop-${fight}`);
-  await browser(["--no-vsync", ...shots], pictured, `pictures-browser-${fight}`, true);
+  await browser(["--no-vsync", ...shots], pictured, `pictures-browser-${fight}`, Math.floor((last * 60 - from) / every) + 1);
 }
 for (let round = 1; round <= rounds; round++) {
   for (const size of sizes) {

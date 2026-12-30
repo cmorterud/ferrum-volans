@@ -60,6 +60,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: read
     outputs:
       systems: ${{ steps.pick.outputs.systems }}
       draft: ${{ steps.draft.outputs.draft }}
@@ -74,6 +75,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "draft=$(tools/builds/share.sh draft)" >> "$GITHUB_OUTPUT"
+      - name: Trial only, how full the caches are and who sees a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ steps.draft.outputs.draft }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage"
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[] | [.size_in_bytes / 1e6, .ref, .last_accessed_at, .key] | @tsv'
+          curl -s "https://api.github.com/repos/$GITHUB_REPOSITORY/releases"
+          curl -s "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT"
+          curl -s "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT/assets"
       - id: pick
         env:
           WANTED: ${{ inputs.systems || 'all' }}
@@ -120,7 +131,7 @@ jobs:
         with:
           shared-key: builds-${{ hashFiles('vendor/**') }}
           cache-directories: built-vendor
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || matrix.system == 'macos' }}
       - name: Put the built bevy_render back
         run: |
           find vendor -type f -exec touch -t 202001010000 {} +

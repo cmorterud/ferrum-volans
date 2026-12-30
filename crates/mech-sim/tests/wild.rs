@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const READY_MADE: [&str; 7] = ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"];
 const HUNTS: [(Ace, Place); 4] = [
@@ -433,10 +433,11 @@ fn found_no_crash(world: &World) -> bool {
 
 #[test]
 #[ignore = "takes as long as it is told to"]
+#[allow(clippy::disallowed_types)]
 fn nothing_breaks_whatever_is_pressed() {
     let number = |name: &str| std::env::var(name).ok().map(|value| value.parse::<u64>().expect("a whole number"));
     let first = number("FIRST").unwrap_or(0);
-    let ends = number("MINUTES").map(|minutes| Instant::now() + Duration::from_secs(minutes * 60));
+    let ends = number("MINUTES").map(|minutes| std::time::Instant::now() + Duration::from_secs(minutes * 60));
     let last = first + number("COUNT").unwrap_or(if ends.is_some() { u64::MAX / 2 } else { 100 });
     let trace = number("TRACE").map(|every| every.max(1) as u32);
     let (next, wrong) = (AtomicU64::new(first), Mutex::new(Vec::new()));
@@ -446,7 +447,7 @@ fn nothing_breaks_whatever_is_pressed() {
             all.spawn(|| {
                 loop {
                     let number = next.fetch_add(1, Ordering::Relaxed);
-                    if number >= last || ends.is_some_and(|ends| Instant::now() >= ends) {
+                    if number >= last || ends.is_some_and(|ends| std::time::Instant::now() >= ends) {
                         return;
                     }
                     let found = play(number, trace);

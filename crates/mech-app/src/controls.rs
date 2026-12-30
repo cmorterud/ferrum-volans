@@ -80,6 +80,8 @@ pub struct Controls {
     stand_in: Option<Bot>,
     /// The same in a mission.
     pilot: Option<Pilot>,
+    /// Which of the ways to fly it takes then, in place of the one that is known to get to the end.
+    seed: Option<u32>,
     /// What becomes of a move that is being decided on.
     pub choice: Choice,
     /// Whether it has been up for long enough to choose. Whoever was in the middle of firing hasn't chosen yet.
@@ -175,7 +177,7 @@ impl Controls {
                     MissionKind::Flashover => 4,
                     _ => 1,
                 };
-                self.pilot.get_or_insert_with(|| Pilot::new(seed)).think(world)
+                self.pilot.get_or_insert_with(|| Pilot::new(self.seed.unwrap_or(seed))).think(world)
             } else if world.tick < autotest::SCRIPT && world.battle.is_none() && !self.blades && !self.grabs {
                 autotest::script(world.tick)
             } else {
@@ -226,6 +228,7 @@ pub fn plugin(app: &mut App) {
         bursts,
         hews: options.hews.then(default),
         grabs: options.grab || options.joust || options.limbs,
+        seed: options.seed,
         ..Controls::new(scripted, options.blades)
     };
     app.init_resource::<Bindings>().insert_resource(controls).add_systems(PreUpdate, set_up_pads).add_systems(

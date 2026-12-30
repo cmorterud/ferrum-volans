@@ -1,5 +1,6 @@
-//! Whether the arms of the mechs with the biggest guns stay out of those, whatever the mechs do: they are made from the real
-//! models and moved by the game's own systems, only without a window.
+//! Whether the arms of the mechs with the biggest guns stay out of those, whatever the mechs do, and whether a mech on four legs and
+//! one with great fists keep those out of themselves. They are made from the real models and moved by the game's own systems, only
+//! without a window.
 
 use super::barrels::{on_stage, play_a_tick};
 use super::*;
@@ -75,7 +76,8 @@ fn on_an_arm(part: &str) -> bool {
 /// The deepest that each part of the arms was in each piece of the gun, when that was, and where in the piece.
 type Deepest = std::collections::BTreeMap<(String, String), (f32, u32, Vec3)>;
 
-fn play(scene: &Scene, design: &Design, body: Body) -> Deepest {
+/// How deep each of these `parts` of it gets into what it holds in a scene.
+fn play(scene: &Scene, design: &Design, body: Body, parts: fn(&str) -> bool) -> Deepest {
     // One that is far above or below stands on nothing, and falls slowly enough.
     let own = Vec3Fp::ints(0, 200.min(200 - scene.rises.max(0)).max(0) * i32::from(scene.rises != 0), 0);
     let foe = own + Vec3Fp::ints(20, scene.rises, -120);
@@ -90,7 +92,7 @@ fn play(scene: &Scene, design: &Design, body: Body) -> Deepest {
         }
         let mut bodies = app.world_mut().query::<(&Drawn, &Body)>();
         let body = bodies.iter(app.world()).find(|(drawn, _)| drawn.mech == PLAYER).expect("it is drawn").1;
-        for (part, held, deep, at) in body.clips(on_an_arm, TOUCHES) {
+        for (part, held, deep, at) in body.clips(parts, TOUCHES) {
             let known = deepest.entry((part.into(), held.into())).or_default();
             if deep > known.0 {
                 *known = (deep, tick, at);
@@ -111,7 +113,7 @@ fn no_arm_goes_through_the_gun_that_it_holds() {
             let design = Design::find(name).unwrap();
             let body = bare::whole(&design.kit());
             for scene in SCENES.iter().skip(first).step_by(THREADS) {
-                for ((part, held), (deep, tick, at)) in play(scene, &design, body.clone()) {
+                for ((part, held), (deep, tick, at)) in play(scene, &design, body.clone(), on_an_arm) {
                     let line = format!("{name:12} {:22} {part:14} {deep:5.2} m in {held} at tick {tick}, {at:.1}", scene.what);
                     println!("{line}");
                     if deep > if part.starts_with("hand") { HOLDS } else { TOUCHES } {
@@ -128,4 +130,31 @@ fn no_arm_goes_through_the_gun_that_it_holds() {
         threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
     });
     assert!(wrong.is_empty(), "arms that go through their guns:\n{}", wrong.join("\n"));
+}
+
+/// How deep the guns or fists of the others may be in a leg or a shoulder for a moment, in meters. They were in there by 1.5 and 1.4.
+const GRAZES: f32 = 0.75;
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "checked on Linux")]
+fn neither_guns_over_four_legs_nor_great_fists_go_through_their_own_mech() {
+    let tries: [(&str, &[&str], fn(&str) -> bool); 2] = [
+        ("dray", &["stands", "walks", "skates", "flies"], |part| part.starts_with("thigh") || part.starts_with("shin")),
+        ("thumbsplitter", &["stands", "fires", "fires on the run"], |part| part.starts_with("shoulder")),
+    ];
+    let mut wrong = Vec::new();
+    for (name, scenes, parts) in tries {
+        let design = Design::find(name).unwrap();
+        let body = bare::whole(&design.kit());
+        for scene in SCENES.iter().filter(|scene| scenes.contains(&scene.what)) {
+            for ((part, held), (deep, tick, at)) in play(scene, &design, body.clone(), parts) {
+                let line = format!("{name:14} {:18} {part:12} {deep:5.2} m in {held} at tick {tick}, {at:.1}", scene.what);
+                println!("{line}");
+                if deep > GRAZES {
+                    wrong.push(line);
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "guns and fists that go through their own mech:\n{}", wrong.join("\n"));
 }

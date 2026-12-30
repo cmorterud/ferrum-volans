@@ -40,6 +40,22 @@ def timed(builds, options, seconds, rounds):
     return [{"ms": of(build, 3), "busy": of(build, 7) if told else [], "draws": of(build, 6)[0]} for build in range(len(builds))]
 
 
+def in_turns(builds, options, seconds):
+    """Both builds in turns, and again if tonight's looks slower. Without the one before if only that can't play the fight, as
+    with a mission that is new tonight."""
+    try:
+        times = timed(builds, options, seconds, 1)
+        if len(builds) == 2 and looks_slower(*times):
+            for one, more in zip(times, timed(builds, options, seconds, 3)):
+                one["ms"] += more["ms"]
+                one["busy"] += more["busy"]
+        return times
+    except RuntimeError:
+        if len(builds) == 1:
+            raise
+        return timed(builds[:1], options, seconds, 1)
+
+
 def looks_slower(now, before):
     return any(one > LOOKS_SLOWER * other for what in ("ms", "busy") for one, other in zip(now[what], before[what]))
 
@@ -63,19 +79,14 @@ def main():
     result = {}
     for name in sorted(run["name"] for run in share if not args.only or run["name"] in args.only.split(",")):
         try:
-            times = timed(builds, fights[name], args.seconds, 1)
-            if len(builds) == 2 and looks_slower(*times):
-                again = timed(builds, fights[name], args.seconds, 3)
-                for one, more in zip(times, again):
-                    one["ms"] += more["ms"]
-                    one["busy"] += more["busy"]
+            times = in_turns(builds, fights[name], args.seconds)
         except RuntimeError as why:
             result[name] = {"failed": str(why)}
             print(f"{name}: could not be timed\n{why}", flush=True)
             continue
-        result[name] = {"now": times[0]} | ({"before": times[1]} if len(builds) == 2 else {})
+        result[name] = {"now": times[0]} | ({"before": times[1]} if len(times) == 2 else {})
         told = " and ".join(f"{each['ms']} ms, {each['busy']} of all threads, {each['draws']:.0f} draws" for each in times)
-        print(f"{name}: {told} before" if len(builds) == 2 else f"{name}: {told}", flush=True)
+        print(f"{name}: {told} before" if len(times) == 2 else f"{name}: {told}", flush=True)
     pathlib.Path(args.out).write_text(json.dumps(result, indent=1))
 
 

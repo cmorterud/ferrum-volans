@@ -17,6 +17,7 @@ import argparse
 import datetime
 import json
 import math
+import os
 import pathlib
 import re
 import shutil
@@ -269,7 +270,7 @@ class Report:
         shots = sum(len(run["pictures"]) for run in self.tonight.values())
         commit, before = self.args.commit, self.before.get("commit")
         lines.append(
-            f"{today}, main at {commit[:7]}{f', compared with {before[:7]} of {self.before["date"]}' if before else ', the first night'}. "
+            f"{today}, {os.environ.get('GITHUB_REF_NAME', 'main')} at {commit[:7]}{f', compared with {before[:7]} of {self.before["date"]}' if before else ', the first night'}. "
             f"{counted(len(self.tonight), 'fight')} and tours of the menu were played by script, with {counted(shots, 'picture')}."
         )
         if self.fights:

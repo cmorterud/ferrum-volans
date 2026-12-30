@@ -112,8 +112,8 @@ const FROM_THE_SHIP: [TroopKind; FOES] = [
     Garfish, Garfish, Grouper, Garfish, Garfish,
     Garfish, Garfish, Grouper, Garfish, Garfish,
 ];
-/// This far from its middle nothing of that deck is over anybody's head.
-const CLEAR_OF_IT: i32 = 172;
+/// This far from its middle nothing of that deck is over anybody's head, at its corners either.
+const CLEAR_OF_IT: i32 = 184;
 
 impl Launch {
     pub(crate) fn new(tuning: &Tuning) -> Self {

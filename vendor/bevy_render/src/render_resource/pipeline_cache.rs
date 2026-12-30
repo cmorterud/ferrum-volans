@@ -142,6 +142,12 @@ fn load_module(
         ShaderCacheSource::SpirV(_) => {
             unimplemented!("Enable feature \"shader_format_spirv\" to use SPIR-V shaders")
         }
+        // Ferrum volans: Chrome refuses what every graphics card does. Described in `vendor/README.md`.
+        #[cfg(target_arch = "wasm32")]
+        ShaderCacheSource::Wgsl(src) => ShaderSource::Wgsl(Cow::Owned(alloc::format!(
+            "diagnostic(off, derivative_uniformity);\n{src}"
+        ))),
+        #[cfg(not(target_arch = "wasm32"))]
         ShaderCacheSource::Wgsl(src) => ShaderSource::Wgsl(Cow::Owned(src)),
     };
     let module_descriptor = ShaderModuleDescriptor {

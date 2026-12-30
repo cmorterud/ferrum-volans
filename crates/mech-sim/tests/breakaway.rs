@@ -156,6 +156,34 @@ fn a_blade_winds_round_the_arm_and_nobody_loses_it_at_a_bend() {
 }
 
 #[test]
+fn nobody_is_left_inside_of_the_hull_at_an_edge() {
+    // Over an edge the blade takes its mech straight through what stands out there. Whatever ends that has to wait until it is over.
+    for (button, late) in
+        [Buttons::RIGHT_HAND, Buttons::JUMP].into_iter().flat_map(|button| (0..8).map(move |late| (button, late)))
+    {
+        let mut world = breakaway(Level::Easy);
+        world.mechs[1].armor = Fp::ZERO;
+        let (mut edges, mut on_its_way) = (0, 0);
+        for tick in 0..30 * 60 {
+            let hops = world.rend().unwrap().drags[0].is_some_and(|drag| drag.hops.is_some());
+            on_its_way = if hops { on_its_way + 1 } else { 0 };
+            edges += usize::from(on_its_way == 1);
+            let buttons = if on_its_way == late + 1 { button } else { Buttons::default() };
+            world.step(&[Input { buttons, ..Input::default() }, Input::default()]);
+            let (at, by) = (world.mechs[0].middle(), fp_int(2));
+            let within = |at: Fp, min: Fp, max: Fp| at > min + by && at < max - by;
+            let around = |block: &&mech_sim::Solid| {
+                let (min, max) = (block.min, block.max);
+                within(at.x, min.x, max.x) && within(at.y, min.y, max.y) && within(at.z, min.z, max.z)
+            };
+            let block = world.solids().find(around).filter(|_| world.rend().unwrap().drags[0].is_none());
+            assert!(block.is_none(), "{button:?} after {late} ticks leaves it at {at:?} in {block:?}, at tick {tick}");
+        }
+        assert!(edges > 0, "it never got to an edge");
+    }
+}
+
+#[test]
 fn whoever_steers_into_the_bends_gets_through_sooner() {
     let through = |steers: bool| {
         let mut world = breakaway(Level::Easy);

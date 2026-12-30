@@ -5,6 +5,7 @@
 
 use crate::Options;
 use crate::design::{Design, GARAGE};
+use crate::kept;
 use crate::mission;
 use crate::sim::{Fight, Happened, PLAYER, Sim, step};
 use bevy::prelude::*;
@@ -341,7 +342,7 @@ pub struct Campaign {
 impl Campaign {
     fn kept_in(folder: &Path) -> Self {
         let file = folder.join(FILE);
-        let read = match std::fs::read_to_string(&file) {
+        let read = match kept::read(&file) {
             Ok(text) => text.parse::<toml::Table>().map_err(|why| why.to_string()),
             Err(why) if why.kind() == ErrorKind::NotFound => Ok(default()),
             Err(why) => Err(why.to_string()),
@@ -481,13 +482,7 @@ impl Campaign {
 
     fn save(&self) {
         let Some(file) = &self.file else { return };
-        let folder = file.parent().expect("a file in a folder");
-        // In one move, so that a game that is closed right then leaves the old one or the new one.
-        let half = file.with_extension("new");
-        let written = std::fs::create_dir_all(folder)
-            .and_then(|()| std::fs::write(&half, self.kept.to_string()))
-            .and_then(|()| std::fs::rename(&half, file));
-        if let Err(why) = written {
+        if let Err(why) = kept::write_whole(file, &self.kept.to_string()) {
             warn!("could not save {}: {why}", file.display());
         }
     }
@@ -509,6 +504,8 @@ pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let campaign = match (options.as_new(), options.tour.is_some()) {
         (false, _) => Campaign::kept_in(GARAGE.as_ref()),
+        // Whoever learns to fly has won nothing yet.
+        (true, true) if options.flight.is_some_and(|(_, fight)| fight == Fight::Lesson) => Campaign::default(),
         (true, true) => Campaign::up_to(options.won.map_or(numbered(3), |(_, fight)| fight)),
         (true, false) => Campaign::default(),
     };

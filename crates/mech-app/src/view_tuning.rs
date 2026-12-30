@@ -89,6 +89,10 @@ view_tuning! {
     lean = 1.0, 0.0 ..= 3.0 by 0.1 "x", "WEIGHT: how far the body leans";
     lean_rate = 1.5, 0.3 ..= 6.0 by 0.1 "Hz", "WEIGHT: how fast it leans. Lower is heavier";
     lean_settle = 0.55, 0.1 ..= 1.5 by 0.05 "", "WEIGHT: 1 settles without a sway, lower sways past";
+    heft = 1.0, 0.0 ..= 3.0 by 0.1 "x", "WEIGHT: how far a mech gives, hangs back and swings after its own moves and after hits";
+    hip_turn = 1.0, 0.0 ..= 1.4 by 0.1 "x", "WEIGHT: how far the hips turn to where the mech slides, while its chest stays on the aim";
+    footing = 1.0, 0.0 ..= 1.0 by 1.0 "", "WEIGHT: 1 keeps both feet where they are put down, and it steps to turn";
+    blade_body = 1.0, 0.0 ..= 2.0 by 0.1 "x", "BLADE: how much of its body a mech puts into a cut";
     volume = 0.8, 0.0 ..= 1.0 by 0.05 "x", "SOUND: how loud the game is. Also the - and = keys, and M mutes";
     music_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: music, next to the rest. 0 is none";
     engine_volume = 1.0, 0.0 ..= 2.0 by 0.1 "x", "SOUND: engines, next to the rest";

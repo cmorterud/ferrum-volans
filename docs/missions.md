@@ -119,7 +119,7 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   what it lands on with it. The base is asleep. Fifty Lancers and Drummers are parked in rows of five with their eyes dark, and once the
   alarm sounds they get up, a row at a time (two on hard, and much faster): first those in the hangars, then the one farthest from you. Two of each row are Drummers: shoot one, and the
   drum on its back takes those beside it along. Friends come down behind you. Then a carrier starts its engines to get away.
-  Break three of the four, or watch it go: it doesn't get far. Marrow comes for a look at you through the fire, gets serious at
+  Break three of the four, while its crew jump off its back to stop you, or watch it go: it doesn't get far. Marrow comes for a look at you through the fire, gets serious at
   half of their armor, and leaves once two thirds of it are gone.
 - **rearguard**: the last lifts go up the cable to orbit, and an army comes over the water to cut it. You start in the front row of
   your own side's charge. When the water lights up, jump: the current that runs out over it strikes whoever stands in it. That works on

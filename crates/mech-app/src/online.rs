@@ -22,7 +22,8 @@ use mech_net::{Bad, Duel, Line, Link, PORT, Pilot, Rules, Side, Stage, Udp, Why,
 use mech_sim::math::ticks;
 use mech_sim::{Bot, Buttons, Level, Slot, TICKS_PER_SECOND};
 use std::net::{SocketAddr, UdpSocket};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 /// How readily a bot at the controls draws its blade, from 0 for never to 100.
 const EAGER: u8 = 40;

@@ -6,3 +6,4 @@ logs/
 /crates/*/garage
 /crates/*/crashes
 /art/viewer/assets/ideas.glb
+__pycache__/

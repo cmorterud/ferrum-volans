@@ -229,7 +229,9 @@ impl FromWorld for MeshAllocator {
         let general_vertex_slabs_supported = render_adapter
             .get_downlevel_capabilities()
             .flags
-            .contains(DownlevelFlags::BASE_VERTEX);
+            .contains(DownlevelFlags::BASE_VERTEX)
+            // Ferrum volans: Chrome on Apple's graphics finds the wrong vertices for a mesh far into a shared buffer.
+            && !cfg!(target_arch = "wasm32");
 
         // Take the `extra_buffer_usages` from the mesh allocator settings into
         // account.

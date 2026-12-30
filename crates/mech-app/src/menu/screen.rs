@@ -345,7 +345,7 @@ fn draw(
         place: menu.place,
         fight: menu.fight,
         level: menu.level,
-        board: matches!(page, Page::Title | Page::Mission | Page::Mechs | Page::Won).then(|| Board::new(&knobs.campaign)),
+        board: tells_of_the_campaign(page).then(|| Board::new(&knobs.campaign)),
         won: menu.won.clone().filter(|_| page == Page::Won),
         target: menu.target,
         rival: menu.rival,
@@ -500,11 +500,16 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     });
 }
 
+/// Whether anything on this page depends on how far the campaign is.
+fn tells_of_the_campaign(page: Page) -> bool {
+    matches!(page, Page::Title | Page::Mission | Page::Mechs | Page::Won | Page::Flown)
+}
+
 /// What there is to do for whoever knows all the moves.
 fn flown(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     page.spawn(column(10.0)).with_children(|top| {
         top.spawn((words("WELL FLOWN", BONE, 0.0), letters.name(118.0)));
-        top.spawn((words("Those are the moves. Next is somebody who shoots back.", FAINT, 0.05), letters.plain(24.0)));
+        top.spawn((words("Those are the moves. Now for somebody who means it.", FAINT, 0.05), letters.plain(24.0)));
     });
     page.spawn(column(20.0)).with_children(|low| {
         rows(low, letters, shows, 0.08);
@@ -531,6 +536,13 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
             ("Free play", format!("Right into {what}, or change the place, the fight and your mech first"))
         }
         Row::Campaign => ("Campaign", where_it_stands(shows)),
+        Row::Next
+            if shows.page == Page::Flown
+                && shows.board.as_ref().is_some_and(|board| board.next == Some(campaign::numbered(0))) =>
+        {
+            let next = campaign::numbered(0);
+            ("First mission", format!("{}. {}", view::briefing(next).name, campaign::heading(next)))
+        }
         Row::Next => match shows.board.as_ref().and_then(|board| board.next) {
             Some(next) if shows.board.as_ref().is_some_and(|board| board.over) => {
                 ("Fly on", format!("{}, on hard. {}", view::briefing(next).name, campaign::heading(next)))
@@ -552,7 +564,6 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Quit => ("Quit", "Back to the desktop".into()),
         Row::Resume => ("Resume", "Go on where you stopped".into()),
         Row::Restart if shows.page == Page::Won => ("Fly it again", "From the beginning, for the marks that are missing".into()),
-        Row::Restart if shows.page == Page::Flown => ("Fly again", "All of it, from the beginning".into()),
         Row::Restart => ("Restart", "From the beginning, in the same place".into()),
         Row::Leave => ("Main menu", "Leave this place".into()),
         Row::Keys if shows.pad.is_some() => ("", "What every button does in a fight".into()),
@@ -1658,7 +1669,7 @@ mod tests {
             place: Place::Colony,
             fight: Fight::Duel,
             level: Level::Normal,
-            board: Some(Board::new(&Campaign::default())),
+            board: tells_of_the_campaign(page).then(|| Board::new(&Campaign::default())),
             won: None,
             target: Target::Moves,
             sabers: false,
@@ -1694,5 +1705,7 @@ mod tests {
                 assert!(!name.is_empty() && !about.is_empty(), "{row:?}");
             }
         }
+        let (name, about) = called(Row::Next, &shows(Page::Flown));
+        assert_eq!((name, about.starts_with("Freefall")), ("First mission", true), "{about}");
     }
 }

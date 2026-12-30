@@ -133,6 +133,8 @@ const UNDER: Fp = fp_int(-50);
 const DRAWN: Fp = fp_int(260);
 const GIVES_UP: u16 = 150;
 const THERE: Fp = fp_int(9);
+/// After so many ticks a mech that is slower than this has something in its way.
+const HELD_UP: (u16, Fp) = (20, fp_int(40));
 /// So far behind where the long line has got to, and so far ahead of that, a blade is drawn to it. What it leaves out
 /// ahead tears.
 const BEHIND: Fp = fp_int(500);
@@ -354,14 +356,16 @@ impl World {
         self.mission.as_mut().expect("it was there").rend = Some(rend);
     }
 
-    /// Whether the player's blade can be in the metal at all. The button that climbs gets it out.
+    /// Whether the player's blade can be in the metal at all. The button that climbs gets it out. On its way over an edge it goes on
+    /// to the end of that first, or it would be left inside of the hull that it goes through there.
     fn has_a_grip(&mut self, rend: &mut Rend) -> bool {
         let mech = &mut self.mechs[0];
         if mech.jump_pressed > 0 && (rend.drags[0].is_some() || rend.comes.is_some()) {
             (rend.rests, mech.burn_ticks) = (LEFT_ALONE, 0);
         }
-        let able = mech.alive() && mech.blade.stance == Stance::Drawn && mech.blade.strike.is_none() && mech.stagger_ticks == 0;
-        able && rend.rests == 0 && rend.parted.is_none()
+        let hops = rend.drags[0].is_some_and(|drag| drag.hops.is_some());
+        let able = mech.blade.stance == Stance::Drawn && mech.blade.strike.is_none() && mech.stagger_ticks == 0;
+        mech.alive() && (hops || able && rend.rests == 0) && rend.parted.is_none()
     }
 
     /// A blade went into this mech: that throws its own out of the metal for a moment.
@@ -369,7 +373,8 @@ impl World {
         if victim == 0
             && let Some(rend) = self.mission.as_mut().and_then(|mission| mission.rend.as_mut())
         {
-            (rend.drags[0], rend.comes, rend.rests) = (None, None, rend.rests.max(KNOCKED));
+            let hops = rend.drags[0].filter(|drag| drag.hops.is_some());
+            (rend.drags[0], rend.comes, rend.rests) = (hops, None, rend.rests.max(KNOCKED));
         }
     }
 
@@ -384,6 +389,11 @@ impl World {
         if since > GIVES_UP || push(input, &self.tuning).dot(way) < Fp::lit("-0.6") && gap.length() > 40 {
             // Something is in the way, or somebody means to go elsewhere.
             (rend.comes, rend.rests) = (None, KNOCKED);
+            return;
+        }
+        if since > HELD_UP.0 && self.mechs[0].velocity.length() < HELD_UP.1 {
+            // It is pulled straight into a wall, and would hang there: time enough to fly round that.
+            (rend.comes, rend.rests) = (None, LEFT_ALONE);
             return;
         }
         let mech = &mut self.mechs[0];

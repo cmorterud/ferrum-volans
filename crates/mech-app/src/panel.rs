@@ -2,6 +2,7 @@
 //! F5 saves the ones that were changed to `tuning.toml`, which is read at the start.
 
 use crate::controls::Controls;
+use crate::kept;
 use crate::letters::typed;
 use crate::sim::Sim;
 use crate::view_tuning::{ViewParam, ViewTuning};
@@ -169,7 +170,7 @@ fn drive(
         row.reset(&mut sim.world.tuning, &mut view);
     }
     if keys.just_pressed(KeyCode::F5) {
-        panel.note = match std::fs::write(FILE, to_file(&sim.world.tuning, &view)) {
+        panel.note = match kept::write(FILE, &to_file(&sim.world.tuning, &view)) {
             Ok(()) => format!("saved to {FILE}"),
             Err(why) => format!("could not save {FILE}: {why}"),
         };
@@ -262,7 +263,7 @@ fn load(mut sim: ResMut<Sim>, mut view: ResMut<ViewTuning>, options: Res<crate::
     if options.scripted() {
         return;
     }
-    let text = match std::fs::read_to_string(FILE) {
+    let text = match kept::read(FILE) {
         Ok(text) => text,
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => return,
         Err(why) => return warn!("{FILE}: {why}"),

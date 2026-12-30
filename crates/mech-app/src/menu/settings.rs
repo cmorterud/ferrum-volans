@@ -10,6 +10,7 @@ use crate::design::{Design, Designs};
 use crate::editor::Editor;
 use crate::grab;
 use crate::graphics::{Edges, Graphics, Preset, Shadows};
+use crate::kept;
 use crate::look::{Look, Style};
 use crate::nerve;
 use crate::offscreen::Offscreen;
@@ -382,8 +383,7 @@ impl Kept {
         if table == self.table {
             return;
         }
-        let folder = path.parent().unwrap_or(Path::new("."));
-        if let Err(why) = std::fs::create_dir_all(folder).and_then(|()| std::fs::write(path, table.to_string())) {
+        if let Err(why) = kept::write(path, &table.to_string()) {
             warn!("could not save {}: {why}", path.display());
         }
         self.table = table;
@@ -400,7 +400,7 @@ pub fn load(
     mut menu: ResMut<Menu>,
 ) {
     let Some(path) = &kept.path else { return };
-    let read = match std::fs::read_to_string(path) {
+    let read = match kept::read(path) {
         Ok(text) => text.parse::<toml::Table>().map_err(|why| why.to_string()),
         Err(why) if why.kind() == ErrorKind::NotFound => Ok(default()),
         Err(why) => Err(why.to_string()),

@@ -45,7 +45,8 @@ use mech_art::surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial};
 use mech_sim::{Event, EventKind, PropKind};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 /// The size drawn when nothing says otherwise: a 14 inch MacBook Pro's screen.
 pub const SIZE: UVec2 = UVec2::new(3024, 1890);

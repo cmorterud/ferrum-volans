@@ -6,8 +6,8 @@ Every key and button, and how a mech moves. Back to the [README](../README.md).
 
 It opens with a menu, worked with the mouse, the keys or a gamepad:
 
-- **First flight** [teaches the moves](fighting.md#first-flight) one at a time, in about three minutes. It is at the top until you have been
-  in a fight. After that it is under **Free play**, with the options of the practice range.
+- **First flight** [teaches the moves](fighting.md#first-flight) one at a time, in about three minutes. It is at the top until you have flown
+  all of it or been in a fight. After that it is under **Free play**, with the options of the practice range.
 - **Campaign** has the [missions](missions.md), one mech against a place and all that defends it, and the [hunts](missions.md#hunts). It opens
   on the next one, and Enter launches it. A row that has more in it than fits moves along with the arrows, the wheel, a sideways swipe on a trackpad, or the mouse at
   the left or right side of the screen, faster the nearer it is to the edge.

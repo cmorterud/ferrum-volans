@@ -1,5 +1,6 @@
 //! Which music there is, and what it is meant to be like: calm in the menu, and as heated as the fight in one.
 
+use super::speakers::{self, Suite, make_suite};
 use crate::Draw;
 use crate::Options;
 use crate::controls::Controls;
@@ -9,8 +10,8 @@ use crate::sim::{Happened, PLAYER, Sim};
 use crate::voyage::Flight;
 use bevy::prelude::*;
 use mech_sim::Outcome;
-use mech_sound::music::{Conductor, MusicLevel, Suite, Theme};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use mech_sound::music::{Conductor, MusicLevel, Theme};
+use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex};
 
 /// How many themes are kept, the player's own among them. Each takes about 45 MB.
@@ -35,7 +36,7 @@ pub struct Score {
     making: Option<Making>,
 }
 
-struct Making(Theme, Mutex<Receiver<Suite>>);
+struct Making(Theme, Mutex<speakers::Making<Suite>>);
 
 impl Score {
     pub fn new(heard: bool) -> Self {
@@ -70,9 +71,7 @@ impl Score {
                 self.fresh = self.ready.last().cloned();
             }
         } else if self.making.is_none() {
-            let (done, making) = channel();
-            std::thread::spawn(move || done.send(Suite::new(theme)));
-            self.making = Some(Making(theme, Mutex::new(making)));
+            self.making = Some(Making(theme, Mutex::new(make_suite(theme))));
         }
         let Some(Making(theme, making)) = &self.making else { return };
         let making = making.lock().expect("nobody else has it");

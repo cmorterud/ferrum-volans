@@ -59,7 +59,7 @@ use mech_art::{
     kit::{Kit, ZONES},
     loose::{self, Loose},
     marks::Marks,
-    mech::{Drive, Jet, Mech as Body, PLACES},
+    mech::{Drive, Jet, Manner, Mech as Body, PLACES},
     models::{self, Models, Rehearsal, Workshop, Worn},
     moves::{STEP, Spray},
     places::{self, Backdrop, Block, Column, Place, Scenery, drift, drum::Hole, forge},
@@ -556,6 +556,9 @@ struct Act {
     /// How deep the last landing goes, and how long it still holds.
     landing: f32,
     landing_left: f32,
+    /// How fast it goes over the ground, and how fast it went as it began to slow down.
+    went: f32,
+    slows_from: f32,
     /// Seconds for which hammers that have struck stay out.
     holds: f32,
     /// Seconds for which the guns stay raised.
@@ -634,7 +637,8 @@ impl Act {
         // Whether its blade is about to catch another one, and how its last lunge ends.
         (in_space, catches, slash): (bool, bool, Slash),
         pace: Pace,
-        (shown, over): (&ShownMech, Vec3),
+        // `floor` is how high whatever is under it is.
+        (shown, over, floor): (&ShownMech, Vec3, f32),
         (engines, keeps): (&MechEngines, f32),
         // `past` is how far this is from the last tick to the next.
         (seconds, past): (f32, f32),
@@ -653,7 +657,14 @@ impl Act {
         let stroll = pace.walk;
         let boosting = thrust > 0.1 || speed > stroll * 2.0;
 
-        let slowing = if on_deck && thrust < 0.1 { smooth(stroll * 1.2, stroll * 2.5, speed) } else { 0.0 };
+        // It leans against its own speed as soon as that is less than it was, and until it stands.
+        let lost = (self.went - speed) / seconds.max(1e-3);
+        self.went = speed;
+        self.slows_from = if lost > 15.0 { self.slows_from.max(speed) } else { speed.max(self.slows_from - 160.0 * seconds) };
+        let against = smooth(20.0, 80.0, lost) * smooth(stroll * 1.1, stroll * 2.5, self.slows_from) * smooth(3.0, 14.0, speed);
+        let coasting = if thrust < 0.1 { smooth(stroll * 1.2, stroll * 2.5, speed) } else { 0.0 };
+        let forward = smooth(-0.2, 0.6, -going.z * top / speed.max(1.0));
+        let slowing = if on_deck { coasting.max(against) * forward } else { 0.0 };
         let hover = !mech.grounded && !burning;
         let flying = if hover || quick { ahead * smooth(0.25, 0.8, speed / top) } else { 0.0 };
         let reversing = back * smooth(0.2, 0.8, speed / top) * 0.75;
@@ -671,9 +682,9 @@ impl Act {
             seconds,
         );
         toward(&mut d.launch, f32::from(u8::from(burning)), 26.0, 4.5, seconds);
-        toward(&mut d.brake, if free { slowing.max(reversing) } else { 0.0 }, 8.0, 6.0, seconds);
+        toward(&mut d.brake, if free { slowing.max(reversing) } else { 0.0 }, 13.0, 6.0, seconds);
         toward(&mut d.charge, if mech.braced() { 0.35 + 0.65 * charge } else { 0.0 }, 11.0, 30.0, seconds);
-        let walks = on_deck && !boosting && slowing == 0.0;
+        let walks = on_deck && !boosting && slowing < 0.1;
         toward(&mut d.walk, if walks { smooth(1.0, 9.0, speed) } else { 0.0 }, 10.0, 9.0, seconds);
         // A pair of steps covers about this many meters.
         const PACES: f32 = 13.0;
@@ -683,6 +694,10 @@ impl Act {
         self.landing_left -= seconds;
         let landing = if self.landing_left > 0.0 && on_deck { self.landing } else { 0.0 };
         toward(&mut d.land, landing, 24.0, 4.0, seconds);
+        // It gets its feet under itself while there is still time.
+        let falls = -shown.velocity.y;
+        let there = if hover && falls > 4.0 { 1.0 - smooth(0.12, 0.42, (shown.position.y - floor) / falls) } else { 0.0 };
+        toward(&mut d.alights, there * (1.0 - d.recline), 14.0, 9.0, seconds);
 
         // A weapon in both hands points where the simulation has it, and opens as it charges.
         if mech.loadout.two_handed() {
@@ -981,7 +996,8 @@ impl Act {
             if self.flung > round / 2.0 {
                 self.flung -= round;
             }
-            toward(&mut self.flung, if held { 0.3 + (LIES - 0.3) * self.lies } else { 0.0 }, 10.0, 10.0, seconds);
+            // Nobody is back on their feet as fast as they were thrown off them.
+            toward(&mut self.flung, if held { 0.3 + (LIES - 0.3) * self.lies } else { 0.0 }, 10.0, 6.5, seconds);
         }
     }
 
@@ -1428,7 +1444,9 @@ fn pose(
                     // A beam pushes, and everything else strikes.
                     if !matches!(weapon, Weapon::Beam | Weapon::Coil | Weapon::Swell | Weapon::Twin | Weapon::Fan) {
                         let way = vec3(mech.middle()) - vec3(sim.world.unit(by).middle());
-                        body.jolt(way.normalize_or(Vec3::NEG_Y), (damage / 260.0).min(1.3));
+                        // Small ones are felt more than their share, or most fights would leave it standing there like a post.
+                        let hard = (damage / 260.0).powf(0.75).min(1.3);
+                        body.jolt(way.normalize_or(Vec3::NEG_Y), hard, vec3(at) - vec3(mech.middle()));
                     }
                     body.flash = (0.08 + damage / 500.0).min(0.4);
                     body.scorch(vec3(at) - vec3(mech.position) + shown.position, (0.8 + damage / 90.0).min(3.5));
@@ -1474,7 +1492,7 @@ fn pose(
             &rig,
             (sim.in_space(), sim.world.about_to_catch(*index), chains.of(*index)),
             pace,
-            (shown, over),
+            (shown, over, spray.floor),
             (engines, view.burn_flame),
             (seconds, fixed.overstep_fraction()),
         );
@@ -1544,7 +1562,9 @@ fn pose(
         // It tips about its middle, not its feet.
         let middle = Vec3::Y * 9.0;
         body.at = shown.position + middle - body.turn * middle - Vec3::Y * SINKS * act.lies;
-        (body.going, body.weightless) = (shown.velocity, sim.in_space());
+        body.manner =
+            Manner { heft: view.heft, hips: view.hip_turn, footing: view.footing.clamp(0.0, 1.0), blade: view.blade_body };
+        (body.going, body.over, body.weightless) = (shown.velocity, over, sim.in_space());
         if body.on_four() {
             body.ground = ground_near(&sim, shown.position);
         }
@@ -1998,7 +2018,7 @@ mod tests {
         }
         for name in blocks(&launch.arena)
             .iter()
-            .filter(|block| !places::spaceport::is_rock(block))
+            .filter(|block| !places::spaceport::is_rock(block) && !places::spaceport::is_clamp(block))
             .map(|block| places::spaceport::part_name(block.size()))
         {
             assert!(site.contains(&format!("\"{name}\"")), "art/blender/spaceport.py has to make {name}");

@@ -58,6 +58,7 @@ mod hud;
 mod inbound;
 mod interface;
 mod joust;
+mod kept;
 mod lens;
 mod lesson;
 mod letters;
@@ -142,6 +143,11 @@ pub struct Options {
     pub from: u32,
     /// With `shots`, draws only the frames it saves. Quick without a graphics card; frame times mean nothing.
     pub only_shots: bool,
+    /// With `shots`, says which moment each picture is of and how the fight stands then, counts those of a mission from the start
+    /// of each goal, and stops once a mission is over. For scripts/nightly.
+    pub check: bool,
+    /// Flies a scripted mission in another way than usual, one for each number.
+    pub seed: Option<u32>,
     pub no_vsync: bool,
     /// How much the picture may cost, in place of what is saved. A scripted run is drawn as `high` otherwise.
     pub graphics: Option<graphics::Preset>,
@@ -234,6 +240,28 @@ pub struct Options {
     pub window: Option<UVec2>,
 }
 
+/// What it is asked to do: on the command line, or in a browser in the page's address, `?--arena+colony`.
+#[cfg(not(target_arch = "wasm32"))]
+fn asked() -> Vec<String> {
+    std::env::args().skip(1).collect()
+}
+#[cfg(target_arch = "wasm32")]
+fn asked() -> Vec<String> {
+    let line = web_sys::window().and_then(|page| page.location().search().ok()).unwrap_or_default();
+    line.trim_start_matches('?').split(['+', '&']).filter(|word| !word.is_empty()).map(String::from).collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn misunderstood(why: &str) -> ! {
+    eprintln!("{why}\n{}", usage());
+    std::process::exit(2);
+}
+/// The page shows it.
+#[cfg(target_arch = "wasm32")]
+fn misunderstood(why: &str) -> ! {
+    wasm_bindgen::throw_str(&format!("{why}\n{}", usage()))
+}
+
 /// What the game is called, in the window's title and in large letters in the menu. Only a working name.
 pub const NAME: &str = "ferrum volans";
 
@@ -250,7 +278,7 @@ fn usage() -> String {
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}] [--blades-only]
     [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--heavy | --parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
-    [--every TICKS] [--from TICK]] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
+    [--every TICKS] [--from TICK] [--check]] [--seed NUMBER] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
        mech-app --host | --join ADDRESS [--port PORT] [--name NAME] [--mech DESIGN] [--flown [--level {levels}]] [--window WIDTHxHEIGHT]
@@ -462,6 +490,11 @@ impl Options {
                 }
                 "--shots" => options.shots = Some(args.next().ok_or("--shots needs a folder")?.into()),
                 "--only-shots" => options.only_shots = true,
+                "--check" => options.check = true,
+                "--seed" => {
+                    let seed = args.next().and_then(|value| value.parse().ok());
+                    options.seed = Some(seed.ok_or("--seed needs a whole number")?);
+                }
                 "--profile" => options.profile = true,
                 "--crash" => {
                     let after = args.next().and_then(|value| value.parse().ok());
@@ -504,8 +537,8 @@ impl Options {
         if options.shots.is_some() && options.autotest.is_none() {
             return Err("--shots only works with --autotest".into());
         }
-        if (options.every.is_some() || options.from > 0) && options.shots.is_none() {
-            return Err("--every and --from only work with --shots".into());
+        if (options.every.is_some() || options.from > 0 || options.check) && options.shots.is_none() {
+            return Err("--every, --from and --check only work with --shots".into());
         }
         if options.only_shots && options.shots.is_none() {
             return Err("--only-shots only works with --shots".into());
@@ -546,14 +579,12 @@ enum Draw {
 
 fn main() -> AppExit {
     home::go();
-    let mut options = match Options::read(std::env::args().skip(1)) {
+    let mut options = match Options::read(asked().into_iter()) {
         Ok(options) => options,
-        Err(why) => {
-            eprintln!("{why}\n{}", usage());
-            std::process::exit(2);
-        }
+        Err(why) => misunderstood(&why),
     };
-    if let Some(folder) = options.shots.as_ref().or(options.tour.as_ref())
+    if cfg!(not(target_arch = "wasm32"))
+        && let Some(folder) = options.shots.as_ref().or(options.tour.as_ref())
         && let Err(why) = std::fs::create_dir_all(folder)
     {
         eprintln!("could not make {}: {why}", folder.display());
@@ -567,6 +598,8 @@ fn main() -> AppExit {
     let window = Window {
         title: NAME.into(),
         resolution: options.window.map_or((1600, 900), |size| (size.x, size.y)).into(),
+        // In a browser it fills the page.
+        fit_canvas_to_parent: true,
         present_mode: if options.no_vsync { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
         ..default()
     };

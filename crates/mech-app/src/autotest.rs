@@ -1,12 +1,14 @@
 //! `--autotest SECONDS`: the same run every time, for comparing frame times and pictures. First a
 //! script goes through every movement, and then a bot takes the player's place and fights.
 
-use crate::{Options, frame_stats::FrameStats, loading::Loading, offscreen::Offscreen, sim::Sim};
+use crate::{Options, camera::ChaseCamera, frame_stats::FrameStats, loading::Loading, offscreen::Offscreen, sim::Sim};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
 use mech_sim::math::yaw_of;
-use mech_sim::{Buttons, EventKind, Fate, Footing, Fp, Input, Prop, PropKind, Solid, Vec2Fp, Vec3Fp, World, fp_int};
+use mech_sim::{
+    Buttons, EventKind, Fate, Footing, Fp, Input, Mission, Outcome, Prop, PropKind, Solid, Vec2Fp, Vec3Fp, World, fp_int,
+};
 
 /// The script's length in ticks.
 pub const SCRIPT: u32 = 1_200;
@@ -404,11 +406,43 @@ const SHOTS: &[u32] = &[
     960, 1010, 1060, 1110, 1160, 1210, 1260, 1310, 1360, 1410, 1460, 1510, 1560, 1610, 1660, 1710, 1760,
 ];
 
+/// Ticks from the start of a goal to its first picture in a run with `--check`, and from one picture to the next.
+const GOAL_BEGINS: u32 = 120;
+const CHECKS: u32 = 600;
+
+/// For `--check`: which moment a picture is of.
+fn moment(sim: &Sim) -> String {
+    match &sim.world.mission {
+        Some(mission) => format!("goal-{:02}-{:05}", mission.goal + 1, sim.world.tick - mission.since),
+        None => format!("tick-{:05}", sim.world.tick),
+    }
+}
+
+/// Where the picture is taken from and where every mech stands, for `--check`. Where two builds have the same, their pictures
+/// should be the same too.
+fn view(sim: &Sim, camera: &Transform) -> String {
+    let (at, ahead) = (camera.translation, camera.forward());
+    let mechs = sim.world.mechs.iter().map(|mech| mech.position);
+    let mechs = mechs.map(|at| format!("{:.1},{:.1},{:.1}", at.x.to_num::<f32>(), at.y.to_num::<f32>(), at.z.to_num::<f32>()));
+    let camera = format!("{:.1},{:.1},{:.1},{:.3},{:.3},{:.3}", at.x, at.y, at.z, ahead.x, ahead.y, ahead.z);
+    format!("camera {camera} mechs {}", mechs.collect::<Vec<_>>().join(";"))
+}
+
+/// How far a mission got, for `--check`.
+fn how_it_went(mission: &Mission) -> String {
+    let (goal, all) = (mission.goal + 1, mission.kind.goals().len());
+    match mission.outcome {
+        Some(Outcome::Won) => format!("won at tick {}", mission.ended),
+        Some(Outcome::Lost) => format!("lost at tick {}, at goal {goal} of {all}", mission.ended),
+        None => format!("not over, at goal {goal} of {all} since tick {}", mission.since),
+    }
+}
+
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
     let (autotest, shots, only_shots) = (options.autotest.is_some(), options.shots.is_some(), options.only_shots);
     if autotest {
-        app.add_systems(PostUpdate, watch);
+        app.add_systems(PostUpdate, (watch, add_up));
         if shots {
             app.init_resource::<Frames>().add_systems(PreUpdate, one_tick_a_frame);
         }
@@ -426,6 +460,13 @@ struct Frames(u32);
 fn next_shot(options: &Options, sim: &Sim, from: u32) -> Option<u32> {
     if let Some(reel) = crate::reel::plan() {
         return reel.next(from);
+    }
+    // Goals are reached a little sooner or later whenever something about the fight changes. Counted from there on, the
+    // pictures of a mission show the same moments anyway.
+    if let (true, Some(mission)) = (options.check, &sim.world.mission) {
+        let first = mission.since + GOAL_BEGINS;
+        let on = from.max(options.from).saturating_sub(first).next_multiple_of(options.every.unwrap_or(CHECKS));
+        return Some(first + on);
     }
     // The script is for a duel. A battle has nothing at the same moment twice.
     match options.every.or(sim.world.battle.as_ref().map(|_| 100)) {
@@ -463,6 +504,35 @@ fn slowed(options: &Options, sim: &Sim, frames: &Frames) -> Option<bool> {
     Some(sim.world.tick >= options.from && frames.0.is_multiple_of(every))
 }
 
+/// Seconds that all threads of the game have kept the processor busy. Only Linux tells it so simply.
+fn processor_seconds() -> Option<f64> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    // Behind the name, which may have anything in it. Both are in hundredths of a second.
+    let numbers: Vec<_> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+    let ticks = |at: usize| numbers.get(at)?.parse::<f64>().ok();
+    Some((ticks(11)? + ticks(12)?) / 100.0)
+}
+
+/// Says at the end what a frame took all threads together. A frame time only shows the slower of the two that take turns, the game
+/// and the drawing, and hides what the other one does. The start is left out, where everything is still being loaded.
+fn add_up(options: Res<Options>, sim: Res<Sim>, mut from: Local<Option<f64>>, mut frames: Local<u32>, mut done: Local<bool>) {
+    let tick = sim.ticks();
+    if *done || tick < 3 * mech_sim::TICKS_PER_SECOND as u32 {
+        return;
+    }
+    if from.is_none() {
+        *from = processor_seconds();
+        return;
+    }
+    *frames += 1;
+    if tick >= options.autotest.unwrap_or(0) * mech_sim::TICKS_PER_SECOND as u32 {
+        *done = true;
+        if let (Some(from), Some(now)) = (*from, processor_seconds()) {
+            println!("autotest: {:.2} ms of the processor for each frame", (now - from) * 1000.0 / f64::from(*frames));
+        }
+    }
+}
+
 fn watch(
     mut commands: Commands,
     options: Res<Options>,
@@ -472,28 +542,47 @@ fn watch(
     mut exit: MessageWriter<AppExit>,
     frames: Option<Res<Frames>>,
     online: Option<Res<crate::online::Online>>,
+    camera: Single<&Transform, With<ChaseCamera>>,
+    saving: Query<(), With<Screenshot>>,
     mut next: Local<u32>,
     mut done: Local<bool>,
 ) {
     let tick = sim.ticks();
+    let mut over = false;
     let slowed = frames.as_ref().and_then(|frames| slowed(&options, &sim, frames));
     if let Some(folder) = &options.shots
         && crate::reel::plan().is_none()
         && slowed.unwrap_or_else(|| next_shot(&options, &sim, *next).is_some_and(|shot| tick >= shot))
     {
         *next = tick + 1;
+        // Whoever follows the run knows from this which picture is of what. A mission has nothing more to show after its last words.
+        let name = options.check.then(|| moment(&sim));
+        if let Some(name) = &name {
+            println!("check: picture {name} tick {tick} {}", view(&sim, &camera));
+        }
+        over = options.check && crate::mission::told(&sim);
         let number = if slowed.is_some() { frames.map_or(0, |frames| frames.0) } else { tick };
+        let name = name.unwrap_or_else(|| format!("tick-{number:04}"));
         let picture = offscreen.map_or_else(Screenshot::primary_window, |offscreen| Screenshot::image(offscreen.image.clone()));
-        commands.spawn(picture).observe(save_to_disk(folder.join(format!("tick-{number:04}.png"))));
+        commands.spawn(picture).observe(save_to_disk(folder.join(format!("{name}.png"))));
     }
-    if tick >= options.autotest.unwrap_or(0) * mech_sim::TICKS_PER_SECOND as u32 && !*done {
+    // What was asked for last is still on its way to the disk.
+    if *done && options.check && saving.is_empty() {
+        exit.write(AppExit::Success);
+    }
+    if (over || tick >= options.autotest.unwrap_or(0) * mech_sim::TICKS_PER_SECOND as u32) && !*done {
         *done = true;
+        if let (true, Some(mission)) = (options.check, &sim.world.mission) {
+            println!("check: {}", how_it_went(mission));
+        }
         let run = stats.whole_run();
         println!("autotest: {} frames, {run}", run.frames);
         match online.and_then(|online| online.result()) {
             Some(result) => println!("autotest: tick {tick}, {result}"),
             None => println!("autotest: tick {tick}, checksum {:016x}", sim.world.checksum()),
         }
-        exit.write(AppExit::Success);
+        if !options.check {
+            exit.write(AppExit::Success);
+        }
     }
 }

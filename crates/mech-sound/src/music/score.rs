@@ -48,6 +48,10 @@ impl Theme {
         Self::Daybreak,
     ];
 
+    pub(crate) fn numbered(number: u32) -> Option<Self> {
+        Self::ALL.iter().copied().find(|theme| *theme as u32 == number)
+    }
+
     /// Whoever turns up brings theirs along.
     pub fn of(ace: Ace) -> Self {
         match ace {

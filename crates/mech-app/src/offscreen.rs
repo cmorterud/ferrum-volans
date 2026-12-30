@@ -14,7 +14,8 @@ use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 /// What the camera draws to when there is no window.
 #[derive(Resource)]
@@ -45,6 +46,9 @@ pub fn engine(options: &Options, window: Window) -> PluginGroupBuilder {
     let plugins = DefaultPlugins
         .set(TaskPoolPlugin { task_pool_options: threads(available_parallelism()) })
         .set(LogPlugin { custom_layer: report::keep_log, ..default() });
+    // Or a browser asks for a second file with each, which isn't there.
+    #[cfg(target_arch = "wasm32")]
+    let plugins = plugins.set(AssetPlugin { meta_check: bevy::asset::AssetMetaCheck::Never, ..default() });
     if options.no_window.is_none() {
         return plugins.set(WindowPlugin { primary_window: Some(window), ..default() });
     }

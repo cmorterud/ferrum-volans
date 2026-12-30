@@ -18,15 +18,15 @@ use crate::voyage::Flight;
 use bevy::prelude::*;
 use mech_art::places::gates;
 use mech_sim::{EventKind, Place, Weapon};
-use mech_sound::{Bank, Director, Ears, Levels, PASSING, Play};
+use mech_sound::{Director, Ears, Levels, PASSING, Play};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
 
 mod music;
+#[cfg_attr(target_arch = "wasm32", path = "sound/page.rs")]
 mod speakers;
 mod wish;
 use music::Score;
-use speakers::Speakers;
+use speakers::{Bank, Making, Speakers, make_bank};
 pub use wish::Wish;
 
 /// How much a press of a volume key changes it.
@@ -37,7 +37,7 @@ struct Sound {
     /// None when there is nothing to play on. The game goes on without.
     speakers: Option<Speakers>,
     /// The sounds, while a thread of their own is still working them out.
-    making: Option<Receiver<Bank>>,
+    making: Option<Making<Bank>>,
     /// Whether the output has been seen to run, for the log.
     runs: bool,
     /// How far the engines have come down for whoever speaks over the radio, from nothing to one.
@@ -75,11 +75,7 @@ pub fn plugin(app: &mut App) {
         None if options.scripted() => None,
         None => Speakers::open().inspect_err(|why| warn!("playing without sound: {why}")).ok(),
     };
-    let making = speakers.is_some().then(|| {
-        let (done, making) = channel();
-        std::thread::spawn(move || done.send(Bank::new()));
-        making
-    });
+    let making = speakers.is_some().then(make_bank);
     app.insert_resource(Score::new(speakers.is_some()));
     // Not every system's output may move between threads.
     app.insert_non_send(Sound { director: Director::new(PLAYER), speakers, making, runs: false, hushed: 0.0 })

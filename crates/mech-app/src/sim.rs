@@ -584,7 +584,9 @@ impl Sim {
     #[cfg(test)]
     pub fn learn(&mut self) {
         let lesson = self.lesson.as_mut().expect("a first flight");
-        self.world.step(&[lesson.pupil(&self.world), self.bots[0].think(&self.world, 1)]);
+        let bot = self.bots[0].think(&self.world, 1);
+        let target = lesson.target(&self.world).unwrap_or(bot);
+        self.world.step(&[lesson.pupil(&self.world), target]);
         lesson.follow(&mut self.world);
     }
 
@@ -899,6 +901,9 @@ pub fn step(
         }
     } else {
         inputs.extend(sim.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&sim.world, index + 1)));
+    }
+    if let Some(target) = sim.lesson.as_mut().and_then(|lesson| lesson.target(&sim.world)) {
+        inputs[1] = target;
     }
     crate::reel::inputs(sim, &mut controls, &mut inputs);
     sim.world.step(&inputs);

@@ -314,6 +314,8 @@ impl World {
 
     /// One tick of the fall. `before` is where everybody was.
     pub(crate) fn plunge_on(&mut self, inputs: &[Input], before: &[Vec3Fp]) {
+        /// Sixty times this still fits.
+        const FURTHEST: Fp = fp_int(500);
         let Some(mut plunge) = self.mission.as_mut().and_then(|mission| mission.plunge.take()) else { return };
         plunge.ticks += 1;
         self.next_act(&mut plunge);
@@ -326,8 +328,9 @@ impl World {
         if let Some(places) = plunge.places_of_the_two() {
             for (index, at) in places.into_iter().enumerate() {
                 let mech = &mut self.mechs[index];
-                // Whatever they were doing, they are taken along.
-                mech.velocity = (at - before[index]).scaled(fp_int(60)).clamped(fp_int(400));
+                // Whatever they were doing, they are taken along. Whoever skips a scene gets to its end in one tick, from however
+                // far out, and a speed for all of that way is more than a number holds.
+                mech.velocity = (at - before[index]).clamped(FURTHEST).scaled(fp_int(60)).clamped(fp_int(400));
                 mech.position = at;
                 (mech.grounded, mech.burn_ticks, mech.landing_ticks) = (false, 0, 0);
             }
@@ -675,5 +678,19 @@ mod tests {
         let [first, soon, late, last] = [0, 20, 50, 200].map(&mut costs);
         assert!(first < 19 && soon - first < 6, "{first} {soon}: it is best to wait for an opening");
         assert!(late > first * 2 && last > late && last <= 75, "{late} {last}: but not for ever");
+    }
+
+    #[test]
+    fn whoever_is_far_out_can_skip_to_the_blades() {
+        let mech = Loadout::default();
+        let mut world = World::for_mission(MissionKind::LastLight, Tuning::default(), mech, mech);
+        world.step(&[Input::default(); 2]);
+        let far = MIDDLE + Vec3Fp::ints(700, 700, 700);
+        let plunge = world.mission.as_mut().and_then(|mission| mission.plunge.as_mut()).unwrap();
+        (plunge.act, plunge.ticks, plunge.from) = (Act::Turns, GUNS_GO - 1, [far; 2]);
+        world.mechs.iter_mut().for_each(|mech| mech.position = far);
+        world.step(&[Input::default(); 2]);
+        assert!((world.mechs[0].position - MIDDLE).length() < 80, "{:?}", world.mechs[0].position);
+        assert!(world.mechs[0].velocity.length() <= 401, "{:?}", world.mechs[0].velocity);
     }
 }

@@ -156,6 +156,13 @@ impl Troop {
         (self.position, self.post, self.yaw, self.asleep) = (at, at, yaw, SLEEPS);
     }
 
+    /// Puts it there as good as new and wide awake, whatever has become of it, on the way with this speed.
+    pub(crate) fn jump_in(&mut self, at: Vec3Fp, velocity: Vec3Fp, yaw: u16, armor: Fp) {
+        (self.position, self.post, self.velocity, self.yaw) = (at, at, velocity, yaw);
+        (self.armor, self.down_ticks, self.asleep, self.grounded) = (armor, 0, 0, false);
+        (self.heading, self.knack, self.gun) = (Vec3Fp::ZERO, Knack::default(), Mount::default());
+    }
+
     /// Whether it is parked and nobody has woken it.
     pub fn sleeps(&self) -> bool {
         self.asleep == SLEEPS

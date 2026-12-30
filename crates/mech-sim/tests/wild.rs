@@ -27,9 +27,9 @@ use std::time::Duration;
 const READY_MADE: [&str; 7] = ["seawall", "groundswell", "carapace", "skipjack", "cloudburst", "crosscurrent", "marlin"];
 const HUNTS: [(Ace, Place); 4] = [
     (Ace::Hush, Place::Glacier),
-    (Ace::Patience, Place::Forge),
+    (Ace::Patience, Place::FrozenSea),
     (Ace::Merrin, Place::Refinery),
-    (Ace::Penitent, Place::FrozenSea),
+    (Ace::Penitent, Place::Forge),
 ];
 const NOTHING: Buttons = Buttons(0);
 /// For how many ticks a fight goes on, and a mission at most. From the middle one on nobody is wild in that any more.
@@ -378,8 +378,13 @@ fn play(number: u64, trace: Option<u32>) -> Vec<String> {
         if goal != began.0 {
             began = (goal, world.mechs[0].position);
         }
-        // The scripted pilot loses its way outside of the walls of this one, where nobody else would.
-        if kind == Some(MissionKind::Landfall) && tick > CALMS && tick.is_multiple_of(120 * 60) {
+        // From places that only somebody wild gets to the scripted pilot doesn't find back, where anybody else would: outside of
+        // the walls, far past the cannon, behind a corner of the station, or so near to the hole that it takes a dash to get away
+        // from it.
+        let lost_in = [MissionKind::Landfall, MissionKind::Umbra, MissionKind::Breakaway, MissionKind::Blowout];
+        let on_a_seam = world.rend().is_some_and(|rend| rend.drags[0].is_some());
+        let gets_lost = kind.is_some_and(|kind| lost_in.contains(&kind)) && !on_a_seam;
+        if gets_lost && tick > CALMS && tick.is_multiple_of(120 * 60) {
             world.mechs[0].position = began.1;
         }
         let over = world.mission.as_ref().is_some_and(|mission| mission.outcome.is_some());
@@ -388,8 +393,9 @@ fn play(number: u64, trace: Option<u32>) -> Vec<String> {
             matches!(kind, Some(MissionKind::LastLight) if goal >= 3) || matches!(kind, Some(MissionKind::Umbra) if goal >= 4);
         let me = &world.mechs[0];
         let free = me.alive() && !over && !seated && !me.commit.poised && !me.grab.busy();
-        // What walks isn't among the arena's blocks.
-        let block = block_around(&world, me.position + Vec3Fp::ints(0, 8, 0)).filter(|_| me.alive() && world.giant.is_none());
+        // What walks isn't among the arena's blocks. Whoever cuts their way through a wide building is in it for a while.
+        let sees = me.alive() && world.giant.is_none() && !world.is_in_a_wall(0);
+        let block = block_around(&world, me.position + Vec3Fp::ints(0, 8, 0)).filter(|_| sees);
         inside = if block.is_some() { inside + 1 } else { 0 };
         if inside == 40 {
             tell(&world, format!("the player is inside a block: {block:?}"));

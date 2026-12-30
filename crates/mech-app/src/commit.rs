@@ -29,7 +29,7 @@ use mech_art::shadows::Caster;
 use mech_sim::{Buttons, EventKind, Input, Slot, Weapon, World as SimWorld};
 use std::f32::consts::TAU;
 use std::sync::Arc;
-use std::time::Instant;
+use web_time::Instant;
 
 /// The middle of a mech above its feet, where the line goes.
 const MIDDLE: Vec3 = Vec3::new(0.0, 10.0, 0.0);
@@ -155,7 +155,8 @@ impl Flight {
 }
 
 pub fn plugin(app: &mut App) {
-    let waits = app.world().resource::<Options>().scripted();
+    // In a browser nothing can: its other tasks only go on once the frame is over.
+    let waits = app.world().resource::<Options>().scripted() && cfg!(not(target_arch = "wasm32"));
     app.insert_resource(Plan { waits, ..default() })
         .add_systems(Startup, build)
         .add_systems(RunFixedMainLoop, decide.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop))

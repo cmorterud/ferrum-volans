@@ -246,6 +246,17 @@ fn asked() -> Vec<String> {
     line.trim_start_matches('?').split(['+', '&']).filter(|word| !word.is_empty()).map(String::from).collect()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn misunderstood(why: &str) -> ! {
+    eprintln!("{why}\n{}", usage());
+    std::process::exit(2);
+}
+/// The page shows it.
+#[cfg(target_arch = "wasm32")]
+fn misunderstood(why: &str) -> ! {
+    wasm_bindgen::throw_str(&format!("{why}\n{}", usage()))
+}
+
 /// What the game is called, in the window's title and in large letters in the menu. Only a working name.
 pub const NAME: &str = "ferrum volans";
 
@@ -559,10 +570,7 @@ fn main() -> AppExit {
     home::go();
     let mut options = match Options::read(asked().into_iter()) {
         Ok(options) => options,
-        Err(why) => {
-            eprintln!("{why}\n{}", usage());
-            std::process::exit(2);
-        }
+        Err(why) => misunderstood(&why),
     };
     if cfg!(not(target_arch = "wasm32"))
         && let Some(folder) = options.shots.as_ref().or(options.tour.as_ref())

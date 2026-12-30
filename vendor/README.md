@@ -2,7 +2,7 @@
 
 What is changed in them has "Ferrum volans" in a comment beside it, or is described here.
 
-`bevy_render` is version 0.20.1 as published, with three changes in `src/render_resource/pipeline_cache.rs`, one in `src/combined_bind_group.rs`, one in `src/renderer/mod.rs`, and two that only a browser sees:
+`bevy_render` is version 0.20.1 as published, with three changes in `src/render_resource/pipeline_cache.rs`, one in `src/combined_bind_group.rs`, one in `src/renderer/mod.rs`, and three that only a browser sees:
 
 - On macOS too it prepares what the graphics card draws with on several threads, as it does everywhere else. As
   published it does so one thing after another there, and stops the game meanwhile. On GitHub's M1 the first start after
@@ -27,7 +27,7 @@ that machine drew more slowly than the game asked it to: frames piled up at 80 M
 game took minutes, because it waited for all of them. Now it waits once more than three frames are underway. A window that
 does its part holds back at two, so there this changes nothing.
 
-The two for a browser, in `src/mesh/allocator.rs` and `src/renderer/render_device.rs`:
+The three for a browser, in `src/mesh/allocator.rs`, `src/renderer/render_device.rs` and `src/render_resource/pipeline_cache.rs`:
 
 - Each mesh has a vertex buffer of its own (`general_vertex_slabs_supported`). As published many share a large one, and a
   draw says where in it to begin (`baseVertex`). On Apple's chips Chrome 159 draws wrong vertices when that is far in: the
@@ -35,6 +35,9 @@ The two for a browser, in `src/mesh/allocator.rs` and `src/renderer/render_devic
   known. Chrome on Linux, drawing in software, and the desktop game never showed it.
 - What the device can do is asked once and kept (`may`). In a browser each look is some forty calls out of the program, and
   every pass and every skinned mesh looks: 1.5 ms of a frame in a battle.
+- Shaders may take a picture's color anywhere (`derivative_uniformity`). By the letter of WGSL that is wrong in a branch that only
+  some of four neighboring pixels take, because the card compares them to see how blurred the picture has to be. Desktop graphics do
+  it anyway. Chrome refuses the whole shader, and Freefall, Last Light and Flashover never began.
 
 When Bevy is updated, copy its new `bevy_render` here and take the two mentions of `target_os = "macos"` above
 `create_pipeline_task` out again, or drop the first change if Bevy does it by then. Put `NEW_IN_A_FRAME` and

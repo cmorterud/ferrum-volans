@@ -98,6 +98,8 @@ whoever makes the change:
 - whether the game opens its window, on a Mac above all,
 - how it sounds, and how it feels to play.
 
+The [nightly check](../development.md#the-nightly-check) sees the first three of these the night after a merge, but not what a frame costs a real graphics card.
+
 Say in the pull request which of these you looked at, and which you didn't.
 
 A test that plays for longer than about 20 seconds and is there for balance goes in `.github/long-fights.txt`. One with a known checksum never

@@ -612,7 +612,9 @@ impl World {
         mech.blade.way = mech.blade.way.turned_toward(want, radians_per_tick(tuning.lunge_turn));
         // Whoever comes in faster than that keeps the speed until they are there.
         let speed = tuning.sweep_speed.max(mech.velocity.dot(mech.blade.way));
-        mech.blade.step = speed.min(room.max(Fp::ZERO) * 15);
+        // More room than that changes nothing, and times 15 it may be more than a number holds.
+        let room = room.clamp(Fp::ZERO, speed.max(Fp::ZERO));
+        mech.blade.step = speed.min(room * 15);
     }
 
     /// Whom the blade goes into in this tick.

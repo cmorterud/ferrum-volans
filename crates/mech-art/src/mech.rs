@@ -250,6 +250,10 @@ const SPEARHEAD: &[Joint] =
     &[("upper_arm_R", [62.0, 0.0, 12.0]), ("forearm_R", [54.0, 0.0, 0.0]), ("hand_R", [-80.0, 0.0, -8.0])];
 /// How much further up and out that arm is while it carries one.
 const BESIDE: &[Joint] = &[("upper_arm", [14.0, 0.0, 15.0]), ("hand", [0.0, 0.0, -15.0])];
+/// How the guns of a mech on four legs are carried: level, over the knees in front of it. And how much further its arms come up
+/// for each degree that it bends.
+const OVER_KNEES: &[Joint] = &[("upper_arm", [63.0, 0.0, 14.0]), ("forearm", [28.0, 6.0, 0.0]), ("hand", [0.0, 0.0, -10.0])];
+const RISES: f32 = 1.6;
 /// How far its muzzle hangs then, in degrees.
 const DIPS: f32 = 3.0;
 /// How far such a gun is bent out of the line of the forearm, from and to, in degrees. Any less and it would lie along it, any
@@ -513,7 +517,8 @@ const CROUCH: &[Joint] = &[
 ];
 /// Its fists, whatever the rest of it does, then while the hammers are drawn, and as they strike.
 const GUARD: &[Joint] = &[("upper_arm", [14.0, 0.0, 13.0]), ("forearm", [88.0, 6.0, 0.0]), ("hand", [-40.0, 0.0, -10.0])];
-const COCKED: &[Joint] = &[("upper_arm", [-42.0, 0.0, 24.0]), ("forearm", [150.0, 8.0, 0.0]), ("hand", [-20.0, 0.0, 0.0])];
+// Drawn back beside the hips and not up to the shoulders, which is where such a fist would end up in them.
+const COCKED: &[Joint] = &[("upper_arm", [-8.0, 0.0, 64.0]), ("forearm", [112.0, -26.0, 0.0]), ("hand", [-20.0, 0.0, 0.0])];
 const STRUCK: &[Joint] = &[("upper_arm", [100.0, 0.0, 4.0]), ("forearm", [42.0, 4.0, 0.0]), ("hand", [-6.0, 0.0, 0.0])];
 /// On its way there: laid out flat behind them.
 const LEAP: &[Joint] = &[
@@ -1361,9 +1366,7 @@ impl Mech {
             let carried = gun * (1.0 - self.raised(n));
             a += look_up(BESIDE, &n.name, &n.base, false).unwrap_or_default() * carried;
             if n.base == "hand" {
-                let above = std::iter::successors(n.parent, |up| self.nodes[*up].parent);
-                let bent: f32 = above.map(|up| self.nodes[up].angle.x).sum();
-                let level = a.x.lerp(-bent - DIPS, carried);
+                let level = a.x.lerp(-self.bent_above(n) - DIPS, carried);
                 a.x = a.x.lerp(level.clamp(-OUTSTRETCHED.1, -OUTSTRETCHED.0), gun);
             }
         }
@@ -1770,6 +1773,11 @@ impl Mech {
         Vec3::new(curl - rise - raised, sway + aside, 0.0)
     }
 
+    /// How far all that a part hangs from is bent down or up together, in degrees: turned back by as much, it is level.
+    fn bent_above(&self, n: &Node) -> f32 {
+        std::iter::successors(n.parent, |up| self.nodes[*up].parent).map(|up| self.nodes[up].angle.x).sum()
+    }
+
     /// The stances were made for two legs. On four the hips stay closer to level and face ahead, and the
     /// chest makes up for it, so that head, arms and engines are as they were.
     fn on_four_legs(&self, n: &Node, a: Vec3) -> Vec3 {
@@ -1780,6 +1788,17 @@ impl Mech {
             "torso" => {
                 let hips = self.nodes.iter().find(|n| n.base == "pelvis").map_or(Vec3::ZERO, |n| n.angle);
                 a + hips * (Vec3::ONE / SHARE - Vec3::ONE)
+            }
+            "upper_arm" | "forearm" | "hand" => {
+                let mut over = look_up(OVER_KNEES, &n.name, &n.base, n.left).unwrap_or_default();
+                if n.base == "upper_arm" {
+                    // The further it bends down between its knees, the higher its arms have to come.
+                    let bent = |part: &str| self.nodes.iter().find(|n| n.base == part).map_or(0.0, |n| n.angle.x);
+                    over.x += RISES * (-bent("pelvis") - bent("torso")).clamp(0.0, 40.0);
+                } else if n.base == "hand" {
+                    over.x = (-self.bent_above(n) - DIPS).clamp(-140.0, 0.0);
+                }
+                a.lerp(over, 1.0 - self.away())
             }
             _ => a,
         }
@@ -3185,12 +3204,12 @@ impl Mech {
         raised::Face::of(&shield.shape, shield.drawn())
     }
 
-    /// Every one of `parts` that is inside one of the pieces in its hands, that piece, how deep it is in there and where, seen from
-    /// the piece. Whatever is no deeper than `least` doesn't count, nor do two parts that both are in its hands, nor what only shows with
-    /// the blade.
+    /// Every one of `parts` that is inside one of the pieces in its hands or one of its great fists, that piece, how deep it is in
+    /// there and where, seen from the piece. Whatever is no deeper than `least` doesn't count, nor do two parts that both are in its
+    /// hands, nor what only shows with the blade.
     pub fn clips(&self, parts: fn(&str) -> bool, least: f32) -> Vec<(&str, &str, f32, Vec3)> {
         let shows = |n: &&Node| !n.tucked() && !n.shape.is_empty();
-        let (held, body): (Vec<_>, Vec<_>) = self.nodes.iter().filter(shows).partition(|n| self.is_weapon(n));
+        let (held, body): (Vec<_>, Vec<_>) = self.nodes.iter().filter(shows).partition(|n| self.is_weapon(n) || n.base == MAUL);
         let body: Vec<_> = body.into_iter().filter(|n| parts(&n.name)).collect();
         let mut found = Vec::new();
         for (held, part) in held.iter().flat_map(|held| body.iter().map(move |part| (held, part))) {

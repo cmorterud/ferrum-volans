@@ -252,7 +252,7 @@ const SPEARHEAD: &[Joint] =
 const BESIDE: &[Joint] = &[("upper_arm", [14.0, 0.0, 15.0]), ("hand", [0.0, 0.0, -15.0])];
 /// How the guns of a mech on four legs are carried: level, over the knees in front of it. And how much further its arms come up
 /// for each degree that it bends.
-const OVER_KNEES: &[Joint] = &[("upper_arm", [56.0, 0.0, 14.0]), ("forearm", [33.0, 6.0, 0.0]), ("hand", [0.0, 0.0, -10.0])];
+const OVER_KNEES: &[Joint] = &[("upper_arm", [63.0, 0.0, 14.0]), ("forearm", [28.0, 6.0, 0.0]), ("hand", [0.0, 0.0, -10.0])];
 const RISES: f32 = 1.6;
 /// How far its muzzle hangs then, in degrees.
 const DIPS: f32 = 3.0;

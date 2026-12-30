@@ -77,6 +77,18 @@ they take in front is in the comment above each:
   nearly every flight is won.
 - [Development](../development.md#commands) lists the tables.
 
+## Play wildly
+
+Bots and the scripted pilot fly the way they are meant to. `crates/mech-sim/tests/wild.rs` has somebody who presses anything at any moment, in every
+kind of fight, and sees whether that crashes, traps or breaks anything:
+
+```sh
+MINUTES=30 cargo test --profile ci -p mech-sim --test wild -- --ignored --nocapture
+FIRST=463 COUNT=1 TRACE=1 cargo test --profile ci -p mech-sim --test wild -- --ignored --nocapture   # one fight again, told as it goes
+```
+
+It takes the `ci` profile because that one stops at a number that has become too large, where a release build goes on with nonsense.
+
 ## When a scripted run goes wrong
 
 - **It never gets there or always loses.** Most often the scripted pilot is stuck, not the mission too hard. Print where it is, every second, for one

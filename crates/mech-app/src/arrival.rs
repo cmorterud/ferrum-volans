@@ -89,9 +89,9 @@ fn announce(
     mut lines: Query<(&Line, &mut Text, &mut TextColor, &mut TextShadow)>,
 ) {
     let now = sim.world.tick;
-    let is_a_friend = sim.brings_a_friend();
+    let brings_a_friend = sim.brings_a_friend();
     let top = match sim.fight() {
-        _ if sim.watching().is_some() || entrance::is_on(&sim) || is_a_friend && sim.stage.has_the_screen() => LOW,
+        _ if sim.watching().is_some() || entrance::is_on(&sim) || brings_a_friend && sim.stage.has_the_screen() => LOW,
         _ if sim.names_the_ace() => FRAMED,
         Fight::Battle { .. } => UNDER,
         Fight::Mission(_) => ORDERED,
@@ -106,8 +106,9 @@ fn announce(
     arrived.last = now;
     for Happened(event) in happened.read() {
         // Penitent changes in its own way.
-        if matches!(event.kind, EventKind::Turned) || matches!(event.kind, EventKind::SealsBroke) && sim.world.comes_and_goes() {
-            arrived.says = sim.ace().map(|rival| (now, billing(rival.ace).turns));
+        if matches!(event.kind, EventKind::Turned) || matches!(event.kind, EventKind::SealsBroke) && sim.world.comes_and_goes(event.mech)
+        {
+            arrived.says = sim.world.rival(event.mech).map(|rival| (now, billing(rival.ace).turns));
         }
         // And in a hunt there is more to say.
         let says = match event.kind {
@@ -118,13 +119,16 @@ fn announce(
         arrived.says = says.map(|words| (now, words)).or(arrived.says);
         if matches!(event.kind, EventKind::Withdrew { .. }) {
             arrived.left = Some(now);
-            arrived.won = sim.ace().is_some_and(|rival| rival.beaten == 1 && !spoils(rival.ace).is_empty());
+            let rival = sim.world.rival(event.mech);
+            arrived.won = rival.is_some_and(|rival| rival.beaten == 1 && !spoils(rival.ace).is_empty());
+            arrived.who = rival.map(|rival| rival.ace);
         }
         // A friend is named once they have come down, and nobody has to ask who that was.
-        if matches!(event.kind, EventKind::Slams { .. }) && is_a_friend {
+        if matches!(event.kind, EventKind::Slams { .. }) && brings_a_friend {
             arrived.at[1] = Some(now);
         }
-        if !matches!(event.kind, EventKind::Respawned) || sim.world.rival(event.mech).is_some() && is_a_friend {
+        if !matches!(event.kind, EventKind::Respawned) || sim.world.rival(event.mech).is_some_and(|rival| sim.is_a_friend(rival.ace))
+        {
             continue;
         }
         // An ace may come in place of any of them.
@@ -136,18 +140,17 @@ fn announce(
         }
     }
     // Whoever makes an entrance is named once there is somebody to see.
-    if let Some(left) = sim.ace().and_then(|rival| sim.world.comes_in(rival.mech)) {
+    if let Some(left) = sim.foe().and_then(|rival| sim.world.comes_in(rival.mech)) {
         arrived.at[1] = if left > NAMED { None } else { arrived.at[1].or(Some(now)) };
     }
-    // Whoever has got away for good is still named for a moment.
-    if let Some(rival) = sim.ace() {
-        arrived.who = Some(rival.ace);
-    } else if arrived.left.is_none_or(|left| left + STAYS < now) {
-        arrived.who = None;
+    // Whoever has got away for good is still named for a moment, also if there is another.
+    if arrived.left.is_none_or(|left| left + STAYS < now) || arrived.at[1] > arrived.left {
+        arrived.who = sim.ace().map(|rival| rival.ace);
     }
+    let is_a_friend = arrived.who.is_some_and(|ace| sim.is_a_friend(ace));
     let ace = arrived.who.map(billing);
     // In a mission they say what they have to say over the radio.
-    let speaks = sim.world.comes_and_goes() && sim.world.mission.is_none();
+    let speaks = sim.world.comes_and_goes(1) && sim.world.mission.is_none();
     // The newest thing there is to say of an ace has both lines, since the player knows their own name.
     let said = match (&ace, arrived.at[1], arrived.left) {
         (Some(ace), at, Some(left)) if at.is_none_or(|at| at < left) => {

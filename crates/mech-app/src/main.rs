@@ -426,7 +426,7 @@ impl Options {
                 }
                 "--hunt" => {
                     let hunt = args.next().and_then(|name| sim::Fight::at(&format!("hunt-{name}")));
-                    let (place, fight) = hunt.ok_or("--hunt needs one of: hush, patience, merrin, penitent")?;
+                    let (place, fight) = hunt.ok_or("--hunt needs one of: hush, patience, merrin, penitent, verdict, vigil, cinder")?;
                     (options.fight, options.arena) = (fight, place);
                 }
                 "--set" => {

@@ -618,7 +618,8 @@ impl World {
             if part >= Part::Line && mech.alive() || part == Part::Line {
                 continue;
             }
-            let falls = part == Part::Friend && mech.down_ticks < AWAY / 2;
+            // Whoever is still seen getting away takes longer than anybody else to come back, but nobody takes as long as that.
+            let falls = part == Part::Friend && mech.down_ticks < AWAY - 1;
             mech.down_ticks = AWAY;
             if falls && self.mechs[0].alive() {
                 let whole = self.rigs[0].body.armor_max;

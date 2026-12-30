@@ -191,6 +191,8 @@ struct Board {
     mechs: Vec<Option<Fight>>,
     /// In the order of [`campaign::LIST`].
     crossed_out: Vec<bool>,
+    /// Those of [`campaign::UNTOLD`] who are known by now, and whether they are crossed out as well.
+    untold: Vec<(Ace, bool)>,
     next: Option<Fight>,
     over: bool,
 }
@@ -202,6 +204,7 @@ impl Board {
             waits: campaign::route().map(|fight| campaign.waits_for(fight)).collect(),
             mechs: (0..campaign::mechs().len()).map(|at| campaign.mech_waits_for(at)).collect(),
             crossed_out: campaign::LIST.iter().map(|(ace, _)| campaign.is_crossed_out(*ace)).collect(),
+            untold: campaign.untold().map(|ace| (ace, campaign.is_crossed_out(ace))).collect(),
             next: campaign.next(),
             over: campaign.is_over(),
         }
@@ -839,7 +842,7 @@ fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pi
 /// How a mission or a hunt went that was just won, and what comes after it.
 fn won(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let (Some(won), Some(board)) = (&shows.won, &shows.board) else { return };
-    let crossed = campaign::LIST.iter().find(|(_, by)| won.first && *by == won.fight.name()).map(|(ace, _)| *ace);
+    let crossed: Vec<Ace> = campaign::crossed_out_by(won.fight).filter(|_| won.first).collect();
     page.spawn(beside()).with_children(|top| {
         top.spawn(column(12.0)).with_children(|top| {
             let what = if matches!(won.fight, Fight::Hunt(_)) { "Hunt complete" } else { "Mission complete" };
@@ -860,7 +863,7 @@ fn won(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
                 top.spawn((words(opens, ORANGE, 0.8), letters.strong(24.0)));
             }
         });
-        names(top, letters, shows, board, whose(won.fight), crossed);
+        names(top, letters, shows, board, whose(won.fight), &crossed);
     });
     page.spawn(column(20.0)).with_children(|low| {
         rows(low, letters, shows, 0.5);
@@ -1008,14 +1011,14 @@ fn said_of(mark: Mark, fight: Fight, best: Option<Best>) -> (&'static str, Strin
     }
 }
 
-/// The list: who hasn't stood down yet. `about` is whose name this page is about, and `new` who was crossed out just now.
+/// The list: who hasn't stood down yet, and under it those whom nobody told to. `about` is whose name this page is about, and `new` are those who were crossed out just now.
 fn names(
     beside: &mut ChildSpawnerCommands,
     letters: &Letters,
     shows: &Shows,
     board: &Board,
     about: Option<Ace>,
-    new: Option<Ace>,
+    new: &[Ace],
 ) {
     let node =
         Node { width: px(270), flex_shrink: 0.0, padding: UiRect::left(px(20)), border: UiRect::left(px(2)), ..column(3.0) };
@@ -1030,9 +1033,17 @@ fn names(
             let name = billing(*ace).name;
             (Some(*ace), name, *crossed)
         });
-        for (at, (ace, name, crossed)) in all.chain(own).enumerate() {
+        let eight: Vec<_> = all.chain(own).collect();
+        let untold = board.untold.iter().map(|(ace, crossed)| (Some(*ace), billing(*ace).name, *crossed));
+        let under = eight.len();
+        for (at, (ace, name, crossed)) in eight.into_iter().chain(untold).enumerate() {
+            if at == under {
+                let node = Node { margin: UiRect::top(px(10)), ..default() };
+                list.spawn((words("NEVER TOLD", ORANGE, 0.14 + at as f32 * NEXT), letters.strong(21.0), LetterSpacing::Px(1.6), node));
+            }
             let after = 0.14 + at as f32 * NEXT;
-            let lit = ace.is_none() || ace == about;
+            let new = ace.is_some_and(|ace| new.contains(&ace));
+            let lit = ace.is_none() || ace == about || new;
             let ink = match (lit, crossed) {
                 (true, _) => BONE,
                 (false, true) => FAINT.with_alpha(0.42),
@@ -1062,7 +1073,7 @@ fn names(
                         ..default()
                     };
                     let color = if lit { ORANGE } else { ORANGE.with_alpha(0.62) };
-                    line.spawn((Drawn(if ace == new { 1.1 } else { after }), node, BackgroundColor(color)));
+                    line.spawn((Drawn(if new { 1.1 } else { after }), node, BackgroundColor(color)));
                 }
             });
         }

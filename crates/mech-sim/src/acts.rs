@@ -10,6 +10,7 @@ use crate::arrivals::{Path, WAYS};
 use crate::greatsword::{BREAKS, Vow};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, approach, fp_int, per_tick, turn_toward, yaw_of};
 use crate::mech::{Mech, Mount, forward};
+use crate::mission::MissionKind;
 use crate::world::{EventKind, World};
 
 /// Ticks that somebody stands there while they change, and does nothing about whatever hits them.
@@ -117,10 +118,11 @@ impl World {
         self.tuning.acts_on > 0
     }
 
-    /// Whether they have them here. A mission that is the duel with a rival and nothing else tells its own story of it, and
-    /// so does one that they come to as a friend.
-    pub fn comes_and_goes(&self) -> bool {
-        self.acts() && !self.mission.as_ref().is_some_and(|mission| mission.kind.is_a_duel() || mission.kind.brings_a_friend())
+    /// Whether whoever flies this mech has them here. A mission that is the duel with a rival and nothing else tells its own
+    /// story of it, and so does one that they come to as a friend.
+    pub fn comes_and_goes(&self, mech: usize) -> bool {
+        let told = |kind: MissionKind| kind.is_a_duel() || kind.brings_a_friend() && self.side(mech) == self.side(0);
+        self.acts() && !self.mission.as_ref().is_some_and(|mission| told(mission.kind))
     }
 
     /// How far this rival has changed. See [`Turn`].
@@ -130,7 +132,7 @@ impl World {
 
     /// Ticks until a rival who is on the way is there, or since then if it is less than nothing. Nothing once they fight.
     pub fn comes_in(&self, mech: usize) -> Option<i32> {
-        let rival = self.rival(mech).filter(|rival| self.comes_and_goes() && rival.arrives > 0 && self.mechs[mech].alive())?;
+        let rival = self.rival(mech).filter(|rival| self.comes_and_goes(mech) && rival.arrives > 0 && self.mechs[mech].alive())?;
         // In open space they come as anybody does.
         let looks = if self.arena.space.is_some() { ARRIVAL } else { rival.ace.looks() };
         Some(i32::from(rival.arrives) - i32::from(looks))
@@ -143,7 +145,7 @@ impl World {
 
     /// Ticks since a rival who is on the way out was beaten.
     pub fn leaves_since(&self, mech: usize) -> Option<u32> {
-        let rival = self.rival(mech).filter(|rival| self.comes_and_goes() && rival.leaves > 0)?;
+        let rival = self.rival(mech).filter(|rival| self.comes_and_goes(mech) && rival.leaves > 0)?;
         Some(u32::from(rival.ace.leaves() - rival.leaves))
     }
 
@@ -151,7 +153,7 @@ impl World {
     /// like anybody else.
     pub(crate) fn enter(&mut self, mech: usize) -> bool {
         // Through the gate of a garrison one walks.
-        if !self.comes_and_goes() || self.arena.space.is_some() || self.drop().is_some() {
+        if !self.comes_and_goes(mech) || self.arena.space.is_some() || self.drop().is_some() {
             return false;
         }
         let Some(ace) = self.rival(mech).map(|rival| rival.ace) else { return false };
@@ -245,7 +247,7 @@ impl World {
 
     /// Changes whoever has lost half of their armor. Penitent has a vow for that.
     pub(crate) fn turn_at_half(&mut self, mech: usize) {
-        if !self.comes_and_goes() {
+        if !self.comes_and_goes(mech) {
             return;
         }
         let half = self.rigs[mech].body.armor_max / 2;

@@ -130,7 +130,9 @@ fn a_mission_that_is_a_duel_tells_its_own_story() {
         for _ in 0..60 {
             world.step(&vec![Input::default(); world.mechs.len()]);
         }
-        assert_eq!(world.comes_and_goes(), !kind.is_a_duel() && !kind.brings_a_friend(), "{kind:?}");
+        assert_eq!(world.comes_and_goes(1), !kind.is_a_duel() && !kind.brings_a_friend(), "{kind:?}");
+        // Whoever leads the other side there does.
+        assert!(kind.led_by().is_none_or(|(_, mech)| world.comes_and_goes(mech)), "{kind:?}");
     }
 }
 

@@ -17,6 +17,8 @@
 //! - Penitent confesses, and asks for nothing.
 //! - Anneke Twice says what you did, and does it better.
 //! - Volans is courteous, and means to be the last.
+//! - Marshal gives orders, keeps to the rules of war, and was never told that it is over. Neither were Verdict, Vigil and
+//!   Cinder, who can only be hunted. None of the four is one of the eight.
 
 use super::{Line, Voice};
 use mech_sim::Ace;
@@ -241,6 +243,7 @@ pub mod perigee {
 pub mod rearguard {
     use super::*;
     const MARROW: Ace = Ace::Marrow;
+    const MARSHAL: Ace = Ace::Marshal;
 
     pub const BEGINS: &[Line] = &[
         registrar("Everyone behind you is waiting for a lift. Give them time."),
@@ -253,6 +256,12 @@ pub mod rearguard {
     pub const TOWER: &[Line] = &[line("Big guns, in cover. Make it fall on them.")];
     /// Full mechs break the line.
     pub const LOSING: &[Line] = &[registrar("I have nothing left to send. I'm sorry.")];
+    /// Whoever leads them has said who they are by then.
+    pub const MARSHAL_COMES: &[Line] = &[rival(MARSHAL, "Well held. Lay them down, and nobody will follow you.")];
+    pub const MARSHAL_BEATEN: &[Line] = &[
+        rival(MARSHAL, "All columns, about turn. In good order."),
+        registrar("Marshal isn't on my list. I don't think anyone told them it was over."),
+    ];
     /// Once their name is off the screen, and what they always say with it.
     pub const ONE_ARM: &[Line] = &[friend(MARROW, "One arm. Still my good one.")];
     pub const LAST_LIFT: &[Line] = &[line("Last lift's loading. There's a space on it. It's yours.")];

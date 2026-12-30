@@ -21,6 +21,7 @@ use crate::aces::Ace;
 use crate::arena::Place;
 use crate::beacon::Keep;
 use crate::blaze::Blaze;
+use crate::combat::ENDS;
 use crate::drop::Drop;
 use crate::fall::Fall;
 use crate::fixtures::{Fixture, FixtureKind, Ray};
@@ -510,9 +511,7 @@ impl World {
 
     /// What is left of something that hits the player, on this mission's level.
     pub(crate) fn counted(&self, damage: Fp) -> Fp {
-        /// What does as much as this is meant to end it.
-        const ENDS: Fp = fp_int(15_000);
-        let Some(mission) = self.mission.as_ref().filter(|_| damage < ENDS) else { return damage };
+        let Some(mission) = self.mission.as_ref().filter(|_| damage <= ENDS) else { return damage };
         let share = mission.kind.plan().counts[mission.level as usize];
         if share == 100 { damage } else { mul(damage, fp_int(share) / 100) }
     }
@@ -693,6 +692,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blade::Stance;
     use crate::mech::Input;
 
     /// A moment into it.
@@ -732,6 +732,12 @@ mod tests {
             let mut world = begun(kind, level);
             world.hurt(0, 0, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
             assert!(!world.mechs[0].alive(), "{} on {}", kind.name(), level.name());
+            // Nor does it matter that everything on it stands open.
+            let mut world = begun(kind, level);
+            let mech = &mut world.mechs[0];
+            (mech.blade.stance, mech.chest.windup, mech.core.molted) = (Stance::Drawn, 9, true);
+            world.hurt(0, 0, fp_int(30_000), Fp::ZERO, Vec2Fp::ZERO);
+            assert!(!world.mechs[0].alive(), "{} on {} with its blade out", kind.name(), level.name());
         }
     }
 }

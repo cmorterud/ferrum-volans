@@ -96,7 +96,7 @@ impl Mech {
     /// What is left of a hit that pushes this way, once its shield and its open scales have had their say.
     pub(crate) fn softened(&self, damage: Fp, push: Vec2Fp, tuning: &Tuning) -> Fp {
         // What is meant to end it does, whatever it wears.
-        if damage > fp_int(15_000) {
+        if damage > crate::combat::ENDS {
             return damage;
         }
         let mut damage = damage;

@@ -342,7 +342,7 @@ fn draw(
         place: menu.place,
         fight: menu.fight,
         level: menu.level,
-        board: matches!(page, Page::Title | Page::Mission | Page::Mechs | Page::Won).then(|| Board::new(&knobs.campaign)),
+        board: tells_of_the_campaign(page).then(|| Board::new(&knobs.campaign)),
         won: menu.won.clone().filter(|_| page == Page::Won),
         target: menu.target,
         rival: menu.rival,
@@ -495,6 +495,11 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         rows(low, letters, shows, 0.08);
         foot(low, letters, shows);
     });
+}
+
+/// Whether anything on this page depends on how far the campaign is.
+fn tells_of_the_campaign(page: Page) -> bool {
+    matches!(page, Page::Title | Page::Mission | Page::Mechs | Page::Won | Page::Flown)
 }
 
 /// What there is to do for whoever knows all the moves.
@@ -1655,7 +1660,7 @@ mod tests {
             place: Place::Colony,
             fight: Fight::Duel,
             level: Level::Normal,
-            board: Some(Board::new(&Campaign::default())),
+            board: tells_of_the_campaign(page).then(|| Board::new(&Campaign::default())),
             won: None,
             target: Target::Moves,
             sabers: false,
@@ -1691,5 +1696,7 @@ mod tests {
                 assert!(!name.is_empty() && !about.is_empty(), "{row:?}");
             }
         }
+        let (name, about) = called(Row::Next, &shows(Page::Flown));
+        assert_eq!((name, about.starts_with("Freefall")), ("First mission", true), "{about}");
     }
 }

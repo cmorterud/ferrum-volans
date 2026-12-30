@@ -47,6 +47,18 @@ pub enum Stance {
     Stowing,
 }
 
+/// What carries a lunge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Flight {
+    /// Nothing that costs anything: a quick cut at a light mech, or the answer to a parry.
+    #[default]
+    Free,
+    /// The engines, as in a dash.
+    Paid,
+    /// There isn't enough energy for that, and the mech strikes from where it is.
+    Stands,
+}
+
 /// How a mech's blade is doing. The default is one that is put away and cold.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Blade {
@@ -77,6 +89,8 @@ pub struct Blade {
     pub(crate) rest: u16,
     /// It was told to go away in the middle of a strike, and does once that is over.
     pub(crate) leaves: bool,
+    /// What carries this lunge.
+    pub(crate) flight: Flight,
     /// Whom this strike has cut already.
     pub(crate) cut: Vec<u8>,
     /// What there is to a strike where some of them are heavy.
@@ -124,9 +138,9 @@ impl Blade {
         !self.weight.reels && self.weight.bare > 0
     }
 
-    /// Whether it flies at somebody.
-    pub(crate) fn lunging(&self) -> bool {
-        self.strike == Some(Strike::Lunge) && self.windup == 0
+    /// Whether it flies at somebody. Without the energy for that, a lunge is struck from where the mech stands.
+    pub fn lunging(&self) -> bool {
+        self.strike == Some(Strike::Lunge) && self.windup == 0 && self.flight != Flight::Stands
     }
 
     /// The velocity with which a sweep carries the mech in, if it does.
@@ -136,7 +150,7 @@ impl Blade {
 
     pub(crate) fn end_strike(&mut self) {
         (self.strike, self.windup, self.left, self.target, self.way) = (None, 0, 0, None, Vec3Fp::ZERO);
-        self.step = Fp::ZERO;
+        (self.step, self.flight) = (Fp::ZERO, Flight::Free);
         (self.weight.heavy, self.weight.loose, self.weight.held, self.weight.parries) = (false, false, 0, 0);
         self.cut.clear();
     }
@@ -373,9 +387,15 @@ impl World {
             }
         }
         self.cut(index, strike, before);
+        let past = tuning.lunge_past < 100 && self.is_past_its_prey(index);
         let mech = &mut self.mechs[index];
-        if mech.blade.strike.is_some() && mech.blade.left == 0 {
-            if strike == Strike::Lunge && mech.blade.cut.is_empty() {
+        if past && mech.blade.strike.is_some() {
+            // Whoever it was after got out of the way, and there is nothing to fly on for.
+            mech.velocity = mech.velocity.scaled(tuning.lunge_past / 100);
+            mech.landing_ticks = mech.landing_ticks.max(ticks(tuning.lunge_miss));
+            mech.blade.end_strike();
+        } else if mech.blade.strike.is_some() && mech.blade.left == 0 {
+            if strike == Strike::Lunge && mech.blade.cut.is_empty() && mech.blade.lunging() {
                 // Into thin air, and for a moment it only slides.
                 let slides = if mech.blade.weight.heavy { tuning.heavy_miss } else { tuning.lunge_miss };
                 mech.landing_ticks = mech.landing_ticks.max(ticks(slides));
@@ -436,11 +456,25 @@ impl World {
 
     /// The wind-up is over.
     fn swing(&mut self, index: usize, strike: Strike) {
+        /// Ticks for which a lunge cuts that goes nowhere.
+        const STANDS: u16 = 6;
         let tuning = self.rigs[index].body;
+        let target = self.mechs[index].blade.target.map(usize::from);
+        let flight = self.flight(index, target);
         let mech = &mut self.mechs[index];
         match strike {
+            Strike::Lunge if flight == Flight::Stands => {
+                (mech.blade.left, mech.blade.flight) = (STANDS, flight);
+                mech.blade.way = Vec3Fp::ZERO.with_flat(forward(mech.aim_yaw));
+                if let Some(want) = self.way_to_prey(index) {
+                    self.mechs[index].blade.way = want;
+                }
+            }
             Strike::Lunge => {
-                mech.blade.left = ticks(tuning.lunge_time).max(1);
+                (mech.blade.left, mech.blade.flight) = (ticks(tuning.lunge_time).max(1), flight);
+                if flight == Flight::Paid {
+                    mech.pay(mul(tuning.quick_cost, tuning.lunge_cost / 100), &tuning);
+                }
                 // Whoever answers at once doesn't hang there any longer.
                 mech.blade.still = if tuning.parries() { 0 } else { mech.blade.still };
                 // With nobody to go after, it goes where the mech looks.
@@ -466,6 +500,30 @@ impl World {
             }
         }
         self.tell(index, EventKind::BladeSwung { strike });
+    }
+
+    /// What would carry a lunge at this one now.
+    fn flight(&self, index: usize, target: Option<usize>) -> Flight {
+        let (own, mech) = (&self.rigs[index].body, &self.mechs[index]);
+        let free = |target: usize| self.is_cut_lightly(target) || self.tuning.parries() && self.is_thrown(target);
+        if own.lunge_cost == 0 || target.is_some_and(free) {
+            Flight::Free
+        } else if mech.burnout || mech.energy < mul(own.quick_cost, own.lunge_cost / 100) {
+            Flight::Stands
+        } else {
+            Flight::Paid
+        }
+    }
+
+    /// Whether this one has energy for a lunge and for getting away after it. What bots go by.
+    pub(crate) fn can_spare_a_lunge(&self, index: usize, target: usize) -> bool {
+        let (own, energy) = (&self.rigs[index].body, self.mechs[index].energy);
+        let whole = own.quick_cost + mul(own.dash_drain, (own.lunge_time - own.quick_time).max(Fp::ZERO));
+        match self.flight(index, Some(target)) {
+            Flight::Free => true,
+            Flight::Paid => energy >= mul(whole, own.lunge_cost / 100) + own.quick_cost,
+            Flight::Stands => false,
+        }
     }
 
     /// Whether a lunge that comes to this one is only a quick cut that ends there: a light mech, and nobody else.
@@ -511,10 +569,21 @@ impl World {
     fn steer_lunge(&mut self, index: usize) {
         // Two that fly at each other don't miss.
         let turn = if self.meets(index).is_some() { fp_int(4) } else { radians_per_tick(self.rigs[index].body.lunge_turn) };
+        if self.mechs[index].blade.flight == Flight::Stands {
+            return;
+        }
         if let Some(want) = self.way_to_prey(index) {
             let blade = &mut self.mechs[index].blade;
             blade.way = blade.way.turned_toward(want, turn);
         }
+    }
+
+    /// Whether a lunge has gone by the mech that it was after without touching it.
+    fn is_past_its_prey(&self, index: usize) -> bool {
+        let mech = &self.mechs[index];
+        let Some(target) = mech.blade.target.map(usize::from).filter(|_| mech.blade.lunging()) else { return false };
+        let unit = self.unit(target);
+        self.is_mech(target) && !mech.blade.weight.heavy && (unit.middle() - mech.middle()).dot(mech.blade.way) < 0
     }
 
     fn in_front(&self, index: usize, target: usize) -> bool {
@@ -553,7 +622,13 @@ impl World {
         let heavy = self.mechs[index].blade.weight.heavy;
         let (reach, damage, impact, push, arc) = match strike {
             Strike::Lunge => (
-                if self.meets(index).is_some() { LUNGE_CUTS * 2 } else { LUNGE_CUTS },
+                if self.mechs[index].blade.flight == Flight::Stands {
+                    tuning.lunge_stands
+                } else if self.meets(index).is_some() {
+                    LUNGE_CUTS * 2
+                } else {
+                    LUNGE_CUTS
+                },
                 if heavy { tuning.heavy_damage } else { tuning.lunge_damage },
                 if heavy { tuning.heavy_impact } else { tuning.lunge_impact },
                 tuning.lunge_push,
@@ -593,6 +668,7 @@ impl World {
             let thrown = if strike == Strike::Lunge { facing } else { away };
             self.sear(victim, index, Weapon::Blade, at, damage, impact, thrown.scaled(push));
             self.knock_off_the_line(victim);
+            let ends = !self.unit(victim).alive;
             let heavy = victim < self.mechs.len() || !self.is_troop(victim);
             // A lunge at something larger doesn't stop at whoever is in its way.
             let after = self.mechs[index].blade.target.is_none_or(|target| self.is_troop(target.into()));
@@ -621,12 +697,17 @@ impl World {
                     mech.blade.wait = mech.blade.wait.min(mech.blade.still + ticks(tuning.cut_next));
                     return;
                 }
-                // Through and past, with some of the speed left. A light mech that is only in the way doesn't even slow it.
+                // It stops at them, and goes through and past only if that was the end of them. A light mech that is only in the way
+                // doesn't even slow it.
                 if heavy {
                     // Back to where it touched, or it would hang there on the far side.
                     mech.position = between(before[index], mech.position, share);
-                    mech.velocity = mech.blade.way.scaled(mul(tuning.lunge_speed, Fp::lit("0.3")));
+                    if mech.blade.flight != Flight::Stands {
+                        let through = mul(tuning.lunge_speed, Fp::lit("0.3"));
+                        mech.velocity = mech.blade.way.scaled(if ends { through } else { tuning.lunge_glide.min(through) });
+                    }
                     mech.blade.end_strike();
+                    mech.blade.wait = mech.blade.wait.min(mech.blade.still + ticks(tuning.lunge_next));
                     return;
                 }
             }
@@ -922,8 +1003,12 @@ impl World {
         let from = mech.middle() + mech.velocity.scaled(gathers);
         let to = unit.middle() + unit.velocity.scaled(gathers);
         // As far as it gets in all that time, and the blade beyond it.
-        let gap = to + unit.velocity.scaled(own.lunge_time) - from;
-        let gets = mul(own.lunge_speed, own.lunge_time) + LUNGE_CUTS + unit.size.radius;
+        let (time, reach) = match self.flight(index, Some(target)) {
+            Flight::Stands => (Fp::ZERO, own.lunge_stands),
+            _ => (own.lunge_time, LUNGE_CUTS),
+        };
+        let gap = to + unit.velocity.scaled(time) - from;
+        let gets = mul(own.lunge_speed, time) + reach + unit.size.radius;
         (gap.length() <= gets && self.in_sight(from, to)).then_some(target)
     }
 

@@ -49,8 +49,13 @@ shield grow back out of the same hands. What is built into a chest, a back or a 
   it, and whoever hits nothing is left sliding for a moment. With the blade out the **amber corners snap onto an enemy only while a
   lunge would get there**, which reckons with how fast you both move and what is in between. Until then there is just how far off
   they are. Round a light mech they are smaller.
+- **A lunge stops at the full mech it goes into**, and another one can follow a third of a second later. Only the one that ends them
+  carries you on through. If they got out of its way, it ends as soon as you are past them.
+- **A lunge at a full mech costs as much energy as a dash that lasts as long**, whatever your parts make of that. It never takes the last
+  of it. Without enough for the start of a dash you strike where you stand, which reaches about 12 m, and the amber corners reckon with
+  that. The lunge after a parry costs nothing, and neither does a quick cut at a light mech.
 - **A lunge at a light mech is a quick cut that stops there.** It winds up in half the time, catches in the mech for a moment, and the
-  next one can follow a quarter of a second later, so you go from one to the next. A full mech gets the whole lunge, straight through
+  next one can follow a quarter of a second later, so you go from one to the next. One at a full mech goes straight through
   whatever light ones are in the way. The numbers are in the `cut` group.
 - **Three lunges in a row are three different cuts**: down from the right, back up from the left, and over the head. Each starts from where
   the last one ended, and after a pause it is the first one again. That is only looks: they all reach as far, take as long and hit as hard.
@@ -90,7 +95,7 @@ that is only out stops nothing (`Lunge and parry` under `Blade strikes` in the s
 - **Right click holds your blade up across the front**, white and still, for exactly as long as it counts: 0.4 seconds on Normal. A lunge
   that lands meanwhile is turned aside, if you look roughly that way. There is nothing to aim. The blades meet in a flash, both hang there for a moment, and then the other one reels for a second with a sputtering
   blade while your lock's brackets beat in white and the screen says so. A lunge into that needs hardly any wind-up, whether or not you
-  have let go of the right button, and does almost four times what one does to somebody whose blade is up. It
+  have let go of the right button, and does almost four times what one does to somebody whose blade is up. It costs no energy. It
   gives your blade more time, and so does the parry.
 - **Keep holding right click and it goes on as a block**: the blade stays up, but burns blue again and not white. It stops lunges from the
   front, and opens nobody. Each one wears away a third of it, the third breaks it, and then you reel

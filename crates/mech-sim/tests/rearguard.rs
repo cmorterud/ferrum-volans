@@ -288,6 +288,31 @@ fn a_friend_comes_back_when_it_is_at_its_worst() {
     assert_eq!(world.mechs[FRIEND].lost, Lost { right: false, left: true });
 }
 
+/// Whoever leads the other side comes as the first of the two who break the line, in their own way. Nothing that the last of
+/// the line has gets to them before they are there, and once they are beaten they are seen off like anywhere else.
+#[test]
+fn somebody_leads_those_who_break_the_line() {
+    let (ace, leads) = KIND.led_by().unwrap();
+    assert_eq!(leads, HEAVIES[0]);
+    let mut world = at(Part::Line);
+    world.tuning.acts_on = Fp::ONE;
+    cast(&mut world, Level::Normal);
+    idle(&mut world, |world| world.mechs[leads].alive());
+    assert_eq!(world.rival(leads).map(|rival| rival.ace), Some(ace));
+    assert!(world.comes_in(leads).is_some_and(|left| left > 30), "they are seen on the way");
+    world.beat_rival(leads);
+    assert_eq!(world.mechs[leads].armor, world.tuning_of(leads).armor_max);
+    idle(&mut world, |world| world.comes_in(leads).is_none());
+    world.beat_rival(leads);
+    assert!(world.mechs[leads].alive(), "not before somebody has come back");
+    idle(&mut world, |world| part(world) == Part::Friend);
+    world.mechs[0].armor = fp_int(500);
+    world.beat_rival(leads);
+    assert!(!world.mechs[leads].alive() && world.is_leaving(leads) && !world.is_leaving(HEAVIES[1]));
+    idle(&mut world, |world| !world.is_leaving(leads));
+    assert!(!world.mechs[leads].alive(), "they only come once");
+}
+
 #[test]
 #[ignore = "prints how sixty runs go, to balance by"]
 fn how_it_goes() {

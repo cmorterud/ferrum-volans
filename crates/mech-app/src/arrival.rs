@@ -104,9 +104,11 @@ fn announce(
         arrived.who = None;
     }
     arrived.last = now;
+    let mut comes_down = false;
     for Happened(event) in happened.read() {
         // Penitent changes in its own way.
-        if matches!(event.kind, EventKind::Turned) || matches!(event.kind, EventKind::SealsBroke) && sim.world.comes_and_goes(event.mech)
+        if matches!(event.kind, EventKind::Turned)
+            || matches!(event.kind, EventKind::SealsBroke) && sim.world.comes_and_goes(event.mech)
         {
             arrived.says = sim.world.rival(event.mech).map(|rival| (now, billing(rival.ace).turns));
         }
@@ -126,8 +128,10 @@ fn announce(
         // A friend is named once they have come down, and nobody has to ask who that was.
         if matches!(event.kind, EventKind::Slams { .. }) && brings_a_friend {
             arrived.at[1] = Some(now);
+            comes_down = true;
         }
-        if !matches!(event.kind, EventKind::Respawned) || sim.world.rival(event.mech).is_some_and(|rival| sim.is_a_friend(rival.ace))
+        if !matches!(event.kind, EventKind::Respawned)
+            || sim.world.rival(event.mech).is_some_and(|rival| sim.is_a_friend(rival.ace))
         {
             continue;
         }
@@ -144,6 +148,10 @@ fn announce(
         arrived.at[1] = if left > NAMED { None } else { arrived.at[1].or(Some(now)) };
     }
     // Whoever has got away for good is still named for a moment, also if there is another.
+    // A friend's name goes before that of whomever they came down on.
+    if comes_down {
+        arrived.left = None;
+    }
     if arrived.left.is_none_or(|left| left + STAYS < now) || arrived.at[1] > arrived.left {
         arrived.who = sim.ace().map(|rival| rival.ace);
     }

@@ -1012,14 +1012,7 @@ fn said_of(mark: Mark, fight: Fight, best: Option<Best>) -> (&'static str, Strin
 }
 
 /// The list: who hasn't stood down yet, and under it those whom nobody told to. `about` is whose name this page is about, and `new` are those who were crossed out just now.
-fn names(
-    beside: &mut ChildSpawnerCommands,
-    letters: &Letters,
-    shows: &Shows,
-    board: &Board,
-    about: Option<Ace>,
-    new: &[Ace],
-) {
+fn names(beside: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, board: &Board, about: Option<Ace>, new: &[Ace]) {
     let node =
         Node { width: px(270), flex_shrink: 0.0, padding: UiRect::left(px(20)), border: UiRect::left(px(2)), ..column(3.0) };
     let edge = ORANGE.with_alpha(0.7);
@@ -1039,7 +1032,12 @@ fn names(
         for (at, (ace, name, crossed)) in eight.into_iter().chain(untold).enumerate() {
             if at == under {
                 let node = Node { margin: UiRect::top(px(10)), ..default() };
-                list.spawn((words("NEVER TOLD", ORANGE, 0.14 + at as f32 * NEXT), letters.strong(21.0), LetterSpacing::Px(1.6), node));
+                list.spawn((
+                    words("NEVER TOLD", ORANGE, 0.14 + at as f32 * NEXT),
+                    letters.strong(21.0),
+                    LetterSpacing::Px(1.6),
+                    node,
+                ));
             }
             let after = 0.14 + at as f32 * NEXT;
             let new = ace.is_some_and(|ace| new.contains(&ace));

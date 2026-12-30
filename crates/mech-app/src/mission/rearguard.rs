@@ -30,7 +30,7 @@ pub(super) const SHOW: Show = Show {
         call(|now| now.at(1, 0.0), lines::SURGE),
         call(|now| now.at(2, 5.0), lines::FIRST_POINT_LOST),
         call(|now| now.at(3, 1.0), lines::TOWER),
-        call(|now| now.at(4, 0.2), lines::LOSING),
+        call(|now| now.at(4, 2.3), lines::LOSING),
         call(|now| now.at(4, 6.5), lines::MARSHAL_COMES).waits(6.0),
         call(|now| now.rival(1.0) && now.at(5, 3.0), lines::ONE_ARM).waits(12.0),
         call(|now| now.gets_away(Ace::Marshal), lines::MARSHAL_BEATEN).waits(12.0),

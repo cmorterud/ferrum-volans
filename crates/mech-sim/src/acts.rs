@@ -132,7 +132,8 @@ impl World {
 
     /// Ticks until a rival who is on the way is there, or since then if it is less than nothing. Nothing once they fight.
     pub fn comes_in(&self, mech: usize) -> Option<i32> {
-        let rival = self.rival(mech).filter(|rival| self.comes_and_goes(mech) && rival.arrives > 0 && self.mechs[mech].alive())?;
+        let rival =
+            self.rival(mech).filter(|rival| self.comes_and_goes(mech) && rival.arrives > 0 && self.mechs[mech].alive())?;
         // In open space they come as anybody does.
         let looks = if self.arena.space.is_some() { ARRIVAL } else { rival.ace.looks() };
         Some(i32::from(rival.arrives) - i32::from(looks))

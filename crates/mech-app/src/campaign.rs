@@ -126,12 +126,8 @@ pub const LIST: [(Ace, &str); 8] = [
 
 /// Those who aren't on that list because nobody ever told them that the war is over, and what has to be won for that to be
 /// done. They stand under the eight once they are known.
-pub const UNTOLD: [(Ace, &str); 4] = [
-    (Ace::Verdict, "hunt-verdict"),
-    (Ace::Vigil, "hunt-vigil"),
-    (Ace::Cinder, "hunt-cinder"),
-    (Ace::Marshal, "rearguard"),
-];
+pub const UNTOLD: [(Ace, &str); 4] =
+    [(Ace::Verdict, "hunt-verdict"), (Ace::Vigil, "hunt-vigil"), (Ace::Cinder, "hunt-cinder"), (Ace::Marshal, "rearguard")];
 
 /// Whose names the first win of this crosses out.
 pub fn crossed_out_by(fight: Fight) -> impl Iterator<Item = Ace> {
@@ -674,6 +670,14 @@ mod tests {
         assert!(campaign.is_crossed_out(Ace::Patience) && !campaign.is_crossed_out(Ace::Hush));
         campaign.win(Fight::Hunt(Ace::Hush), best(Level::Easy, 100, false));
         assert!(campaign.is_crossed_out(Ace::Hush));
+        // Those whom nobody told are only known once they can be hunted, or were beaten.
+        assert_eq!(campaign.untold().collect::<Vec<_>>(), [Ace::Verdict, Ace::Vigil, Ace::Cinder]);
+        assert_eq!(Campaign::default().untold().count(), 0);
+        let rearguard = Fight::Mission(MissionKind::Rearguard);
+        assert_eq!(crossed_out_by(rearguard).collect::<Vec<_>>(), [Ace::Marrow, Ace::Marshal]);
+        campaign.win(rearguard, best(Level::Easy, 100, false));
+        assert!(campaign.is_crossed_out(Ace::Marshal) && campaign.untold().count() == UNTOLD.len());
+        assert!(UNTOLD.iter().all(|(ace, by)| Fight::at(by).is_some() && LIST.iter().all(|(other, _)| other != ace)));
         assert!(Ace::ALL[..LIST.len()].iter().all(|ace| LIST.iter().any(|(other, _)| other == ace)));
         assert_eq!(route().count(), STOPS);
         assert!((0..STOPS).all(|at| number(numbered(at)) == Some(at)));

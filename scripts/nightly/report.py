@@ -229,7 +229,11 @@ class Report:
         self.fights = re.search(r"about (\d+) fights played", log)
         if not self.fights:
             self.breaks("wild play", "job", "did not get to its end")
+        # Several play side by side, so with more than one crash it can't be told here which is whose.
+        panics = re.findall(r"panicked at (?!\S*wild\.rs)[^\n]*\n([^\n]+)", log)
         for number, what in sorted(set(re.findall(r"^(FIRST=\d+ COUNT=1): (.*)", log, re.MULTILINE))):
+            if panics:
+                what = what.replace("see above", " or ".join(sorted(set(panics))))
             if any(may_be_fine in what for may_be_fine in MAY_BE_FINE):
                 self.notes.append(f"wild play, to be looked at, as it may be the script's own fault: {what[:300]} (`{number}`)")
             else:

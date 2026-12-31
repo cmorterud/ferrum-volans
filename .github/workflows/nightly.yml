@@ -12,8 +12,10 @@ name: Nightly check
 # costs a real card more. That is gpu-profile.yml, which costs money.
 #
 # It plays once a night, between midnight and nine in the morning in Detroit, when hardly any pull request waits for a machine, and
-# leaves out nights without a change to the game. GitHub starts only a few of the runs that a schedule asks for, at any minute it
-# likes. So this one asks every quarter of an hour, and the first that comes is the night. decide.sh ends the others at once.
+# leaves out nights without a change to the game. GitHub starts only a few of the runs that a schedule asks for, and those up to
+# five hours late. So this one asks every quarter of an hour, and also begins when another workflow has ended on main, which
+# GitHub never puts off: Badges runs after every merge, and GPU profile looks for forgotten machines a few times a day. The first
+# that comes in those hours is the night, and decide.sh ends the others at once. If none came, one that is late plays by day.
 # By hand it runs on any branch, and compares that with last night's main:
 #
 #     gh workflow run nightly.yml --ref BRANCH
@@ -23,14 +25,19 @@ name: Nightly check
 on:
   schedule:
     - cron: "4,19,34,49 5-13 * * *"
+  # It always takes this file and the game from main, whatever it was that ended.
+  workflow_run:
+    workflows: [Badges, GPU profile]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# One at a time by hand. Those of the schedule don't wait for each other, as only one of them does anything.
+# One at a time by hand. Those that start by themselves don't wait for each other, as only one of them does anything.
 concurrency:
-  group: nightly-${{ github.event_name == 'schedule' && github.run_id || github.ref }}
+  group: nightly-${{ github.event_name == 'workflow_dispatch' && github.ref || github.run_id }}
   cancel-in-progress: false
 
 env:

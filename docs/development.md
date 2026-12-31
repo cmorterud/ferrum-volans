@@ -430,8 +430,8 @@ python3 scripts/nightly/report.py --last before --tonight now --out report --com
 It needs Python 3 with Pillow and NumPy. `gh workflow run nightly.yml --ref BRANCH` does all of it for a branch, against last night's main, in the run's own summary. It takes about ten machines
 for an hour or so, so leave that for when few pull requests wait.
 
-GitHub starts only some of the runs that a schedule asks for, at any minute it likes. So the schedule asks every quarter of an hour from midnight to nine in Detroit,
-and the first that comes plays the night. The others end within seconds. It also turns a schedule off when nothing was committed to a repository for 60 days. The button to turn it on again is in the Actions tab.
+GitHub starts only some of the runs that a schedule asks for, and those up to five hours late. So it asks every quarter of an hour from midnight to nine in Detroit,
+and a merge in those hours starts it as well. The first that comes plays the night, and the others end within seconds. GitHub turns a schedule off when nothing was committed to a repository for 60 days. The button to turn it on again is in the Actions tab.
 
 ## Play main without building it
 

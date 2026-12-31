@@ -310,6 +310,8 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
 - Every word over a fight is picked in `mech-app/src/words.rs`, which also says what deserves one. It keeps words from flickering, and
   a test holds a duel to 20 a minute. `cargo test -p mech-app words_a_minute -- --ignored --nocapture` lists them. The orders of a
   mission are in its plan, and a reminder of a forgotten weapon in `arms.rs`.
+- What throws a shadow is a simpler shape than what is seen, made by `mech-art/src/shadows.rs`. `mech-app/src/casting.rs` leaves out
+  of each layer of the sun's shadows whatever can't throw one into the picture.
 - Shots, smoke and explosions are not entities. `mech-app/src/combat.rs` writes them all into two
   meshes each frame.
   What a shot looks like in flight, and what it leaves in the air, is `mech-app/src/shots.rs`. A missile that commits to where

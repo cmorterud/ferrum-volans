@@ -19,7 +19,7 @@ Every duel, hunt, battle and practice can be watched again, from any side and as
 | From the start | R | In the pause | In the pause |
 | Keep it | K | R3 | R3 |
 | Other camera | Tab | △ | Y |
-| The next mech | T | □ | X |
+| The next mech that still stands | T | □ | X |
 | Look around | Mouse | Right stick | Right stick |
 | Farther and nearer, or up and down in flight | E and C, or the wheel | R2 and L2 | RT and LT |
 | Fly off with the camera, and fly it | WASD | Left stick | Left stick |

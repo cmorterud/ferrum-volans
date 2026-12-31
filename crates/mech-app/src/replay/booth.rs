@@ -154,8 +154,8 @@ pub fn work(
     mut sim: ResMut<Sim>,
     mut booth: ResMut<Booth>,
 ) {
-    let (now, mechs) = (sim.world.tick, sim.world.mechs.len());
-    let booth = &mut *booth;
+    let (sim, booth) = (&mut *sim, &mut *booth);
+    let (world, now, mechs) = (&sim.world, sim.world.tick, sim.world.mechs.len());
     let Some(plays) = &mut sim.plays else { return };
     if !controls.playing || !plays.is_read() {
         return;
@@ -204,7 +204,11 @@ pub fn work(
     }
     // Who, and from where.
     if hands.does(&bindings, Act::Target) || hands.tapped(&[], &[GamepadButton::West]) {
-        booth.turn_to((booth.on + 1) % mechs, &shown);
+        // There is nothing to see of whoever went down and stays down.
+        let mut others = (1..mechs).map(|on| (booth.on + on) % mechs);
+        if let Some(next) = others.find(|mech| world.mechs[*mech].alive()) {
+            booth.turn_to(next, &shown);
+        }
         booth.sit(Seat::Around, &camera);
     }
     if hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) {

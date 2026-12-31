@@ -48,6 +48,8 @@ pub struct Controls {
     pub idle: bool,
     /// The player has left the mech standing and flies the camera. The mech gets no orders.
     pub away: bool,
+    /// But what it shows is what whoever fought saw, as it is a fight that is watched again.
+    pub as_flown: bool,
     /// What the sticks and the mouse say meanwhile: right and forward, and how far to turn.
     pub fly: (Vec2, Vec2),
     /// The gamepad, if that was touched last and not the keys or the mouse.
@@ -298,7 +300,7 @@ pub fn start_or_pause(
 
 /// Nothing moves while the game is paused, or before there is something to see. But whoever is at the other end of a network
 /// can't be paused.
-fn hold(controls: Res<Controls>, loading: Res<Loading>, sim: Res<Sim>, mut time: ResMut<Time<Virtual>>) {
+pub(crate) fn hold(controls: Res<Controls>, loading: Res<Loading>, sim: Res<Sim>, mut time: ResMut<Time<Virtual>>) {
     let goes_on = sim.far.is_some_and(|far| far.runs);
     match (controls.playing || controls.idle || goes_on) && loading.ready {
         true => time.unpause(),
@@ -330,7 +332,7 @@ fn window_keys(
     let again = *over > SEEN && pads.iter().any(|pad| pad.just_pressed(GamepadButton::South));
     // Nobody who is still learning the keys should lose all they have done to one of them.
     let restarts = again || bindings.tapped(Act::Restart, &keys, &mouse);
-    if controls.playing && sim.lesson().is_none() && sim.far.is_none() && restarts {
+    if controls.playing && sim.lesson().is_none() && sim.far.is_none() && !sim.is_replay() && restarts {
         *over = 0.0;
         sim.restart();
         (controls.yaw, controls.pitch) = (0.0, 0.0);
@@ -471,7 +473,8 @@ fn tracks(controls: &Controls, world: &World) -> bool {
 /// Turns the view toward the locked target, a little behind it, so that the player can still look about.
 fn track(mut controls: ResMut<Controls>, view: Res<ViewTuning>, sim: Res<Sim>, time: Res<Time<Real>>) {
     let mech = sim.player();
-    let target = mech.lock_target.filter(|_| tracks(&controls, &sim.world) && controls.playing && !controls.scripted);
+    let target =
+        mech.lock_target.filter(|_| tracks(&controls, &sim.world) && controls.playing && !controls.scripted && !controls.away);
     let Some(target) = target.filter(|_| mech.locked && mech.alive()) else {
         return;
     };

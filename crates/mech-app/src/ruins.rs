@@ -9,13 +9,14 @@ use crate::combat::Combat;
 use crate::controls::Controls;
 use crate::dust::Dust;
 use crate::look::art_shows;
+use crate::replay::Leapt;
 use crate::sim::{Happened, Sim, vec3};
 use crate::{Draw, Options};
 use bevy::prelude::*;
 use mech_art::fx::{Dice, Fx};
 use mech_art::loose::Loose;
 use mech_art::severed::{Breakable, Drop, Goes, Standing, block, lump};
-use mech_sim::{EventKind, Fp, Place, PropKind, TICKS_PER_SECOND, Vec3Fp, World};
+use mech_sim::{Event, EventKind, Fp, Place, PropKind, TICKS_PER_SECOND, Vec3Fp, World};
 
 /// What the colony's walls turn into.
 pub const DUST: Vec3 = Vec3::new(0.46, 0.45, 0.44);
@@ -33,6 +34,10 @@ pub fn plugin(app: &mut App) {
 
 /// Only the colony's buildings can be drawn with holes in them so far.
 fn allow(mut sim: ResMut<Sim>, options: Res<Options>, controls: Res<Controls>, mut spot: Local<Vec3Fp>) {
+    // That was up to whoever fought it.
+    if sim.is_replay() {
+        return;
+    }
     let so = sim.place() == Place::Colony && (options.breaks || options.grab || options.topples || !options.as_new());
     if sim.world.ruins.breaks != so {
         sim.world.ruins.breaks = so;
@@ -69,14 +74,18 @@ fn allow(mut sim: ResMut<Sim>, options: Res<Options>, controls: Res<Controls>, m
 fn blow_open(
     mut commands: Commands,
     mut happened: MessageReader<Happened>,
+    mut leapt: MessageReader<Leapt>,
     time: Res<Time>,
     root: Res<Root>,
     sim: Res<Sim>,
     mut struck: Query<(Entity, &Struck, &mut Breakable)>,
     standing: Standing,
+    mut past: Local<Vec<(Event, f32)>>,
 ) {
+    let elsewhere = leapt.read().last().cloned();
+    let leaps = elsewhere.is_some();
     // Everything is whole again when a fight starts over.
-    if sim.world.ruins.holes.is_empty() {
+    if leaps || sim.world.ruins.holes.is_empty() {
         for (owner, _, breakable) in &struck {
             for old in &breakable.whole {
                 commands.entity(*old).try_insert(Visibility::Inherited);
@@ -84,14 +93,21 @@ fn blow_open(
             commands.entity(owner).despawn();
         }
     }
+    if let Some(Leapt(all)) = elsewhere {
+        // What was broken by then is, but not before the frame in which the whole buildings are back.
+        *past = all;
+        happened.clear();
+        return;
+    }
     let mut new: Vec<(Struck, Breakable)> = Vec::new();
-    for Happened(event) in happened.read() {
+    let past = std::mem::take(&mut *past);
+    for (event, ago) in past.into_iter().chain(happened.read().map(|Happened(event)| (*event, 0.0))) {
         let (min, max, falls) = match event.kind {
             EventKind::WallBroken { hole, way } => (vec3(hole.min), vec3(hole.max), Err(vec3(way).normalize_or(Vec3::X))),
             EventKind::WallFalls { block, way, swings, takes, low } => {
                 let takes = f32::from(takes) / TICKS_PER_SECOND as f32;
                 let (min, max) = (vec3(block.min), vec3(block.max));
-                let drop = Drop { min, max, low: low.to_num(), way: vec3(way), swings, born: time.elapsed_secs(), takes };
+                let drop = Drop { min, max, low: low.to_num(), way: vec3(way), swings, born: time.elapsed_secs() - ago, takes };
                 (min, max, Ok(drop))
             }
             _ => continue,

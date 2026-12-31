@@ -163,14 +163,14 @@ fn drive(
     let steps = direction(more, less) * times as i32;
     let row = rows().nth(panel.row).expect("the row is in range");
     if steps != 0 {
-        row.change(steps as f32, &mut sim.world.tuning, &mut view);
+        row.change(steps as f32, sim.rules(), &mut view);
         panel.note.clear();
     }
     if keys.just_pressed(KeyCode::Backspace) {
-        row.reset(&mut sim.world.tuning, &mut view);
+        row.reset(sim.rules(), &mut view);
     }
     if keys.just_pressed(KeyCode::F5) {
-        panel.note = match kept::write(FILE, &to_file(&sim.world.tuning, &view)) {
+        panel.note = match kept::write(FILE, &to_file(sim.rules(), &view)) {
             Ok(()) => format!("saved to {FILE}"),
             Err(why) => format!("could not save {FILE}: {why}"),
         };

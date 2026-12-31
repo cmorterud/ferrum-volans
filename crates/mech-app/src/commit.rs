@@ -268,6 +268,13 @@ fn decide(
     mut plan: ResMut<Plan>,
     mut time: ResMut<Time<Virtual>>,
 ) {
+    // What is watched again was decided long ago, and goes as fast as the viewer wants it to.
+    if sim.is_replay() {
+        if plan.poised || !plan.options.is_empty() {
+            *plan = Plan { waits: plan.waits, made: plan.made, ..default() };
+        }
+        return;
+    }
     let commit = &sim.player().commit;
     if !commit.poised && !plan.poised && plan.slow == 0.0 && plan.lift == 0.0 && plan.options.is_empty() {
         return;

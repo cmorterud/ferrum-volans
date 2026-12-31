@@ -120,6 +120,11 @@ pub fn plugin(app: &mut App) {
 
 /// In a duel it is a win to destroy the rival, and in a battle to be on the side that is left.
 fn count(sim: Res<Sim>, mut happened: MessageReader<Happened>, mut record: ResMut<Record>, mut was_won: Local<bool>) {
+    // Nobody wins the same fight twice.
+    if sim.is_replay() {
+        happened.clear();
+        return;
+    }
     for Happened(event) in happened.read() {
         let beaten = matches!(event.kind, EventKind::Destroyed { by: PLAYER } | EventKind::Withdrew { by: PLAYER })
             && event.mech != PLAYER;

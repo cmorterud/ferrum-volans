@@ -17,6 +17,8 @@ It opens with a menu, worked with the mouse, the keys or a gamepad:
   roam**: your mech has the place to itself, takes no damage, and no fight begins or ends.
 - **More options**, the last line there, has what is left for that kind of fight. For a duel that is who the enemy is, the bot or an
   [ace](fighting.md#rival-aces), [how well they play](fighting.md#easy-normal-and-hard), and whether it is a duel of [nothing but blades](fighting.md#nothing-but-blades).
+- **Replays** has the last two fights and the ones that you kept, to [watch again](replays.md). It is there once you have flown the first flight or
+  been in a fight.
 - **Settings** has the volume, the controls and the picture, and a page to [pick your own keys](#your-own-keys).
 
 Esc in the middle of a fight stops it, with a way to start over, to another mech and back to the menu. The settings, the
@@ -65,7 +67,7 @@ How long you hold it decides how fast you go, and the end of the hold is worth t
 vapor out of the air and carries you nearly 1,200 m, and it burns hardly longer than a tap does.
 
 The free camera leaves the mech where it is. It flies with the keys or sticks that move and look, up with Space or E and
-down with C (or the triggers), four times as fast with Shift (or R1, RB). The wheel, or the D-pad to the sides, sets its speed.
+down with C (or the triggers), four times as fast with Shift (or R1, RB). The wheel, or the D-pad to the sides, sets its speed. A [replay](replays.md#what-the-keys-do-in-there) has that camera too.
 
 ## With a controller
 

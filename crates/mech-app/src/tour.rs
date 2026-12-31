@@ -11,6 +11,7 @@
 //! With `--campaign` it only goes through the campaign's page, and with `--won NAME` through what comes after a mission or a
 //! hunt that was won.
 //! With `--flight NAME` it shows the way to one fight, and how that begins. Of the first flight also its pages.
+//! With `--watch FILE` it picks that replay from the list and shows what can be done with it.
 //! With `--film` it saves every frame, 30 for each second.
 
 use crate::Options;
@@ -24,6 +25,7 @@ use crate::resolution::Picture;
 use crate::sim::{Fight, Happened, Sim};
 use crate::voyage::Flight;
 use bevy::input::InputSystems;
+use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
@@ -37,6 +39,8 @@ enum Step {
     Free(KeyCode),
     /// Puts the mouse there, as shares of the screen, or takes it away. Only without a window.
     Mouse(Option<Vec2>),
+    /// Moves the mouse so far in each second from now on, in points.
+    Turn(f32, f32),
     /// Goes on for so many seconds.
     Rest(f32),
     /// Until the place is there to look at.
@@ -62,9 +66,9 @@ enum Step {
 }
 
 use KeyCode::{
-    ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyF, KeyH, KeyP, KeyS, KeyT, KeyW, Space, Tab,
+    ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyF, KeyH, KeyK, KeyP, KeyS, KeyT, KeyW, Space, Tab,
 };
-use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Told, Win, Wreck};
+use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Told, Turn, Win, Wreck};
 
 /// At the side of the screen.
 const RIGHT: Vec2 = Vec2::new(0.985, 0.5);
@@ -229,6 +233,61 @@ fn hangar() -> Vec<Step> {
     steps
 }
 
+/// By the list of replays into one, with all that can be done in there, and out of it again. Then the pause of a duel, which offers
+/// the same.
+fn replay() -> Vec<Step> {
+    let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.3), Press(ArrowDown), Rest(1.0), Shot("title"), Press(Enter)];
+    steps.extend([Rest(1.5), Shot("replays"), Press(Enter), Begun, Turn(90.0, 6.0), Rest(4.0), Shot("around")]);
+    // To the next mech, and slower and slower until it stands still.
+    steps.extend([Press(KeyT), Rest(2.0), Shot("around-the-other"), Press(ArrowDown), Rest(0.6), Press(ArrowDown), Rest(1.5)]);
+    steps.extend([
+        Shot("slowly"),
+        Press(Space),
+        Turn(160.0, 0.0),
+        Rest(2.5),
+        Shot("paused"),
+        Turn(0.0, 0.0),
+        Hold(KeyS),
+        Hold(KeyE),
+    ]);
+    steps.extend([Rest(1.5), Free(KeyE), Free(KeyS), Rest(0.7), Shot("free"), Press(Space), Press(ArrowUp), Rest(0.2)]);
+    steps.extend([
+        Press(ArrowUp),
+        Rest(2.0),
+        Press(ArrowRight),
+        Rest(1.5),
+        Shot("later"),
+        Press(Tab),
+        Rest(3.0),
+        Shot("around-again"),
+    ]);
+    steps.extend([
+        Press(Tab),
+        Rest(3.0),
+        Shot("as-flown"),
+        Press(KeyK),
+        Rest(0.6),
+        Shot("kept"),
+        Press(KeyH),
+        Rest(0.6),
+        Shot("bare"),
+    ]);
+    steps.extend([
+        Press(KeyH),
+        Rest(0.4),
+        Press(Escape),
+        Rest(1.0),
+        Shot("replay-pause"),
+        Press(ArrowUp),
+        Rest(0.4),
+        Press(Enter),
+    ]);
+    steps.extend([Rest(1.0), Ready, Rest(1.0), Shot("replays-again"), Go(Place::Colony, Fight::Duel), Begun, Rest(3.0)]);
+    steps.extend([Press(Escape), Rest(1.0)].into_iter().chain((0..4).flat_map(|_| [Press(ArrowDown), Rest(0.2)])));
+    steps.extend([Rest(0.4), Shot("pause"), Press(Enter), Begun, Rest(1.5), Shot("its-replay")]);
+    steps
+}
+
 /// From every fight to every other. Every third time it goes by the title, as a player does.
 fn fights(only: Option<(Place, Fight)>) -> Vec<Step> {
     let duels = Place::ALL.map(|place| (place, Fight::Duel));
@@ -254,6 +313,8 @@ struct Tour {
     /// Seconds spent on this step.
     spent: f32,
     pressed: Option<KeyCode>,
+    /// How the mouse moves, in points a second.
+    turns: Vec2,
     frame: u32,
 }
 
@@ -280,6 +341,7 @@ pub fn plugin(app: &mut App) {
                 steps.extend([Rest(0.8), Ready, Rest(2.0), Shot("after-it")]);
                 steps
             }
+            None if options.watch.is_some() => replay(),
             None if options.campaign => campaign(),
             None if options.hangar => hangar(),
             // Past the first flight, the campaign and free play.
@@ -287,9 +349,16 @@ pub fn plugin(app: &mut App) {
             None => steps(),
         };
         let mut steps = if options.fights { fights(options.flight) } else { steps }.into_iter();
-        app.insert_resource(Tour { now: steps.next(), steps, spent: 0.0, pressed: None, frame: 0 })
+        app.insert_resource(Tour { now: steps.next(), steps, spent: 0.0, pressed: None, turns: Vec2::ZERO, frame: 0 })
             .add_systems(First, pace)
+            .add_systems(PreUpdate, turn.after(InputSystems))
             .add_systems(PreUpdate, walk.after(InputSystems).before(crate::menu::Working).before(crate::mission::again));
+    }
+}
+
+fn turn(time: Res<Time<Real>>, tour: Res<Tour>, mut motion: ResMut<AccumulatedMouseMotion>) {
+    if tour.turns != Vec2::ZERO {
+        motion.delta += tour.turns * time.delta_secs();
     }
 }
 
@@ -361,6 +430,10 @@ fn walk(
             if let Some(to) = &mut offscreen {
                 to.mouse = at.map(|at| at * to.size.as_vec2());
             }
+            true
+        }
+        Some(Turn(right, down)) => {
+            tour.turns = Vec2::new(*right, *down);
             true
         }
         Some(Rest(seconds)) => tour.spent >= *seconds,

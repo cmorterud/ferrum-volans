@@ -653,6 +653,11 @@ pub fn clear_view(sim: &Sim, middle: Vec3, at: Vec3, eye: Vec3) -> bool {
     !blocked(sim, &wrecks, middle, eye) && !inside(sim, &wrecks, eye)
 }
 
+/// How much of the way from `from` to `to` a camera can go before a wall is in its way.
+pub fn free_way(sim: &Sim, from: Vec3, to: Vec3) -> f32 {
+    walls(sim).filter_map(|(min, max)| enters(from, to - from, min, max)).fold(1.0, f32::min)
+}
+
 fn inside(sim: &Sim, wrecks: &[Wreck], at: Vec3) -> bool {
     let within = |at: Vec3, min: Vec3, max: Vec3| at.cmpgt(min).all() && at.cmplt(max).all();
     let wreck = |wreck: &Wreck| {

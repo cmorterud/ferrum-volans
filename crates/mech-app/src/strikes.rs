@@ -14,6 +14,7 @@ use crate::look::art_shows;
 use crate::mission;
 use crate::plasma;
 use crate::props_art::is_ice;
+use crate::replay::Leapt;
 use crate::sever::Severed;
 use crate::shots;
 use crate::sim::{Happened, PLAYER, Shown, Sim, step, vec3};
@@ -85,6 +86,7 @@ pub fn plugin(app: &mut App) {
         step: None,
         dice: Dice(5),
     })
+    .add_systems(PreUpdate, forget)
     .add_systems(FixedUpdate, follow.after(step))
     .add_systems(
         Update,
@@ -95,6 +97,13 @@ pub fn plugin(app: &mut App) {
             .before(fx::draw)
             .run_if(art_shows),
     );
+}
+
+/// After a jump to another moment nothing that was hit before then says where.
+fn forget(mut leapt: MessageReader<Leapt>, mut flights: ResMut<Flights>) {
+    if leapt.read().last().is_some() {
+        flights.last_tick = u32::MAX;
+    }
 }
 
 fn follow(sim: Res<Sim>, mut flights: ResMut<Flights>) {

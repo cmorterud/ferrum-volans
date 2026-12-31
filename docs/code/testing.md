@@ -51,6 +51,7 @@ cargo run --release -- --tour out --no-window 1280x720 --flight landfall --film
 - Rules that scripted runs leave out have an option each: `--nerve`, `--commit`, `--grab`, `--joust`, `--topples`, `--acts`, `--limbs`, `--parry`,
   `--finishes`. In most missions a scripted run meets no named rival unless you add `--ace NAME`. `cargo run -- --help` lists the rest.
 - `--blades`, `--breaks`, `--hews`, `--bursts` and `--ace NAME` get to a thing sooner than waiting for it to happen.
+- `--keep FILE` keeps the fight of a scripted run and `--watch FILE` shows it again, for looking at [replays](../development.md#replays).
 - For another camera, `REEL=plan.toml` films a scripted run from wherever a plan says. `scripts/film/plans` has examples.
 - A movement can't be judged from one picture. Take every second tick and watch it as a film:
   `ffmpeg -framerate 30 -pattern_type glob -i 'out/*.png' out.mp4`.

@@ -11,6 +11,7 @@ use crate::bulwark;
 use crate::camera::ChaseCamera;
 use crate::carapace;
 use crate::commit::{self, Plan};
+use crate::controls::Controls;
 use crate::cuts::{self, Cut};
 use crate::design::Designs;
 use crate::effects::soft_spot;
@@ -605,6 +606,19 @@ impl Combat {
         }
     }
 
+    /// Nothing that was fired up to now is still on its way.
+    pub(crate) fn forget(&mut self) {
+        self.trails.clear();
+        self.rays.clear();
+        self.slugs.clear();
+        self.needles.clear();
+        self.bolts.clear();
+        self.ripples.clear();
+        self.stops.clear();
+        self.whips.clear();
+        self.flares.clear();
+    }
+
     pub fn flash(&mut self, at: Vec3, color: Vec3, strength: f32, life: f32) {
         self.flashes.insert(0, Flash { at, color, strength, age: 0.0, life });
         self.flashes.truncate(LIGHTS);
@@ -618,19 +632,14 @@ fn shot_from(from: Vec3, to: Vec3) -> Burn {
 
 /// Where every shot is at the end of each tick, so that a trail is the same at any frame rate.
 pub(crate) fn record(sim: Res<Sim>, mut combat: ResMut<Combat>) {
-    let combat = &mut *combat;
-    let world = &sim.world;
+    note(&sim.world, &mut combat);
+}
+
+/// The same for a tick that nobody sees, on the way to another moment of a fight that is watched again.
+pub(crate) fn note(world: &World, combat: &mut Combat) {
     if world.tick < combat.last_tick {
         // Started again: the old shots' numbers will be used by new ones.
-        combat.trails.clear();
-        combat.rays.clear();
-        combat.slugs.clear();
-        combat.needles.clear();
-        combat.bolts.clear();
-        combat.ripples.clear();
-        combat.stops.clear();
-        combat.whips.clear();
-        combat.flares.clear();
+        combat.forget();
     }
     combat.last_tick = world.tick;
     let now = seconds(world.tick);
@@ -1710,7 +1719,8 @@ pub(crate) fn draw(
     shown: Res<Shown>,
     fixed: Res<Time<Fixed>>,
     combat: Res<Combat>,
-    (barrage, barrel, edges, wakes, tempest, lines, plan): (
+    (controls, barrage, barrel, edges, wakes, tempest, lines, plan): (
+        Res<Controls>,
         Res<Barrage>,
         Res<Barrel>,
         Res<Edges>,
@@ -1794,6 +1804,8 @@ pub(crate) fn draw(
         }
     }
     glow.brighter = 0.0;
+    // It is for whoever has to dodge, and not for somebody who watches that later from over there.
+    let dodge_ring = if sim.is_replay() && !controls.as_flown { 0.0 } else { set.dodge_ring };
     if sim.world.jousts() {
         joust::draw_light(&sim.world, &shown, now, view, &mut glow);
         joust::draw_ring(&sim.world, &shown, -behind, view, &mut glow);
@@ -1802,12 +1814,12 @@ pub(crate) fn draw(
         let middle = vec3(sim.player().middle()) - vec3(sim.player().position) + shown.0[PLAYER].position;
         grab::draw_ring(&sim.world, middle, -behind, view, &mut glow);
         if let Some((_, left)) = sim.world.grab_comes(PLAYER) {
-            shots::closing_in(middle, left.to_num::<f32>() + behind, set.dodge_ring, view, &mut glow);
+            shots::closing_in(middle, left.to_num::<f32>() + behind, dodge_ring, view, &mut glow);
         }
     }
     if let Some(first) = sim.world.threats(PLAYER).first().filter(|first| first.committed) {
         let middle = vec3(sim.player().middle()) - vec3(sim.player().position) + shown.0[PLAYER].position;
-        shots::closing_in(middle, first.seconds.to_num::<f32>() + behind, set.dodge_ring, view, &mut glow);
+        shots::closing_in(middle, first.seconds.to_num::<f32>() + behind, dodge_ring, view, &mut glow);
     }
     let lure = sides.of(sim.fight().lead(1), Slot::Shoulders.mount()).hot;
     lines::draw_lure(&sim.world, behind, lure, view, &mut glow, &mut smoke);

@@ -37,6 +37,9 @@ impl Play {
             .init_resource::<crate::view_tuning::ViewTuning>()
             .init_resource::<crate::resolution::Resolution>()
             .init_resource::<crate::graphics::Graphics>()
+            .init_resource::<crate::sim::Shown>()
+            .init_resource::<crate::panel::Panel>()
+            .init_resource::<crate::interface::Bare>()
             .add_message::<WindowFocused>()
             .add_message::<crate::sim::Happened>()
             .add_message::<MissionWon>()
@@ -47,7 +50,11 @@ impl Play {
         let tuning = mech_sim::Tuning { bot_fights: Fp::ZERO, bot_moves: Fp::ZERO, ..crate::nerve::tuning(true) };
         let tuning = mech_sim::Tuning { commit_on: Fp::ONE, ..tuning }.with_strikes(Strikes::Parry);
         app.insert_resource(Sim::new(default(), Fight::Roam, tuning, &[default()]));
+        // Kept nowhere, so that nobody finds the replays of a test in their folder.
+        app.add_plugins(crate::replay::plugin).insert_resource(Shelf::default());
         app.world_mut().spawn((Window::default(), CursorOptions::default(), PrimaryWindow));
+        app.world_mut().spawn((crate::camera::ChaseCamera, Transform::default(), Projection::default()));
+        app.world_mut().spawn((crate::scene::Sky, Transform::default()));
         app.world_mut().resource_mut::<Loading>().ready = true;
         let mut play = Self { app, heard: default() };
         play.hold(&[], STILL, 5);
@@ -343,4 +350,140 @@ fn a_mission_is_flown_lost_tried_again_and_won() {
     assert_eq!(play.page(), Some(Page::Mission));
     let first = campaign::numbered(0);
     assert!(play.menu().fight != first && matches!(first, Fight::Mission(MissionKind::Freefall)));
+}
+
+/// Another ten seconds of it, with something to see.
+fn fight_on(play: &mut Play) {
+    for _ in 0..5 {
+        play.hold(&[RightTrigger2], [0.6, 1.0, 0.0, 0.0], 60);
+        play.hold(&[LeftTrigger2], [-1.0, 0.0, 0.3, 0.0], 60);
+    }
+}
+
+#[test]
+fn a_duel_is_watched_again_and_goes_on_where_it_was() {
+    let mut play = duel();
+    fight_on(&mut play);
+    play.tap(Start);
+    let (tick, sum) = (play.sim().world.tick, play.sim().world.checksum());
+    let [flown, met] = [0, 1].map(|mech| play.sim().world.mechs[mech].loadout);
+    let flies = |play: &Play| play.app.world().resource::<Campaign>().flies();
+    let missions = flies(&play);
+    play.pick(Row::Watch);
+    assert!(play.plays() && play.sim().is_replay() && play.controls().away);
+    assert_eq!([0, 1].map(|mech| play.sim().world.mechs[mech].loadout), [flown, met]);
+    let now = |play: &mut Play| play.sim().world.tick;
+    assert!(now(&mut play) < 120, "it begins with the start");
+    // What would fire or jump does nothing to anybody in there.
+    play.hold(&[RightTrigger2], STILL, 60);
+
+    // Paused, it stays where it is, and the camera still moves.
+    let place = |play: &mut Play| {
+        *play.app.world_mut().query_filtered::<&Transform, With<crate::camera::ChaseCamera>>().single(play.app.world()).unwrap()
+    };
+    play.tap(South);
+    let (stood, from) = (now(&mut play), place(&mut play));
+    play.hold(&[], [0.0, 1.0, 0.0, 0.0], 60);
+    assert_eq!(now(&mut play), stood);
+    assert!(place(&mut play).translation.distance(from.translation) > 5.0, "it flies off");
+    // A jump from there shows where it leads to and stays paused.
+    play.tap(DPadRight);
+    assert_eq!(now(&mut play), stood + 300);
+    play.taps([DPadLeft, DPadLeft]);
+    assert_eq!(now(&mut play), stood.saturating_sub(300));
+    play.tap(South);
+    assert!(now(&mut play) > stood.saturating_sub(300) + 30);
+    // An eighth of the pace is as slow as it gets.
+    play.taps([DPadDown, DPadDown, DPadDown, DPadDown]);
+    let slow = now(&mut play);
+    play.hold(&[], STILL, 80);
+    assert!((8..=12).contains(&(now(&mut play) - slow)), "{} ticks", now(&mut play) - slow);
+    play.taps([DPadUp, DPadUp, DPadUp, DPadUp, DPadUp]);
+    play.hold(&[], STILL, 200);
+    assert_eq!(now(&mut play), tick, "it ends with the moment that it was left at");
+    assert!(play.sim().plays.as_ref().unwrap().whole);
+    assert_eq!(play.sim().world.checksum(), sum, "which is what it was");
+
+    // Kept once, however often that is asked for.
+    play.taps([RightThumb, RightThumb]);
+    play.tap(Start);
+    assert_eq!(play.page(), Some(Page::Replay));
+    play.pick(Row::KeepIt);
+    assert_eq!(play.app.world().resource::<Shelf>().all().count(), 1);
+    // Whatever is set in there stays set, and the settings lead back to it.
+    play.pick(Row::Settings);
+    assert_eq!(play.page(), Some(Page::Settings));
+    play.tap(East);
+    assert_eq!(play.page(), Some(Page::Replay));
+    play.pick(Row::Out);
+    assert_eq!(play.page(), Some(Page::Pause));
+    assert!(!play.sim().is_replay() && !play.controls().away);
+    assert_eq!((play.sim().world.tick, play.sim().world.checksum()), (tick, sum), "nothing has happened to it");
+    assert_eq!(flies(&play), missions);
+    play.tap(East);
+    play.hold(&[], [0.0, 1.0, 0.0, 0.0], 60);
+    assert!(play.plays() && (50..=130).contains(&(play.sim().world.tick - tick)), "at the pace of a fight");
+
+    // The whole of it is there to see after that as well.
+    play.tap(Start);
+    let end = play.sim().world.tick;
+    play.pick(Row::Watch);
+    assert!(play.sim().is_replay());
+    assert_eq!(play.sim().plays.as_ref().unwrap().until, end);
+}
+
+#[test]
+fn replays_are_picked_from_the_title_and_removed_there() {
+    let mut play = Play::new();
+    play.pick(Row::Replays);
+    assert_eq!((play.page(), play.menu().rows().len()), (Some(Page::Replays(0)), 1));
+    assert!(!play.menu().said.is_empty(), "it says why there are none");
+    play.tap(East);
+    let mut play = duel();
+    fight_on(&mut play);
+    play.tap(Start);
+    let end = play.sim().world.tick;
+    play.pick(Row::Leave);
+    assert_eq!(play.page(), Some(Page::Title));
+    play.pick(Row::Replays);
+    assert_eq!(play.page(), Some(Page::Replays(1)));
+    play.tap(South);
+    assert!(play.plays() && play.sim().is_replay());
+    assert_eq!(play.sim().plays.as_ref().unwrap().until, end);
+    play.tap(RightThumb);
+    play.tap(Start);
+    play.pick(Row::Out);
+    let kept = |play: &Play| play.app.world().resource::<Shelf>().all().count();
+    assert_eq!((play.page(), kept(&play)), (Some(Page::Replays(1)), 1), "it isn't there twice");
+    assert!(play.sim().alone() && !play.sim().is_replay() && !play.controls().away);
+    // It takes somebody who means it to remove one that is kept.
+    play.tap(West);
+    assert_eq!(kept(&play), 1);
+    play.tap(West);
+    assert_eq!((play.page(), kept(&play)), (Some(Page::Replays(1)), 0), "it is still the last fight");
+    // And that one can't be removed.
+    play.taps([West, West]);
+    assert_eq!(play.page(), Some(Page::Replays(1)));
+    play.tap(East);
+    assert_eq!(play.page(), Some(Page::Title));
+    // The next fight is one as always.
+    play.taps([Start, South]);
+    assert!(play.plays() && !play.sim().is_replay());
+}
+
+#[test]
+fn a_replay_that_would_be_another_fight_says_so() {
+    let mut play = duel();
+    fight_on(&mut play);
+    let tape = play.app.world().resource::<Recorder>().last().unwrap();
+    let tape = crate::replay::tape::tests::of_another_build(&tape);
+    play.app.world_mut().resource_mut::<Shelf>().keep(&tape);
+    play.tap(Start);
+    play.pick(Row::Leave);
+    play.pick(Row::Replays);
+    play.taps([DPadDown, South]);
+    play.hold(&[], STILL, 60);
+    assert_eq!(play.page(), Some(Page::Replays(2)));
+    assert_eq!(play.menu().said, replay::OTHER);
+    assert!(!play.sim().is_replay() && !play.controls().away);
 }

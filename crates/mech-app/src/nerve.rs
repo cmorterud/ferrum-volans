@@ -197,8 +197,8 @@ fn build(mut commands: Commands) {
 fn flip(keys: Res<ButtonInput<KeyCode>>, controls: Res<Controls>, mut sim: ResMut<Sim>, mut feedback: ResMut<Feedback>) {
     // A practice range always has it.
     if controls.playing && sim.world.practice.is_none() && keys.just_pressed(KeyCode::F3) {
-        let on = !sim.world.tuning.rewards_nerve();
-        switch(&mut sim.world, on);
+        let on = !sim.shown_rules().rewards_nerve();
+        sim.reward(on);
         feedback.says = SAYS;
     }
 }

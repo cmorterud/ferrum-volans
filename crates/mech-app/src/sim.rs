@@ -9,6 +9,8 @@ use crate::foresee::{self, Coming, Foresees};
 use crate::grab;
 use crate::lesson::Lesson;
 use crate::online::Online;
+use crate::replay::tape::{Recorder, Start};
+use crate::replay::{self, Plays};
 use crate::{Options, controls::Controls, mission, nerve, rearguard};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
@@ -226,6 +228,10 @@ pub struct Sim {
     pub far: Option<Far>,
     /// The player's own numbers, while the two of that have the same ones.
     own: Option<Tuning>,
+    /// Whether the player's side came in flying.
+    flew_in: bool,
+    /// Of a fight that is watched again, and of nothing else.
+    pub plays: Option<Box<Plays>>,
 }
 
 /// What there is to know here of whoever is at the other end of a network.
@@ -316,7 +322,48 @@ impl Sim {
             stage: Stage::default(),
             far: None,
             own: None,
+            flew_in: false,
+            plays: None,
         }
+    }
+
+    /// All that it takes to begin this fight once more, as it stands before its first tick.
+    pub fn start(&self) -> Start {
+        Start {
+            place: self.place(),
+            fight: self.fight,
+            tuning: self.world.tuning,
+            level: self.level,
+            target: self.target,
+            enemies: self.enemies.clone(),
+            army: self.army,
+            sabers: self.sabers,
+            guest: self.guest,
+            flew_in: self.flew_in,
+        }
+    }
+
+    /// What the mechs on each side are made of, as they were asked for.
+    pub fn built(&self) -> &[Loadout] {
+        &self.built
+    }
+
+    /// The fight that began like this, with these mechs.
+    pub fn again(start: &Start, loadouts: &[Loadout]) -> Self {
+        let (ace, beaten) = start.guest.unzip();
+        let mut sim = Self::new(start.place, start.fight, start.tuning, loadouts)
+            .facing(&start.enemies)
+            .fielding(start.army)
+            .at(start.level)
+            .on(start.target)
+            .against(ace, beaten.unwrap_or(0))
+            .with_only_sabers(start.sabers);
+        if start.flew_in {
+            sim.come_flying();
+        }
+        // Nobody is shown around a second time.
+        sim.opens = false;
+        sim
     }
 
     /// A duel over a network, as it is before its first tick. The bots stay at home. `own` is what other fights go by.
@@ -328,7 +375,35 @@ impl Sim {
 
     /// What the next fight goes by.
     pub fn own_tuning(&self) -> Tuning {
-        self.own.unwrap_or(self.world.tuning)
+        self.plays.as_ref().map(|plays| plays.own()).or(self.own).unwrap_or(self.world.tuning)
+    }
+
+    /// The numbers that the player has a hand in: those of this fight, unless it is only watched again.
+    pub fn rules(&mut self) -> &mut Tuning {
+        match &mut self.plays {
+            Some(plays) => plays.own_mut(),
+            None => &mut self.world.tuning,
+        }
+    }
+
+    pub fn shown_rules(&self) -> Tuning {
+        self.plays.as_ref().map_or(self.world.tuning, |plays| plays.own())
+    }
+
+    /// Whether near misses and speed are rewarded, by the same.
+    pub fn reward(&mut self, on: bool) {
+        match &mut self.plays {
+            Some(plays) => plays.own_mut().nerve_on = grab::switch(on),
+            None => nerve::switch(&mut self.world, on),
+        }
+    }
+
+    /// Whoever comes back to this fight may have changed the rules meanwhile.
+    pub fn take_rules(&mut self, tuning: Tuning) {
+        if tuning.nerve_on != self.world.tuning.nerve_on {
+            nerve::switch(&mut self.world, tuning.rewards_nerve());
+        }
+        self.world.tuning = tuning;
     }
 
     /// Goes on to this world, which came from somewhere else. `jumped` is by how much their mech is somewhere else than it was
@@ -347,10 +422,18 @@ impl Sim {
 
     /// Nothing moves on from what was shown last.
     pub fn stand_still(&mut self) {
-        self.before.clone_from(&self.world.mechs);
+        self.remember();
         self.world.events.clear();
         if let Some(far) = &mut self.far {
             far.off[0] = far.off[1];
+        }
+    }
+
+    /// How it is before a tick, to draw between that and how it is after it.
+    pub(crate) fn remember(&mut self) {
+        self.before.clone_from(&self.world.mechs);
+        if let Some(battle) = &self.world.battle {
+            self.light_before.clone_from(&battle.troops);
         }
     }
 
@@ -543,6 +626,10 @@ impl Sim {
     /// themselves, but every other friend is a level better. It also decides how much of the enemy's fire the player gets, and in
     /// a mission how much that hurts.
     pub fn set_level(&mut self, level: Level) {
+        // What is over can't be made any easier.
+        if self.is_replay() {
+            return;
+        }
         self.level = level;
         self.world.set_mission_level(level);
         match self.fight {
@@ -570,6 +657,9 @@ impl Sim {
 
     /// Takes effect at once, too.
     pub fn set_target(&mut self, target: Target) {
+        if self.is_replay() {
+            return;
+        }
         self.target = target;
         if self.fight == Fight::Practice {
             self.world.practice = Some(target);
@@ -610,9 +700,10 @@ impl Sim {
         self.world.mission.is_none() && self.world.battle.as_ref().is_some_and(|battle| battle.winner.is_some())
     }
 
-    /// Back to the start, with the tuning as it stands. What two people fight isn't for one of them to begin again.
+    /// Back to the start, with the tuning as it stands. What two people fight isn't for one of them to begin again, and what
+    /// is only watched has its own way there.
     pub fn restart(&mut self) {
-        if self.far.is_none() {
+        if self.far.is_none() && !self.is_replay() {
             self.start_over(&self.built.clone());
         }
     }
@@ -633,7 +724,7 @@ impl Sim {
     /// The player and whoever is on their side come in flying, for a fight that they were just seen on the way to. Not
     /// if an ace is about to be looked at instead.
     pub fn fly_in(&mut self) {
-        if self.far.is_some() {
+        if self.far.is_some() || self.is_replay() {
             return;
         }
         // The clock only stops after the frame in which a fight was put behind the flight.
@@ -641,10 +732,15 @@ impl Sim {
             self.restart();
         }
         if self.watching().is_none() && mission::moment(&self.world).is_none() {
-            let ours: Vec<usize> = (0..self.world.mechs.len()).filter(|mech| self.team(*mech) != Team::Foe).collect();
-            self.world.fly_in(&ours);
-            self.before.clone_from(&self.world.mechs);
+            self.come_flying();
         }
+    }
+
+    fn come_flying(&mut self) {
+        let ours: Vec<usize> = (0..self.world.mechs.len()).filter(|mech| self.team(*mech) != Team::Foe).collect();
+        self.world.fly_in(&ours);
+        self.before.clone_from(&self.world.mechs);
+        self.flew_in = true;
     }
 
     /// Keeps it all as it is now, to go on from.
@@ -683,6 +779,10 @@ impl Sim {
 
     pub fn level(&self) -> Level {
         self.level
+    }
+
+    pub fn target(&self) -> Target {
+        self.target
     }
 
     pub fn light(&self) -> &[Troop] {
@@ -744,6 +844,9 @@ impl Sim {
     /// Starts over with these loadouts, unless the mechs have them already. Says whether it did. An ace brings a
     /// mech of their own.
     pub fn refit(&mut self, loadouts: &[Loadout]) -> bool {
+        if self.is_replay() {
+            return false;
+        }
         let sides =
             if matches!(self.fight, Fight::Duel | Fight::Hunt(_)) && self.ace().is_some() { 1 } else { self.fight.crew().min(2) };
         let changed = self.built.iter().zip(loadouts).take(sides).any(|(is, wanted)| is != wanted);
@@ -828,7 +931,8 @@ pub fn plugin(app: &mut App) {
     // Whoever plays has a setting for them.
     tuning = tuning.with_strikes(options.strikes());
     let designs = if options.as_new() { Designs::named(&options.designs) } else { Designs::at_start(&options.designs) };
-    app.insert_resource(
+    let mut designs = designs;
+    let fight = || {
         Sim::new(options.arena, options.fight, tuning, &designs.loadouts())
             .at(options.level.unwrap_or(Level::Hard))
             .on(options.target)
@@ -837,15 +941,23 @@ pub fn plugin(app: &mut App) {
             .fielding(options.army.unwrap_or(Army::Rockets))
             .against(options.ace, options.beaten)
             .with_only_sabers(options.blades_only)
-            .fencing(options.blades),
-    )
-    .insert_resource(designs)
-    .init_resource::<Shown>()
-    .add_message::<Happened>()
-    .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
-    .insert_resource(Time::<Virtual>::from_max_delta(most))
-    .add_systems(FixedUpdate, step)
-    .add_systems(RunFixedMainLoop, show.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop));
+            .fencing(options.blades)
+    };
+    let sim = match options.watch.as_ref().filter(|_| options.autotest.is_some()) {
+        Some(file) => {
+            replay::opened(file, tuning).unwrap_or_else(|why| crate::misunderstood(&format!("{}: {why}", file.display())))
+        }
+        None => fight(),
+    };
+    designs.film = sim.plays.as_ref().map(|plays| plays.tape.looks.clone());
+    app.insert_resource(sim)
+        .insert_resource(designs)
+        .init_resource::<Shown>()
+        .add_message::<Happened>()
+        .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
+        .insert_resource(Time::<Virtual>::from_max_delta(most))
+        .add_systems(FixedUpdate, step)
+        .add_systems(RunFixedMainLoop, show.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop));
 }
 
 pub fn step(
@@ -854,8 +966,14 @@ pub fn step(
     mut happened: MessageWriter<Happened>,
     foresees: Option<Res<Foresees>>,
     online: Option<ResMut<Online>>,
+    (recorder, designs): (Option<ResMut<Recorder>>, Option<Res<Designs>>),
 ) {
     let sim = &mut *sim;
+    if sim.is_replay() {
+        sim.play_on();
+        happened.write_batch(sim.world.events.iter().copied().map(Happened));
+        return;
+    }
     if sim.fight == Fight::Online {
         if let Some(mut online) = online {
             online.step(sim, &mut controls);
@@ -863,10 +981,7 @@ pub fn step(
         happened.write_batch(sim.world.events.iter().copied().map(Happened));
         return;
     }
-    sim.before.clone_from(&sim.world.mechs);
-    if let Some(battle) = &sim.world.battle {
-        sim.light_before.clone_from(&battle.troops);
-    }
+    sim.remember();
     // Time is slow while a move is decided on, and that has a script of its own.
     let own = match &mut sim.lesson {
         Some(lesson) if controls.scripted && !sim.world.mechs[PLAYER].commit.poised => controls.flown(lesson.pupil(&sim.world)),
@@ -906,23 +1021,33 @@ pub fn step(
         inputs[1] = target;
     }
     crate::reel::inputs(sim, &mut controls, &mut inputs);
+    let mut recorder = recorder;
+    if let Some(recorder) = &mut recorder {
+        recorder.before(sim, &inputs, || designs.map_or_else(default, |designs| designs.picked()));
+    }
     sim.world.step(&inputs);
+    let mut held = false;
     if hands_off && entrance::is_on(sim) {
         // Nobody falls out of the air because they had to look at somebody.
         let (was, mech) = (&sim.before[PLAYER], &mut sim.world.mechs[PLAYER]);
         if mech.alive() && !mech.grounded && !was.grounded {
             (mech.position, mech.velocity) = (was.position, was.velocity);
+            held = true;
         }
     }
     if let Some(lesson) = &mut sim.lesson {
         lesson.follow(&mut sim.world);
     }
-    if sim.alone() || controls.idle {
+    let mended = sim.alone() || controls.idle;
+    if mended {
         // Only fuel tanks can hurt anybody in free roam, and nothing there should end it. Nor should the guns of a
         // mission that is only looked at from the menu.
         let full = sim.world.tuning_of(PLAYER).armor_max;
         let mech = &mut sim.world.mechs[PLAYER];
         (mech.armor, mech.impact, mech.part_damage) = (full, default(), default());
+    }
+    if let Some(recorder) = &mut recorder {
+        recorder.after(sim, held, mended);
     }
     if sim.world.events.iter().any(|event| matches!(event.kind, EventKind::GoalReached { .. })) {
         sim.keep();

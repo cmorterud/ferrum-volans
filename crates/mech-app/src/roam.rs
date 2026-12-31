@@ -11,6 +11,7 @@ use crate::interface::{Bare, Cover};
 use crate::menu;
 use crate::pads::Names;
 use crate::panel;
+use crate::replay;
 use crate::scene::Sky;
 use crate::sim::Sim;
 use crate::view_tuning::ViewTuning;
@@ -48,13 +49,66 @@ const STEEPEST: f32 = 1.54;
 /// Nothing is higher than this, and nothing is under the ground.
 const HEIGHTS: [f32; 2] = [1.5, 900.0];
 
+/// A camera that somebody flies.
 #[derive(Resource)]
-struct Flight {
+pub struct Flight {
     at: Vec3,
     velocity: Vec3,
     yaw: f32,
     pitch: f32,
     speed: f32,
+}
+
+impl Default for Flight {
+    fn default() -> Self {
+        Self { at: Vec3::ZERO, velocity: Vec3::ZERO, yaw: 0.0, pitch: 0.0, speed: SPEED }
+    }
+}
+
+/// What it is told to do in one frame.
+pub struct Orders {
+    /// Right and forward, and how far to turn: [`Controls::fly`].
+    pub fly: (Vec2, Vec2),
+    /// Up, or down if it is less than 0.
+    pub up: f32,
+    pub hurry: bool,
+    /// So many steps faster from now on.
+    pub faster: f32,
+}
+
+impl Flight {
+    /// It begins where the camera is, and is as fast as it was the last time.
+    pub fn leaves(&mut self, camera: &Transform) {
+        let (yaw, pitch, _) = camera.rotation.to_euler(EulerRot::YXZ);
+        *self = Self { at: camera.translation, velocity: Vec3::ZERO, yaw, pitch, speed: self.speed };
+    }
+
+    /// Where the camera is at the end of the frame, in a place that is so large from its middle to its edge.
+    pub fn goes(&mut self, orders: Orders, half: f32, seconds: f32) -> Transform {
+        let (stick, look) = orders.fly;
+        self.yaw += look.x;
+        self.pitch = (self.pitch + look.y).clamp(-STEEPEST, STEEPEST);
+        let rotation = Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0);
+        self.speed = (self.speed * 1.15_f32.powf(orders.faster)).clamp(SPEEDS[0], SPEEDS[1]);
+        let way = rotation * Vec3::new(stick.x, 0.0, -stick.y) + Vec3::Y * orders.up.clamp(-1.0, 1.0);
+        let wanted = way.clamp_length_max(1.0) * self.speed * if orders.hurry { HURRY } else { 1.0 };
+        self.velocity += (wanted - self.velocity) * (1.0 - (-EASE * seconds).exp());
+        let half = half * 1.5;
+        self.at =
+            (self.at + self.velocity * seconds).clamp(Vec3::new(-half, HEIGHTS[0], -half), Vec3::new(half, HEIGHTS[1], half));
+        Transform { translation: self.at, rotation, ..default() }
+    }
+}
+
+/// How far up it is told to go, and whether in a hurry. With `climbs`, the key for a jump counts as well.
+pub fn rises(hands: &Hands, bindings: &Bindings, climbs: bool) -> (f32, bool) {
+    let held = |act| bindings.pressed(act, &hands.keys, &hands.mouse);
+    let ctrl = KeyCode::ControlLeft;
+    let down = held(Act::Hover) || (bindings.act(Key::Board(ctrl)).is_none() && hands.keys.pressed(ctrl));
+    let up = (climbs && held(Act::Jump)) || held(Act::Afterburner);
+    let pull = |button| hands.pads.iter().filter_map(|pad| pad.get(button)).fold(0.0, f32::max);
+    let up = f32::from(i8::from(up) - i8::from(down)) + pull(GamepadButton::RightTrigger2) - pull(GamepadButton::LeftTrigger2);
+    (up, held(Act::Dash) || hands.pads.iter().any(|pad| pad.pressed(GamepadButton::RightTrigger)))
 }
 
 #[derive(Component)]
@@ -64,16 +118,16 @@ struct Hint;
 struct HintText;
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(Flight { at: Vec3::ZERO, velocity: Vec3::ZERO, yaw: 0.0, pitch: 0.0, speed: SPEED })
+    app.init_resource::<Flight>()
         .add_systems(Startup, build)
         .add_systems(Update, leave.before(Draw::Mech).run_if(not(panel::open)))
-        .add_systems(Update, fly.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(flying)))
+        .add_systems(Update, fly.in_set(Draw::Camera).run_if(not(menu::on_stage).and_then(flying).and_then(not(replay::is_on))))
         .add_systems(Update, hint.in_set(Draw::Hud));
 }
 
-/// A run condition.
+/// A run condition: whether the camera has left the mech.
 pub fn flying(controls: Res<Controls>) -> bool {
-    controls.away
+    controls.away && !controls.as_flown
 }
 
 fn build(mut commands: Commands) {
@@ -105,8 +159,7 @@ fn leave(
     }
     controls.away = !controls.away;
     if controls.away {
-        let (yaw, pitch, _) = camera.rotation.to_euler(EulerRot::YXZ);
-        *flight = Flight { at: camera.translation, velocity: Vec3::ZERO, yaw, pitch, speed: flight.speed };
+        flight.leaves(&camera);
     }
 }
 
@@ -122,51 +175,31 @@ fn fly(
     camera: Single<(&mut Transform, &mut Projection), With<ChaseCamera>>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<ChaseCamera>)>,
 ) {
-    let seconds = time.delta_secs().min(0.1);
-    let flight = &mut *flight;
-    let (stick, look) = controls.fly;
-    flight.yaw += look.x;
-    flight.pitch = (flight.pitch + look.y).clamp(-STEEPEST, STEEPEST);
-    let rotation = Quat::from_euler(EulerRot::YXZ, flight.yaw, flight.pitch, 0.0);
-
-    let mut wanted = Vec3::ZERO;
+    // Nothing but slowing down while the menu is over it.
+    let mut orders = Orders { fly: controls.fly, up: 0.0, hurry: false, faster: 0.0 };
     if controls.playing {
-        let held = |act| bindings.pressed(act, &hands.keys, &hands.mouse);
-        let ctrl = KeyCode::ControlLeft;
-        let down = held(Act::Hover) || (bindings.act(Key::Board(ctrl)).is_none() && hands.keys.pressed(ctrl));
-        let up = held(Act::Jump) || held(Act::Afterburner);
-        let pull = |button| hands.pads.iter().filter_map(|pad| pad.get(button)).fold(0.0, f32::max);
-        let up =
-            f32::from(i8::from(up) - i8::from(down)) + pull(GamepadButton::RightTrigger2) - pull(GamepadButton::LeftTrigger2);
-        let hurry = held(Act::Dash) || hands.pads.iter().any(|pad| pad.pressed(GamepadButton::RightTrigger));
+        (orders.up, orders.hurry) = rises(&hands, &bindings, true);
         let side = |button| i32::from(hands.tapped(&[], &[button]));
-        let faster =
+        orders.faster =
             wheel.delta.y.clamp(-3.0, 3.0) + 2.0 * (side(GamepadButton::DPadRight) - side(GamepadButton::DPadLeft)) as f32;
-        flight.speed = (flight.speed * 1.15_f32.powf(faster)).clamp(SPEEDS[0], SPEEDS[1]);
-        let way = rotation * Vec3::new(stick.x, 0.0, -stick.y) + Vec3::Y * up.clamp(-1.0, 1.0);
-        wanted = way.clamp_length_max(1.0) * flight.speed * if hurry { HURRY } else { 1.0 };
     }
-    flight.velocity += (wanted - flight.velocity) * (1.0 - (-EASE * seconds).exp());
-    let half = sim.world.arena.half.to_num::<f32>() * 1.5;
-    flight.at =
-        (flight.at + flight.velocity * seconds).clamp(Vec3::new(-half, HEIGHTS[0], -half), Vec3::new(half, HEIGHTS[1], half));
-
     let (mut place, mut projection) = camera.into_inner();
-    *place = Transform { translation: flight.at, rotation, ..default() };
+    *place = flight.goes(orders, sim.world.arena.half.to_num(), time.delta_secs().min(0.1));
     if let Projection::Perspective(lens) = &mut *projection {
         lens.fov = view.fov.to_radians();
     }
-    sky.translation = flight.at;
+    sky.translation = place.translation;
 }
 
 fn hint(
     controls: Res<Controls>,
     bare: Res<Bare>,
     bindings: Res<Bindings>,
+    sim: Res<Sim>,
     mut hint: Single<&mut Visibility, With<Hint>>,
     mut text: Single<&mut Text, With<HintText>>,
 ) {
-    let show = controls.away && controls.playing && !bare.0;
+    let show = controls.away && controls.playing && !bare.0 && !sim.is_replay();
     if show {
         text.set_if_neq(Text(words(controls.names(&bindings))));
     }

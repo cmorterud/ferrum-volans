@@ -25,16 +25,20 @@ use crate::look::{Look, Style};
 use crate::mission;
 use crate::pads::Make;
 use crate::record::Record;
+use crate::replay::bar::clock;
+use crate::replay::shelf::{self, PLACES, Shelf};
+use crate::replay::tape::{Recorder, Tape, can_be_kept};
+use crate::replay::{self, Leapt};
 use crate::sim::{Fight, Sim};
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
 use bevy::ui::CalculatedClip;
-use mech_sim::{Ace, Army, Level, Place, Target, World as SimWorld};
+use mech_sim::{Ace, Army, Input, Level, Place, Target, World as SimWorld};
 use mech_sound::Sound;
 use settings::{Kept, Knobs};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 /// Seconds the screen takes to go dark before something else is shown, and to come back.
 const DARKEN: f32 = 0.16;
@@ -69,6 +73,10 @@ pub enum Page {
     Flown,
     /// After a mission or a hunt that was won.
     Won,
+    /// The fights that there are to watch again, so many of them.
+    Replays(u8),
+    /// Over one of those that stands still.
+    Replay,
     /// The place is being put up.
     Starting,
 }
@@ -123,6 +131,18 @@ pub enum Row {
     /// Every key as it is in a new game.
     AsNew,
     Back,
+    /// The way to the fights that can be watched again.
+    Replays,
+    /// One of those.
+    Film(usize),
+    /// The fight that is paused, or was just won, from its beginning.
+    Watch,
+    /// Once more from the beginning, while it is watched.
+    FromStart,
+    /// For another day.
+    KeepIt,
+    /// Out of it, to where it was watched from.
+    Out,
 }
 
 const SETTINGS: [Row; settings::ALL.len() + 2] = {
@@ -147,6 +167,21 @@ const KEYS: [Row; Act::COUNT + 2] = {
     rows
 };
 
+/// The most fights there are to watch: the last two, and those that are kept.
+const FILMS: usize = 2 + PLACES;
+
+/// So many rows from the end are a list of so many of them, and the way back.
+const FILM_ROWS: [Row; FILMS + 1] = {
+    let mut rows = [Row::Back; FILMS + 1];
+    let mut at = 0;
+    while at < FILMS {
+        // Which of them it is, counted from the last, so that every list ends with the same.
+        rows[at] = Row::Film(FILMS - at);
+        at += 1;
+    }
+    rows
+};
+
 /// The page with the keys has two columns, and so many of them are in the first.
 const FIRST_COLUMN: usize = Act::COUNT.div_ceil(2);
 
@@ -157,9 +192,9 @@ impl Page {
     pub fn rows(self, fight: Fight, flown: bool) -> &'static [Row] {
         match self {
             // A page in a browser is closed like any other.
-            Self::Title if cfg!(target_arch = "wasm32") && flown => &[Row::Campaign, Row::FreePlay, Row::Settings],
+            Self::Title if cfg!(target_arch = "wasm32") && flown => &[Row::Campaign, Row::FreePlay, Row::Replays, Row::Settings],
             Self::Title if cfg!(target_arch = "wasm32") => &[Row::FirstFlight, Row::Campaign, Row::FreePlay, Row::Settings],
-            Self::Title if flown => &[Row::Campaign, Row::FreePlay, Row::Settings, Row::Quit],
+            Self::Title if flown => &[Row::Campaign, Row::FreePlay, Row::Replays, Row::Settings, Row::Quit],
             Self::Title => &[Row::FirstFlight, Row::Campaign, Row::FreePlay, Row::Settings, Row::Quit],
             Self::FreePlay if fight == Fight::Roam => &[Row::Go, Row::Place, Row::Fight, Row::YourMech],
             Self::FreePlay => &[Row::Go, Row::Place, Row::Fight, Row::YourMech, Row::Options],
@@ -175,11 +210,14 @@ impl Page {
             Self::Settings => &SETTINGS,
             Self::Keys => &KEYS,
             Self::Pad(_) => &[Row::Back],
+            Self::Pause if fight.has_levels() && can_be_kept(fight) => {
+                &[Row::Resume, Row::Level, Row::Restart, Row::YourMech, Row::Watch, Row::Settings, Row::Leave]
+            }
             Self::Pause if fight.has_levels() => {
                 &[Row::Resume, Row::Level, Row::Restart, Row::YourMech, Row::Settings, Row::Leave]
             }
             Self::Pause if fight == Fight::Practice => {
-                &[Row::Resume, Row::Target, Row::Restart, Row::YourMech, Row::Settings, Row::Leave]
+                &[Row::Resume, Row::Target, Row::Restart, Row::YourMech, Row::Watch, Row::Settings, Row::Leave]
             }
             // Another mech would have to begin again.
             Self::Pause if fight == Fight::Lesson => &[Row::Resume, Row::SkipMove, Row::Restart, Row::Settings, Row::Leave],
@@ -187,7 +225,13 @@ impl Page {
             Self::Pause if fight == Fight::Online => &[Row::Resume, Row::Settings, Row::Leave],
             Self::Pause => &[Row::Resume, Row::Restart, Row::YourMech, Row::Settings, Row::Leave],
             Self::Flown => &[Row::Next, Row::FirstDuel, Row::Leave],
+            Self::Won if can_be_kept(fight) => &[Row::Next, Row::Watch, Row::Restart, Row::YourMech, Row::Leave],
             Self::Won => &[Row::Next, Row::Restart, Row::YourMech, Row::Leave],
+            Self::Replays(count) => {
+                let count = usize::from(count).min(FILMS);
+                &FILM_ROWS[FILMS - count..]
+            }
+            Self::Replay => &[Row::Resume, Row::FromStart, Row::KeepIt, Row::Settings, Row::Out],
             Self::Starting => &[],
         }
     }
@@ -226,6 +270,16 @@ enum Then {
     /// Out of the fight and on to what comes next in the campaign.
     Next,
     Quit,
+    /// To the fight that is to be watched again.
+    Watch,
+    /// And out of that.
+    Out,
+}
+
+/// A fight that waits until the viewer of it has seen enough, and the page that they left it at.
+struct OnHold {
+    sim: Sim,
+    home: Page,
 }
 
 #[derive(Resource)]
@@ -261,12 +315,17 @@ pub struct Menu {
     won: Option<MissionWon>,
     /// How a duel over a network looks before it begins.
     met: Option<SimWorld>,
+    /// The fight to watch next.
+    film: Option<Arc<Tape>>,
+    on_hold: Option<Box<OnHold>>,
+    /// Whether one more press removes the replay that is in use.
+    sure: bool,
     /// Whether it is the first or the second key of a row that is in use, on the page with the keys.
     slot: usize,
     /// The next key that is pressed goes there, and does nothing else in this frame.
     asking: bool,
     busy: bool,
-    /// What came of it.
+    /// What came of it, or of whatever else was picked.
     said: String,
     /// The gamepad that the player has in hand, if it isn't the keys or the mouse, for what the pages call the buttons.
     pad: Option<Make>,
@@ -324,6 +383,9 @@ impl Default for Menu {
             aside: None,
             won: None,
             met: None,
+            film: None,
+            on_hold: None,
+            sure: false,
             slot: 0,
             asking: false,
             busy: false,
@@ -345,6 +407,45 @@ impl Default for Menu {
             mouse_sleeps: false,
             owed: default(),
             cues: Vec::new(),
+        }
+    }
+}
+
+/// A fight that can be watched again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Film {
+    /// The one that was fought last, or the one before.
+    Recent(usize),
+    /// In this place on the shelf.
+    Kept(usize),
+}
+
+/// All that there are, with what each is called and what there is to say of it.
+fn films<'a>(recorder: &'a Recorder, shelf: &'a Shelf) -> impl Iterator<Item = (Film, [String; 3])> + 'a {
+    // Not both as one of the last and as one that is kept.
+    let kept = |tape: &Tape| shelf.has(tape);
+    let recent = recorder.all().enumerate().filter(move |(_, tape)| !kept(tape));
+    let recent = recent.map(|(at, tape)| {
+        let (name, about) = shelf::label(tape);
+        (Film::Recent(at), [name, clock(tape.ticks), format!("Not kept yet. {about}")])
+    });
+    recent.chain(shelf.all().map(|(place, tape)| {
+        let said = match tape {
+            Ok(tape) => {
+                let (name, about) = shelf::label(tape);
+                [name, clock(tape.ticks), about]
+            }
+            Err(why) => [format!("Replay {}", place + 1), "Can't be read".into(), format!("This one can't be watched: {why}")],
+        };
+        (Film::Kept(place), said)
+    }))
+}
+
+impl Film {
+    fn take(self, recorder: &Recorder, shelf: &Shelf) -> Result<Arc<Tape>, String> {
+        match self {
+            Self::Recent(at) => recorder.all().nth(at).map(|tape| Arc::new(tape.clone())).ok_or("It is gone".into()),
+            Self::Kept(place) => shelf.open(place).map(Arc::new).map_err(|why| format!("This one can't be watched: {why}")),
         }
     }
 }
@@ -373,6 +474,8 @@ pub fn plugin(app: &mut App) {
     let sabers = options.blades_only;
     let named = options.designs[0].is_some();
     let (straight, as_new, flies) = (options.straight(), options.as_new(), !options.plain);
+    // Whoever has something to watch has been in a fight.
+    let tours_replays = options.tour.is_some() && options.watch.is_some();
     let mut menu = app.world_mut().resource_mut::<Menu>();
     (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
     (menu.level, menu.target, menu.army) = (level.unwrap_or(menu.level), target, army.unwrap_or(menu.army));
@@ -380,7 +483,7 @@ pub fn plugin(app: &mut App) {
         menu.mech = campaign::mechs().len();
     }
     // Until the settings say otherwise.
-    (menu.rival, menu.sabers, menu.flies, menu.flown) = (ace, sabers, flies, false);
+    (menu.rival, menu.sabers, menu.flies, menu.flown) = (ace, sabers, flies, tours_replays);
     if straight {
         menu.open(Page::Starting);
     } else {
@@ -552,7 +655,12 @@ impl Menu {
     /// Whether somebody is on the way to a fight that a flight to it can be shown for. Until something has been up once,
     /// nothing is ready for that either.
     pub fn is_bound(&self) -> bool {
-        self.flies && self.page == Some(Page::Starting) && self.seen && !self.landed
+        self.takes_off() && self.page == Some(Page::Starting) && self.seen && !self.landed
+    }
+
+    /// Nobody flies to a fight that is over.
+    fn takes_off(&self) -> bool {
+        self.flies && self.film.is_none()
     }
 
     /// Whether a picture stands in for what isn't there yet.
@@ -581,12 +689,14 @@ impl Menu {
         (self.page, self.opened) = (Some(page), 0.0);
         (self.slot, self.asking, self.mouse_sleeps) = (0, false, true);
         self.said.clear();
+        self.sure = false;
     }
 
     fn go_to(&mut self, row: usize) {
         if self.row != row {
             self.row = row;
             self.said.clear();
+            self.sure = false;
             self.cues.push(Sound::Nudge);
         }
     }
@@ -683,7 +793,11 @@ impl Menu {
 
     fn darken(&mut self, then: Then) {
         self.then = Some(then);
-        self.cues.push(if matches!(then, Then::Launch | Then::Play | Then::Restart) { Sound::Go } else { Sound::Pick });
+        self.cues.push(if matches!(then, Then::Launch | Then::Play | Then::Restart | Then::Watch) {
+            Sound::Go
+        } else {
+            Sound::Pick
+        });
     }
 
     /// A step down the page, or up.
@@ -801,6 +915,42 @@ impl Menu {
                 self.darken(Then::Play);
             }
             Row::Restart => self.darken(Then::Restart),
+            Row::Replays => {
+                knobs.shelf.look();
+                let count = films(&knobs.recorder, &knobs.shelf).count();
+                self.turn_page(Page::Replays(count as u8));
+                if count == 0 {
+                    self.said =
+                        "There is nothing to watch yet. Every duel, hunt, battle and practice can be watched after it".into();
+                }
+            }
+            Row::Film(from_last) => {
+                let which = self.which_film(*from_last);
+                let film = films(&knobs.recorder, &knobs.shelf).nth(which).map(|(film, _)| film);
+                match film.ok_or("It is gone".into()).and_then(|film| film.take(&knobs.recorder, &knobs.shelf)) {
+                    Ok(tape) => self.show(tape),
+                    Err(why) => self.refuse(why),
+                }
+            }
+            Row::Watch => {
+                let (now, fight) = (knobs.sim.world.tick, knobs.sim.fight());
+                // It may have been fought for longer than anybody wants to see.
+                match knobs.recorder.last().filter(|tape| tape.start.fight == fight && tape.ticks <= now) {
+                    Some(tape) => self.show(tape),
+                    None => self.refuse("There is nothing of it to see yet".into()),
+                }
+            }
+            Row::FromStart => {
+                knobs.booth.wants = Some(0);
+                self.darken(Then::Play);
+            }
+            Row::KeepIt => {
+                if let Some(plays) = &knobs.sim.plays {
+                    self.said = knobs.shelf.keep(&plays.tape);
+                    self.cues.push(Sound::Pick);
+                }
+            }
+            Row::Out => self.darken(Then::Out),
             Row::Leave => self.darken(Then::Title),
             Row::Setting(_) => self.turn(row, 1, knobs),
             Row::Keys => self.turn_page(self.pad.map_or(Page::Keys, Page::Pad)),
@@ -814,6 +964,44 @@ impl Menu {
                 self.said = "Every key is as in a new game".into();
                 self.cues.push(Sound::Pick);
             }
+        }
+    }
+
+    /// Which of the list that is, from the top of it.
+    fn which_film(&self, from_last: usize) -> usize {
+        (self.rows().len() - 1).saturating_sub(from_last)
+    }
+
+    fn show(&mut self, tape: Arc<Tape>) {
+        self.film = Some(tape);
+        self.darken(Then::Watch);
+    }
+
+    fn refuse(&mut self, why: String) {
+        self.said = why;
+        self.cues.push(Sound::Back);
+    }
+
+    /// Takes a kept replay away, if that is asked for twice.
+    fn remove_film(&mut self, knobs: &mut Knobs) {
+        let Some(Row::Film(from_last)) = self.rows().get(self.row) else { return };
+        let which = self.which_film(*from_last);
+        let film = films(&knobs.recorder, &knobs.shelf).nth(which).map(|(film, _)| film);
+        match film {
+            Some(Film::Kept(place)) if self.sure => {
+                let gone = knobs.shelf.remove(place);
+                let count = films(&knobs.recorder, &knobs.shelf).count();
+                let row = self.row;
+                self.open(Page::Replays(count as u8));
+                self.row = row.min(count);
+                self.said = gone.err().unwrap_or("It is removed".into());
+                self.cues.push(Sound::Pick);
+            }
+            Some(Film::Kept(_)) => {
+                (self.said, self.sure) = ("Press that once more to remove it for good".into(), true);
+                self.cues.push(Sound::Nudge);
+            }
+            _ => self.refuse("This one goes by itself, once two others were fought".into()),
         }
     }
 
@@ -871,8 +1059,11 @@ impl Menu {
 
     fn back(&mut self) {
         match self.page {
-            Some(Page::FreePlay | Page::Mission | Page::Settings) => {
-                self.put_back();
+            Some(Page::FreePlay | Page::Mission | Page::Settings | Page::Replays(_)) => {
+                // What is picked in the middle of a fight is that fight.
+                if self.home == Page::Title {
+                    self.put_back();
+                }
                 self.open(self.home);
                 self.cues.push(Sound::Back);
             }
@@ -896,7 +1087,7 @@ impl Menu {
                 self.row = settings::ALL.len();
                 self.cues.push(Sound::Back);
             }
-            Some(Page::Pause) => self.darken(Then::Play),
+            Some(Page::Pause | Page::Replay) => self.darken(Then::Play),
             Some(Page::Flown | Page::Won) => self.darken(Then::Title),
             _ => {}
         }
@@ -923,7 +1114,7 @@ fn watch(
     let seconds = time.delta_secs().min(0.1);
     menu.opened += seconds;
     menu.picked += seconds;
-    let there = loading.ready && look.shown == look.wanted && sim.place() == menu.place;
+    let there = loading.ready && look.shown == look.wanted && sim.place() == menu.place && sim.is_read();
     menu.there = if there { menu.there.saturating_add(1) } else { 0 };
     menu.seen |= menu.is_live();
     controls.idle = menu.home == Page::Title && menu.page.is_some_and(|page| page != Page::Starting);
@@ -953,6 +1144,15 @@ fn watch(
         return;
     }
     match menu.page {
+        None if !controls.playing && sim.is_replay() => {
+            (menu.home, menu.left_at) = (Page::Replay, 0);
+            menu.open(Page::Replay);
+            menu.cues.push(Sound::Back);
+        }
+        None if sim.is_replay() => {}
+        Some(Page::Starting) if sim.is_read() && sim.plays.as_ref().is_some_and(|plays| !plays.is_worth_it()) => {
+            menu.then = Some(Then::Out);
+        }
         None if !controls.playing => {
             let flown = sim.lesson().is_some_and(Lesson::is_over);
             menu.flown |= flown;
@@ -998,7 +1198,7 @@ fn watch(
             sim.fly_in();
             menu.play(&mut controls);
         }
-        Some(Page::Starting) if menu.is_live() && !(menu.flies && look.wanted == Style::Art) => {
+        Some(Page::Starting) if menu.is_live() && !(menu.takes_off() && look.wanted == Style::Art) => {
             menu.then = Some(Then::Play);
         }
         Some(page) if page != Page::Starting && menu.home == Page::Title && menu.picked > SETTLE && sim.place() != menu.place => {
@@ -1013,13 +1213,15 @@ fn watch(
 /// The screen goes dark, something changes, and it comes back.
 fn pass(
     time: Res<Time<Real>>,
-    designs: Res<Designs>,
+    mut designs: ResMut<Designs>,
     record: Res<Record>,
     campaign: Res<Campaign>,
+    (recorder, shelf): (Res<Recorder>, Res<Shelf>),
     mut menu: ResMut<Menu>,
     mut editor: ResMut<Editor>,
     mut sim: ResMut<Sim>,
     mut controls: ResMut<Controls>,
+    mut leapt: MessageWriter<Leapt>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let menu = menu.bypass_change_detection();
@@ -1091,6 +1293,54 @@ fn pass(
                 _ => Fight::Roam,
             };
             *sim = menu.begins(fight, &sim, &designs, &record);
+        }
+        Then::Watch => {
+            let Some(tape) = &menu.film else { return };
+            let Some(replay) = Sim::watching_again(tape.clone(), sim.own_tuning()) else {
+                menu.film = None;
+                menu.refuse(replay::OTHER.into());
+                return;
+            };
+            let (place, fight) = (tape.start.place, tape.start.fight);
+            designs.film = Some(tape.looks.clone());
+            let sim = std::mem::replace(&mut *sim, replay);
+            if menu.home == Page::Title {
+                menu.aside = Some(menu.picked());
+            } else {
+                menu.on_hold = Some(Box::new(OnHold { sim, home: menu.home }));
+            }
+            (menu.place, menu.fight) = (place, fight);
+            (menu.page, menu.opened, menu.there) = (Some(Page::Starting), 0.0, 0);
+            (menu.flying, menu.landed) = (false, false);
+        }
+        Then::Out => {
+            let bad = sim.plays.as_ref().is_some_and(|plays| plays.is_read() && !plays.is_worth_it());
+            let own = sim.own_tuning();
+            (designs.film, menu.film, menu.page) = (None, None, None);
+            controls.away = false;
+            match menu.on_hold.take() {
+                Some(held) => {
+                    // What was broken in it by now is broken in the replay as well, or will be.
+                    let now = held.sim.world.tick;
+                    leapt.write(sim.plays.as_ref().map(|plays| plays.past(now)).unwrap_or_default());
+                    *sim = held.sim;
+                    sim.take_rules(own);
+                    let (yaw, pitch) = (sim.player().aim_yaw, sim.player().aim_pitch);
+                    controls.flown(Input { yaw, pitch, ..default() });
+                    menu.home = held.home;
+                    menu.open(held.home);
+                }
+                None => {
+                    menu.put_back();
+                    (menu.home, menu.left_at) = (Page::Title, 0);
+                    let count = films(&recorder, &shelf).count();
+                    menu.open(Page::Replays(count as u8));
+                    *sim = menu.begins(Fight::Roam, &sim, &designs, &record);
+                }
+            }
+            if bad {
+                menu.said = replay::OTHER.into();
+            }
         }
         Then::Quit => {
             exit.write(AppExit::Success);
@@ -1225,6 +1475,8 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
             knobs.bindings.clear(Act::all().nth(*which).expect("a row for each"), menu.slot);
             menu.cues.push(Sound::Nudge);
         }
+    } else if matches!(menu.page, Some(Page::Replays(_))) && hands.tapped(&[KeyCode::Delete], &[GamepadButton::West]) {
+        menu.remove_film(&mut knobs);
     } else if hands.tapped(&[KeyCode::Tab], &[GamepadButton::North]) && !menu.keeps_its_mech() {
         menu.other_mech(&knobs.campaign);
     } else if hands.tapped(&[], &[GamepadButton::Start]) {
@@ -1232,7 +1484,7 @@ fn steer(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs:
             Some(Page::Title) => menu.turn_page(Page::FreePlay),
             Some(Page::FreePlay | Page::Places | Page::Options | Page::Mission) => menu.go(&knobs.campaign),
             Some(Page::Flown | Page::Won) => menu.darken(Then::Next),
-            _ if menu.home == Page::Pause => menu.darken(Then::Play),
+            _ if matches!(menu.home, Page::Pause | Page::Replay) => menu.darken(Then::Play),
             _ => {}
         }
     }
@@ -1276,6 +1528,10 @@ mod tests {
                 .init_resource::<crate::graphics::Graphics>()
                 .init_resource::<ButtonInput<KeyCode>>()
                 .init_resource::<ButtonInput<MouseButton>>()
+                .init_resource::<Recorder>()
+                .init_resource::<Shelf>()
+                .init_resource::<replay::booth::Booth>()
+                .add_message::<replay::Leapt>()
                 .add_systems(Update, (systems(), begin).chain());
             let pad = app.world_mut().spawn(Gamepad::default()).id();
             app.world_mut().resource_mut::<Loading>().ready = true;
@@ -1946,7 +2202,7 @@ mod tests {
     #[test]
     fn the_settings_open_from_the_menu() {
         let mut play = Play::new();
-        play.taps([DPadDown, DPadDown]);
+        play.taps([DPadDown, DPadDown, DPadDown]);
         assert_eq!(play.row(), Row::Settings);
         play.tap(South);
         assert!(play.menu().in_settings());
@@ -2004,9 +2260,9 @@ mod tests {
         };
 
         // By the settings into free play.
-        play.taps([DPadDown, DPadDown, South]);
+        play.taps([DPadDown, DPadDown, DPadDown, South]);
         assert!(play.menu().in_settings());
-        play.taps([East, DPadUp, South, Start]);
+        play.taps([East, DPadUp, DPadUp, South, Start]);
         assert!(play.is_on() && play.sim().fight() == Fight::Duel);
         assert!(right_click_parries(&mut play), "a duel");
         play.app.world_mut().resource_mut::<Sim>().restart();
@@ -2038,7 +2294,7 @@ mod tests {
     #[test]
     fn a_key_is_picked_for_something_else_and_does_nothing_else_meanwhile() {
         let mut play = Play::new();
-        play.taps([DPadDown, DPadDown, South, DPadUp, DPadUp]);
+        play.taps([DPadDown, DPadDown, DPadDown, South, DPadUp, DPadUp]);
         assert_eq!(play.row(), Row::Keys);
         play.tap(South);
         assert_eq!((play.menu().page, play.row()), (Some(Page::Keys), Row::Key(0)));

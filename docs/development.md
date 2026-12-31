@@ -37,6 +37,8 @@ With `--topples` as well it is put before one great tower or bridge after anothe
 `--set light_rays=0` changes a number of the [F2 panel](#tune-it) from the start, for comparing pictures and frame times.
 `--no-window 1920x1080` draws to an image instead, for a machine with a graphics card and no screen.
 With `--battle` a bot drives your mech from the first moment.
+`--keep FILE` writes down what was fought in a scripted run, and `--watch FILE` shows such a file or a [kept replay](replays.md), with a camera that
+changes places every five seconds.
 
 To see what a frame's time goes on:
 
@@ -322,6 +324,19 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
 - Who holds whom is `mech-sim/src/grab.rs`, all of it: the hit, the drag, the throw and the ways out. `World::drive_through` in
   `holes.rs` opens a hole as wide as a mech in front of the one who is dragged. What is seen of it is `mech-app/src/grab.rs`, and the
   stances are `REACH`, `GRIP`, `HURL` and `LIMP` in `mech-art/src/mech.rs`.
+
+### Replays
+
+- A replay (`mech-app/src/replay/tape.rs`) is how a fight began and what every mech did in each tick, bots included, so it doesn't matter to it
+  how a bot thinks. `Recorder` writes that down from `sim::step`, about twenty bytes a tick for a duel. **Whatever else the app does to `World` in a fight
+  has to go on the tape as well**, as a `Change` or a mark, or the fight comes out differently. The tests in there fight every kind of fight
+  and every ace again and compare each tick.
+- Before one is shown, a second copy of the fight goes through all of it (`Plays` in `replay.rs`). It compares a sum each second with the one that
+  was written down, which is how a replay from another build is noticed, and leaves a copy of the world every two seconds, from which jumps start.
+- After a jump the message `Leapt` says what broke and burst before that moment. **Whatever keeps something about a fight that isn't in `World`
+  has to listen to it**: scars, broken props, the scenery that is gone.
+- `booth.rs` has the cameras and the keys, `bar.rs` the bar at the foot of the screen, `shelf.rs` the files that are kept.
+- What only makes sense for somebody who fights asks `sim.is_replay()` and stays away: records, wins, the level and the rules of the next fight.
 
 ### Sound and music
 

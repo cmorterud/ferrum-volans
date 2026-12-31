@@ -415,6 +415,10 @@ pub fn run(
     mut shown: ResMut<Shown>,
     mut time: ResMut<Time<Virtual>>,
 ) {
+    if sim.is_replay() {
+        finish.0 = None;
+        return;
+    }
     if let (None, Some(coming)) = (&finish.0, &sim.coming) {
         let ahead = coming.ticks as f32 / TICKS_PER_SECOND as f32;
         let scene = Scene::of(&coming.cut, chains.of(coming.cut.by));

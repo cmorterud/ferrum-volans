@@ -85,7 +85,7 @@ pub struct Held {
 }
 
 impl Held {
-    fn step(&mut self, tapped: i32, now: i32, seconds: f32) -> i32 {
+    pub fn step(&mut self, tapped: i32, now: i32, seconds: f32) -> i32 {
         let was = std::mem::replace(&mut self.way, now);
         if tapped != 0 || now != was {
             self.seconds = 0.0;

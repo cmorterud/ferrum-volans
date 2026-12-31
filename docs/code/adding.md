@@ -100,6 +100,9 @@ A part is one entry in `ITEMS`: what it fits, what it weighs, and how it differs
 hangar and most tests take it from there. It needs a model, or `Kit` gives it the default's.
 A test wants every part to improve something that the hangar shows.
 
+To take a part out of the hangar's lists, wrap its entry in `put_away`. Never delete one: finished mechs, aces and what players have saved
+wear it. A test wants at least one of the finished mechs or aces to wear whatever is put away.
+
 A weapon with rules of its own:
 
 1. A `Weapon` **at the end** of its `enum`, since its number is in the checksums, and an entry in `ITEMS`.

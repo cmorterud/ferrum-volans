@@ -82,6 +82,9 @@ pub enum Worn {
     Cloak,
 }
 
+/// The slots that make up the body of a mech.
+const BODY: [Slot; 5] = [Slot::Head, Slot::Torso, Slot::Arms, Slot::Legs, Slot::Engines];
+
 /// The rows on the left, a page of them at a time.
 const PAGES: &[(&str, &[Row])] = &[
     (
@@ -227,6 +230,9 @@ pub struct Editor {
     garage: Garage,
     /// The aces who have been beaten.
     trophies: Vec<Ace>,
+    /// What each mech had on in a slot until something else was fitted there, since the hangar was opened. It stays in the
+    /// list, also if the hangar doesn't offer it otherwise.
+    taken_off: Vec<(usize, Slot, &'static str)>,
     /// What happened last, in words.
     note: String,
     /// How far the view was turned by hand from where it goes by itself, and how close it was brought.
@@ -323,6 +329,7 @@ impl Editor {
             pointed: false,
             garage: std::array::from_fn(|_| Ok(None)),
             trophies: Vec::new(),
+            taken_off: Vec::new(),
             note: String::new(),
             orbit: Vec2::ZERO,
             zoom: 1.0,
@@ -514,7 +521,19 @@ impl Editor {
             };
             choice.locked = owner.filter(|ace| !self.trophies.contains(ace));
         }
+        if let Row::Part(slot) = row {
+            all.retain(|choice| choice.chosen || self.offers(slot, choice));
+        }
         all
+    }
+
+    /// Whether the hangar has this for a slot. It leaves out a part that is much like another one, and the body of an ace
+    /// until that ace has been beaten. Their weapons are there before that, faint, and say how to get them.
+    fn offers(&self, slot: Slot, choice: &Choice) -> bool {
+        let Gives::Design(design) = &choice.gives else { return true };
+        let item = design.loadout.get(slot);
+        let hidden = item.put_away || (choice.locked.is_some() && BODY.contains(&slot));
+        !hidden || self.taken_off.contains(&(self.who, slot, item.id))
     }
 
     /// All the choices, whoever they belong to.
@@ -773,6 +792,12 @@ impl Editor {
         match choice.gives {
             Gives::Design(design) => {
                 self.note = if choice.chosen { String::new() } else { format!("{} it is.", choice.name) };
+                match self.row() {
+                    // Another mech, so nothing was taken off it yet.
+                    Row::Design => self.taken_off.retain(|(who, ..)| *who != self.who),
+                    Row::Part(slot) => self.taken_off.push((self.who, slot, designs.chosen[self.who].loadout.get(slot).id)),
+                    _ => {}
+                }
                 designs.chosen[self.who] = *design;
             }
             Gives::Kept(place) => {
@@ -1070,6 +1095,7 @@ mod tests {
     use super::*;
     use crate::design::{PLACES, Paint};
     use mech_art::coats::Pattern;
+    use mech_sim::loadout::Loadout;
 
     /// The editor without a window or anything drawn, played with a pad.
     struct Play {
@@ -1161,13 +1187,14 @@ mod tests {
         play.go(Row::Part(Slot::Torso));
         play.tap(DPadRight);
         play.tap(DPadDown);
-        assert_eq!(play.part(Slot::Torso), ["rampart", "cuirass"]);
+        assert_eq!(play.part(Slot::Torso), ["crucible", "cuirass"]);
         play.tap(East);
         assert_eq!(play.part(Slot::Torso), ["cuirass", "cuirass"]);
         play.tap(DPadRight);
         play.tap(DPadDown);
+        play.tap(DPadDown);
         play.tap(South);
-        assert_eq!(play.part(Slot::Torso), ["rampart", "rampart"]);
+        assert_eq!(play.part(Slot::Torso), ["barbette", "barbette"]);
         assert_eq!(play.designs().chosen[0].name, "Your own");
 
         // Nothing reaches the fight before the editor is left.
@@ -1217,24 +1244,37 @@ mod tests {
             choices.into_iter().filter(|choice| choice.locked.is_some()).map(|choice| choice.name).collect::<Vec<_>>()
         };
         assert_eq!(locked(&play), ["Volans", "Penitent", "Verdict", "Vigil", "Cinder", "Marshal"]);
+        // Their weapons show before that, and their bodies don't.
+        play.go(Row::Part(Slot::RightHand));
+        assert!(locked(&play).contains(&"Entourage".into()));
+        let heads = |play: &Play| {
+            let theirs = ["Diadem", "Cowl", "Black cap", "Armet", "Cresset", "Sallet"];
+            let choices = play.editor().choices(play.designs());
+            choices.into_iter().map(|choice| choice.name).filter(|name| theirs.contains(&&**name)).collect::<Vec<_>>()
+        };
         play.go(Row::Part(Slot::Head));
-        assert_eq!(locked(&play), ["Diadem", "Cowl", "Black cap", "Armet", "Cresset", "Sallet"]);
+        assert!(heads(&play).is_empty());
         let to_it = |play: &mut Play| {
             play.tap(DPadRight);
             while play.part(Slot::Head)[0] != "diadem" {
                 play.tap(DPadUp);
             }
         };
-        to_it(&mut play);
+        play.go(Row::Design);
+        play.tap(DPadRight);
+        while play.designs().shown(0).name != "Volans" {
+            play.tap(DPadUp);
+        }
         play.tap(South);
-        assert_eq!(play.part(Slot::Head), ["watchman", "watchman"]);
+        assert_eq!(play.part(Slot::Head)[1], "watchman");
         assert_eq!(play.editor().note, "Beat Volans to earn it.");
         play.tap(Start);
 
         // The win counts the next time that somebody comes to the hangar.
         play.app.insert_resource(Record::of_wins_over(Ace::Volans));
         play.open();
-        assert_eq!(locked(&play), ["Cowl", "Black cap", "Armet", "Cresset", "Sallet"]);
+        play.go(Row::Part(Slot::Head));
+        assert_eq!(heads(&play), ["Diadem"]);
         to_it(&mut play);
         play.tap(South);
         assert_eq!(play.part(Slot::Head), ["diadem", "diadem"]);
@@ -1243,10 +1283,58 @@ mod tests {
         play.tap(Start);
         play.app.insert_resource(Record::default());
         play.open();
-        assert_eq!(locked(&play), ["Cowl", "Black cap", "Armet", "Cresset", "Sallet"]);
+        assert_eq!(heads(&play), ["Diadem"]);
         play.tap(DPadLeft);
         play.go(Row::Paint(Paintable::Armor));
         assert!(locked(&play).is_empty());
+    }
+
+    #[test]
+    fn what_is_put_away_is_only_there_for_whoever_wears_it() {
+        use GamepadButton::{DPadDown, DPadRight, DPadUp, South, Start};
+        let names = |play: &Play| {
+            let choices = play.editor().choices(play.designs());
+            choices.into_iter().map(|choice| choice.name).collect::<Vec<_>>()
+        };
+        let mut play = Play::new("put-away");
+        play.open();
+        for slot in BODY {
+            play.go(Row::Part(slot));
+            let (offered, away): (Vec<_>, Vec<_>) =
+                slot.choices().filter(|item| aces::owner_of(item.id).is_none()).partition(|item| !item.put_away);
+            assert_eq!(names(&play), offered.iter().map(|item| item.name).collect::<Vec<_>>());
+            assert!(offered.len() >= 5 && offered[0].id == Loadout::default().get(slot).id);
+            // Without somebody who wears it, it would be gone from the game.
+            for item in away {
+                let mut everyone = design::built_in().chain(Ace::ALL.into_iter().flat_map(aces::mechs).cloned());
+                assert!(everyone.any(|design| design.loadout.get(slot).id == item.id), "nobody wears {}", item.id);
+            }
+        }
+        play.tap(Start);
+
+        // It can be changed for something else, and that can be taken back while the hangar is open.
+        play.app.world_mut().resource_mut::<Designs>().chosen[0] = Design::find("kestrel").unwrap();
+        play.open();
+        play.go(Row::Part(Slot::Legs));
+        assert!(names(&play).contains(&"Heron".into()));
+        play.tap(DPadRight);
+        play.tap(DPadDown);
+        play.tap(South);
+        assert_eq!(play.part(Slot::Legs), ["trestle", "trestle"]);
+        assert!(names(&play).contains(&"Heron".into()));
+        play.tap(DPadRight);
+        play.tap(DPadUp);
+        play.tap(South);
+        assert_eq!(play.part(Slot::Legs), ["heron", "heron"]);
+
+        // Once somebody has left without it, it is gone.
+        play.tap(DPadRight);
+        play.tap(DPadUp);
+        play.tap(South);
+        assert_eq!(play.part(Slot::Legs), ["buttress", "buttress"]);
+        play.tap(Start);
+        play.open();
+        assert!(!names(&play).contains(&"Heron".into()));
     }
 
     #[test]

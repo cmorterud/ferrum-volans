@@ -1,7 +1,7 @@
 //! Whole duels between two copies that only have a bad line between them.
 #![allow(clippy::float_arithmetic)]
 
-use mech_net::{Bad, Duel, Line, Link, Local, Pilot, Rules, Side, Stage, Why, Worse};
+use mech_net::{Bad, Duel, Line, Link, Local, Made, Pilot, Rules, Side, Stage, Why, Worse};
 use mech_sim::{Bot, EventKind, Input, Loadout};
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -151,11 +151,19 @@ fn a_duel_is_the_same_for_both_over_any_line() {
 #[test]
 fn somebody_with_another_game_is_told_so() {
     let mut copies = meet(Bad::default(), 2, Rules::default(), [1, 2]);
+    let builds = [Made { at: 200, commit: 2 }, Made { at: 100, commit: 1 }];
+    copies = {
+        let [host, guest] = copies;
+        [Copy { link: host.link.built(builds[0]), ..host }, Copy { link: guest.link.built(builds[1]), ..guest }]
+    };
     for now in 0..500 {
         copies.iter_mut().for_each(|copy| copy.runs(MS * now, MS));
     }
     assert_eq!(copies[1].link.stage(), Stage::Over(Why::OtherGame));
     assert_eq!(copies[0].link.stage(), Stage::Alone, "the host goes on waiting for somebody who fits");
+    // Both can say who has to get another build.
+    assert_eq!(copies[1].link.theirs(), Some(builds[0]));
+    assert_eq!(copies[0].link.turned_away().map(|(_, made)| made), Some(builds[1]));
 }
 
 #[test]

@@ -1,12 +1,13 @@
 //! From the title into fights and out of them again with nothing but a PlayStation controller. Everything between its
 //! buttons and the simulation is what runs in the game, from where Bevy hears of a gamepad on. Only the controller itself is
-//! made up, and nothing is drawn.
+//! made up, and nothing is drawn. Two such copies also meet over the network, by what is typed on their keys.
 
 use super::*;
-use crate::{cinema, controls, sony_pads};
+use crate::{cinema, controls, online, sony_pads};
 use GamepadButton::*;
+use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::ecs::message::MessageCursor;
-use bevy::input::InputPlugin;
+use bevy::input::{ButtonState, InputPlugin};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::{CursorOptions, PrimaryWindow, WindowFocused};
 use mech_sim::{EventKind, Fp, MissionKind, Outcome, Strikes, TICKS_PER_SECOND};
@@ -134,6 +135,193 @@ impl Play {
         let full = sim.world.tuning_of(0).armor_max;
         sim.world.mechs[0].armor = full;
     }
+}
+
+/// The keys, for what a controller can't do.
+impl Play {
+    /// As a system says it: which key it is, and the letter that comes of it.
+    fn key(&mut self, key: KeyCode, typed: Typed) {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            let text = match &typed {
+                Typed::Character(letter) if state == ButtonState::Pressed => Some(letter.clone()),
+                _ => None,
+            };
+            let logical_key = typed.clone();
+            let window = Entity::PLACEHOLDER;
+            self.app.world_mut().write_message(KeyboardInput { key_code: key, logical_key, state, text, repeat: false, window });
+            (0..4).for_each(|_| self.app.update());
+        }
+    }
+
+    fn types(&mut self, text: &str) {
+        for letter in text.chars() {
+            // What these two do on every other page, they don't do here.
+            let key = match letter {
+                's' => KeyCode::KeyS,
+                'w' => KeyCode::KeyW,
+                _ => KeyCode::F20,
+            };
+            self.key(key, Typed::Character(letter.to_string().into()));
+        }
+    }
+
+    fn enter(&mut self) {
+        self.key(KeyCode::Enter, Typed::Enter);
+        self.hold(&[], STILL, 40);
+    }
+
+    /// A copy that can meet others, whose host waits at this port.
+    fn at_port(port: u16) -> Self {
+        let mut play = Self::new();
+        let wanted = online::Wanted { port, ..default() };
+        let online = online::Online::new(wanted, &Options::default(), false);
+        let meets = online::meet.before(controls::start_or_pause).in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop);
+        play.app.insert_resource(online).add_systems(RunFixedMainLoop, meets);
+        play
+    }
+
+    fn told(&self) -> online::Told {
+        self.app.world().resource::<online::Online>().told()
+    }
+
+    fn says(&self) -> String {
+        self.told().says.join(" ")
+    }
+}
+
+/// A port that nothing waits at right now.
+fn free_port() -> u16 {
+    std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+/// Lets both go on, about as fast as they would, until that is so.
+fn until(copies: &mut [Play; 2], what: &str, so: impl Fn(&[Play; 2]) -> bool) {
+    for _ in 0..6_000 {
+        if so(copies) {
+            return;
+        }
+        copies.iter_mut().for_each(|play| play.app.update());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    panic!("never: {what}. {:?}, {:?}", copies[0].told(), copies[1].told());
+}
+
+#[test]
+fn an_address_and_a_name_are_typed_in_and_the_keys_do_nothing_else_meanwhile() {
+    let mut play = Play::new();
+    play.pick(Row::Online);
+    assert_eq!(play.page(), Some(Page::Online));
+    play.pick(Row::Pilot);
+    play.types("ws <>s");
+    play.key(KeyCode::Backspace, Typed::Backspace);
+    assert_eq!((&*play.menu().pilot, play.menu().rows()[play.menu().row]), ("ws ", Row::Pilot));
+    play.enter();
+    assert!(!play.menu().is_asking() && play.page() == Some(Page::Online));
+
+    // Whoever never was anywhere can type at once.
+    play.pick(Row::Join);
+    play.types("192.0.2.7 !");
+    assert_eq!((&*play.menu().joins, &play.menu().calls), ("192.0.2.7", &None));
+    play.enter();
+    assert_eq!(play.menu().calls, Some(Call::Guest("192.0.2.7".into())));
+    play.tap(East);
+    assert_eq!((play.page(), &play.menu().calls), (Some(Page::Online), &None), "going back is giving up");
+    // The next time the address is still there, and one press goes to it.
+    play.pick(Row::Join);
+    play.tap(South);
+    assert!(play.menu().calls.is_some());
+    play.tap(DPadUp);
+    play.tap(South);
+    play.types("0");
+    assert_eq!((&*play.menu().joins, &play.menu().calls), ("192.0.2.70", &None), "another address is another try");
+    let menu = &mut *play.app.world_mut().resource_mut::<Menu>();
+    menu.paste("Join me at 100.101.102.103, I'm waiting.");
+    assert_eq!(menu.joins, "100.101.102.103");
+    menu.paste("\nmy-computer.tail1234.ts.net\n");
+    assert_eq!(menu.joins, "my-computer.tail1234.ts.net");
+}
+
+#[test]
+fn whoever_only_picks_a_mech_or_a_place_for_an_online_duel_comes_back_to_it() {
+    let mut play = Play::new();
+    play.pick(Row::Online);
+    play.pick(Row::YourMech);
+    assert_eq!(play.page(), Some(Page::Mechs));
+    play.taps([DPadDown, South]);
+    assert_eq!((play.page(), play.menu().mech), (Some(Page::Online), 1));
+    let place = play.menu().place;
+    play.pick(Row::Place);
+    assert!(play.page() == Some(Page::Online) && play.menu().place != place);
+    play.tap(East);
+    assert_eq!(play.page(), Some(Page::Title));
+    play.pick(Row::FreePlay);
+    play.pick(Row::YourMech);
+    play.tap(East);
+    assert_eq!(play.page(), Some(Page::FreePlay), "and to free play from there");
+}
+
+/// Two whole copies of the game, but for what is drawn, and a real way between them.
+#[test]
+fn two_copies_meet_by_the_menu_fight_and_can_do_it_again() {
+    let port = free_port();
+    let mut copies = [Play::at_port(port), Play::at_port(port)];
+    // The guest is there too early, and is told so.
+    copies[1].app.world_mut().resource_mut::<Menu>().pilot = "Guest".into();
+    copies[1].pick(Row::Online);
+    copies[1].pick(Row::Join);
+    copies[1].types(&format!("127.0.0.1:{port}"));
+    copies[1].enter();
+    until(&mut copies, "nobody waits there", |copies| copies[1].says().contains("no game waits on it"));
+    copies[0].pick(Row::Online);
+    copies[0].pick(Row::Host);
+    let fights = |play: &Play| {
+        let sim = play.app.world().resource::<Sim>();
+        play.plays() && sim.fight() == Fight::Online && sim.ticks() > 30
+    };
+    until(&mut copies, "both fight", |copies| copies.iter().all(fights));
+
+    // One of them has enough. The other one waits again, and knows why.
+    copies[1].tap(Start);
+    copies[1].pick(Row::Leave);
+    assert_eq!((copies[1].page(), &copies[1].menu().calls), (Some(Page::Title), &None));
+    until(&mut copies, "the host waits again", |copies| {
+        copies[0].page() == Some(Page::Host) && copies[0].says() == "Guest has left. Waiting for somebody again."
+    });
+    copies[1].pick(Row::Online);
+    copies[1].pick(Row::Join);
+    copies[1].tap(South);
+    until(&mut copies, "both fight again", |copies| copies.iter().all(fights));
+
+    // The other way round, the guest is where one press leads back.
+    copies[0].tap(Start);
+    copies[0].pick(Row::Leave);
+    until(&mut copies, "the guest is told", |copies| copies[1].page() == Some(Page::Join));
+    assert!(copies[1].menu().calls.is_none() && copies[1].says().ends_with("has left."), "{}", copies[1].says());
+    assert_eq!(copies[1].menu().rows()[copies[1].menu().row], Row::Knock);
+}
+
+#[test]
+fn two_who_cannot_play_each_other_both_read_why() {
+    let port = free_port();
+    let mut copies = [Play::at_port(port), Play::at_port(port)];
+    copies[1].app.world_mut().resource_mut::<online::Online>().be_another_version();
+    copies[0].pick(Row::Online);
+    copies[0].pick(Row::Host);
+    let waits = copies[0].says();
+    assert!(waits.starts_with("Nobody is here yet"), "{waits}");
+    copies[1].pick(Row::Online);
+    copies[1].pick(Row::Join);
+    copies[1].types(&format!("127.0.0.1:{port}"));
+    copies[1].enter();
+    until(&mut copies, "the guest reads it", |copies| copies[1].says().starts_with("Other version"));
+    assert!(copies[1].menu().calls.is_none() && copies[1].page() == Some(Page::Join));
+    until(&mut copies, "the host reads it", |copies| copies[0].says().contains("another version of the game"));
+    assert!(copies[0].menu().calls.is_some(), "and goes on waiting");
+
+    // A second copy on the same computer can't wait there as well.
+    copies[1].tap(East);
+    copies[1].pick(Row::Host);
+    assert!(copies[1].says().contains("waits there already"), "{}", copies[1].says());
 }
 
 fn duel() -> Play {

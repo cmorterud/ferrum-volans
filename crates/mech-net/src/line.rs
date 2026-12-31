@@ -11,7 +11,23 @@ pub trait Line {
     fn send(&mut self, now: Duration, to: SocketAddr, bytes: &[u8]);
     /// The next that has come in, if there is one: who sent it, and what it is. It never waits.
     fn receive(&mut self, now: Duration) -> Option<(SocketAddr, Vec<u8>)>;
+    /// What this computer or the other one has said lately about why nothing gets through, if either did. Most often nobody says
+    /// anything.
+    fn trouble(&self, _now: Duration) -> Option<Trouble> {
+        None
+    }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// The other computer is there, and no game waits on it.
+    NobodyWaits,
+    /// This computer has no way there, or doesn't let the game take it.
+    NoWay,
+}
+
+/// For how long that counts. It is said again after every knock.
+const LATELY: Duration = Duration::from_secs(2);
 
 impl<L: Line + ?Sized> Line for Box<L> {
     fn send(&mut self, now: Duration, to: SocketAddr, bytes: &[u8]) {
@@ -21,47 +37,82 @@ impl<L: Line + ?Sized> Line for Box<L> {
     fn receive(&mut self, now: Duration) -> Option<(SocketAddr, Vec<u8>)> {
         (**self).receive(now)
     }
+
+    fn trouble(&self, now: Duration) -> Option<Trouble> {
+        (**self).trouble(now)
+    }
 }
 
 /// The real thing.
-pub struct Udp(UdpSocket);
+pub struct Udp {
+    socket: UdpSocket,
+    /// Of a guest: the only one that it talks to. Systems only pass on that nobody waits there to a socket that is bound to one.
+    host: Option<SocketAddr>,
+    trouble: Option<(Duration, Trouble)>,
+}
 
 impl Udp {
     /// For a host, who has to be found at this port.
     pub fn at(port: u16) -> io::Result<Self> {
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))?;
         socket.set_nonblocking(true)?;
-        Ok(Self(socket))
+        Ok(Self { socket, host: None, trouble: None })
     }
 
-    /// For a guest, at any port that is free.
-    pub fn anywhere() -> io::Result<Self> {
-        Self::at(0)
+    /// For a guest of this host, at any port that is free.
+    pub fn towards(host: SocketAddr) -> io::Result<Self> {
+        let line = Self::at(0)?;
+        // Without a network there is no way there yet. Each knock tries again.
+        let there = line.socket.connect(host).is_ok();
+        Ok(Self { host: there.then_some(host), ..line })
+    }
+
+    fn fails(&mut self, now: Duration, why: &io::Error) {
+        use io::ErrorKind::*;
+        let trouble = match why.kind() {
+            // The second is what Windows calls it.
+            ConnectionRefused | ConnectionReset => Trouble::NobodyWaits,
+            // A Mac says the first of these where its owner hasn't allowed the game onto the local network.
+            HostUnreachable | NetworkUnreachable | NetworkDown | PermissionDenied | AddrNotAvailable => Trouble::NoWay,
+            _ => return,
+        };
+        self.trouble = Some((now, trouble));
     }
 
     pub fn port(&self) -> io::Result<u16> {
-        self.0.local_addr().map(|at| at.port())
+        self.socket.local_addr().map(|at| at.port())
     }
 }
 
 impl Line for Udp {
-    fn send(&mut self, _: Duration, to: SocketAddr, bytes: &[u8]) {
+    fn send(&mut self, now: Duration, to: SocketAddr, bytes: &[u8]) {
+        // A Mac takes no address for a socket that has one already.
+        let sent = if self.host == Some(to) { self.socket.send(bytes) } else { self.socket.send_to(bytes, to) };
         // What can't be sent now is lost like anything else on the way, and is said again.
-        let _ = self.0.send_to(bytes, to);
+        if let Err(why) = sent {
+            self.fails(now, &why);
+        }
     }
 
-    fn receive(&mut self, _: Duration) -> Option<(SocketAddr, Vec<u8>)> {
+    fn receive(&mut self, now: Duration) -> Option<(SocketAddr, Vec<u8>)> {
         // One byte more than anything of ours, so that what is too long isn't taken for one that isn't.
         let mut bytes = [0; crate::wire::LONGEST + 1];
         // Windows says here that somebody couldn't be reached. That is no reason to stop listening, nor to go on for ever.
         for _ in 0..8 {
-            match self.0.recv_from(&mut bytes) {
-                Ok((length, from)) => return Some((from, bytes[..length].to_vec())),
+            match self.socket.recv_from(&mut bytes) {
+                Ok((length, from)) => {
+                    self.trouble = None;
+                    return Some((from, bytes[..length].to_vec()));
+                }
                 Err(why) if why.kind() == io::ErrorKind::WouldBlock => return None,
-                Err(_) => {}
+                Err(why) => self.fails(now, &why),
             }
         }
         None
+    }
+
+    fn trouble(&self, now: Duration) -> Option<Trouble> {
+        self.trouble.filter(|(at, _)| now.saturating_sub(*at) < LATELY).map(|(_, trouble)| trouble)
     }
 }
 
@@ -147,6 +198,10 @@ impl<L: Line> Line for Worse<L> {
         }
         due(&mut self.into, now)
     }
+
+    fn trouble(&self, now: Duration) -> Option<Trouble> {
+        self.line.trouble(now)
+    }
 }
 
 type Post = Arc<Mutex<VecDeque<(SocketAddr, Vec<u8>)>>>;
@@ -207,7 +262,7 @@ mod tests {
 
     #[test]
     fn what_goes_out_of_one_socket_comes_in_at_another() {
-        let (mut one, mut other) = (Udp::anywhere().unwrap(), Udp::anywhere().unwrap());
+        let (mut one, mut other) = (Udp::at(0).unwrap(), Udp::at(0).unwrap());
         let to = SocketAddr::from((Ipv4Addr::LOCALHOST, other.port().unwrap()));
         assert!(other.receive(Duration::ZERO).is_none(), "it doesn't wait");
         one.send(Duration::ZERO, to, b"hello");
@@ -216,5 +271,36 @@ mod tests {
             other.receive(Duration::ZERO)
         });
         assert_eq!(got.unwrap().1, b"hello");
+    }
+    /// Without this a guest who types the right address too early would only see that nothing happens.
+    #[test]
+    fn a_guest_is_told_that_nobody_waits_there_and_gets_through_once_somebody_does() {
+        let mut host = Udp::at(0).unwrap();
+        let at = SocketAddr::from((Ipv4Addr::LOCALHOST, host.port().unwrap()));
+        let mut guest = Udp::towards(at).unwrap();
+        let mut hears = |host: &mut Option<&mut Udp>, second: u64| {
+            let now = Duration::from_secs(second);
+            guest.send(now, at, b"knock");
+            for _ in 0..40 {
+                std::thread::sleep(Duration::from_millis(5));
+                if let Some((from, bytes)) = host.as_mut().and_then(|host| host.receive(now)) {
+                    host.as_mut().unwrap().send(now, from, &bytes);
+                }
+                if let Some((from, bytes)) = guest.receive(now) {
+                    assert_eq!((from, &bytes[..]), (at, &b"knock"[..]));
+                    return Ok(guest.trouble(now));
+                }
+                if let Some(trouble) = guest.trouble(now) {
+                    assert_eq!(guest.trouble(now + LATELY), None, "it doesn't count for ever");
+                    return Err(trouble);
+                }
+            }
+            panic!("neither an answer nor a word about why there is none");
+        };
+        assert_eq!(hears(&mut Some(&mut host), 1), Ok(None));
+        drop(host);
+        assert_eq!(hears(&mut None, 10), Err(Trouble::NobodyWaits));
+        let mut host = Udp::at(at.port()).unwrap();
+        assert_eq!(hears(&mut Some(&mut host), 20), Ok(None));
     }
 }

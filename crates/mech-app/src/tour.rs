@@ -5,6 +5,7 @@
 //! It starts as if the game had never been played, and leaves `garage/` alone.
 //!
 //! With `--hangar` it only goes through the pages of the hangar, and with `--settings` through those of the settings.
+//! With `--online` it only goes through the pages of a duel with somebody at another copy, where nobody comes.
 //! With `--fights` it goes from every fight to every other. Before it leaves it breaks all that breaks and tears an arm off
 //! everybody else, because what one place leaves behind must not be taken for a part of the next. With `--flight NAME` as well only from that one to
 //! all others and back.
@@ -24,8 +25,9 @@ use crate::offscreen::Offscreen;
 use crate::resolution::Picture;
 use crate::sim::{Fight, Happened, Sim};
 use crate::voyage::Flight;
-use bevy::input::InputSystems;
+use bevy::input::keyboard::{Key, KeyboardInput, NativeKeyCode};
 use bevy::input::mouse::AccumulatedMouseMotion;
+use bevy::input::{ButtonState, InputSystems};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Capturing, Screenshot, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
@@ -34,6 +36,8 @@ use std::time::Duration;
 
 enum Step {
     Press(KeyCode),
+    /// Types this.
+    Type(&'static str),
     /// Holds a key down until it is let go.
     Hold(KeyCode),
     Free(KeyCode),
@@ -69,7 +73,7 @@ use KeyCode::{
     ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyF, KeyH, KeyK, KeyP, KeyS, KeyT, KeyW, ShiftLeft,
     Space, Tab,
 };
-use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Told, Turn, Win, Wreck};
+use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Told, Turn, Type, Win, Wreck};
 
 /// At the side of the screen.
 const RIGHT: Vec2 = Vec2::new(0.985, 0.5);
@@ -87,7 +91,8 @@ fn steps() -> Vec<Step> {
     }
     steps.push(Press(Escape));
     steps.extend([Rest(0.6), Ready]);
-    steps.extend(settings(2, false));
+    steps.extend(settings(3, false));
+    steps.extend([Press(ArrowUp), Rest(0.3)].into_iter().chain(online()));
     steps.extend([Press(ArrowUp), Rest(0.3), Press(Enter), Rest(2.2), Shot("free-play"), Press(ArrowDown), Rest(0.4)]);
     // All the way round and back to the first: right after a place was picked, the camera is where the picture is from.
     for _ in Place::ALL {
@@ -148,6 +153,18 @@ fn campaign() -> Vec<Step> {
     ]);
     steps.extend([Shot("mechs-next"), Press(Escape), Rest(0.6), Press(ArrowUp), Rest(0.6), Ready]);
     steps.extend((1..STOPS).flat_map(|_| [Press(ArrowRight), Rest(0.6), Ready, Rest(2.0), Page]));
+    steps
+}
+
+/// From its row on the title through the pages of a duel with somebody at another copy, and back.
+fn online() -> Vec<Step> {
+    let mut steps = vec![Press(Enter), Rest(2.0), Shot("online"), Press(ArrowDown), Rest(0.2), Press(ArrowDown), Rest(0.2)];
+    steps.extend([Press(Enter), Rest(0.2), Type("Somebody"), Rest(0.6), Shot("online-name"), Press(Enter), Rest(0.2)]);
+    steps.extend([Press(ArrowUp), Rest(0.2), Press(ArrowUp), Rest(0.2)]);
+    steps.extend([Press(Enter), Rest(1.0), Shot("online-host"), Press(Escape), Rest(0.4), Press(ArrowDown), Rest(0.2)]);
+    // Nobody ever waits at this address, as it is kept for examples.
+    steps.extend([Press(Enter), Rest(0.6), Type("192.0.2.7"), Rest(0.6), Shot("online-join"), Press(Enter), Rest(8.0)]);
+    steps.extend([Shot("online-no-answer"), Press(Escape), Rest(0.4), Press(Escape), Rest(0.8)]);
     steps
 }
 
@@ -237,7 +254,8 @@ fn hangar() -> Vec<Step> {
 /// By the list of replays into one, with all that can be done in there, and out of it again. Then the pause of a duel, which offers
 /// the same.
 fn replay() -> Vec<Step> {
-    let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.3), Press(ArrowDown), Rest(1.0), Shot("title"), Press(Enter)];
+    let mut steps = vec![Ready, Rest(1.0)];
+    steps.extend((0..3).flat_map(|_| [Press(ArrowDown), Rest(0.3)]).chain([Rest(0.7), Shot("title"), Press(Enter)]));
     steps.extend([Rest(1.5), Shot("replays"), Press(Enter), Begun, Turn(90.0, 6.0), Rest(4.0), Shot("around")]);
     // To where somebody goes down, and slower and slower until it stands still.
     steps.extend([
@@ -346,7 +364,11 @@ pub fn plugin(app: &mut App) {
             None if options.campaign => campaign(),
             None if options.hangar => hangar(),
             // Past the first flight, the campaign and free play.
-            None if options.settings => [Ready, Rest(1.0)].into_iter().chain(settings(3, options.pad)).collect(),
+            None if options.settings => [Ready, Rest(1.0)].into_iter().chain(settings(4, options.pad)).collect(),
+            None if options.online_pages => {
+                let down = (0..3).flat_map(|_| [Press(ArrowDown), Rest(0.2)]);
+                [Ready, Rest(1.0)].into_iter().chain(down).chain(online()).collect()
+            }
             None => steps(),
         };
         let mut steps = if options.fights { fights(options.flight) } else { steps }.into_iter();
@@ -384,7 +406,7 @@ fn walk(
     picture: Res<Picture>,
     saving: Query<(), With<Capturing>>,
     mut camera: Single<&mut Camera, With<ChaseCamera>>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    (mut keys, mut typed): (ResMut<ButtonInput<KeyCode>>, MessageWriter<KeyboardInput>),
     mut tour: ResMut<Tour>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -417,6 +439,17 @@ fn walk(
         Some(Press(key)) => {
             keys.press(*key);
             tour.pressed = Some(*key);
+            true
+        }
+        Some(Type(text)) => {
+            typed.write_batch(text.chars().map(|letter| KeyboardInput {
+                key_code: KeyCode::Unidentified(NativeKeyCode::Unidentified),
+                logical_key: Key::Character(letter.to_string().into()),
+                state: ButtonState::Pressed,
+                text: Some(letter.to_string().into()),
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            }));
             true
         }
         Some(Hold(key)) => {

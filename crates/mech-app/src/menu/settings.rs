@@ -282,7 +282,11 @@ impl Knobs<'_, '_> {
             let own = ALL.iter().any(|(setting, _)| *setting == Setting::Number(param_name(name)));
             match (name.as_str(), value.as_bool(), number) {
                 // The fight's, read elsewhere.
-                ("arena" | "enemy" | "fight" | "level" | "rival" | "army" | "weapons" | "target" | "mech" | "flown", ..) => {}
+                (
+                    "arena" | "enemy" | "fight" | "level" | "rival" | "army" | "weapons" | "target" | "mech" | "flown" | "joined"
+                    | "pilot",
+                    ..,
+                ) => {}
                 ("keys", ..) if value.is_table() => {
                     let (bindings, wrong) = Bindings::from_table(value.as_table().expect("it is one"));
                     *self.bindings = bindings;
@@ -405,6 +409,12 @@ pub fn load(
             menu.army = options.army.or(army).unwrap_or(menu.army);
             // Whoever has never seen the offer sees it once, new or not.
             menu.flown = table.get("flown").and_then(|flown| flown.as_bool()).unwrap_or(false);
+            let text = |name: &str| table.get(name).and_then(|text| text.as_str()).unwrap_or_default().to_owned();
+            // What was named to the program is where it goes.
+            if menu.joins.is_empty() {
+                menu.joins = text("joined");
+            }
+            menu.pilot = mech_net::name_of(&text("pilot"));
             // One that was named to the program is flown.
             if options.designs[0].is_none() {
                 let named = table.get("mech").and_then(|name| name.as_str());
@@ -451,6 +461,11 @@ fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     table.insert("flown".into(), menu.flown.into());
     table.insert("mech".into(), campaign::name_of(menu.mech).into());
     table.insert("weapons".into(), if menu.sabers { BLADES } else { "all" }.into());
+    for (name, text) in [("joined", &menu.joins), ("pilot", &menu.pilot)] {
+        if !text.is_empty() {
+            table.insert(name.into(), text.as_str().into());
+        }
+    }
     if let Some(ace) = menu.rival {
         table.insert("rival".into(), ace.id().into());
     }
@@ -526,6 +541,8 @@ mod tests {
         first.resource_mut::<Menu>().rival = Some(Ace::Odile);
         first.resource_mut::<Menu>().sabers = true;
         first.resource_mut::<Menu>().mech = 3;
+        first.resource_mut::<Menu>().joins = "100.101.102.103".into();
+        first.resource_mut::<Menu>().pilot = "Somebody".into();
         let kick = crate::bindings::Key::Board(KeyCode::KeyK);
         first.resource_mut::<Bindings>().put(crate::bindings::Act::Blade, 0, kick);
         first.resource_mut::<Controls>().playing = true;
@@ -546,6 +563,7 @@ mod tests {
         assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
         assert_eq!((menu.rival, menu.sabers, menu.target, menu.flown), (Some(Ace::Odile), true, Target::Stands, true));
         assert_eq!((menu.army, menu.mech), (Army::Rockets, 3));
+        assert_eq!((&*menu.joins, &*menu.pilot), ("100.101.102.103", "Somebody"));
         assert_eq!(second.resource::<Bindings>(), first.resource::<Bindings>());
         assert_ne!(*second.resource::<Bindings>(), Bindings::default());
     }

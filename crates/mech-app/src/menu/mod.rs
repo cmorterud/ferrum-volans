@@ -30,9 +30,11 @@ use crate::replay::shelf::{self, PLACES, Shelf};
 use crate::replay::tape::{Recorder, Tape, can_be_kept};
 use crate::replay::{self, Leapt};
 use crate::sim::{Fight, Sim};
+use bevy::clipboard::Clipboard;
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::input::InputSystems;
+use bevy::input::keyboard::{Key as Typed, KeyboardInput};
 use bevy::prelude::*;
 use bevy::ui::CalculatedClip;
 use mech_sim::{Ace, Army, Input, Level, Place, Target, World as SimWorld};
@@ -58,6 +60,12 @@ pub enum Page {
     Places,
     /// What few want to change about the kind of fight that is picked.
     Options,
+    /// A duel with somebody at another copy of the game: who comes to whom, and what each brings.
+    Online,
+    /// Waits for them, and says where they have to go.
+    Host,
+    /// Where to go, for whoever comes.
+    Join,
     /// The campaign: what each mission is, what was done of it, and the way into it.
     Mission,
     /// Which mech to fly, in the campaign or in free play.
@@ -102,6 +110,17 @@ pub enum Row {
     Fight,
     /// The way to [`Page::Options`].
     Options,
+    /// The way to [`Page::Online`], and from there to the two that follow it.
+    Online,
+    Host,
+    Join,
+    /// What the other one reads of the player. It is typed in, as the address is.
+    Pilot,
+    Address,
+    /// Goes to that address, or gives up on it.
+    Knock,
+    /// Puts the address of this computer where it can be pasted from.
+    Copy,
     /// Who it is, for a duel: the bot, or one of the aces.
     Rival,
     /// Who the light mechs of the other side are, for a battle.
@@ -194,11 +213,14 @@ impl Page {
             // A page in a browser is closed like any other.
             Self::Title if cfg!(target_arch = "wasm32") && flown => &[Row::Campaign, Row::FreePlay, Row::Replays, Row::Settings],
             Self::Title if cfg!(target_arch = "wasm32") => &[Row::FirstFlight, Row::Campaign, Row::FreePlay, Row::Settings],
-            Self::Title if flown => &[Row::Campaign, Row::FreePlay, Row::Replays, Row::Settings, Row::Quit],
-            Self::Title => &[Row::FirstFlight, Row::Campaign, Row::FreePlay, Row::Settings, Row::Quit],
+            Self::Title if flown => &[Row::Campaign, Row::FreePlay, Row::Online, Row::Replays, Row::Settings, Row::Quit],
+            Self::Title => &[Row::FirstFlight, Row::Campaign, Row::FreePlay, Row::Online, Row::Settings, Row::Quit],
             Self::FreePlay if fight == Fight::Roam => &[Row::Go, Row::Place, Row::Fight, Row::YourMech],
             Self::FreePlay => &[Row::Go, Row::Place, Row::Fight, Row::YourMech, Row::Options],
             Self::Places => &[Row::Place],
+            Self::Online => &[Row::Host, Row::Join, Row::Pilot, Row::YourMech, Row::Place],
+            Self::Host => &[Row::Copy, Row::Back],
+            Self::Join => &[Row::Address, Row::Knock, Row::Back],
             Self::Options => match fight {
                 Fight::Duel => &[Row::Rival, Row::Level, Row::Weapons, Row::Back],
                 Fight::Battle { .. } => &[Row::Army, Row::Level, Row::Back],
@@ -282,6 +304,18 @@ struct OnHold {
     home: Page,
 }
 
+/// Somebody at another copy of the game whom the player wants to fight.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Call {
+    /// Whoever comes.
+    Host,
+    /// Whoever waits at this address, as it was typed.
+    Guest(String),
+}
+
+/// Letters of an address. The longest that anybody has to type is a name in a private network.
+const MOST_ADDRESS: usize = 80;
+
 #[derive(Resource)]
 pub struct Menu {
     /// None while somebody plays.
@@ -320,13 +354,26 @@ pub struct Menu {
     on_hold: Option<Box<OnHold>>,
     /// Whether one more press removes the replay that is in use.
     sure: bool,
+    /// Whether the way leads to such a duel, and not to a fight of free play.
+    online: bool,
+    /// Who is looked for. `online.rs` does the looking.
+    pub calls: Option<Call>,
+    /// They are gone, and the player may want to meet them again.
+    again: bool,
+    /// Where the player went the last time, and what they are called there. Empty for what their mech is called.
+    pub joins: String,
+    pub pilot: String,
+    /// What is typed goes into the row in use.
+    typing: bool,
+    /// Somebody wants the address to be copied.
+    pub copies: bool,
     /// Whether it is the first or the second key of a row that is in use, on the page with the keys.
     slot: usize,
     /// The next key that is pressed goes there, and does nothing else in this frame.
     asking: bool,
     busy: bool,
     /// What came of it, or of whatever else was picked.
-    said: String,
+    pub said: String,
     /// The gamepad that the player has in hand, if it isn't the keys or the mouse, for what the pages call the buttons.
     pad: Option<Make>,
     /// Seconds since the page was opened, and since the place was picked.
@@ -386,6 +433,13 @@ impl Default for Menu {
             film: None,
             on_hold: None,
             sure: false,
+            online: false,
+            calls: None,
+            again: false,
+            joins: String::new(),
+            pilot: String::new(),
+            typing: false,
+            copies: false,
             slot: 0,
             asking: false,
             busy: false,
@@ -473,6 +527,7 @@ pub fn plugin(app: &mut App) {
     let army = options.army;
     let sabers = options.blades_only;
     let named = options.designs[0].is_some();
+    let call = options.online.as_ref().map(crate::online::Wanted::call);
     let (straight, as_new, flies) = (options.straight(), options.as_new(), !options.plain);
     // Whoever has something to watch has been in a fight.
     let tours_replays = options.tour.is_some() && options.watch.is_some();
@@ -489,6 +544,13 @@ pub fn plugin(app: &mut App) {
     } else {
         menu.open(Page::Title);
         menu.home = Page::Title;
+        if let Some(call) = call {
+            menu.online = true;
+            if let Call::Guest(address) = &call {
+                menu.joins.clone_from(address);
+            }
+            menu.meet_somebody(call);
+        }
     }
     let kept = if as_new { Kept::default() } else { Kept::in_folder(GARAGE.as_ref()) };
     app.insert_resource(kept)
@@ -508,7 +570,7 @@ pub struct Working;
 
 fn systems() -> ScheduleConfigs<ScheduleSystem> {
     let free = |menu: Res<Menu>, editor: Res<Editor>| menu.then.is_none() && !editor.is_open();
-    (watch, (ask, point, steer).chain().run_if(free), lend, pass).chain()
+    (watch, (ask, type_in, point, steer).chain().run_if(free), lend, pass).chain()
 }
 
 /// Puts the player into the mech that they picked, unless that is what they built themselves.
@@ -620,6 +682,21 @@ impl Menu {
         self.darken(Then::Title);
     }
 
+    /// The same for a duel that the other one has left: to where the two met, to do that again.
+    pub fn leave_to_meet_again(&mut self) {
+        if self.then != Some(Then::Title) {
+            self.again = true;
+            self.leave();
+        }
+    }
+
+    /// Waits for them, or goes to them.
+    fn meet_somebody(&mut self, call: Call) {
+        self.open(if call == Call::Host { Page::Host } else { Page::Join });
+        self.row = usize::from(self.page == Some(Page::Join));
+        self.calls = Some(call);
+    }
+
     /// Whether it is in the middle of a first flight, or right after one, or in a duel with somebody at another copy of the
     /// game. Another mech would have to begin again.
     fn keeps_its_mech(&self) -> bool {
@@ -674,7 +751,7 @@ impl Menu {
 
     /// Whether a key that is pressed now is to be picked, and does nothing else.
     pub fn is_asking(&self) -> bool {
-        self.asking || self.busy
+        self.asking || self.typing || self.busy
     }
 
     fn rows(&self) -> &'static [Row] {
@@ -687,7 +764,7 @@ impl Menu {
         }
         self.row = if page == self.home { self.left_at } else { 0 };
         (self.page, self.opened) = (Some(page), 0.0);
-        (self.slot, self.asking, self.mouse_sleeps) = (0, false, true);
+        (self.slot, self.asking, self.typing, self.mouse_sleeps) = (0, false, false, true);
         self.said.clear();
         self.sure = false;
     }
@@ -839,7 +916,9 @@ impl Menu {
             Some(Row::Weapons) => self.next_weapons(),
             Some(Row::Target) => self.next_target(),
             // These lead to a page of their own.
-            Some(Row::YourMech | Row::Options) if steps > 0 && self.page == Some(Page::FreePlay) => self.pick(row, knobs),
+            Some(Row::YourMech | Row::Options) if steps > 0 && matches!(self.page, Some(Page::FreePlay | Page::Online)) => {
+                self.pick(row, knobs);
+            }
             Some(Row::Setting(which)) => {
                 knobs.turn(settings::ALL[*which].0, steps);
                 self.cues.push(Sound::Nudge);
@@ -898,12 +977,35 @@ impl Menu {
             Row::Mech(_) => self.cues.push(Sound::Back),
             Row::Quit => self.darken(Then::Quit),
             Row::Place if self.page == Some(Page::Places) => self.picked_for_launch(),
+            Row::Place if self.page == Some(Page::Online) => self.turn(row, 1, knobs),
             Row::Place => {
                 self.was = (self.place, self.fight);
                 self.turn_page(Page::Places);
             }
             Row::Fight | Row::Rival | Row::Army => self.turn(row, 1, knobs),
             Row::Options => self.turn_page(Page::Options),
+            Row::Online => {
+                self.online = true;
+                self.turn_page(Page::Online);
+            }
+            Row::Host => {
+                self.meet_somebody(Call::Host);
+                self.cues.push(Sound::Pick);
+            }
+            Row::Join => {
+                self.turn_page(Page::Join);
+                // Whoever was somewhere before most likely goes there again.
+                (self.row, self.typing) = (usize::from(!self.joins.is_empty()), self.joins.is_empty());
+            }
+            Row::Pilot | Row::Address => {
+                self.typing = true;
+                self.cues.push(Sound::Pick);
+            }
+            Row::Knock => self.knock(),
+            Row::Copy => {
+                self.copies = true;
+                self.cues.push(Sound::Pick);
+            }
             Row::Mission => self.go(&knobs.campaign),
             Row::Level => self.next_level(1),
             Row::Weapons => self.next_weapons(),
@@ -1005,6 +1107,51 @@ impl Menu {
         }
     }
 
+    /// To the address that was typed, or no longer.
+    fn knock(&mut self) {
+        if self.calls.take().is_some() {
+            self.cues.push(Sound::Back);
+        } else if self.joins.is_empty() {
+            (self.row, self.typing) = (0, true);
+            self.cues.push(Sound::Back);
+        } else {
+            self.calls = Some(Call::Guest(self.joins.clone()));
+            self.row = 1;
+            self.cues.push(Sound::Go);
+        }
+    }
+
+    /// The text that the row in use has, which letters go into it, and how many.
+    fn text(&mut self) -> (&mut String, fn(char) -> bool, usize) {
+        if self.rows().get(self.row) == Some(&Row::Pilot) {
+            (&mut self.pilot, mech_net::fits_a_name, mech_net::MOST_NAME)
+        } else {
+            let fits = |letter: char| letter.is_ascii_alphanumeric() || ".:-".contains(letter);
+            (&mut self.joins, fits, MOST_ADDRESS)
+        }
+    }
+
+    fn type_text(&mut self, typed: &str) {
+        let (text, fits, most) = self.text();
+        let before = text.len();
+        text.extend(typed.chars().filter(|letter| fits(*letter)));
+        text.truncate(most);
+        if text.len() != before {
+            // Whoever changes the address no longer wants the last one.
+            self.calls = None;
+        }
+    }
+
+    /// In place of what is there. An address may come with a whole sentence around it.
+    fn paste(&mut self, all: &str) {
+        let is_address = |word: &&str| word.contains('.') && word.chars().any(|letter| letter.is_ascii_digit());
+        let words = || all.split(|letter: char| letter.is_whitespace() || ",;()\"'".contains(letter));
+        let on_address = self.rows().get(self.row) == Some(&Row::Address);
+        let found = words().find(is_address).or_else(|| words().find(|word| !word.is_empty())).filter(|_| on_address);
+        self.text().0.clear();
+        self.type_text(found.unwrap_or(all).trim().trim_end_matches('.'));
+    }
+
     /// Where they are already, against the bot at its easiest.
     fn first_duel(&mut self) {
         (self.aside, self.level, self.rival, self.sabers) = (None, Level::Easy, None, false);
@@ -1028,7 +1175,7 @@ impl Menu {
                 self.row = self.rows().len() - 1;
                 self.darken(Then::Hangar);
             }
-            Some(Page::Title | Page::FreePlay | Page::Mission) => self.show_mechs(campaign),
+            Some(Page::Title | Page::FreePlay | Page::Online | Page::Mission) => self.show_mechs(campaign),
             Some(Page::Pause) if self.may_rebuild() => self.darken(Then::Hangar),
             Some(Page::Pause | Page::Won) => self.darken(Then::Mechs),
             _ => {}
@@ -1042,7 +1189,11 @@ impl Menu {
 
     /// The page that the way into the fight is on, with this in use.
     fn before_launch(&mut self, row: Row) {
-        self.open(if self.in_campaign() { Page::Mission } else { Page::FreePlay });
+        self.open(match () {
+            () if self.in_campaign() => Page::Mission,
+            () if self.online => Page::Online,
+            () => Page::FreePlay,
+        });
         self.row = self.rows().iter().position(|other| *other == row).unwrap_or(0);
     }
 
@@ -1059,7 +1210,14 @@ impl Menu {
 
     fn back(&mut self) {
         match self.page {
-            Some(Page::FreePlay | Page::Mission | Page::Settings | Page::Replays(_)) => {
+            Some(Page::Host | Page::Join) => {
+                let row = if self.page == Some(Page::Host) { Row::Host } else { Row::Join };
+                self.calls = None;
+                self.before_launch(row);
+                self.cues.push(Sound::Back);
+            }
+            Some(Page::FreePlay | Page::Online | Page::Mission | Page::Settings | Page::Replays(_)) => {
+                self.online = false;
                 // What is picked in the middle of a fight is that fight.
                 if self.home == Page::Title {
                     self.put_back();
@@ -1133,8 +1291,11 @@ fn watch(
             menu.picked_for_launch();
         }
         if fights {
-            if menu.home == Page::Title {
+            // A duel with somebody else begins when they are there.
+            if menu.home == Page::Title && !menu.online {
                 menu.go(&campaign);
+            } else if menu.home == Page::Title {
+                menu.cues.push(Sound::Pick);
             } else {
                 menu.darken(Then::Play);
             }
@@ -1285,6 +1446,17 @@ fn pass(
             controls.away = false;
             (menu.home, menu.page, menu.left_at) = (Page::Title, None, 0);
             menu.open(Page::Title);
+            menu.online = std::mem::take(&mut menu.again);
+            if menu.online {
+                menu.row = menu.rows().iter().position(|row| *row == Row::Online).unwrap_or(0);
+                let call = menu.calls.take().unwrap_or(Call::Host);
+                // A guest has to say so, or the host could never do anything else.
+                let stays = call == Call::Host || controls.watched;
+                menu.meet_somebody(call);
+                menu.calls = menu.calls.take().filter(|_| stays);
+            } else {
+                menu.calls = None;
+            }
             let fight = match (then, campaign.next().or(menu.won.as_ref().map(|won| won.fight))) {
                 (Then::Next, Some(next)) => {
                     menu.brief(next);
@@ -1351,7 +1523,7 @@ fn pass(
 /// Waits for the key that is to do something from now on.
 fn ask(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs: Knobs) {
     let menu = menu.bypass_change_detection();
-    menu.busy = menu.asking;
+    menu.busy = menu.asking || menu.typing;
     if !menu.asking {
         return;
     }
@@ -1369,6 +1541,69 @@ fn ask(hands: Hands, time: Res<Time<Real>>, mut menu: ResMut<Menu>, mut knobs: K
     if let Some(key) = pressed.next() {
         menu.asking = false;
         menu.take_key(key, &mut knobs.bindings);
+    }
+}
+
+/// Takes what is typed into a row, letter by letter, or out of the clipboard.
+fn type_in(
+    hands: Hands,
+    time: Res<Time<Real>>,
+    mut typed: MessageReader<KeyboardInput>,
+    clipboard: Option<ResMut<Clipboard>>,
+    mut menu: ResMut<Menu>,
+) {
+    let menu = menu.bypass_change_detection();
+    if !menu.typing {
+        typed.clear();
+        return;
+    }
+    // What is held down by now has done what it does.
+    let seconds = time.delta_secs();
+    hands.down(&mut menu.held[0], seconds);
+    hands.across(&mut menu.held[1], seconds);
+    if hands.mouse.get_just_pressed().len() > 0 {
+        // It is for whatever is under the mouse.
+        (menu.typing, menu.busy) = (false, false);
+        typed.clear();
+        return;
+    }
+    let command = [KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight];
+    let command = hands.keys.any_pressed(command);
+    let mut pastes = false;
+    for key in typed.read().filter(|key| key.state.is_pressed()) {
+        match (&key.logical_key, &key.text) {
+            (Typed::Backspace, _) => {
+                menu.calls = None;
+                menu.text().0.pop();
+            }
+            (Typed::Character(letter), _) if command => pastes |= letter.eq_ignore_ascii_case("v"),
+            (_, Some(text)) if !command => menu.type_text(text),
+            _ => {}
+        }
+    }
+    if pastes && let Some(Ok(text)) = clipboard.and_then(|mut clipboard| clipboard.fetch_text().poll_result()) {
+        menu.paste(&text);
+    }
+    let on_join = menu.page == Some(Page::Join);
+    let step = i32::from(hands.tapped(&[KeyCode::ArrowDown, KeyCode::Tab], &[GamepadButton::DPadDown]))
+        - i32::from(hands.tapped(&[KeyCode::ArrowUp], &[GamepadButton::DPadUp]));
+    if hands.tapped(&[KeyCode::Enter, KeyCode::NumpadEnter], &[GamepadButton::South]) {
+        menu.typing = false;
+        if on_join && menu.calls.is_none() && !menu.joins.is_empty() {
+            menu.knock();
+        } else {
+            menu.cues.push(Sound::Pick);
+        }
+    } else if hands.tapped(&[KeyCode::Escape], &[GamepadButton::East]) {
+        menu.typing = false;
+        if on_join {
+            menu.back();
+        } else {
+            menu.cues.push(Sound::Back);
+        }
+    } else if step != 0 {
+        menu.typing = false;
+        menu.step(step);
     }
 }
 
@@ -1532,6 +1767,7 @@ mod tests {
                 .init_resource::<Shelf>()
                 .init_resource::<replay::booth::Booth>()
                 .add_message::<replay::Leapt>()
+                .add_message::<KeyboardInput>()
                 .add_systems(Update, (systems(), begin).chain());
             let pad = app.world_mut().spawn(Gamepad::default()).id();
             app.world_mut().resource_mut::<Loading>().ready = true;
@@ -2202,7 +2438,7 @@ mod tests {
     #[test]
     fn the_settings_open_from_the_menu() {
         let mut play = Play::new();
-        play.taps([DPadDown, DPadDown, DPadDown]);
+        play.taps([DPadDown, DPadDown, DPadDown, DPadDown]);
         assert_eq!(play.row(), Row::Settings);
         play.tap(South);
         assert!(play.menu().in_settings());
@@ -2260,9 +2496,9 @@ mod tests {
         };
 
         // By the settings into free play.
-        play.taps([DPadDown, DPadDown, DPadDown, South]);
+        play.taps([DPadDown, DPadDown, DPadDown, DPadDown, South]);
         assert!(play.menu().in_settings());
-        play.taps([East, DPadUp, DPadUp, South, Start]);
+        play.taps([East, DPadUp, DPadUp, DPadUp, South, Start]);
         assert!(play.is_on() && play.sim().fight() == Fight::Duel);
         assert!(right_click_parries(&mut play), "a duel");
         play.app.world_mut().resource_mut::<Sim>().restart();
@@ -2294,7 +2530,7 @@ mod tests {
     #[test]
     fn a_key_is_picked_for_something_else_and_does_nothing_else_meanwhile() {
         let mut play = Play::new();
-        play.taps([DPadDown, DPadDown, DPadDown, South, DPadUp, DPadUp]);
+        play.taps([DPadDown, DPadDown, DPadDown, DPadDown, South, DPadUp, DPadUp]);
         assert_eq!(play.row(), Row::Keys);
         play.tap(South);
         assert_eq!((play.menu().page, play.row()), (Some(Page::Keys), Row::Key(0)));

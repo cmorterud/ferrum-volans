@@ -26,7 +26,7 @@ jobs:
   profile:
     name: Time it on an Apple chip
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,26 +45,9 @@ jobs:
         env:
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-        run: |
-          cargo build --locked --release -p mech-app && cp target/release/mech-app new
-          git fetch --depth 1 origin 71d6d6bac90b97f2382b83e4200aa41f6c2eb7b0
-          git checkout FETCH_HEAD -- crates && touch crates/mech-app/src/main.rs
-          cargo build --locked --release -p mech-app && cp target/release/mech-app old
+        run: cargo build --locked --release -p mech-app
       - name: Profile
-        run: |
-          mkdir -p mac-profile && cd mac-profile
-          for turn in 1 2; do for which in old new new old; do
-            log="fight-$which-$turn-$RANDOM.txt"
-            ../$which --no-window 1920x1200 --no-vsync --autotest 30 --battle > "$log" 2>&1 || true
-            echo "$which $(grep -m1 '^autotest: .* frames' "$log" || tail -5 "$log")"
-            grep 'of the processor' "$log" || true
-          done; done
-          for which in old new new old; do
-            log="profile-$which-$RANDOM.txt"
-            RUST_LOG=info ../$which --profile --no-window 3200x1800 --battle > "$log" 2>&1 || true
-            echo "######## $which"
-            sed -n '/^==== profile/,/^==== end/p' "$log"
-          done
+        run: scripts/mac_profile.sh target/release/mech-app mac-profile
       - uses: actions/upload-artifact@v7
         if: always()
         with:

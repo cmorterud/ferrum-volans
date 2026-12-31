@@ -12,7 +12,8 @@ what it is like. Take one as it is, or as a start. What the mech has is on the l
 with its kind and one line about it. Point at a choice to try it. Five bars show what it makes of the whole mech: armor, speed, dash,
 energy and firepower. Under the list are the few things you would notice in a fight, better (green) and worse (red). F, or △ (Y) on a
 gamepad, shows every number instead. T, or □ (X), narrows the list to one type, such as light parts or guns, and so does a click on it.
-Click, Enter or ✕ (A) fits a choice. Q and E, or the bumpers, go to the bot's mech.
+Click, Enter or ✕ (A) fits a choice. Parts that are only on some of the finished mechs aren't in the lists, but a mech that has one keeps
+it, and you can take it off and put it back until you leave the hangar. Q and E, or the bumpers, go to the bot's mech.
 Left turns to the next page. One has the paint, which goes on the whole mech or on one part of it by itself. One has the
 marks: a number, a name, an emblem, and a mark on the right arm for every fight you won. The name can be picked or typed,
 and it is shown when the mech arrives. One has what can be bolted onto it, and a cloak. The last one has poses, and saves pictures without the lists to `garage/pictures/`.
@@ -93,6 +94,11 @@ nothing more. The magazine changes by itself when it is empty. Its bullets are t
 time to dash once you see the flash, and from closer in only for those who never fly straight. Its shield takes a third of what Seawall's does.
 
 `cargo test --release -p mech-sim --test weapons guard::lineup_table -- --ignored --nocapture` has bots fight with all of them.
+
+These work in the file of a design, but the hangar doesn't offer them, since each is much like another one. You get them with a finished
+mech that wears them: the heads `anchorite`, `ocelli` and `souwester`; the torsos `rampart`, `whorl`, `hogback` and `doublet`; the arms
+`stevedore`, `pugilist` and `palps`; the legs `heron`, `pedestal`, `outrigger`, `hobnail` and `fleche`; and the engines `dragonfly`,
+`bellows` and `snuffer`. The parts of [the aces](fighting.md) come to the hangar once you have beaten the one who wears them.
 
 | Slot | Choices, the default first |
 | --- | --- |

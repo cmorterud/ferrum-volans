@@ -333,8 +333,9 @@ Three of them play it their own way. Hush sends the lamp out and strikes from th
 three cuts, and comes near enough for them. Old Patience has no shield then: the coil is wound from the start, you can see it glow, and
 it waits for your first shot.
 
-**What an ace alone wears can be won.** The parts of Volans, Penitent, Verdict, Vigil, Cinder and Marshal and their finished mechs are in the hangar from the start,
-where you can look at them, but they stay locked until you have beaten that one once. The others wear what is in every hangar.
+**What an ace alone wears can be won.** Beat Volans, Penitent, Verdict, Vigil, Cinder or Marshal once, and their parts are in the hangar the next time you go there.
+Their weapons and finished mechs are there from the start, where you can look at them, but they stay locked until then. The others have
+nothing of their own to win.
 `--mech volans`, `--mech penitent`, `--mech verdict`, `--mech vigil`, `--mech cinder` and `--mech marshal` fly them without that. In your hands Penitent's sword is out from the start: the seals, the
 fists and what happens at half its armor are its own.
 

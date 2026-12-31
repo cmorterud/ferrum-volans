@@ -34,7 +34,19 @@ const fn part(
     about: &'static str,
     changes: &'static [Change],
 ) -> Item {
-    Item { id, name, about, fits, fires: None, also_fires: None, weight, changes, chest: None, ready_made: false }
+    Item {
+        id,
+        name,
+        about,
+        fits,
+        fires: None,
+        also_fires: None,
+        weight,
+        changes,
+        chest: None,
+        ready_made: false,
+        put_away: false,
+    }
 }
 
 const fn weapon(
@@ -50,7 +62,19 @@ const fn weapon(
     } else {
         Fits::Hand
     };
-    Item { id, name, about, fits, fires: Some(fires), also_fires: None, weight, changes, chest: None, ready_made: false }
+    Item {
+        id,
+        name,
+        about,
+        fits,
+        fires: Some(fires),
+        also_fires: None,
+        weight,
+        changes,
+        chest: None,
+        ready_made: false,
+        put_away: false,
+    }
 }
 
 /// One weapon in both hands: `fires` on the right hand's trigger, and `also_fires` on the left's.
@@ -72,12 +96,19 @@ const fn great_weapon(
         changes,
         chest: None,
         ready_made: false,
+        put_away: false,
     }
 }
 
 /// One that comes with a ready-made mech and with no other.
 const fn own(item: Item) -> Item {
     Item { ready_made: true, ..item }
+}
+
+/// One that is so much like another that the hangar doesn't offer both. The finished mechs and aces who wear it keep
+/// it, and so does whatever somebody saved with it.
+const fn put_away(item: Item) -> Item {
+    Item { put_away: true, ..item }
 }
 
 pub static ITEMS: &[Item] = &[
@@ -89,13 +120,13 @@ pub static ITEMS: &[Item] = &[
         "Hold your aim on somebody and its visor drops: it locks from twice as far and shots fly true. A dash throws it up again",
         changes![visor_range * "2", visor_spread * "0.35", lock_time * "0.7", lock_cone * "0.75",],
     ),
-    part(
+    put_away(part(
         Fits::Head,
         ("anchorite", "Anchorite"),
         7,
         "A thick hood with one slit: hard to daze, and it sees far, but it is slow to find a target",
         changes![stagger_limit * "1.12", lock_range * "1.2", lock_time * "1.25"],
-    ),
+    )),
     part(
         Fits::Head,
         ("masthead", "Masthead"),
@@ -110,13 +141,13 @@ pub static ITEMS: &[Item] = &[
         "Eyes on stalks that see to all sides at once: whatever comes near is locked before it knows",
         changes![lock_cone * "1.7", lock_time * "0.65", lock_range * "0.7"],
     ),
-    part(
+    put_away(part(
         Fits::Head,
         ("ocelli", "Ocelli"),
         4,
         "A ring of small eyes without a face: it sees all round and locks at once, but not far",
         changes![lock_cone * "2", lock_time * "0.6", lock_range * "0.75"],
-    ),
+    )),
     part(
         Fits::Head,
         ("lorgnette", "Lorgnette"),
@@ -124,13 +155,13 @@ pub static ITEMS: &[Item] = &[
         "One great lens held up to a narrow face: it has whoever is straight ahead at once, and nobody else",
         changes![lock_time * "0.5", lock_cone * "0.7", lock_range * "1.05"],
     ),
-    part(
+    put_away(part(
         Fits::Head,
         ("souwester", "Sou'wester"),
         4,
         "One good eye and one small one under a wide brim. It sees through any weather, a long way off, and takes its time",
         changes![lock_range * "1.3", lock_cone * "1.2", lock_time * "1.15"],
-    ),
+    )),
     part(
         Fits::Head,
         ("diadem", "Diadem"),
@@ -175,13 +206,13 @@ pub static ITEMS: &[Item] = &[
     ),
     //
     part(Fits::Torso, ("cuirass", "Cuirass"), 24, "Even armor and an even tank", &[]),
-    part(
+    put_away(part(
         Fits::Torso,
         ("rampart", "Rampart"),
         38,
         "Slabs of armor that take a beating before it staggers",
         changes![armor_max * "1.22", stagger_limit * "1.25", energy_max * "0.9"],
-    ),
+    )),
     part(
         Fits::Torso,
         ("crucible", "Crucible"),
@@ -200,13 +231,13 @@ pub static ITEMS: &[Item] = &[
             scale_weak + "15",
         ],
     ),
-    part(
+    put_away(part(
         Fits::Torso,
         ("whorl", "Whorl"),
         36,
         "A round boiler of a hull: shots glance off, and its tank is deep but slow to fill",
         changes![armor_max * "1.14", energy_max * "1.2", stagger_limit * "1.1", regen_ground * "0.85", regen_boost * "0.85"],
-    ),
+    )),
     part(
         Fits::Torso,
         ("barbette", "Barbette"),
@@ -214,13 +245,13 @@ pub static ITEMS: &[Item] = &[
         "A dead ship's gun turret: walls of armor and a hoist that feeds shells faster, with little room for a tank",
         changes![armor_max * "1.2", energy_max * "0.88", shell_reload * "0.92", mortar_reload * "0.92", cluster_reload * "0.92"],
     ),
-    part(
+    put_away(part(
         Fits::Torso,
         ("hogback", "Hogback"),
         34,
         "Shells that slide over one another, from the neck down: it takes a beating and keeps coming",
         changes![armor_max * "1.12", stagger_limit * "1.35", energy_max * "0.95"],
-    ),
+    )),
     part(
         Fits::Torso,
         ("canopy", "Canopy"),
@@ -235,7 +266,7 @@ pub static ITEMS: &[Item] = &[
             stagger_limit * "0.95"
         ],
     ),
-    part(
+    put_away(part(
         Fits::Torso,
         ("doublet", "Doublet"),
         19,
@@ -248,7 +279,7 @@ pub static ITEMS: &[Item] = &[
             turn_speed * "1.15",
             armor_max * "0.96"
         ],
-    ),
+    )),
     part(
         Fits::Torso,
         ("keelson", "Keelson"),
@@ -337,7 +368,7 @@ pub static ITEMS: &[Item] = &[
             plasma_recoil * "0.5",
         ],
     ),
-    part(
+    put_away(part(
         Fits::Arms,
         ("stevedore", "Stevedore"),
         19,
@@ -351,7 +382,7 @@ pub static ITEMS: &[Item] = &[
             beam_recoil * "0.6",
             armor_max * "1.03"
         ],
-    ),
+    )),
     part(
         Fits::Arms,
         ("bosun", "Bosun"),
@@ -359,14 +390,14 @@ pub static ITEMS: &[Item] = &[
         "Arms that pass ammunition: whatever sits on the shoulders is loaded again sooner",
         changes![missile_reload * "0.86", volley_reload * "0.86", mortar_reload * "0.86", drone_reload * "0.86"],
     ),
-    part(
+    put_away(part(
         Fits::Arms,
         ("pugilist", "Pugilist"),
         18,
         "A boxer's arms: they draw a hammer's springs sooner, and shrug at the kick of what is fired close by",
         changes![hammer_draw * "0.85", hammer_reload * "0.9", scatter_recoil * "0.4", scatter_reload * "0.9", armor_max * "1.04"],
-    ),
-    part(
+    )),
+    put_away(part(
         Fits::Arms,
         ("palps", "Palps"),
         12,
@@ -379,7 +410,7 @@ pub static ITEMS: &[Item] = &[
             energy_max * "1.04",
             armor_max * "0.97"
         ],
-    ),
+    )),
     part(
         Fits::Arms,
         ("braggart", "Braggart"),
@@ -497,13 +528,13 @@ pub static ITEMS: &[Item] = &[
             jump_speed * "0.9",
         ],
     ),
-    part(
+    put_away(part(
         Fits::Legs,
         ("heron", "Heron"),
         21,
         "Long and light, for leaping and climbing",
         changes![jump_speed * "1.3", climb_speed * "1.2", climb_drain * "0.75", walk_speed * "1.3", armor_max * "0.92"],
-    ),
+    )),
     part(
         Fits::Legs,
         ("trestle", "Trestle"),
@@ -528,7 +559,7 @@ pub static ITEMS: &[Item] = &[
             turn_speed * "0.8",
         ],
     ),
-    part(
+    put_away(part(
         Fits::Legs,
         ("pedestal", "Pedestal"),
         44,
@@ -541,8 +572,8 @@ pub static ITEMS: &[Item] = &[
             jump_speed * "0.8",
             ground_brake * "1.3"
         ],
-    ),
-    part(
+    )),
+    put_away(part(
         Fits::Legs,
         ("outrigger", "Outrigger"),
         50,
@@ -565,8 +596,8 @@ pub static ITEMS: &[Item] = &[
             climb_drain * "1.25",
             turn_speed * "0.75",
         ],
-    ),
-    part(
+    )),
+    put_away(part(
         Fits::Legs,
         ("hobnail", "Hobnail"),
         36,
@@ -580,7 +611,7 @@ pub static ITEMS: &[Item] = &[
             climb_speed * "0.8",
             jump_speed * "0.9"
         ],
-    ),
+    )),
     part(
         Fits::Legs,
         ("pendant", "Pendant"),
@@ -596,7 +627,7 @@ pub static ITEMS: &[Item] = &[
             armor_max * "0.94"
         ],
     ),
-    part(
+    put_away(part(
         Fits::Legs,
         ("fleche", "Fleche"),
         22,
@@ -610,7 +641,7 @@ pub static ITEMS: &[Item] = &[
             stagger_limit * "0.94",
             armor_max * "0.96"
         ],
-    ),
+    )),
     part(
         Fits::Legs,
         ("wader", "Wader"),
@@ -690,7 +721,7 @@ pub static ITEMS: &[Item] = &[
         "Fins that burst open with the afterburner: it steers in it as others do in a dash, but it is slow off the mark",
         changes![burn_turn * "2.2", burn_speed * "1.1", burn_accel * "1.2", boost_spool * "1.5", boost_accel * "0.9",],
     ),
-    part(
+    put_away(part(
         Fits::Engines,
         ("dragonfly", "Dragonfly"),
         14,
@@ -704,8 +735,8 @@ pub static ITEMS: &[Item] = &[
             burn_speed * "0.88",
             burn_time * "0.8"
         ],
-    ),
-    part(
+    )),
+    put_away(part(
         Fits::Engines,
         ("bellows", "Bellows"),
         22,
@@ -718,7 +749,7 @@ pub static ITEMS: &[Item] = &[
             boost_speed * "0.95",
             burn_speed * "0.95"
         ],
-    ),
+    )),
     part(
         Fits::Engines,
         ("stokehold", "Stokehold"),
@@ -769,13 +800,13 @@ pub static ITEMS: &[Item] = &[
             climb_drain * "1.15"
         ],
     ),
-    part(
+    put_away(part(
         Fits::Engines,
         ("snuffer", "Snuffer"),
         14,
         "Hoods over the flames, like the cap that puts out a candle: little to see, little to spare, and it hardly drinks",
         changes![dash_drain * "0.8", quick_cost * "0.8", climb_drain * "0.8", regen_boost * "1.2", burn_speed * "0.94"],
-    ),
+    )),
     part(
         Fits::Engines,
         ("regalia", "Regalia"),

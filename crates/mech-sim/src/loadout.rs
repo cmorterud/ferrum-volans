@@ -112,7 +112,7 @@ impl Slot {
         }
     }
 
-    /// Everything that somebody who builds a mech could put here.
+    /// Everything that a mech somebody builds or has saved could have here. The hangar leaves out what is [`Item::put_away`].
     pub fn choices(self) -> impl Iterator<Item = &'static Item> {
         ITEMS.iter().filter(move |item| self.takes(item.fits) && !item.ready_made)
     }
@@ -152,6 +152,8 @@ pub struct Item {
     pub chest: Option<&'static [Change]>,
     /// Belongs to one of the ready-made mechs and comes with it. Nobody can pick it for a mech of their own.
     pub ready_made: bool,
+    /// Too much like another one for the hangar to offer it. It works like any other, and whoever wears it keeps it.
+    pub put_away: bool,
 }
 
 /// One number that an item changes.

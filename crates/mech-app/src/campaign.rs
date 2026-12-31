@@ -514,6 +514,9 @@ pub fn plugin(app: &mut App) {
 
 /// Notices the tick in which a mission is won.
 pub fn count(sim: Res<Sim>, mut campaign: ResMut<Campaign>, mut won: MessageWriter<MissionWon>, mut was: Local<bool>) {
+    if sim.is_replay() {
+        return;
+    }
     let mission = sim.world.mission.as_ref().filter(|mission| mission.outcome == Some(Outcome::Won));
     if let (Some(mission), false) = (mission, *was) {
         let (again, lost) = sim.went_on();
@@ -536,6 +539,10 @@ fn follow(
     mut won: MessageWriter<MissionWon>,
     mut trail: Local<Trail>,
 ) {
+    if sim.is_replay() {
+        happened.clear();
+        return;
+    }
     let events = happened.read().map(|Happened(event)| *event);
     let Fight::Hunt(_) = sim.fight() else {
         events.for_each(drop);

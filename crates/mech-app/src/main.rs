@@ -99,6 +99,7 @@ mod radio;
 mod record;
 mod reel;
 mod rehearse;
+mod replay;
 mod report;
 mod resolution;
 mod rip;
@@ -237,6 +238,10 @@ pub struct Options {
     pub crash: Option<f32>,
     /// A duel against somebody at another copy of the game.
     pub online: Option<online::Wanted>,
+    /// With `autotest`: what was fought is kept in this file, to be watched again.
+    pub keep: Option<std::path::PathBuf>,
+    /// With `autotest`: the fight in this file is watched again in place of one that is fought. With `tour` it is on the list.
+    pub watch: Option<std::path::PathBuf>,
     /// How large the window is at the start, for two of them on one screen.
     pub window: Option<UVec2>,
 }
@@ -279,9 +284,9 @@ fn usage() -> String {
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}] [--blades-only]
     [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
-    [--every TICKS] [--from TICK] [--check]] [--seed NUMBER] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
+    [--every TICKS] [--from TICK] [--check]] [--seed NUMBER] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades] [--keep FILE | --watch FILE]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --online | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
+       mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --online | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight | --watch FILE] [--film] [--no-window WIDTHxHEIGHT]
        mech-app --host | --join ADDRESS [--port PORT] [--name NAME] [--mech DESIGN] [--flown [--level {levels}]] [--window WIDTHxHEIGHT]
     [--lag MILLISECONDS] [--jitter MILLISECONDS] [--loss PERCENT] [--delay TICKS]; --host also with [--arena {arenas}]
     with --shots, --sound also saves what is heard"
@@ -347,6 +352,8 @@ impl Options {
                         _ => online.delay = number,
                     }
                 }
+                "--keep" => options.keep = Some(args.next().ok_or("--keep needs a file")?.into()),
+                "--watch" => options.watch = Some(args.next().ok_or("--watch needs a file")?.into()),
                 "--window" => {
                     let size = args.next().and_then(|value| offscreen::read_size(&value));
                     options.window = Some(size.ok_or("--window needs a size, such as 960x600")?);
@@ -549,6 +556,14 @@ impl Options {
         if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
             return Err("--no-window only works with --autotest or --tour: nobody could play it".into());
         }
+        if options.keep.is_some() && options.autotest.is_none()
+            || options.watch.is_some() && options.autotest.is_none() && options.tour.is_none()
+        {
+            return Err("--keep only works with --autotest, and --watch with that or --tour: a player has the menu for it".into());
+        }
+        if options.watch.is_some() && (options.keep.is_some() || options.straight()) {
+            return Err("--watch shows what is in the file, so it doesn't go with --keep or what picks a fight".into());
+        }
         if options.blades_only && options.fight != sim::Fight::Duel {
             return Err("--blades-only is for a duel".into());
         }
@@ -612,7 +627,7 @@ fn main() -> AppExit {
                 (resolution::plugin, graphics::plugin),
                 one_pass::plugin,
                 plain_sky::plugin,
-                roam::plugin,
+                (roam::plugin, replay::plugin),
                 screen::plugin,
                 (lens::plugin, passing::plugin),
                 rehearse::plugin,
@@ -725,6 +740,9 @@ mod tests {
         assert_eq!((practice.fight, practice.target), (sim::Fight::Practice, mech_sim::Target::Stands));
         let first = read("--first-flight --autotest 9").unwrap();
         assert_eq!((first.fight, first.arena, first.straight()), (sim::Fight::Lesson, mech_sim::Place::Colony, true));
+        assert_eq!(read("--autotest 9 --keep fight.toml").unwrap().keep, Some("fight.toml".into()));
+        assert_eq!(read("--autotest 9 --watch fight.toml").unwrap().watch, Some("fight.toml".into()));
+        assert!(read("--tour out --watch fight.toml").is_ok());
         assert_eq!(read("--set light_rays=0.5 --set bent_air=1").unwrap().set.len(), 2);
         // Whoever plays can parry.
         let parries = |line: &str| read(line).unwrap().strikes() == mech_sim::Strikes::Parry;
@@ -764,6 +782,12 @@ mod tests {
             "--mission colony",
             "--autotest",
             "--autotest x",
+            "--keep fight.toml",
+            "--watch fight.toml",
+            "--autotest 9 --watch",
+            "--autotest 9 --watch fight.toml --keep other.toml",
+            "--autotest 9 --watch fight.toml --arena drum",
+            "--tour out --keep fight.toml",
             "--keep-up",
             "--shots out",
             "--autotest 1 --only-shots",

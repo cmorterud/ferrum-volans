@@ -16,7 +16,7 @@ use crate::letters::{BONE, DARK, FAINT, Letters, ORANGE, PLATE, PLATE_LIT};
 use crate::online::{Online, Told};
 use crate::pads::{self, Make};
 use crate::sim::Fight;
-use GamepadButton::{East, LeftTrigger, North, RightTrigger2, South};
+use GamepadButton::{East, LeftTrigger, North, RightTrigger2, South, West};
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use bevy::ui::UiTransform;
@@ -177,6 +177,12 @@ struct Shows {
     /// The gamepad in the player's hands, and whether one has gone in the middle of the fight.
     pad: Option<Make>,
     lost_pad: bool,
+    /// What came of what was picked last.
+    said: String,
+    /// The fights that there are to watch again: what each is called, how long it is, and what else there is to say.
+    films: Vec<[String; 3]>,
+    /// A fight waits for whoever is watching one.
+    on_hold: bool,
     /// Whether the way leads to a duel with somebody at another copy, and what its pages show.
     online: bool,
     meeting: Option<Meeting>,
@@ -385,6 +391,12 @@ fn draw(
         },
         pad: menu.pad,
         lost_pad: controls.lost_pad,
+        said: menu.said.clone(),
+        films: match page {
+            Page::Replays(_) => super::films(&knobs.recorder, &knobs.shelf).map(|(_, said)| said).collect(),
+            _ => Vec::new(),
+        },
+        on_hold: menu.on_hold.is_some(),
         online: menu.online,
         meeting: matches!(page, Page::Online | Page::Host | Page::Join).then(|| Meeting {
             told: online.as_ref().map(|online| online.told()).unwrap_or_default(),
@@ -432,6 +444,8 @@ fn draw(
             Page::Won => won(page, letters, &shows),
             Page::Mechs => mechs(page, letters, &shows),
             Page::Starting => starting(page, letters, &shows),
+            Page::Replays(_) => replays(page, letters, &shows),
+            Page::Replay => replay(page, letters, &shows),
         }
     });
 }
@@ -466,7 +480,7 @@ fn shade(shows: &Shows) -> BackgroundGradient {
         Page::Title => vec![left(0.9, 62.0), up(0.7, 34.0)],
         Page::Settings => vec![left(0.95, 160.0)],
         Page::Keys | Page::Pad(_) => vec![left(0.95, 160.0)],
-        Page::Pause | Page::Flown => vec![left(0.94, 72.0)],
+        Page::Pause | Page::Flown | Page::Replay | Page::Replays(_) => vec![left(0.94, 72.0)],
         Page::Mechs => vec![left(0.94, 62.0)],
         Page::Won => vec![left(0.94, 72.0), right()],
         Page::FreePlay | Page::Options | Page::Online => vec![left(0.92, 66.0), up(0.7, 34.0)],
@@ -527,6 +541,57 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
             let gone = "The controller has gone. Connect it again, or go on with the keys and the mouse.";
             top.spawn((words(gone, ORANGE, 0.05), letters.strong(24.0)));
         }
+    });
+    page.spawn(column(20.0)).with_children(|low| {
+        rows(low, letters, shows, 0.08);
+        foot(low, letters, shows);
+    });
+}
+
+/// The fights that there are to watch again.
+fn replays(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    page.spawn(column(10.0)).with_children(|top| {
+        top.spawn((words("REPLAYS", BONE, 0.0), letters.name(84.0)));
+        let about = "The last two fights are always here. The ones that you keep stay.";
+        top.spawn((words(about, FAINT, 0.05), letters.plain(24.0)));
+    });
+    page.spawn(column(20.0)).with_children(|low| {
+        low.spawn(column(5.0)).with_children(|list| {
+            for (index, [name, long, _]) in shows.films.iter().enumerate() {
+                film(list, letters, index, name, long, 0.08 + index as f32 * NEXT);
+            }
+            row_of_words(list, letters, shows.films.len(), "Back", 0.08 + shows.films.len() as f32 * NEXT);
+        });
+        foot(low, letters, shows);
+    });
+}
+
+/// A line with a fight, and how long it is.
+fn film(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize, name: &str, long: &str, after: f32) {
+    let part = Part::new(On::Row(index), after);
+    let line = Node {
+        width: px(PICKS),
+        height: px(LINE + 4.0),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::SpaceBetween,
+        padding: UiRect::horizontal(px(19)),
+        ..default()
+    };
+    let ink = || (TextColor(NOTHING), part.ink(FAINT, BONE), TextLayout::no_wrap());
+    list.spawn((Press::Row(index), line, part.fill(PLATE.with_alpha(0.78), PLATE_LIT), BackgroundColor(NOTHING))).with_children(
+        |line| {
+            line.spawn((Text::new(name), letters.strong(25.0), ink()));
+            line.spawn((Text::new(long), letters.plain(22.0), ink()));
+        },
+    );
+}
+
+/// Over a fight that is watched again and stands still.
+fn replay(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    page.spawn(column(10.0)).with_children(|top| {
+        top.spawn((words("REPLAY", BONE, 0.0), letters.name(84.0)));
+        let waits = if shows.on_hold { ". Your fight waits for you" } else { "" };
+        top.spawn((words(format!("{}{waits}.", view::showing(shows.place).name), FAINT, 0.05), letters.plain(24.0)));
     });
     page.spawn(column(20.0)).with_children(|low| {
         rows(low, letters, shows, 0.08);
@@ -646,6 +711,18 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
             };
             ("More options", about.into())
         }
+        Row::Replays => ("Replays", "Watch your last fights again from any side, and those that you kept".into()),
+        Row::Watch => {
+            ("Watch replay", "This fight from its beginning, with a free camera. You can go on with it after that".into())
+        }
+        Row::FromStart => ("From the start", "Once more from its beginning".into()),
+        Row::KeepIt => ("Keep it", "Under Replays in the main menu, until you remove it".into()),
+        Row::Out if shows.on_hold => ("Back to the fight", "Right where you left it".into()),
+        Row::Out => ("Back", "To the other replays".into()),
+        Row::Film(from_last) => {
+            let which = shows.films.len().saturating_sub(from_last);
+            ("", shows.films.get(which).map_or(String::new(), |[.., about]| about.clone()))
+        }
         // What there is to say stands on the page already.
         Row::Go if shows.page == Page::FreePlay => ("Launch", "With everything as you had it the last time".into()),
         Row::Mech(_) | Row::Place | Row::Mission | Row::Go | Row::Setting(_) | Row::Key(_) => ("", String::new()),
@@ -716,6 +793,7 @@ fn row_of_words(list: &mut ChildSpawnerCommands, letters: &Letters, index: usize
 /// What the row in use is for, and which keys there are.
 fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let row = shows.rows().get(shows.row).map_or(String::new(), |row| called(*row, shows).1);
+    let row = if shows.said.is_empty() { row } else { shows.said.clone() };
     let (pick, back) = (shows.is("Enter", South), shows.is("Esc", East));
     let keys = match shows.page {
         Page::Title => format!("{pick}  pick"),
@@ -726,6 +804,8 @@ fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         Page::Places => format!("Left and right  look at them        {pick}  pick        {back}  back"),
         Page::Mission => format!("Left and right  other missions        {pick}  launch        {back}  back"),
         Page::Pad(_) => format!("{back}  back"),
+        Page::Replays(_) => format!("{pick}  watch        {}  remove        {back}  back", shows.is("Delete", West)),
+        Page::Replay => format!("{pick}  pick        {back}  go on"),
         Page::Host => format!("{pick}  pick        {back}  stop waiting"),
         Page::Join if shows.meeting.as_ref().is_some_and(|meeting| meeting.typing) => format!("{pick}  join        {back}  back"),
         Page::Join => format!("{pick}  pick        {back}  back"),
@@ -734,7 +814,7 @@ fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     };
     under.spawn(column(6.0)).with_children(|foot| {
         // Where any row has something to say there is always room for it, so that nothing on the page moves.
-        if shows.rows().iter().any(|row| !called(*row, shows).1.is_empty()) {
+        if !row.is_empty() || shows.rows().iter().any(|row| !called(*row, shows).1.is_empty()) {
             foot.spawn((words(if row.is_empty() { " ".into() } else { row }, BONE, 0.2), letters.plain(21.0)));
         }
         foot.spawn((words(keys, FAINT, 0.24), letters.plain(17.0)));
@@ -1877,6 +1957,9 @@ mod tests {
             settings: Vec::new(),
             pad: None,
             lost_pad: false,
+            said: String::new(),
+            films: vec![["Practice".into(), "1:00".into(), "Not kept yet".into()]],
+            on_hold: false,
             online: false,
             meeting: None,
             keys: None,
@@ -1887,6 +1970,7 @@ mod tests {
             (Page::Title, Fight::Duel),
             (Page::Flown, Fight::Lesson),
             (Page::Won, mission),
+            (Page::Replay, Fight::Duel),
             (Page::FreePlay, Fight::Duel),
             (Page::FreePlay, Fight::Roam),
             (Page::Online, Fight::Duel),

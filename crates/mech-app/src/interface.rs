@@ -37,9 +37,14 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Bare>().add_systems(Update, (bare.run_if(not(panel::open)), put_away, fit_window).chain());
 }
 
-fn bare(hands: Hands, bindings: Res<Bindings>, controls: Res<Controls>, mut bare: ResMut<Bare>) {
-    // On a gamepad only while the camera flies by itself: a mech draws its blade with that button.
-    let pad: &[GamepadButton] = if controls.away { &[GamepadButton::DPadDown] } else { &[] };
+fn bare(hands: Hands, bindings: Res<Bindings>, controls: Res<Controls>, sim: Res<Sim>, mut bare: ResMut<Bare>) {
+    // On a gamepad only while the camera flies by itself: a mech draws its blade with that button. Whoever watches a fight
+    // again has another one for it.
+    let pad: &[GamepadButton] = match (controls.away, sim.is_replay()) {
+        (true, false) => &[GamepadButton::DPadDown],
+        (true, true) => &[GamepadButton::Select],
+        _ => &[],
+    };
     if controls.playing && (hands.does(&bindings, Act::Hide) || hands.tapped(&[], pad)) {
         bare.0 = !bare.0;
     }

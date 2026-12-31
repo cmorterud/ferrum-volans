@@ -21,6 +21,11 @@ pub fn write_whole(path: impl AsRef<Path>, text: &str) -> Result<()> {
     place::write_whole(path.as_ref(), text)
 }
 
+/// Takes it away for good.
+pub fn remove(path: impl AsRef<Path>) -> Result<()> {
+    place::remove(path.as_ref())
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod place {
     use super::*;
@@ -40,6 +45,10 @@ mod place {
         let half = path.with_extension("new");
         write(&half, text)?;
         std::fs::rename(half, path)
+    }
+
+    pub fn remove(path: &Path) -> Result<()> {
+        std::fs::remove_file(path)
     }
 }
 
@@ -67,6 +76,10 @@ mod place {
 
     pub fn write(path: &Path, text: &str) -> Result<()> {
         storage()?.set_item(&name(path), text).map_err(|why| Error::other(format!("{why:?}")))
+    }
+
+    pub fn remove(path: &Path) -> Result<()> {
+        storage()?.remove_item(&name(path)).map_err(|why| Error::other(format!("{why:?}")))
     }
 
     /// It never leaves half of anything.

@@ -7,6 +7,7 @@ use crate::Draw;
 use crate::art::Root;
 use crate::combat::Combat;
 use crate::hewn::{Hewn, hew};
+use crate::replay::Leapt;
 use crate::sim::{Happened, Sim, vec3};
 use bevy::prelude::*;
 use mech_sim::{Place, PropKind};
@@ -135,6 +136,7 @@ fn put_up(mut commands: Commands, sim: Res<Sim>, mut rubble: ResMut<Rubble>, sta
 /// Puts everything back when the game starts again.
 fn stand_again(
     sim: Res<Sim>,
+    mut leapt: MessageReader<Leapt>,
     mut rubble: ResMut<Rubble>,
     mut standing: Query<(&Standing, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>), Without<Piece>>,
     mut pieces: Query<(&mut Piece, &mut Visibility)>,
@@ -144,7 +146,7 @@ fn stand_again(
     if lifts {
         pieces.iter_mut().for_each(|(mut piece, _)| piece.moving = true);
     }
-    let again = sim.world.tick < rubble.last_tick;
+    let again = sim.world.tick < rubble.last_tick || leapt.read().last().is_some();
     rubble.last_tick = sim.world.tick;
     if again || lifts {
         for (Standing(index), mut visibility, _) in &mut standing {

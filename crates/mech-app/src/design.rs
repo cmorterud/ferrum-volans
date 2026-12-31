@@ -76,6 +76,8 @@ pub struct Designs {
     pub known: Vec<(Role, Design)>,
     /// What somebody at the other end of a network flies, in place of the bot's.
     pub met: Option<Design>,
+    /// Those of a fight that is watched again, in place of all that is picked by now.
+    pub film: Option<[Design; 2]>,
     /// The fights the player's mech has a mark for. See [`crate::record`].
     pub wins: u32,
     /// Where they are kept. A scripted run keeps nothing.
@@ -91,6 +93,9 @@ pub const SIDES: [&Livery; 2] = [&LIONFISH, &RIVAL];
 impl Designs {
     /// What the player flies.
     pub fn own(&self) -> &Design {
+        if let Some([own, _]) = &self.film {
+            return own;
+        }
         self.lent.as_ref().unwrap_or(&self.chosen[0])
     }
 
@@ -101,7 +106,7 @@ impl Designs {
             _ => match &self.guest {
                 Some(guest) if guest.role == (Role { side, place: 0 }) => guest.design(),
                 _ if side == 0 => self.own(),
-                _ => self.met.as_ref().unwrap_or(&self.chosen[side]),
+                _ => self.film.as_ref().map(|[_, rival]| rival).or(self.met.as_ref()).unwrap_or(&self.chosen[side]),
             },
         }
     }
@@ -142,6 +147,11 @@ impl Designs {
         self.design(role).map_or_else(Extras::default, |design| design.extras)
     }
 
+    /// The two that a fight begins with.
+    pub fn picked(&self) -> [Design; 2] {
+        [self.own().clone(), self.chosen[1].clone()]
+    }
+
     pub fn loadouts(&self) -> [Loadout; 2] {
         [self.own(), &self.chosen[1]].map(|design| design.loadout)
     }
@@ -149,7 +159,17 @@ impl Designs {
     /// The same as if no ace were there.
     pub fn without_guest(&self) -> Self {
         let (chosen, tried, lent) = (self.chosen.clone(), self.tried.clone(), self.lent.clone());
-        Self { chosen, tried, lent, guest: None, known: self.known.clone(), met: self.met.clone(), wins: self.wins, folder: None }
+        Self {
+            chosen,
+            tried,
+            lent,
+            guest: None,
+            known: self.known.clone(),
+            met: self.met.clone(),
+            film: self.film.clone(),
+            wins: self.wins,
+            folder: None,
+        }
     }
 
     /// Those named to the program, or else those of the last fight, or else the default.
@@ -166,13 +186,23 @@ impl Designs {
             }
         };
         let chosen = [0, 1].map(|mech| named[mech].clone().unwrap_or_else(|| last(mech)));
-        Self { chosen, tried: None, lent: None, guest: None, known: Vec::new(), met: None, wins: 0, folder: Some(folder) }
+        Self {
+            chosen,
+            tried: None,
+            lent: None,
+            guest: None,
+            known: Vec::new(),
+            met: None,
+            film: None,
+            wins: 0,
+            folder: Some(folder),
+        }
     }
 
     /// Only those named, and otherwise the default, so that scripted runs can be compared.
     pub fn named(named: &[Option<Design>; 2]) -> Self {
         let chosen = named.each_ref().map(|design| design.clone().unwrap_or_default());
-        Self { chosen, tried: None, lent: None, guest: None, known: Vec::new(), met: None, wins: 0, folder: None }
+        Self { chosen, tried: None, lent: None, guest: None, known: Vec::new(), met: None, film: None, wins: 0, folder: None }
     }
 
     /// So that the next start goes on with them.

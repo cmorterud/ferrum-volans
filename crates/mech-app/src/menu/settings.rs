@@ -14,6 +14,9 @@ use crate::kept;
 use crate::look::{Look, Style};
 use crate::nerve;
 use crate::offscreen::Offscreen;
+use crate::replay::booth::Booth;
+use crate::replay::shelf::Shelf;
+use crate::replay::tape::Recorder;
 use crate::resolution::Resolution;
 use crate::sim::{Fight, Sim};
 use crate::view_tuning::{ViewParam, ViewTuning};
@@ -105,6 +108,9 @@ pub struct Knobs<'w, 's> {
     pub bindings: ResMut<'w, Bindings>,
     pub sim: ResMut<'w, Sim>,
     pub campaign: ResMut<'w, Campaign>,
+    pub recorder: Res<'w, Recorder>,
+    pub shelf: ResMut<'w, Shelf>,
+    pub booth: ResMut<'w, Booth>,
     window: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
     offscreen: Option<Res<'w, Offscreen>>,
 }
@@ -134,13 +140,13 @@ impl Knobs<'_, '_> {
             }
             Setting::Invert if self.view.invert_y > 0.5 => "Turned round",
             Setting::Invert => "Normal",
-            Setting::Nerve if self.sim.world.tuning.rewards_nerve() => "Rewarded",
+            Setting::Nerve if self.sim.shown_rules().rewards_nerve() => "Rewarded",
             Setting::Nerve => "Off",
             Setting::Cuts if self.view.slow_cuts > 0.5 => "Slowed down",
             Setting::Cuts => "At full speed",
-            Setting::Joust if self.sim.world.tuning.joust_on > 0 => "On",
+            Setting::Joust if self.sim.shown_rules().joust_on > 0 => "On",
             Setting::Joust => "Off",
-            Setting::Arms if self.sim.world.tuning.limb_on > 0 => "Can be shot off",
+            Setting::Arms if self.sim.shown_rules().limb_on > 0 => "Can be shot off",
             Setting::Arms => "Stay on",
             Setting::Detail if self.look.wanted == Style::Art => "Detailed",
             Setting::Detail => "Plain blocks",
@@ -172,17 +178,17 @@ impl Knobs<'_, '_> {
             }
             Setting::Invert => self.view.invert_y = 1.0 - self.view.invert_y.round(),
             Setting::Nerve => {
-                let on = !self.sim.world.tuning.rewards_nerve();
-                nerve::switch(&mut self.sim.world, on);
+                let on = !self.sim.shown_rules().rewards_nerve();
+                self.sim.reward(on);
             }
             Setting::Cuts => self.view.slow_cuts = 1.0 - self.view.slow_cuts.round(),
             Setting::Joust => {
-                let tuning = &mut self.sim.world.tuning;
+                let tuning = self.sim.rules();
                 tuning.joust_on = grab::switch(tuning.joust_on == 0);
             }
             Setting::Arms => {
-                let on = self.sim.world.tuning.limb_on == 0;
-                self.sim.world.tuning.limb_on = grab::switch(on);
+                let tuning = self.sim.rules();
+                tuning.limb_on = grab::switch(tuning.limb_on == 0);
             }
             Setting::Detail => self.look.wanted = if self.look.wanted == Style::Art { Style::Plain } else { Style::Art },
             Setting::Graphics => {
@@ -505,6 +511,9 @@ mod tests {
         world.init_resource::<Menu>();
         world.init_resource::<Editor>();
         world.init_resource::<Controls>();
+        world.init_resource::<crate::replay::tape::Recorder>();
+        world.init_resource::<crate::replay::shelf::Shelf>();
+        world.init_resource::<crate::replay::booth::Booth>();
         world.init_resource::<Messages<AppExit>>();
         world.spawn((Window::default(), PrimaryWindow));
         world

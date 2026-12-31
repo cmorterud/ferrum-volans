@@ -7,7 +7,9 @@ use crate::duel::Rules;
 use mech_sim::{Buttons, Input, Loadout, Place, Strikes};
 
 /// Goes up with every change to what is sent, and with a change to the rules that the fight in `fingerprint` may not show.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
+/// From this version on, a knock and a refusal say which build they come from, at the same place in every version.
+const TELLS_ITS_BUILD: u32 = 4;
 /// Where somebody waits for the other one, unless they say otherwise.
 pub const PORT: u16 = 41_150;
 /// Nothing that is sent is longer than this, which fits every way without being cut into pieces.
@@ -26,6 +28,22 @@ pub struct Pilot {
     pub mech: Loadout,
     /// The name of its design, for the paint. It says nothing about what the mech is made of.
     pub design: String,
+}
+
+/// Which build of the game somebody has, so that two who don't have the same one can be told who has to get another. It is only
+/// for people to read: whether two copies go together is up to [`crate::fingerprint`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Made {
+    /// When what it was built from was written, in seconds since 1970, and the first 28 bits of its commit. Both are 0 where the
+    /// build didn't say.
+    pub at: u32,
+    pub commit: u32,
+}
+
+impl Made {
+    pub fn is_known(&self) -> bool {
+        self.at != 0
+    }
 }
 
 /// Why somebody isn't let in, or goes.
@@ -67,6 +85,7 @@ pub enum Message {
         print: u64,
         token: u64,
         pass: u64,
+        made: Made,
         who: Pilot,
     },
     /// The host has them knock again with this, to see that they are where they say they are.
@@ -78,6 +97,7 @@ pub enum Message {
     Welcome {
         token: u64,
         session: u64,
+        made: Made,
         rules: Rules,
         who: Pilot,
     },
@@ -85,6 +105,7 @@ pub enum Message {
     Refused {
         token: u64,
         why: Reason,
+        made: Made,
     },
     /// The sender has everything loaded and can begin.
     Ready {
@@ -104,10 +125,13 @@ pub enum Message {
     },
 }
 
+pub fn fits_a_name(letter: char) -> bool {
+    letter.is_ascii_alphanumeric() || " -_.'".contains(letter)
+}
+
 /// A name that can be shown: a few plain letters. Nothing of what else somebody sends gets onto the screen.
 pub fn name_of(text: &str) -> String {
-    let plain = |letter: &char| letter.is_ascii_alphanumeric() || " -_.'".contains(*letter);
-    let name: String = text.chars().filter(plain).take(MOST_NAME).collect();
+    let name: String = text.chars().filter(|letter| fits_a_name(*letter)).take(MOST_NAME).collect();
     name.trim().to_owned()
 }
 
@@ -127,6 +151,11 @@ impl Out {
         let text = name_of(text);
         self.byte(text.len() as u8);
         self.0.extend(text.bytes());
+    }
+
+    fn made(&mut self, made: Made) {
+        self.put(made.at.to_le_bytes());
+        self.put(made.commit.to_le_bytes());
     }
 
     fn pilot(&mut self, who: &Pilot) {
@@ -172,6 +201,10 @@ impl In<'_> {
         (name_of(text) == text).then(|| text.to_owned())
     }
 
+    fn made(&mut self) -> Option<Made> {
+        Some(Made { at: self.u32()?, commit: self.u32()? })
+    }
+
     fn pilot(&mut self) -> Option<Pilot> {
         Some(Pilot { name: self.text()?, design: self.text()?, mech: Loadout::from_code(self.take()?)? })
     }
@@ -207,9 +240,10 @@ impl Message {
         out.put(MARK);
         out.put(VERSION.to_le_bytes());
         match self {
-            Self::Knock { print, token, pass, who } => {
+            Self::Knock { print, token, pass, made, who } => {
                 out.byte(0);
                 [print, token, pass].into_iter().for_each(|value| out.put(value.to_le_bytes()));
+                out.made(*made);
                 out.pilot(who);
                 // As long as any answer to it, or somebody could have a host send more to others than they send themselves.
                 out.0.resize(out.0.len().max(100), 0);
@@ -218,18 +252,20 @@ impl Message {
                 out.byte(1);
                 [token, pass].into_iter().for_each(|value| out.put(value.to_le_bytes()));
             }
-            Self::Welcome { token, session, rules, who } => {
+            Self::Welcome { token, session, made, rules, who } => {
                 out.byte(2);
                 [token, session].into_iter().for_each(|value| out.put(value.to_le_bytes()));
+                out.made(*made);
                 out.byte(rules.place.index() as u8);
                 out.byte(rules.strikes as u8);
                 out.byte(rules.wins);
                 out.pilot(who);
             }
-            Self::Refused { token, why } => {
+            Self::Refused { token, why, made } => {
                 out.byte(3);
                 out.put(token.to_le_bytes());
                 out.byte(*why as u8);
+                out.made(*made);
             }
             Self::Ready { session } => {
                 out.byte(4);
@@ -282,15 +318,25 @@ impl Message {
         if version != VERSION {
             // Whatever else is in there is for another version to know. But either side can see that it is one.
             let nobody = Pilot { name: String::new(), mech: Loadout::default(), design: String::new() };
+            let tells = version >= TELLS_ITS_BUILD;
             return match (kind, from.u64()?) {
-                (0, _) => Some(Self::Knock { print: 0, token: from.u64()?, pass: 0, who: nobody }),
-                (3, token) => Some(Self::Refused { token, why: Reason::OtherGame }),
+                (0, _) => {
+                    let (token, _pass) = (from.u64()?, from.u64()?);
+                    let made = if tells { from.made()? } else { Made::default() };
+                    Some(Self::Knock { print: 0, token, pass: 0, made, who: nobody })
+                }
+                (3, token) => {
+                    let _why = from.byte()?;
+                    let made = if tells { from.made()? } else { Made::default() };
+                    Some(Self::Refused { token, why: Reason::OtherGame, made })
+                }
                 _ => None,
             };
         }
         let message = match kind {
             0 => {
-                let knock = Self::Knock { print: from.u64()?, token: from.u64()?, pass: from.u64()?, who: from.pilot()? };
+                let (print, token, pass) = (from.u64()?, from.u64()?, from.u64()?);
+                let knock = Self::Knock { print, token, pass, made: from.made()?, who: from.pilot()? };
                 if bytes.len() < 100 {
                     return None;
                 }
@@ -298,8 +344,11 @@ impl Message {
                 knock
             }
             1 => Self::Pass { token: from.u64()?, pass: from.u64()? },
-            2 => Self::Welcome { token: from.u64()?, session: from.u64()?, rules: from.rules()?, who: from.pilot()? },
-            3 => Self::Refused { token: from.u64()?, why: from.reason()? },
+            2 => {
+                let (token, session) = (from.u64()?, from.u64()?);
+                Self::Welcome { token, session, made: from.made()?, rules: from.rules()?, who: from.pilot()? }
+            }
+            3 => Self::Refused { token: from.u64()?, why: from.reason()?, made: from.made()? },
             4 => Self::Ready { session: from.u64()? },
             5 => Self::Loading { session: from.u64()? },
             6 => Self::Play { session: from.u64()?, play: from.play()? },
@@ -328,11 +377,12 @@ mod tests {
             first: 69_995,
             inputs: vec![input; MOST_INPUTS],
         };
+        let made = Made { at: 1_798_000_000, commit: 0x1A2_7F5D };
         vec![
-            Message::Knock { print: 1, token: 2, pass: 3, who: who.clone() },
+            Message::Knock { print: 1, token: 2, pass: 3, made, who: who.clone() },
             Message::Pass { token: 2, pass: 9 },
-            Message::Welcome { token: 2, session: 5, rules: Rules { place: Place::Drift, ..Rules::default() }, who },
-            Message::Refused { token: 2, why: Reason::Taken },
+            Message::Welcome { token: 2, session: 5, made, rules: Rules { place: Place::Drift, ..Rules::default() }, who },
+            Message::Refused { token: 2, why: Reason::Taken, made },
             Message::Ready { session: 5 },
             Message::Loading { session: 5 },
             Message::Play { session: 5, play },
@@ -406,8 +456,20 @@ mod tests {
 
     #[test]
     fn another_version_is_known_by_its_knock() {
-        let mut bytes = all()[0].write();
-        bytes[4] = 77;
-        assert!(matches!(Message::read(&bytes), Some(Message::Knock { print: 0, token: 2, .. })));
+        let made = Made { at: 1_798_000_000, commit: 0x1A2_7F5D };
+        let of_version = |message: usize, version: u8| {
+            let mut bytes = all()[message].write();
+            bytes[4] = version;
+            Message::read(&bytes)
+        };
+        let knock = |version| match of_version(0, version) {
+            Some(Message::Knock { print: 0, token: 2, made, .. }) => made,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((knock(77), knock(3)), (made, Made::default()), "older ones say nothing about their build");
+        let refused = |version| of_version(3, version);
+        let why = Reason::OtherGame;
+        assert_eq!(refused(77), Some(Message::Refused { token: 2, why, made }));
+        assert_eq!(refused(3), Some(Message::Refused { token: 2, why, made: Made::default() }));
     }
 }

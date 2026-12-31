@@ -2,7 +2,43 @@
 
 A duel of two people at two copies of the game. Back to the [README](../README.md).
 
-This is a prototype. It needs both copies to be the same version, and a way for one to reach the other.
+One of you **hosts** and the other **joins**. You need the same build of the game on both computers, and a way from one to the other.
+
+## Play a friend
+
+1. **Get the same build.** Both of you open **Online duel** in the menu. It says there which build each has, such as "the build of 30 December 2026
+   (1a27f5d)". A Mac and a Windows PC can play each other.
+2. **Make a way between you**, once:
+   - *In the same house* there is one already.
+   - *Over the internet* the easiest is [Tailscale](https://tailscale.com), a private network that is free for the two of you. Both
+     install it and sign in. Then the host [shares their computer](https://tailscale.com/docs/features/sharing): on Tailscale's page **Machines**, the
+     menu next to it, **Share**, **Copy share link**. The friend opens that link and accepts.
+   - *Without Tailscale* the host's router has to pass UDP port 41150 on to the host's computer, and the friend types the host's
+     public address.
+3. **The host** picks **Host**, then **Copy address**, and sends that to the friend. With Tailscale on, the first of the addresses is the one from there.
+4. **The friend** picks **Join**, pastes the address and presses Enter.
+5. The fight begins by itself once both are there. If the host is in another window by then, it waits until they click into the game.
+
+**Your name**, **Mech** and **Place** are on the same page. Each brings their own mech. The place is the host's.
+
+Both see a count of three. The first to destroy the other three times wins, and a new match begins a few seconds later. **Main menu** on
+the page behind Esc leaves. The host then waits again, and the friend is on the page to join, where one press leads back.
+
+### When it doesn't work
+
+| It says | What to do |
+| --- | --- |
+| **Other version** | Both read who has the older build. That one has to get the newer |
+| **No game waits on it** | The address is right. The host has to pick **Host** first. The other copy keeps trying |
+| **No answer so far** | Look at the address once more. Is Tailscale on, on both sides? Does a firewall ask or block? |
+| **This computer has no way there** | The two of you aren't in the same network. On a Mac also look at System Settings, Privacy & Security, Local Network: the game has to be allowed |
+| **Something waits there already** | The game is open twice on this computer |
+
+If Windows or macOS asks whether the game may take connections, or find devices on your local network, allow it. If the friend is on Windows, it is
+easier if the one on the Mac hosts, as Windows blocks more of what comes in.
+
+A computer that was shared may have another address on the friend's side. If the one that the game shows doesn't answer, take the one
+that the friend's own Tailscale shows for it.
 
 ## Try it alone
 
@@ -18,27 +54,9 @@ scripts/online_duel.sh 150 20 3 # 150 ms, up to 20 ms more for some messages, an
 Keep both windows in sight: a system may slow down a window that is covered. Clicking into the bot's window leaves your mech
 standing in yours, just as Esc does. The fight goes on meanwhile.
 
-## Play somebody
+## On the command line
 
-One of you hosts:
-
-```bash
-cargo run --release -- --host
-```
-
-The title says at its upper right what the other one has to type, such as:
-
-```bash
-cargo run --release -- --join 192.168.1.20
-```
-
-- In the same house that is all. macOS or Windows may ask the host whether the game may take connections.
-- Over the internet the host's router has to pass UDP port 41150 on to the host's computer, and the guest types the
-  host's public address. A private network such as a VPN between the two works without that. There is no server that
-  brings people together.
-- Each of you flies the mech that is picked under **Free play**. The host's place counts there.
-- Both see a count of three. The first to destroy the other three times wins, and a new match begins a few seconds later. **Main menu**
-  on the page behind Esc leaves. The host then waits for somebody again, and a guest presses J at the title to come back.
+`--host` and `--join ADDRESS` open the game on the page that waits or looks for the other one.
 
 | Option | |
 | --- | --- |
@@ -83,6 +101,8 @@ The log has a line about it every ten seconds: the ping, how much was played aga
 
 ## What it isn't yet
 
+- There is no server that brings people together. One of you has to know where the other one is.
+- Nobody has tried it between two computers yet, only between two copies on one.
 - Whoever changes their copy of the game can see through walls and have it aim for them. They can't change what happens: both copies
   work out the whole fight, and stop when they no longer agree.
 - What is sent isn't encrypted. It holds the names and mechs of both, and what they press.

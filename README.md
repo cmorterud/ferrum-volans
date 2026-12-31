@@ -100,7 +100,7 @@ A PlayStation or Xbox controller [works too](docs/controls.md#with-a-controller)
 | [Missions](docs/missions.md) | The campaign, one mission at a time. Spoilers! |
 | [Arenas](docs/arenas.md) | The ten places, and what is dangerous in each |
 | [Battles](docs/battles.md) | How large battles work, and the light mechs in them |
-| [Online duels](docs/online.md) | A prototype: two people at two computers |
+| [Online duels](docs/online.md) | How to fight a friend at another computer |
 | [Settings](docs/settings.md) | Graphics, and what to do after a crash |
 
 | For people who want to change it | |

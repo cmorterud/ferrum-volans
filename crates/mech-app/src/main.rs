@@ -25,7 +25,6 @@ mod camera;
 mod campaign;
 mod candlemas;
 mod carapace;
-mod casting;
 mod chain;
 mod cinema;
 mod combat;
@@ -669,7 +668,6 @@ fn main() -> AppExit {
                 radio::plugin,
                 targeting::plugin,
                 battle::plugin,
-                casting::plugin,
                 nerve::plugin,
                 heed::plugin,
                 practice::plugin,

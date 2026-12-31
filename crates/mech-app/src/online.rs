@@ -98,6 +98,8 @@ pub struct Online {
     began: Instant,
     /// The fight has been put up for the two who met.
     up: bool,
+    /// It only waits for this pilot to come back from another window.
+    away: bool,
     /// Seconds since it ended.
     over: f32,
     bot: Option<Bot>,
@@ -265,6 +267,7 @@ impl Online {
             print: None,
             began: Instant::now(),
             up: false,
+            away: false,
             over: 0.0,
             bot: flown.then(|| Bot::new(if wanted.join.is_some() { 31 } else { 17 }, 0).with_blade(EAGER)),
             level: options.level.unwrap_or(Level::Normal),
@@ -574,6 +577,7 @@ pub fn meet(
         Stage::Loading if there => {
             // Whoever waited has most likely gone to do something else. It begins when they are back.
             let here = controls.watched || window.as_ref().is_none_or(|window| window.focused);
+            online.away = !here;
             if here && loading.ready && look.shown == look.wanted && (scripted || menu.is_away()) {
                 link.set_ready(now);
             }
@@ -698,6 +702,7 @@ fn words(online: &Online, link: &Wire) -> (String, String) {
     let seconds = |ticks: u32| ticks.div_ceil(TICKS_PER_SECOND as u32);
     match link.stage() {
         Stage::Alone => default(),
+        Stage::Loading if online.away => ("GET READY".into(), "Click here, and it begins".into()),
         Stage::Loading => ("GET READY".into(), format!("{other} isn't ready yet")),
         Stage::Over(why) => over(why, other, link.theirs()),
         Stage::Playing => {

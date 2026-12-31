@@ -11,7 +11,7 @@ hangar. Whatever you change there is what you fly from then on, and a pause lead
 what it is like. Take one as it is, or as a start. What the mech has is on the left, and what could go there is on the right, each
 with its kind and one line about it. Point at a choice to try it. Five bars show what it makes of the whole mech: armor, speed, dash,
 energy and firepower. Under the list are the few things you would notice in a fight, better (green) and worse (red). F, or △ (Y) on a
-gamepad, shows every number instead. T, or □ (X), narrows the list to one type, such as light parts or guns, and so does a click on it.
+gamepad, shows every number instead. T, or □ (X), narrows a long list to one type, such as light mechs or guns, and so does a click on it.
 Click, Enter or ✕ (A) fits a choice. Parts that are only on some of the finished mechs aren't in the lists, but a mech that has one keeps
 it, and you can take it off and put it back until you leave the hangar. Q and E, or the bumpers, go to the bot's mech.
 Left turns to the next page. One has the paint, which goes on the whole mech or on one part of it by itself. One has the

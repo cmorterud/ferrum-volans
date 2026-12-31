@@ -216,7 +216,7 @@ fn build_of(made: Made) -> String {
         "December",
     ];
     if !made.is_known() {
-        return "a build that doesn't say how old it is".into();
+        return "a build without a date".into();
     }
     let (year, month, day) = report::date(made.at.into());
     format!("the build of {day} {} {year} ({:07x})", MONTHS[month as usize - 1], made.commit)
@@ -616,6 +616,9 @@ pub fn meet(
             link.leave(now);
         }
         online.up = false;
+        if menu.calls.is_none() {
+            online.calls = None;
+        }
     }
 }
 
@@ -804,6 +807,7 @@ mod tests {
         let (me, rules) = offer(&online, designs, app.world().resource(), &options, app.world().resource());
         let side = join.map_or(Side::Host, Side::Guest);
         online.link = Some(Link::new(Box::new(line), side, me, rules, 1, 2));
+        online.calls = Some(online.wanted.call());
         app.insert_resource(online).insert_resource(options);
         app
     }
@@ -862,7 +866,7 @@ mod tests {
         // Without Tailscale the way to its address is the way to anywhere.
         assert_eq!(order(Some(house), Some(house)), [house]);
         assert_eq!(order(Some(house), Some(other)), [house]);
-        assert_eq!(order(None, None), []);
+        assert!(order(None, None).is_empty());
     }
 
     #[test]

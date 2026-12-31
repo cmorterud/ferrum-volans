@@ -803,6 +803,11 @@ fn how_it_stands(under: &mut ChildSpawnerCommands, letters: &Letters, told: &Tol
     }
 }
 
+fn which_build(under: &mut ChildSpawnerCommands, letters: &Letters, told: &Told) {
+    let node = Node { margin: UiRect::top(px(12)), ..default() };
+    under.spawn((words(format!("You have {}", told.build), FAINT, 0.16), letters.plain(21.0), node));
+}
+
 /// Who comes to whom, and what the player brings.
 fn online_duel(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let Some(meeting) = &shows.meeting else { return };
@@ -855,7 +860,7 @@ fn host(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
             });
         }
         how_it_stands(top, letters, &meeting.told);
-        top.spawn((words(format!("You have {}", meeting.told.build), FAINT, 0.16), letters.plain(21.0)));
+        which_build(top, letters, &meeting.told);
     });
     page.spawn(column(20.0)).with_children(|low| {
         if !meeting.said.is_empty() {
@@ -869,10 +874,10 @@ fn host(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
 /// Where to go.
 fn join(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
     let Some(meeting) = &shows.meeting else { return };
-    let about = "Your friend picks Online duel, then Host. Type in the address that their game shows.";
+    let about = "Type in the address that your friend's game shows once they host.";
     over(page, letters, "Online duel", "JOIN", about, |top| {
         how_it_stands(top, letters, &meeting.told);
-        top.spawn((words(format!("You have {}", meeting.told.build), FAINT, 0.16), letters.plain(21.0)));
+        which_build(top, letters, &meeting.told);
     });
     page.spawn(column(20.0)).with_children(|low| {
         low.spawn(column(5.0)).with_children(|list| {

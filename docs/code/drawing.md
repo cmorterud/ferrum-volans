@@ -15,7 +15,9 @@ nothing. In order of what to watch:
   a new effect its sprites through `Fx`, and it takes part in that. A large blast is better made of solid skins with holes in them, as in
   `fireball.rs`.
 - **Lights that cast shadows.** Keep to one sun. Blasts and shots light what is around them through the few lights that are there for
-  that.
+  that. What stands where it can't throw a shadow into the picture is left out of each layer (`casting.rs`): in a battle that is two
+  thirds of what Bevy would draw there. It goes by the boxes of what is seen, so whatever a shader moves by more than 5 m needs a
+  box that is large enough, or `NoFrustumCulling`.
 - **Another pass over the whole screen.** Paint haze into the sky, or use the distance fog.
 - **A ground that reads many pictures.** The ground fills half of the screen.
 - **`discard` and alpha masks on large surfaces.** They keep a card from skipping what is hidden, on Apple's above all. Where a shader has to, it is in

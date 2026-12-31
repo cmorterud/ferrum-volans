@@ -52,8 +52,9 @@ features = [
     "GCPhysicalInputProfile",
 ]
 
-# Only the way to the speakers: the sounds and the mixing are ours.
+# Only the way to the speakers: the sounds and the mixing are ours. And the system's clipboard, for the address of a host.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["system_clipboard"] }
 cpal = "0.18.2"
 
 # The icon and the name of a packaged build.

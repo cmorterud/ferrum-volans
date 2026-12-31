@@ -13,6 +13,7 @@ use crate::controls::Controls;
 use crate::design::Designs;
 use crate::interface::Cover;
 use crate::letters::{BONE, DARK, FAINT, Letters, ORANGE, PLATE, PLATE_LIT};
+use crate::online::{Online, Told};
 use crate::pads::{self, Make};
 use crate::sim::Fight;
 use GamepadButton::{East, LeftTrigger, North, RightTrigger2, South};
@@ -176,8 +177,25 @@ struct Shows {
     /// The gamepad in the player's hands, and whether one has gone in the middle of the fight.
     pad: Option<Make>,
     lost_pad: bool,
+    /// Whether the way leads to a duel with somebody at another copy, and what its pages show.
+    online: bool,
+    meeting: Option<Meeting>,
     /// The keys, which of a row's two is in use, whether it waits for another, and what came of that.
     keys: Option<(Bindings, usize, bool, String)>,
+}
+
+/// All that is on show of the way to somebody at another copy of the game.
+#[derive(Clone, Default, PartialEq)]
+struct Meeting {
+    told: Told,
+    /// Somebody is being looked for.
+    calls: bool,
+    /// The row in use is being written in.
+    typing: bool,
+    address: String,
+    /// What the other one is going to read of the player.
+    pilot: String,
+    said: String,
 }
 
 /// All that is on show of the campaign.
@@ -294,6 +312,11 @@ fn own(shows: &Shows) -> String {
     }
 }
 
+/// What is written in a row, with a mark where the next letter goes.
+fn written(meeting: &Meeting, text: &str, in_use: bool) -> String {
+    if meeting.typing && in_use { format!("{text}_") } else { text.into() }
+}
+
 /// All that is picked on the page with the options, in one line.
 fn picked(shows: &Shows) -> String {
     let level = level(shows.level, shows.fight).0.to_lowercase();
@@ -329,7 +352,7 @@ fn draw(
     knobs: Knobs,
     controls: Res<Controls>,
     letters: Res<Letters>,
-    pictures: Res<Pictures>,
+    (pictures, online): (Res<Pictures>, Option<Res<Online>>),
     old: Query<Entity, With<Shown>>,
     mut before: Local<Option<Shows>>,
 ) {
@@ -362,6 +385,15 @@ fn draw(
         },
         pad: menu.pad,
         lost_pad: controls.lost_pad,
+        online: menu.online,
+        meeting: matches!(page, Page::Online | Page::Host | Page::Join).then(|| Meeting {
+            told: online.as_ref().map(|online| online.told()).unwrap_or_default(),
+            calls: menu.calls.is_some(),
+            typing: menu.typing,
+            address: menu.joins.clone(),
+            pilot: if menu.typing { menu.pilot.clone() } else { crate::online::called(&menu, &designs) },
+            said: menu.said.clone(),
+        }),
         keys: (page == Page::Keys).then(|| (knobs.bindings.clone(), menu.slot, menu.is_asking(), menu.said.clone())),
     });
     if *before == now {
@@ -388,6 +420,9 @@ fn draw(
             Page::FreePlay => free_play(page, letters, &shows),
             Page::Places => places(page, letters, &shows, &pictures),
             Page::Options => options(page, letters, &shows),
+            Page::Online => online_duel(page, letters, &shows),
+            Page::Host => host(page, letters, &shows),
+            Page::Join => join(page, letters, &shows),
             Page::Mission => mission(page, letters, &shows, &pictures),
             Page::Settings => settings_page(page, letters, &shows),
             Page::Keys => keys_page(page, letters, &shows),
@@ -434,7 +469,9 @@ fn shade(shows: &Shows) -> BackgroundGradient {
         Page::Pause | Page::Flown => vec![left(0.94, 72.0)],
         Page::Mechs => vec![left(0.94, 62.0)],
         Page::Won => vec![left(0.94, 72.0), right()],
-        Page::FreePlay | Page::Options => vec![left(0.92, 66.0), up(0.7, 34.0)],
+        Page::FreePlay | Page::Options | Page::Online => vec![left(0.92, 66.0), up(0.7, 34.0)],
+        // There is more to read on these.
+        Page::Host | Page::Join => vec![left(0.94, 86.0), up(0.7, 34.0)],
         Page::Places | Page::Mission | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
     })
 }
@@ -533,6 +570,21 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
             ("Free play", format!("Right into {what}, or change the place, the fight and your mech first"))
         }
         Row::Campaign => ("Campaign", where_it_stands(shows)),
+        Row::Online => ("Online duel", "Against somebody at another computer".into()),
+        Row::Host => ("Host", "Wait for your friend here. The game says what they have to type".into()),
+        Row::Join => ("Join", "Go to your friend, who hosts".into()),
+        Row::Pilot => {
+            let typing = shows.meeting.as_ref().is_some_and(|meeting| meeting.typing);
+            let how = if typing { "Type it, and then press Enter" } else { "What your friend reads over your mech" };
+            ("Your name", how.into())
+        }
+        Row::Address if shows.pad.is_some() => ("Address", "What it says on your friend's screen. That takes a keyboard".into()),
+        Row::Address => ("Address", format!("What it says on your friend's screen. {PASTE} pastes it")),
+        Row::Knock if shows.meeting.as_ref().is_some_and(|meeting| meeting.calls) => {
+            ("Stop looking", "Give up on this address".into())
+        }
+        Row::Knock => ("Join", "It keeps trying until they are there".into()),
+        Row::Copy => ("Copy address", "To paste it into a message to your friend".into()),
         Row::Next
             if shows.page == Page::Flown
                 && shows.board.as_ref().is_some_and(|board| board.next == Some(campaign::numbered(0))) =>
@@ -551,7 +603,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::YourMech if shows.page == Page::Pause => {
             ("Other mech", format!("You fly {}. Leave this fight to pick another", own(shows)))
         }
-        Row::YourMech if matches!(shows.page, Page::FreePlay | Page::Mission) => {
+        Row::YourMech if matches!(shows.page, Page::FreePlay | Page::Online | Page::Mission) => {
             let about = campaign::mechs().get(shows.flies).map_or("What you built in the hangar", |mech| mech.prize.about);
             ("Mech", about.into())
         }
@@ -566,6 +618,8 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Keys if shows.pad.is_some() => ("", "What every button does in a fight".into()),
         Row::Keys => ("", "Pick your own key for everything in a fight".into()),
         Row::AsNew => ("Reset all", "Puts every key back to what it is in a new game".into()),
+        Row::Back if shows.page == Page::Host => ("Stop waiting", "Nobody can join after that".into()),
+        Row::Back if shows.page == Page::Join => ("Back", "The address is kept for the next time".into()),
         Row::Back if shows.page == Page::Options => ("Back", "All of it is kept for the next time".into()),
         Row::Back => ("Back", "Your settings are kept".into()),
         Row::Level => {
@@ -582,6 +636,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Place if shows.page == Page::FreePlay => {
             ("Place", format!("{} shows all {} of them", shows.is("Enter", South), Place::ALL.len()))
         }
+        Row::Place if shows.page == Page::Online => ("Place", "Where the two of you fight if you host".into()),
         Row::Fight => ("Fight", kind(shows.fight).1),
         Row::Options => {
             let about = match shows.fight {
@@ -671,6 +726,10 @@ fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         Page::Places => format!("Left and right  look at them        {pick}  pick        {back}  back"),
         Page::Mission => format!("Left and right  other missions        {pick}  launch        {back}  back"),
         Page::Pad(_) => format!("{back}  back"),
+        Page::Host => format!("{pick}  pick        {back}  stop waiting"),
+        Page::Join if shows.meeting.as_ref().is_some_and(|meeting| meeting.typing) => format!("{pick}  join        {back}  back"),
+        Page::Join => format!("{pick}  pick        {back}  back"),
+        Page::Online => format!("{pick}  pick        Left and right  change        {back}  back"),
         _ => format!("Left and right  change        {back}  back"),
     };
     under.spawn(column(6.0)).with_children(|foot| {
@@ -704,6 +763,133 @@ fn free_play(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) 
                     _ => (picked(shows), false),
                 };
                 line_to_pick(list, letters, index, called(*row, shows).0, &value, turns, after);
+            }
+        });
+        foot(low, letters, shows);
+    });
+}
+
+/// The keys that paste, as the system calls them.
+const PASTE: &str = if cfg!(target_os = "macos") { "Cmd V" } else { "Ctrl V" };
+
+/// What stands over the pages of an online duel.
+fn over(
+    page: &mut ChildSpawnerCommands,
+    letters: &Letters,
+    small: &str,
+    name: &str,
+    about: &str,
+    more: impl FnOnce(&mut ChildSpawnerCommands),
+) {
+    page.spawn(column(10.0)).with_children(|top| {
+        top.spawn((words(small, ORANGE, 0.0), letters.strong(26.0)));
+        top.spawn((words(name, BONE, 0.0), letters.name(104.0)));
+        let narrow = Node { max_width: px(700), ..default() };
+        top.spawn((words(about, BONE.with_alpha(0.86), 0.05), letters.plain(24.0), narrow));
+        more(top);
+    });
+}
+
+/// How it stands with whoever is looked for: the first line says it, and the rest what to do about it.
+fn how_it_stands(under: &mut ChildSpawnerCommands, letters: &Letters, told: &Told) {
+    let node = |top: f32| Node { max_width: px(760), margin: UiRect::top(px(top)), ..default() };
+    for (at, says) in told.says.iter().enumerate() {
+        let ink = if told.alarm { ORANGE } else { BONE };
+        if at == 0 {
+            under.spawn((words(says, ink, 0.1), letters.strong(27.0), node(16.0)));
+        } else {
+            under.spawn((words(says, BONE.with_alpha(0.86), 0.14), letters.plain(21.0), node(0.0)));
+        }
+    }
+}
+
+fn which_build(under: &mut ChildSpawnerCommands, letters: &Letters, told: &Told) {
+    let node = Node { margin: UiRect::top(px(12)), ..default() };
+    under.spawn((words(format!("You have {}", told.build), FAINT, 0.16), letters.plain(21.0), node));
+}
+
+/// Who comes to whom, and what the player brings.
+fn online_duel(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let Some(meeting) = &shows.meeting else { return };
+    let about = "One of you hosts and the other joins. Both need the same build of the game.";
+    over(page, letters, "Against somebody at another computer", "ONLINE DUEL", about, |top| {
+        let build = Node { margin: UiRect::top(px(4)), ..default() };
+        top.spawn((words(format!("Yours is {}", meeting.told.build), FAINT, 0.1), letters.plain(21.0), build));
+    });
+    page.spawn(column(20.0)).with_children(|low| {
+        low.spawn(column(5.0)).with_children(|list| {
+            for (index, row) in shows.rows().iter().enumerate() {
+                let after = 0.08 + index as f32 * NEXT;
+                let own = campaign::mechs().get(shows.flies).map(|mech| mech.design.name.as_str());
+                let (value, turns) = match row {
+                    Row::Host | Row::Join => {
+                        let part = Part::new(On::Row(index), after).fill(PLATE.with_alpha(0.78), ORANGE);
+                        let about = if *row == Row::Host { "Your friend comes to you" } else { "You go to your friend" };
+                        let node = Node { width: px(PICKS), ..plate_of(PICKS) };
+                        plate_in(
+                            list,
+                            letters,
+                            Press::Row(index),
+                            part,
+                            [called(*row, shows).0, about],
+                            [BONE, Color::WHITE],
+                            node,
+                        );
+                        continue;
+                    }
+                    Row::Pilot => (written(meeting, &meeting.pilot, true), false),
+                    Row::Place => (view::showing(shows.place).name.into(), true),
+                    _ => (own.unwrap_or("Your own build").into(), false),
+                };
+                line_to_pick(list, letters, index, called(*row, shows).0, &value, turns, after);
+            }
+        });
+        foot(low, letters, shows);
+    });
+}
+
+/// Where the other one has to go, and whether they are there.
+fn host(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let Some(meeting) = &shows.meeting else { return };
+    let about = "Your friend picks Online duel, then Join, and types in what stands here:";
+    over(page, letters, "Online duel", "WAITING", about, |top| {
+        for (address, whose) in &meeting.told.addresses {
+            top.spawn(Node { column_gap: px(18), align_items: AlignItems::Baseline, ..default() }).with_children(|line| {
+                line.spawn((words(address, ORANGE, 0.08), letters.strong(44.0)));
+                line.spawn((words(*whose, FAINT, 0.1), letters.plain(21.0)));
+            });
+        }
+        how_it_stands(top, letters, &meeting.told);
+        which_build(top, letters, &meeting.told);
+    });
+    page.spawn(column(20.0)).with_children(|low| {
+        if !meeting.said.is_empty() {
+            low.spawn((words(&meeting.said, ORANGE, 0.0), letters.strong(22.0)));
+        }
+        rows(low, letters, shows, 0.12);
+        foot(low, letters, shows);
+    });
+}
+
+/// Where to go.
+fn join(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
+    let Some(meeting) = &shows.meeting else { return };
+    let about = "Type in the address that your friend's game shows once they host.";
+    over(page, letters, "Online duel", "JOIN", about, |top| {
+        how_it_stands(top, letters, &meeting.told);
+        which_build(top, letters, &meeting.told);
+    });
+    page.spawn(column(20.0)).with_children(|low| {
+        low.spawn(column(5.0)).with_children(|list| {
+            for (index, row) in shows.rows().iter().enumerate() {
+                let after = 0.08 + index as f32 * NEXT;
+                let name = called(*row, shows).0;
+                if *row == Row::Address {
+                    let address = written(meeting, &meeting.address, true);
+                    line_to_pick(list, letters, index, name, &address, false, after);
+                } else {
+                    row_of_words(list, letters, index, name, after);
+                }
             }
         });
         foot(low, letters, shows);
@@ -890,7 +1076,15 @@ fn mechs(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         |at: usize| board.mechs.get(at).filter(|_| shows.campaign).copied().flatten().map(|first| view::briefing(first).name);
     page.spawn(column(8.0)).with_children(|top| {
         top.spawn((
-            words(if shows.campaign { "Your mech for the campaign" } else { "Your mech for free play" }, ORANGE, 0.0),
+            words(
+                match (shows.campaign, shows.online) {
+                    (true, _) => "Your mech for the campaign",
+                    (_, true) => "Your mech for an online duel",
+                    _ => "Your mech for free play",
+                },
+                ORANGE,
+                0.0,
+            ),
             letters.strong(26.0),
         ));
         let name = mech.map_or(own, |mech| &mech.design.name);
@@ -1683,6 +1877,8 @@ mod tests {
             settings: Vec::new(),
             pad: None,
             lost_pad: false,
+            online: false,
+            meeting: None,
             keys: None,
         };
         let mission = Fight::Mission(MissionKind::Landfall);
@@ -1693,6 +1889,9 @@ mod tests {
             (Page::Won, mission),
             (Page::FreePlay, Fight::Duel),
             (Page::FreePlay, Fight::Roam),
+            (Page::Online, Fight::Duel),
+            (Page::Host, Fight::Duel),
+            (Page::Join, Fight::Duel),
             (Page::Options, Fight::Duel),
             (Page::Options, Fight::BATTLE),
             (Page::Options, Fight::Practice),

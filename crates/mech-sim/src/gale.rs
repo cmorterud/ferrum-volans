@@ -16,7 +16,7 @@ use crate::props::{Ground, PropKind, PropState};
 use crate::tower::{Course, PUSHES, Tower};
 use crate::troops::roll;
 use crate::tuning::Tuning;
-use crate::units::Unit;
+use crate::units::{Size, Unit};
 use crate::vents::{Beat, Blow};
 use crate::world::{Checksum, EventKind, World};
 
@@ -530,6 +530,7 @@ impl World {
         if tick == WALL_BREAKS {
             self.tell(0, EventKind::WallBroke);
             self.burst_in(gale);
+            self.throw_back();
         }
         let open = tick >= WALL_BREAKS;
         for (index, (part, solid)) in parts().enumerate() {
@@ -683,6 +684,27 @@ impl World {
             let velocity = Vec3Fp::new(x / 3, gale.between(-10, 40), gale.between(130, 290));
             let kind = if piece % 4 == 3 { WreckKind::Crate } else { WreckKind::Slab };
             gale.add(kind, at, velocity, Vec3Fp::ZERO, fp_int(2_000));
+        }
+    }
+
+    /// Whoever stands where the machine comes in goes ahead of it. Otherwise they would be in the middle of it, as it is there from one
+    /// tick to the next.
+    fn throw_back(&mut self) {
+        /// How fast, in m/s.
+        const FAST: Fp = fp_int(90);
+        let size = Size::MECH;
+        for mech in &mut self.mechs {
+            // From the wall inward, so that its nose finds whom the rest of it has pushed there.
+            for (_, solid) in PIECES.iter().filter(|(piece, _)| *piece == Piece::Crowbar) {
+                let (feet, head) = (mech.position.y, mech.position.y + size.height);
+                let level = feet < solid.max.y && head > solid.min.y;
+                let front = solid.max.z + size.radius;
+                let deep = mech.position.z < front && mech.position.z > solid.min.z - size.radius;
+                if level && deep && (mech.position.x - solid.middle().x).abs() < (solid.max.x - solid.min.x) / 2 + size.radius {
+                    mech.position.z = front;
+                    mech.velocity.z = mech.velocity.z.max(FAST);
+                }
+            }
         }
     }
 

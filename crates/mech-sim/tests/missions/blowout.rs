@@ -133,6 +133,29 @@ fn wait(world: &mut World, ticks: u32, input: Input) {
     }
 }
 
+/// Whoever is told to report to the bulkhead may well stand at it when the machine comes through.
+#[test]
+fn the_machine_throws_back_whoever_stands_where_it_comes_in() {
+    for (x, y) in [(0, 0), (0, 90), (30, 0), (-50, 20), (20, 210), (47, 239)] {
+        let mut world = blowout();
+        wait(&mut world, WALL_BREAKS - 2, Input::default());
+        (world.mechs[0].position, world.mechs[0].velocity) = (Vec3Fp::ints(x, y, -796), Vec3Fp::ZERO);
+        for _ in 0..60 {
+            wait(&mut world, 1, Input::default());
+            if world.tick < WALL_BREAKS {
+                continue;
+            }
+            let me = &world.mechs[0];
+            let props = world.arena.props().iter().zip(&world.props);
+            let inside = props.filter(|(_, state)| !state.broken).find(|(prop, _)| {
+                let near = prop.solid.closest(me.middle());
+                near == me.middle()
+            });
+            assert!(inside.is_none(), "from {x}, {y} it is at {:?} in tick {}", me.position, world.tick);
+        }
+    }
+}
+
 /// The mission with the wall gone for a while, and nothing in it that shoots or flies.
 fn blowing() -> World {
     let mut tuning = Tuning::default();

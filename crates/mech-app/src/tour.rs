@@ -66,7 +66,8 @@ enum Step {
 }
 
 use KeyCode::{
-    ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyF, KeyH, KeyK, KeyP, KeyS, KeyT, KeyW, Space, Tab,
+    ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyF, KeyH, KeyK, KeyP, KeyS, KeyT, KeyW, ShiftLeft,
+    Space, Tab,
 };
 use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Told, Turn, Win, Wreck};
 
@@ -238,50 +239,50 @@ fn hangar() -> Vec<Step> {
 fn replay() -> Vec<Step> {
     let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.3), Press(ArrowDown), Rest(1.0), Shot("title"), Press(Enter)];
     steps.extend([Rest(1.5), Shot("replays"), Press(Enter), Begun, Turn(90.0, 6.0), Rest(4.0), Shot("around")]);
-    // To the next mech, and slower and slower until it stands still.
-    steps.extend([Press(KeyT), Rest(2.0), Shot("around-the-other"), Press(ArrowDown), Rest(0.6), Press(ArrowDown), Rest(1.5)]);
+    // To where somebody goes down, and slower and slower until it stands still.
     steps.extend([
+        Hold(ShiftLeft),
+        Press(ArrowRight),
+        Rest(0.1),
+        Free(ShiftLeft),
+        Rest(2.0),
+        Shot("before-it"),
+        Press(ArrowDown),
+    ]);
+    steps.extend([
+        Rest(0.6),
+        Press(ArrowDown),
+        Rest(3.0),
         Shot("slowly"),
         Press(Space),
-        Turn(160.0, 0.0),
+        Turn(260.0, 0.0),
         Rest(2.5),
         Shot("paused"),
-        Turn(0.0, 0.0),
-        Hold(KeyS),
-        Hold(KeyE),
     ]);
-    steps.extend([Rest(1.5), Free(KeyE), Free(KeyS), Rest(0.7), Shot("free"), Press(Space), Press(ArrowUp), Rest(0.2)]);
+    steps.extend([Turn(0.0, 0.0), Hold(KeyS), Hold(KeyE), Rest(1.5), Free(KeyE), Free(KeyS), Rest(0.7), Shot("free")]);
     steps.extend([
+        Press(Space),
+        Press(ArrowUp),
+        Rest(0.2),
         Press(ArrowUp),
         Rest(2.0),
         Press(ArrowRight),
         Rest(1.5),
         Shot("later"),
-        Press(Tab),
-        Rest(3.0),
-        Shot("around-again"),
     ]);
+    // To the next mech, and to what the player saw.
     steps.extend([
+        Press(KeyT),
+        Rest(3.5),
+        Shot("around-the-other"),
         Press(Tab),
-        Rest(3.0),
+        Rest(3.5),
         Shot("as-flown"),
         Press(KeyK),
         Rest(0.6),
-        Shot("kept"),
-        Press(KeyH),
-        Rest(0.6),
-        Shot("bare"),
     ]);
-    steps.extend([
-        Press(KeyH),
-        Rest(0.4),
-        Press(Escape),
-        Rest(1.0),
-        Shot("replay-pause"),
-        Press(ArrowUp),
-        Rest(0.4),
-        Press(Enter),
-    ]);
+    steps.extend([Shot("kept"), Press(KeyH), Rest(0.6), Shot("bare"), Press(KeyH), Rest(0.4), Press(Escape), Rest(1.0)]);
+    steps.extend([Shot("replay-pause"), Press(ArrowUp), Rest(0.4), Press(Enter)]);
     steps.extend([Rest(1.0), Ready, Rest(1.0), Shot("replays-again"), Go(Place::Colony, Fight::Duel), Begun, Rest(3.0)]);
     steps.extend([Press(Escape), Rest(1.0)].into_iter().chain((0..4).flat_map(|_| [Press(ArrowDown), Rest(0.2)])));
     steps.extend([Rest(0.4), Shot("pause"), Press(Enter), Begun, Rest(1.5), Shot("its-replay")]);

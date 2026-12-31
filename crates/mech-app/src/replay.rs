@@ -182,8 +182,9 @@ impl Sim {
     /// One tick of it. At its end it stands still.
     pub(crate) fn play_on(&mut self) {
         let Some(mut plays) = self.plays.take() else { return };
-        plays.stands |= self.world.tick >= plays.until;
-        if plays.stands {
+        // Nobody knows yet where it ends until it is read.
+        plays.stands |= plays.is_read() && self.world.tick >= plays.until;
+        if plays.stands || !plays.is_read() {
             self.stand_still();
         } else {
             self.remember();
@@ -339,7 +340,9 @@ mod tests {
 
     fn watched(tape: Tape) -> Sim {
         let mut sim = Sim::watching_again(Arc::new(tape), Tuning::default()).unwrap();
-        assert!(!sim.is_read());
+        // The clock may go meanwhile.
+        sim.play_on();
+        assert!(!sim.is_read() && sim.world.tick == 0 && !sim.plays.as_ref().unwrap().stands);
         assert!(sim.plays.as_mut().unwrap().read_on(Duration::MAX) && sim.is_read());
         sim
     }

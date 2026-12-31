@@ -138,6 +138,7 @@ pub fn label(tape: &Tape) -> (String, String) {
     let [own, theirs] = tape.downs;
     let downs = match start.fight {
         Fight::Practice => String::new(),
+        _ if tape.downs == [0, 0] => " Nobody went down.".into(),
         _ => format!(" You went down {}, and the other side {}.", times(own), times(theirs)),
     };
     let about = format!(

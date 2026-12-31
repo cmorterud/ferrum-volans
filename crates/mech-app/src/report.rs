@@ -252,17 +252,21 @@ fn save(text: &str) -> std::io::Result<PathBuf> {
 
 /// `2026-12-27-203015`, in universal time, which doesn't say where somebody lives.
 fn stamp(unix: u64) -> String {
-    let (days, second) = ((unix / 86_400) as i64, unix % 86_400);
+    let ((year, month, day), second) = (date(unix), unix % 86_400);
+    format!("{year:04}-{month:02}-{day:02}-{:02}{:02}{:02}", second / 3_600, second / 60 % 60, second % 60)
+}
+
+/// The year, month and day of so many seconds after 1970 began, in universal time.
+pub fn date(unix: u64) -> (i64, i64, i64) {
     // From the days since 1970 to a date, by Howard Hinnant's `civil_from_days`.
-    let days = days + 719_468;
+    let days = (unix / 86_400) as i64 + 719_468;
     let era = days.div_euclid(146_097);
     let day = days.rem_euclid(146_097);
     let year = (day - day / 1_460 + day / 36_524 - day / 146_096) / 365;
     let day = day - (365 * year + year / 4 - year / 100);
     let month = (5 * day + 2) / 153;
     let (day, month) = (day - (153 * month + 2) / 5 + 1, if month < 10 { month + 3 } else { month - 9 });
-    let year = year + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}-{:02}{:02}{:02}", second / 3_600, second / 60 % 60, second % 60)
+    (year + era * 400 + i64::from(month <= 2), month, day)
 }
 
 /// Shows it in the folder that it is in.

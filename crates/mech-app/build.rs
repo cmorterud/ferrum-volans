@@ -4,6 +4,7 @@
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-env-changed=FERRUM_COMMIT");
+    println!("cargo::rerun-if-env-changed=FERRUM_WRITTEN");
     #[cfg(windows)]
     if std::env::var_os("CARGO_FEATURE_PACKAGED").is_some() {
         println!("cargo::rerun-if-changed=../../tools/builds/icon.ico");

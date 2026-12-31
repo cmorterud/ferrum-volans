@@ -162,6 +162,8 @@ pub struct Options {
     pub hangar: bool,
     /// The same for the settings.
     pub settings: bool,
+    /// The same for the pages of an online duel.
+    pub online_pages: bool,
     /// With `tour`, goes from every fight to every other.
     pub fights: bool,
     /// With `tour`, shows the way to this fight and how it begins.
@@ -279,7 +281,7 @@ fn usage() -> String {
     [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK] [--check]] [--seed NUMBER] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
-       mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
+       mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --online | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight] [--film] [--no-window WIDTHxHEIGHT]
        mech-app --host | --join ADDRESS [--port PORT] [--name NAME] [--mech DESIGN] [--flown [--level {levels}]] [--window WIDTHxHEIGHT]
     [--lag MILLISECONDS] [--jitter MILLISECONDS] [--loss PERCENT] [--delay TICKS]; --host also with [--arena {arenas}]
     with --shots, --sound also saves what is heard"
@@ -428,6 +430,7 @@ impl Options {
                 "--film" => options.film = true,
                 "--hangar" => options.hangar = true,
                 "--settings" => options.settings = true,
+                "--online" => options.online_pages = true,
                 "--fights" => options.fights = true,
                 "--flight" => {
                     let fight = args.next().and_then(|name| sim::Fight::at(&name));
@@ -533,10 +536,15 @@ impl Options {
         if options.tour.is_some() && (options.scripted() || options.straight()) {
             return Err("--tour starts with the menu, so it doesn't go with what skips that".into());
         }
-        if (options.film || options.hangar || options.settings || options.fights || options.flight.is_some())
+        if (options.film
+            || options.hangar
+            || options.settings
+            || options.online_pages
+            || options.fights
+            || options.flight.is_some())
             && options.tour.is_none()
         {
-            return Err("--film, --hangar, --settings, --fights and --flight only work with --tour".into());
+            return Err("--film, --hangar, --settings, --online, --fights and --flight only work with --tour".into());
         }
         if options.no_window.is_some() && options.autotest.is_none() && options.tour.is_none() {
             return Err("--no-window only works with --autotest or --tour: nobody could play it".into());
@@ -774,6 +782,7 @@ mod tests {
             "--film",
             "--fights",
             "--settings",
+            "--online",
             "--flight colony",
             "--tour out --flight nowhere",
             "--tour out --flight drift-duel",

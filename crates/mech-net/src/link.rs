@@ -3,7 +3,7 @@
 use crate::duel::{Duel, Rules};
 use crate::line::Line;
 use crate::session::{Session, Shown};
-use crate::wire::{MOST_INPUTS, Message, Pilot, Play, Reason};
+use crate::wire::{MOST_INPUTS, Made, Message, Pilot, Play, Reason};
 use mech_sim::{Input, TICKS_PER_SECOND};
 use std::collections::VecDeque;
 use std::hash::{BuildHasher, RandomState};
@@ -61,6 +61,11 @@ pub struct Link<L> {
     rules: Rules,
     /// See [`crate::fingerprint`].
     print: u64,
+    /// Which build this is, and which one the other one has, once they have said so.
+    made: Made,
+    theirs: Option<Made>,
+    /// When a host last had to turn somebody away who had another game, and which build that was.
+    turned_away: Option<(Duration, Made)>,
     /// How many ticks later than it is pressed something of ours counts.
     delay: u32,
     /// Of a guest, and of nobody else: see [`Message::Knock`].
@@ -103,6 +108,9 @@ impl<L: Line> Link<L> {
             me,
             rules,
             print,
+            made: Made::default(),
+            theirs: None,
+            turned_away: None,
             delay: delay.min(10),
             token: random(),
             pass: 0,
@@ -122,7 +130,25 @@ impl<L: Line> Link<L> {
         }
     }
 
+    /// Tells the other one which build this is.
+    pub fn built(self, made: Made) -> Self {
+        Self { made, ..self }
+    }
+
+    /// The build of the other one, or of the host who didn't let this one in.
+    pub fn theirs(&self) -> Option<Made> {
+        self.theirs
+    }
+
+    pub fn turned_away(&self) -> Option<(Duration, Made)> {
+        self.turned_away
+    }
+
     /// What it sends and hears by.
+    pub fn line(&self) -> &L {
+        &self.line
+    }
+
     pub fn line_mut(&mut self) -> &mut L {
         &mut self.line
     }
@@ -253,15 +279,15 @@ impl<L: Line> Link<L> {
     }
 
     fn knock(&mut self, now: Duration) {
-        let (print, token, pass) = (self.print, self.token, self.pass);
-        self.say(now, &Message::Knock { print, token, pass, who: self.me.clone() });
+        let (print, token, pass, made) = (self.print, self.token, self.pass, self.made);
+        self.say(now, &Message::Knock { print, token, pass, made, who: self.me.clone() });
     }
 
     fn take(&mut self, now: Duration, from: SocketAddr, message: Message) {
         match message {
-            Message::Knock { print, token, pass, who } => {
+            Message::Knock { print, token, pass, made, who } => {
                 if self.is_host() {
-                    let answer = self.answer(now, from, print, token, pass, who);
+                    let answer = self.answer(now, from, (print, made), token, pass, who);
                     self.line.send(now, from, &answer.write());
                 }
             }
@@ -269,10 +295,12 @@ impl<L: Line> Link<L> {
                 self.pass = pass;
                 self.knock(now);
             }
-            Message::Refused { token, why } if self.waits_for(from, token) => {
+            Message::Refused { token, why, made } if self.waits_for(from, token) => {
+                self.theirs = Some(made);
                 self.stage = Stage::Over(if why == Reason::Taken { Why::Taken } else { Why::OtherGame });
             }
-            Message::Welcome { token, session, rules, who } if self.waits_for(from, token) => {
+            Message::Welcome { token, session, made, rules, who } if self.waits_for(from, token) => {
+                self.theirs = Some(made);
                 (self.session, self.rules, self.other) = (session, rules, Some((from, who)));
                 (self.stage, self.heard) = (Stage::Loading, now);
             }
@@ -305,13 +333,23 @@ impl<L: Line> Link<L> {
         met && session == self.session && self.other.as_ref().is_some_and(|(other, _)| *other == from)
     }
 
-    fn answer(&mut self, now: Duration, from: SocketAddr, print: u64, token: u64, pass: u64, who: Pilot) -> Message {
+    fn answer(
+        &mut self,
+        now: Duration,
+        from: SocketAddr,
+        (print, theirs): (u64, Made),
+        token: u64,
+        pass: u64,
+        who: Pilot,
+    ) -> Message {
+        let made = self.made;
         if print != self.print {
-            return Message::Refused { token, why: Reason::OtherGame };
+            self.turned_away = Some((now, theirs));
+            return Message::Refused { token, why: Reason::OtherGame, made };
         }
         let known = self.other.as_ref().is_some_and(|(other, _)| *other == from);
         if self.stage != Stage::Alone && !(known && self.stage == Stage::Loading) {
-            return Message::Refused { token, why: Reason::Taken };
+            return Message::Refused { token, why: Reason::Taken, made };
         }
         // Nothing is kept of somebody who may not even be there.
         let good = self.secret.hash_one((from, token)) | 1;
@@ -319,10 +357,10 @@ impl<L: Line> Link<L> {
             return Message::Pass { token, pass: good };
         }
         if !known {
-            self.other = Some((from, who));
+            (self.other, self.theirs) = (Some((from, who)), Some(theirs));
             (self.stage, self.heard) = (Stage::Loading, now);
         }
-        Message::Welcome { token, session: self.session, rules: self.rules, who: self.me.clone() }
+        Message::Welcome { token, session: self.session, made, rules: self.rules, who: self.me.clone() }
     }
 
     fn play_on(&mut self, now: Duration, play: Play) {

@@ -58,6 +58,13 @@ It needs a Mac with an Apple chip (M1 or later) and macOS {OLDEST_MAC} or later.
 It needs a graphics card with Vulkan, and a system from 2022 or later (glibc 2.35).""",
 }
 
+NETWORK = {
+    "windows": """If Windows asks whether the game may take connections, pick "Allow".""",
+    "macos": """In the same house, your Mac may ask whether the game may find devices on your local network: pick "Allow". If it was
+refused, turn it on in System Settings, Privacy & Security, Local Network.""",
+    "linux": """If a firewall is on, whoever hosts has to let UDP port 41150 through.""",
+}
+
 KEEPS = {
     "windows": "%LOCALAPPDATA%\\ferrum volans  (paste that into the address bar of the Explorer)",
     "macos": "~/Library/Application Support/ferrum volans  (in the Finder: Go, Go to Folder)",
@@ -82,6 +89,17 @@ First flight, at the top of the menu, teaches the moves in about three minutes. 
 Settings has a page that shows every key and changes it.
 
 If it runs badly, pick a lower choice under Settings, Graphics.
+
+
+HOW TO PLAY A FRIEND
+
+Both of you need the same build: Online duel in the menu shows which one this is. One of you picks Online duel, then Host, and
+sends the address that it shows to the other one, who picks Online duel, then Join, and types it in.
+
+In the same house that is all. Over the internet both of you need Tailscale (tailscale.com), which is free for two people, or
+whoever hosts opens UDP port 41150 in their router.
+
+{NETWORK[system]}
 
 
 IF IT CRASHES
@@ -186,6 +204,7 @@ def app(folder, program, version):
         "LSMinimumSystemVersion": OLDEST_MAC,
         "LSApplicationCategoryType": "public.app-category.action-games",
         "NSHighResolutionCapable": True,
+        "NSLocalNetworkUsageDescription": "For a duel with somebody in the same house.",
         "NSSupportsAutomaticGraphicsSwitching": False,
     }
     with open(contents / "Info.plist", "wb") as file:

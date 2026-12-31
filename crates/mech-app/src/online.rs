@@ -1,4 +1,8 @@
-//! A duel against somebody at another copy of the game: `--host` in one of them, and `--join ADDRESS` in the other.
+//! A duel against somebody at another copy of the game: one of them hosts and the other joins, on the pages of the menu or with
+//! `--host` and `--join ADDRESS`.
+//!
+//! [`Menu::calls`] is who the player wants to meet. Here they are looked for, and [`Online::told`] is what the pages say about
+//! that. Whoever sits in front of them can't look into the network, so anything that is known of why nobody comes is said.
 //!
 //! `mech-net` has the fight and sees to it that both copies have the same one. Here it is given a clock, what is pressed and
 //! somewhere to be seen: [`Sim::world`] is the fight from this side, with the player in the first mech as always, so
@@ -8,27 +12,30 @@ use crate::controls::{Controls, start_or_pause};
 use crate::design::{Design, Designs};
 use crate::editor::Editor;
 use crate::hud::{loud, small};
-use crate::interface::Cover;
-use crate::letters::{BONE, FAINT, ORANGE, PLATE};
+use crate::letters::{BONE, FAINT};
 use crate::loading::Loading;
 use crate::look::Look;
-use crate::menu::{Menu, Page};
+use crate::menu::{Call, Menu, Page};
+use crate::report;
 use crate::sim::{Fight, PLAYER, Sim, vec3};
 use crate::{Draw, Options};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
+use bevy::clipboard::Clipboard;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use mech_net::{Bad, Duel, Line, Link, PORT, Pilot, Rules, Side, Stage, Udp, Why, Worse, fingerprint, name_of};
+use mech_net::{Bad, Duel, Line, Link, Made, PORT, Pilot, Rules, Side, Stage, Trouble, Udp, Why, Worse, fingerprint, name_of};
 use mech_sim::math::ticks;
 use mech_sim::{Bot, Buttons, Level, Slot, TICKS_PER_SECOND};
-use std::net::{SocketAddr, UdpSocket};
+use std::io::ErrorKind;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::thread::JoinHandle;
 use std::time::Duration;
 use web_time::Instant;
 
 /// How readily a bot at the controls draws its blade, from 0 for never to 100.
 const EAGER: u8 = 40;
-/// At the title: joins once more.
-const AGAIN: KeyCode = KeyCode::KeyJ;
+/// Seconds without an answer after which it says what could be wrong.
+const LONG: Duration = Duration::from_secs(5);
 /// Seconds that it says how it ended before it goes back to the title.
 const PARTS: f32 = 4.0;
 /// Seconds without a word from the other one after which that is said.
@@ -61,6 +68,11 @@ impl Default for Wanted {
 }
 
 impl Wanted {
+    /// Who is looked for from the start.
+    pub fn call(&self) -> Call {
+        self.join.map_or(Call::Host, |at| Call::Guest(at.to_string()))
+    }
+
     fn bad(&self) -> Bad {
         let millis = |millis: u32| Duration::from_micros(u64::from(millis) * 500);
         Bad { delay: millis(self.lag), jitter: millis(self.jitter) * 2, loss: self.loss.min(90) }
@@ -74,18 +86,26 @@ pub struct Online {
     wanted: Wanted,
     rules: Rules,
     link: Option<Wire>,
-    print: u64,
+    /// Who is looked for, and since when.
+    calls: Option<Call>,
+    since: Duration,
+    /// The network is being asked where that is, which can take seconds.
+    asks: Option<JoinHandle<Option<SocketAddr>>>,
+    /// Why the last one is over, or never began.
+    note: Option<Vec<String>>,
+    /// See [`fingerprint`]. It takes a moment, so only once somebody wants it.
+    print: Option<u64>,
     began: Instant,
     /// The fight has been put up for the two who met.
     up: bool,
+    /// It only waits for this pilot to come back from another window.
+    away: bool,
     /// Seconds since it ended.
     over: f32,
-    /// It is over, and nobody is looked for until somebody says so.
-    through: bool,
     bot: Option<Bot>,
     level: Level,
-    /// Where to find this copy, for whoever is told.
-    here: String,
+    /// Where to find this copy, the best first, and whom each of these is for.
+    here: Vec<(String, &'static str)>,
     /// The tick of the match that was shown last.
     tick: u32,
     counts: Counts,
@@ -106,50 +126,152 @@ struct Counts {
     since: f32,
 }
 
+/// What the pages of the menu show of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Told {
+    pub addresses: Vec<(String, &'static str)>,
+    /// Which build this is.
+    pub build: String,
+    /// How it stands, and then what to do about it.
+    pub says: Vec<String>,
+    /// That is something to do something about.
+    pub alarm: bool,
+}
+
 pub fn plugin(app: &mut App) {
     let options = app.world().resource::<Options>();
-    let Some(wanted) = options.online.clone() else { return };
-    let scripted = options.scripted();
-    let line = if wanted.join.is_some() { Udp::anywhere() } else { Udp::at(wanted.port) };
-    if let Err(why) = &line {
-        eprintln!("no way to the network at port {}: {why}", wanted.port);
-        std::process::exit(2);
+    let (asked, scripted) = (options.online.is_some(), options.scripted());
+    // A page in a browser can't be reached by another one like this.
+    if !asked && (scripted || cfg!(target_arch = "wasm32")) {
+        return;
     }
-    drop(line);
-    let flown = wanted.flown || scripted;
+    let wanted = options.online.clone().unwrap_or_default();
+    let flown = wanted.flown || asked && scripted;
     let online = Online::new(wanted, options, flown);
-    app.world_mut().resource_mut::<Controls>().watched = flown;
+    if flown {
+        app.world_mut().resource_mut::<Controls>().watched = true;
+    }
     app.insert_resource(online)
         .add_systems(Startup, build)
         .add_systems(RunFixedMainLoop, meet.before(start_or_pause).in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
+        .add_systems(Update, copy)
         .add_systems(Update, (tell, note).in_set(Draw::Hud))
         .add_systems(Last, leave);
 }
 
-/// This machine's own address in the network that it is in. Nothing is sent for that.
-fn here() -> String {
-    let own = UdpSocket::bind("0.0.0.0:0").and_then(|socket| {
-        // One that is kept for examples, so that nobody is there.
-        socket.connect("192.0.2.1:9")?;
-        socket.local_addr()
+/// This machine's own address on the way to another one. Nothing is sent for that.
+fn on_the_way_to(other: Ipv4Addr) -> Option<Ipv4Addr> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    socket.connect((other, 9)).ok()?;
+    match socket.local_addr().ok()?.ip() {
+        IpAddr::V4(own) if !own.is_unspecified() && !own.is_loopback() => Some(own),
+        _ => None,
+    }
+}
+
+/// Where others find this machine: first in a private network, if it is in one that can be told, and then where it is itself.
+fn addresses(port: u16) -> Vec<(String, &'static str)> {
+    // Kept for examples, so that nobody is there. The way to it is the way to the internet.
+    let own = on_the_way_to(Ipv4Addr::new(192, 0, 2, 1));
+    // Tailscale's own address in every one of its networks.
+    let private = on_the_way_to(Ipv4Addr::new(100, 100, 100, 100));
+    let known = in_order(own, private);
+    let port = if port == PORT { String::new() } else { format!(":{port}") };
+    known.into_iter().map(|(at, whose)| (format!("{at}{port}"), whose)).collect()
+}
+
+fn in_order(own: Option<Ipv4Addr>, private: Option<Ipv4Addr>) -> Vec<(Ipv4Addr, &'static str)> {
+    // The addresses that Tailscale gives out: 100.64.0.0 and the four million after it.
+    let is_tailscale = |at: &Ipv4Addr| at.octets()[0] == 100 && at.octets()[1] & 0xC0 == 64;
+    let private = private.filter(|at| is_tailscale(at) && own != Some(*at)).map(|at| (at, "from anywhere, over Tailscale"));
+    let own = own.map(|at| {
+        let near = at.is_private() || at.is_link_local() || is_tailscale(&at);
+        (at, if near { "in the same house" } else { "from anywhere, if nothing is in the way" })
     });
-    own.map_or_else(|_| "THIS COMPUTER'S ADDRESS".into(), |own| own.ip().to_string())
+    private.into_iter().chain(own).collect()
+}
+
+/// Which build this is: `.github/workflows/builds.yml` says so. One that was made by hand doesn't know.
+fn made() -> Made {
+    let commit = option_env!("FERRUM_COMMIT").and_then(|commit| u32::from_str_radix(commit.get(..7)?, 16).ok());
+    let at = option_env!("FERRUM_WRITTEN").and_then(|at| at.parse().ok());
+    match (at, commit) {
+        (Some(at), Some(commit)) => Made { at, commit },
+        _ => Made::default(),
+    }
+}
+
+/// The same for people.
+fn build_of(made: Made) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    if !made.is_known() {
+        return "a build without a date".into();
+    }
+    let (year, month, day) = report::date(made.at.into());
+    format!("the build of {day} {} {year} ({:07x})", MONTHS[month as usize - 1], made.commit)
+}
+
+/// Who of the two has to do something about it that they don't have the same build.
+fn who_is_behind(own: Made, theirs: Made) -> String {
+    let (yours, other) = (build_of(own), build_of(theirs));
+    match () {
+        () if !own.is_known() || !theirs.is_known() || own.at == theirs.at => {
+            format!("You have {yours}, and they have {other}. Both of you need the same one, so get the newest on both sides.")
+        }
+        () if own.at < theirs.at => {
+            format!("Yours is older. You have {yours}, and they have {other}. Get theirs, and try again.")
+        }
+        () => format!("Theirs is older. They have {other}, and you have {yours}. Pass yours on to them, and try again."),
+    }
+}
+
+/// What the other one reads of the player.
+pub fn called(menu: &Menu, designs: &Designs) -> String {
+    let own = designs.own();
+    let typed = Some(menu.pilot.clone()).filter(|name| !name.trim().is_empty());
+    let written = || own.marks.name.clone().filter(|name| !name.trim().is_empty());
+    name_of(&typed.or_else(written).unwrap_or_else(|| own.name.clone()))
 }
 
 impl Online {
-    fn new(wanted: Wanted, options: &Options, flown: bool) -> Self {
-        let port = if wanted.port == PORT { String::new() } else { format!(":{}", wanted.port) };
+    pub fn new(wanted: Wanted, options: &Options, flown: bool) -> Self {
+        // The pictures of the menu are the same wherever they are made.
+        let here = if options.tour.is_some() {
+            in_order(Some(Ipv4Addr::new(192, 168, 1, 20)), Some(Ipv4Addr::new(100, 101, 102, 103)))
+                .into_iter()
+                .map(|(at, whose)| (at.to_string(), whose))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Self {
             rules: Rules { place: options.arena, strikes: options.strikes(), ..default() },
             link: None,
-            print: fingerprint(),
+            calls: None,
+            since: Duration::ZERO,
+            asks: None,
+            note: None,
+            print: None,
             began: Instant::now(),
             up: false,
+            away: false,
             over: 0.0,
-            through: false,
             bot: flown.then(|| Bot::new(if wanted.join.is_some() { 31 } else { 17 }, 0).with_blade(EAGER)),
             level: options.level.unwrap_or(Level::Normal),
-            here: here() + &port,
+            here,
             tick: 0,
             counts: default(),
             wanted,
@@ -158,6 +280,113 @@ impl Online {
 
     fn now(&self) -> Duration {
         self.began.elapsed()
+    }
+
+    /// What there is to say to whoever waits for the other one, or looks for them.
+    pub fn told(&self) -> Told {
+        let (says, alarm) = self.says();
+        Told { addresses: self.here.clone(), build: build_of(made()), says, alarm }
+    }
+
+    fn says(&self) -> (Vec<String>, bool) {
+        let note = || self.note.clone().unwrap_or_default();
+        let (Some(call), Some(link)) = (&self.calls, &self.link) else {
+            return match &self.calls {
+                Some(Call::Guest(at)) => (vec![format!("Asking the network where {at} is")], false),
+                _ => (note(), true),
+            };
+        };
+        let two = |what: String, about: &str| vec![what, about.into()];
+        match call {
+            Call::Host => match link.turned_away() {
+                Some((_, theirs)) => {
+                    let what = "Somebody knocked who has another version of the game".into();
+                    (two(what, &who_is_behind(made(), theirs)), true)
+                }
+                None if self.note.is_some() => {
+                    (note().into_iter().chain(["Waiting for somebody again.".into()]).collect(), false)
+                }
+                None => (two("Nobody is here yet".into(), "It begins by itself as soon as they are."), false),
+            },
+            Call::Guest(at) => match link.line().trouble(self.now()) {
+                Some(Trouble::NobodyWaits) => {
+                    let about = "Has your friend picked Host, and does their game say that it waits? This one keeps trying.";
+                    (two("That computer is there, but no game waits on it".into(), about), true)
+                }
+                Some(Trouble::NoWay) => {
+                    let about = if cfg!(target_os = "macos") {
+                        "Are both of you in the same network? If your Mac asked about the local network, it has to be allowed: System \
+                         Settings, Privacy & Security, Local Network."
+                    } else {
+                        "Are both of you in the same network, and is Tailscale on, if that is what you use?"
+                    };
+                    (two(format!("This computer has no way to {at}"), about), true)
+                }
+                None if self.now().saturating_sub(self.since) > LONG => {
+                    let about = "Is the address right, and does your friend's game say that it waits? Over the internet you both need \
+                                 Tailscale, or their router has to pass UDP port 41150 on. A firewall can be in the way too.";
+                    (two(format!("No answer from {at} so far"), about), true)
+                }
+                None => (vec![format!("Looking for your friend at {at}")], false),
+            },
+        }
+    }
+
+    /// Where that is. Nothing as long as the network is still being asked.
+    fn find(&mut self, typed: &str) -> Option<Result<SocketAddr, Vec<String>>> {
+        // Four numbers are there at once. A name can take seconds, in which the game would stand still.
+        let found = if typed.chars().all(|letter| letter.is_ascii_digit() || ".:".contains(letter)) {
+            mech_net::address(typed).ok()
+        } else {
+            let name = typed.to_owned();
+            let asks = self.asks.get_or_insert_with(|| std::thread::spawn(move || mech_net::address(&name).ok()));
+            if !asks.is_finished() {
+                return None;
+            }
+            self.asks.take()?.join().ok().flatten()
+        };
+        Some(found.ok_or_else(|| {
+            let how = "It is four numbers with dots between them, such as 100.101.102.103, or the name of a computer.";
+            vec![format!("There is nobody at \u{201c}{typed}\u{201d}"), how.into()]
+        }))
+    }
+
+    /// A way to whoever is looked for.
+    fn line(&mut self, call: &Call) -> Option<Result<(Side, Udp), Vec<String>>> {
+        let to = match call {
+            Call::Host => None,
+            Call::Guest(typed) => match self.find(typed)? {
+                Ok(at) => Some(at),
+                Err(why) => return Some(Err(why)),
+            },
+        };
+        let line = to.map_or_else(|| Udp::at(self.wanted.port), Udp::towards);
+        let side = to.map_or(Side::Host, Side::Guest);
+        Some(line.map(|line| (side, line)).map_err(|why| {
+            warn!("no way to the network: {why}");
+            let port = self.wanted.port;
+            if why.kind() == ErrorKind::AddrInUse {
+                let what = "Something on this computer waits there already".into();
+                vec![
+                    what,
+                    format!("Is the game open twice? Close the other one, or whatever has UDP port {port}, and host again."),
+                ]
+            } else {
+                vec![
+                    "This computer doesn't let the game into the network".into(),
+                    format!("It says: {why}. That was at UDP port {port}."),
+                ]
+            }
+        }))
+    }
+
+    /// Nobody is looked for any more, and this is why.
+    fn give_up(&mut self, why: Vec<String>, menu: &mut Menu, scripted: bool) {
+        if scripted {
+            eprintln!("{}", why.join(". "));
+            std::process::exit(2);
+        }
+        (self.note, self.link, self.calls, menu.calls) = (Some(why), None, None, None);
     }
 
     /// One tick of the fight, if it can go on.
@@ -233,8 +462,7 @@ impl Online {
 /// Whoever this copy flies for, and what the two would fight.
 fn offer(online: &Online, designs: &Designs, menu: &Menu, options: &Options, sim: &Sim) -> (Pilot, Rules) {
     let own = designs.own();
-    let written = own.marks.name.clone().filter(|name| !name.trim().is_empty());
-    let name = name_of(&online.wanted.name.clone().or(written).unwrap_or_else(|| own.name.clone()));
+    let name = online.wanted.name.as_deref().map_or_else(|| called(menu, designs), name_of);
     let pilot = Pilot { name, mech: own.loadout, design: name_of(&own.name) };
     if options.scripted() {
         return (pilot, online.rules);
@@ -245,7 +473,7 @@ fn offer(online: &Online, designs: &Designs, menu: &Menu, options: &Options, sim
 }
 
 /// Hears what the other copy says, puts the fight up once there is somebody, and goes back to the title when it is over.
-fn meet(
+pub fn meet(
     options: Res<Options>,
     loading: Res<Loading>,
     look: Res<Look>,
@@ -258,33 +486,46 @@ fn meet(
     mut designs: ResMut<Designs>,
     mut controls: ResMut<Controls>,
     mut time: ResMut<Time<Virtual>>,
-    keys: Option<Res<ButtonInput<KeyCode>>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let online = &mut *online;
+    let menu = menu.bypass_change_detection();
     let now = online.now();
     let scripted = options.scripted();
     let home = if scripted { !online.up } else { menu.is_at_home() && !editor.is_open() };
     let there = sim.fight() == Fight::Online;
-    if online.through && home && !menu.is_asking() && keys.is_some_and(|keys| keys.just_pressed(AGAIN)) {
-        (online.through, online.link) = (false, None);
-    }
-    if online.link.is_none() && home && !online.through {
-        let line = match online.wanted.join {
-            Some(_) => Udp::anywhere(),
-            None => Udp::at(online.wanted.port),
-        };
-        match line {
-            Ok(line) => {
-                let (me, rules) = offer(online, &designs, &menu, &options, &sim);
-                let side = online.wanted.join.map_or(Side::Host, Side::Guest);
-                let line = Worse::new(line, online.wanted.bad(), u64::from(std::process::id()));
-                online.link = Some(Link::new(Box::new(line), side, me, rules, online.print, online.wanted.delay));
-                (online.up, online.over, online.tick, online.counts) = (false, 0.0, 0, default());
+    let calls = if scripted { Some(online.wanted.call()) } else { menu.calls.clone() };
+    if calls != online.calls && !online.up {
+        // Somebody changed their mind.
+        if let Some(mut link) = online.link.take() {
+            link.leave(now);
+        }
+        if calls.is_some() {
+            (online.note, online.since) = (None, now);
+            if options.tour.is_none() {
+                online.here = addresses(online.wanted.port);
             }
-            Err(why) => {
-                warn!("no way to the network: {why}");
-                online.through = true;
+        }
+        (online.asks, online.calls) = (None, calls);
+    }
+    if home && !scripted && !matches!(menu.page(), Some(Page::Host | Page::Join)) {
+        // They have read it.
+        online.note = None;
+    }
+    if online.link.is_none()
+        && home
+        && let Some(call) = online.calls.clone()
+    {
+        match online.line(&call) {
+            None => return,
+            Some(Err(why)) => return online.give_up(why, menu, scripted),
+            Some(Ok((side, line))) => {
+                let (me, rules) = offer(online, &designs, menu, &options, &sim);
+                let print = *online.print.get_or_insert_with(fingerprint);
+                let line: Box<dyn Line + Send + Sync> =
+                    Box::new(Worse::new(line, online.wanted.bad(), u64::from(std::process::id())));
+                online.link = Some(Link::new(line, side, me, rules, print, online.wanted.delay).built(made()));
+                (online.up, online.over, online.tick, online.counts, online.since) = (false, 0.0, 0, default(), now);
             }
         }
     }
@@ -296,7 +537,7 @@ fn meet(
         if own.mech != mech || link.is_host() && !scripted && link.rules().place != menu.picked().0 && !options.arena_named {
             let (me, rules) = {
                 let online = &*online;
-                offer(online, &designs, &menu, &options, &sim)
+                offer(online, &designs, menu, &options, &sim)
             };
             own = me;
             online.link.as_mut().expect("it is there").offer(own, rules);
@@ -334,7 +575,10 @@ fn meet(
             online.up = true;
         }
         Stage::Loading if there => {
-            if loading.ready && look.shown == look.wanted && (scripted || menu.is_away()) {
+            // Whoever waited has most likely gone to do something else. It begins when they are back.
+            let here = controls.watched || window.as_ref().is_none_or(|window| window.focused);
+            online.away = !here;
+            if here && loading.ready && look.shown == look.wanted && (scripted || menu.is_away()) {
                 link.set_ready(now);
             }
         }
@@ -347,17 +591,23 @@ fn meet(
             }
         }
         Stage::Over(why) => {
+            let other = link.other().map_or("The other pilot", |other| other.name.as_str());
+            let ((what, about), hosts) = (over(why, other, link.theirs()), link.is_host());
             if online.over == 0.0 {
                 info!("over: {why:?}. {}", online.summary());
                 time.set_relative_speed(1.0);
             }
             online.over += real.delta_secs().max(0.001);
-            // One who wasn't let in is still at the title.
-            online.through |= !online.up;
             if scripted {
                 exit.write(AppExit::Success);
-            } else if online.over > PARTS && online.up && there && menu.is_out() {
-                menu.leave();
+            } else if !online.up && hosts {
+                // They were gone before it began. Somebody else may come, or they again.
+                (online.note, online.link) = (Some(vec![about]), None);
+            } else if !online.up {
+                online.give_up(vec![capital(&what), about], menu, false);
+            } else if online.over > PARTS && there && menu.is_out() {
+                online.note = Some(vec![about]);
+                menu.leave_to_meet_again();
             }
         }
         _ => {}
@@ -367,12 +617,33 @@ fn meet(
         time.set_relative_speed(1.0);
         designs.met = None;
         if let Some(mut link) = online.link.take() {
-            // Whoever is a guest doesn't come back by themselves, or the host could never get to the title.
-            online.through = !link.is_host();
             link.leave(now);
         }
         online.up = false;
+        if menu.calls.is_none() {
+            online.calls = None;
+        }
     }
+}
+
+/// Puts the address where it can be pasted from.
+fn copy(online: Res<Online>, clipboard: Option<ResMut<Clipboard>>, mut menu: ResMut<Menu>) {
+    let menu = menu.bypass_change_detection();
+    if !std::mem::take(&mut menu.copies) {
+        return;
+    }
+    let Some((address, _)) = online.here.first() else {
+        menu.said = "This computer is in no network".into();
+        return;
+    };
+    let copied = clipboard.is_some_and(|mut clipboard| clipboard.set_text(address.as_str()).is_ok());
+    menu.said = if copied { format!("Copied {address}") } else { "That didn't work. It has to be typed".into() };
+}
+
+/// “Other version” for what stands on the screen in large letters.
+fn capital(what: &str) -> String {
+    let (first, rest) = what.split_at(1.min(what.len()));
+    first.to_owned() + &rest.to_lowercase()
 }
 
 /// Says goodbye on the way out.
@@ -402,13 +673,7 @@ enum Piece {
     Under,
     /// Who it is against and how good the line is, over the armor.
     Line,
-    /// At the title: that somebody could join.
-    Waits,
 }
-
-/// What the last of these stands on.
-#[derive(Component)]
-struct Card;
 
 fn build(mut commands: Commands) {
     let across = |top: Val, right: Val| Node {
@@ -429,11 +694,6 @@ fn build(mut commands: Commands) {
         ],
     ));
     commands.spawn((across(px(50), Val::Auto), children![(Piece::Line, Text::default(), small(15.0), TextColor(FAINT))]));
-    // Over the menu.
-    let node = Node { padding: UiRect::axes(px(20), px(12)), border: UiRect::right(px(4)), ..across(px(40), px(44)) };
-    let words = (Piece::Waits, Text::default(), small(22.0), TextColor(BONE), TextLayout::justify(Justify::Right));
-    let card = (Card, node, BackgroundColor(PLATE), BorderColor::all(ORANGE), Visibility::Hidden);
-    commands.spawn((card, Cover, GlobalZIndex(60), children![words]));
 }
 
 /// What is said in the middle of the screen, and under that.
@@ -442,8 +702,9 @@ fn words(online: &Online, link: &Wire) -> (String, String) {
     let seconds = |ticks: u32| ticks.div_ceil(TICKS_PER_SECOND as u32);
     match link.stage() {
         Stage::Alone => default(),
-        Stage::Loading => ("GET READY".into(), format!("{other} is still loading")),
-        Stage::Over(why) => over(why, other),
+        Stage::Loading if online.away => ("GET READY".into(), "Click here, and it begins".into()),
+        Stage::Loading => ("GET READY".into(), format!("{other} isn't ready yet")),
+        Stage::Over(why) => over(why, other, link.theirs()),
         Stage::Playing => {
             let Some(duel) = link.fight().map(mech_net::Session::duel) else { return default() };
             let quiet = link.silence(online.now()).as_secs_f32();
@@ -469,46 +730,25 @@ fn words(online: &Online, link: &Wire) -> (String, String) {
     }
 }
 
-fn over(why: Why, other: &str) -> (String, String) {
+fn over(why: Why, other: &str, theirs: Option<Made>) -> (String, String) {
+    let (own, theirs) = (made(), theirs.unwrap_or_default());
     let (what, about) = match why {
-        Why::OtherGame => ("OTHER VERSION", "The host has another version of the game. Both need the same one".into()),
-        Why::Taken => ("TAKEN", "Somebody else is fighting there already".into()),
-        Why::Left => ("OVER", format!("{other} has left")),
-        Why::Lost => ("OVER", format!("Nothing comes from {other} any more")),
-        Why::Apart => ("OVER", "The two games no longer agree on the fight. That is a mistake in the game".into()),
+        Why::OtherGame => ("OTHER VERSION", who_is_behind(own, theirs)),
+        Why::Taken => {
+            ("TAKEN", "Somebody is in a duel there already. If that was you a moment ago, try again in ten seconds.".into())
+        }
+        Why::Left => ("OVER", format!("{other} has left.")),
+        Why::Lost => ("OVER", format!("Nothing comes from {other} any more.")),
+        // The fight that is compared before it begins doesn't show every difference.
+        Why::Apart if own != theirs => {
+            ("OVER", format!("The two games no longer agree on the fight. {}", who_is_behind(own, theirs)))
+        }
+        Why::Apart => ("OVER", "The two games no longer agree on the fight. That is a mistake in the game.".into()),
     };
     (what.into(), about)
 }
 
-/// What stands at the title.
-fn at_the_title(online: &Online, link: Option<&Wire>) -> String {
-    let ended = link.and_then(|link| match link.stage() {
-        Stage::Over(why) => Some(over(why, "The other pilot").1),
-        _ => None,
-    });
-    let says = match online.wanted.join {
-        _ if online.through => format!("{}Press J to try again", ended.map(|why| format!("{why}\n")).unwrap_or_default()),
-        None => format!("Waiting for somebody to join\nThey start the game with  --join {}", online.here),
-        Some(at) => {
-            let long = online.over == 0.0 && link.is_some_and(|link| link.stage() == Stage::Alone) && online.now().as_secs() > 20;
-            let hint =
-                if long { "\nNo answer so far. Is the game open there, and does the firewall let it through?" } else { "" };
-            format!("Looking for the host at {at}{hint}")
-        }
-    };
-    format!("ONLINE DUEL\n{says}")
-}
-
-fn tell(
-    online: Res<Online>,
-    sim: Res<Sim>,
-    menu: Res<Menu>,
-    editor: Res<Editor>,
-    mut texts: Query<(&Piece, &mut Text)>,
-    mut card: Single<&mut Visibility, With<Card>>,
-    mut wait: Local<f32>,
-    time: Res<Time<Real>>,
-) {
+fn tell(online: Res<Online>, sim: Res<Sim>, mut texts: Query<(&Piece, &mut Text)>, mut wait: Local<f32>, time: Res<Time<Real>>) {
     *wait -= time.delta_secs();
     if *wait > 0.0 {
         return;
@@ -517,15 +757,11 @@ fn tell(
     let link = online.link.as_ref();
     let fights = sim.fight() == Fight::Online;
     let (big, under) = link.filter(|_| fights).map(|link| words(&online, link)).unwrap_or_default();
-    let waits = menu.is_at_home() && menu.page() != Some(Page::Keys) && !editor.is_open();
-    card.set_if_neq(if waits { Visibility::Inherited } else { Visibility::Hidden });
     for (piece, mut text) in &mut texts {
         let said = match piece {
             Piece::Big => big.clone(),
             Piece::Under => under.clone(),
             Piece::Line => link.filter(|_| fights).and_then(line).unwrap_or_default(),
-            Piece::Waits if waits => at_the_title(&online, link),
-            Piece::Waits => String::new(),
         };
         if text.0 != said {
             text.0 = said;
@@ -576,6 +812,7 @@ mod tests {
         let (me, rules) = offer(&online, designs, app.world().resource(), &options, app.world().resource());
         let side = join.map_or(Side::Host, Side::Guest);
         online.link = Some(Link::new(Box::new(line), side, me, rules, 1, 2));
+        online.calls = Some(online.wanted.call());
         app.insert_resource(online).insert_resource(options);
         app
     }
@@ -604,6 +841,37 @@ mod tests {
         gone.link.as_mut().unwrap().leave(now);
         copies[1].update();
         assert!(copies[1].should_exit().is_some_and(|exit| exit.is_success()));
+    }
+
+    impl Online {
+        /// For tests elsewhere: as if this copy played another way than others.
+        pub fn be_another_version(&mut self) {
+            self.print = Some(1);
+        }
+    }
+
+    #[test]
+    fn whoever_is_behind_is_told_so() {
+        let [older, newer] = [(1_798_500_000, 0x1A2_7F5D), (1_798_644_749, 0x00F_00F0)].map(|(at, commit)| Made { at, commit });
+        assert_eq!(build_of(older), "the build of 28 December 2026 (1a27f5d)");
+        assert!(build_of(newer).ends_with("(00f00f0)"));
+        assert!(
+            who_is_behind(older, newer).starts_with("Yours is older")
+                && who_is_behind(newer, older).starts_with("Theirs is older")
+        );
+        // Two merges in the same second, or a build that somebody made themselves.
+        assert!(who_is_behind(older, Made::default()).contains("Both of you need the same one"));
+    }
+
+    #[test]
+    fn the_address_that_reaches_furthest_comes_first() {
+        let [house, tailscale, other] = [[192, 168, 1, 20], [100, 101, 102, 103], [10, 8, 0, 2]].map(Ipv4Addr::from);
+        let order = |own, private| in_order(own, private).into_iter().map(|(at, _)| at).collect::<Vec<_>>();
+        assert_eq!(order(Some(house), Some(tailscale)), [tailscale, house]);
+        // Without Tailscale the way to its address is the way to anywhere.
+        assert_eq!(order(Some(house), Some(house)), [house]);
+        assert_eq!(order(Some(house), Some(other)), [house]);
+        assert!(order(None, None).is_empty());
     }
 
     #[test]

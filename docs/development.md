@@ -122,6 +122,9 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
 - `--tour FOLDER` also saves every page of the menu, and with `--film` every frame, at 30 a second. With `--no-window 1600x900`
   it needs no screen, and with `--hangar` it only shows the pages of the hangar. With `--campaign` it shows every mission and
   hunt on the campaign's page, and with `--won blowout` or `--won hunt-hush` it wins that one and shows what comes after.
+- `--tour FOLDER --online` saves only the pages of an [online duel](online.md). `mech-app/src/online.rs` looks for whoever
+  `Menu::calls` names, and says in `Told` what the pages show of that. Builds say when their commit was written (`FERRUM_WRITTEN`), so that
+  two people with different ones read whose is older. That stands at the same place in every version of a knock (`mech-net/src/wire.rs`).
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws
   anything, so run this after adding a place or a mission, or anything that outlives a fight: it finds what the next place
   can't cope with. Without a graphics card it takes some hours, best with `--no-window 480x270`; `--flight NAME` beside it

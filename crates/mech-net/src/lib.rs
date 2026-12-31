@@ -14,7 +14,7 @@ mod session;
 mod wire;
 
 pub use duel::{COUNTDOWN, Duel, REMATCH, Rules, fingerprint};
-pub use line::{Bad, Line, Local, Udp, Worse, address};
+pub use line::{Bad, Line, Local, Trouble, Udp, Worse, address};
 pub use link::{Link, Side, Stage, Why};
 pub use session::{BACK, Session, Shown};
-pub use wire::{MOST_NAME, PORT, Pilot, name_of};
+pub use wire::{MOST_NAME, Made, PORT, Pilot, fits_a_name, name_of};

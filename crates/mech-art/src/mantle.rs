@@ -92,8 +92,8 @@ impl Lays {
         thick: 0.16,
         most: 0.95,
         at_first: 0.9,
-        gathers: 0.03,
-        clings: 0.3,
+        gathers: 0.085,
+        clings: 0.42,
         melts: true,
         frost: 0.55,
         returns: 150.0,
@@ -202,7 +202,7 @@ pub struct Weathers {
     pub mouths: [Vec3; 2],
     /// Its blade, from hilt to tip, if that is lit.
     pub blade: Option<(Vec3, Vec3)>,
-    /// How much water comes up at it from below, from 0 to 1, and how high up over its feet.
+    /// How much water comes up at it from below, or whatever else lies there, from 0 to 1, and how high up over its feet.
     pub spray: f32,
     pub reaches: f32,
     pub feet: f32,
@@ -422,7 +422,7 @@ impl Mantle {
             }
             // The closer to a flame, the hotter.
             let to_mouth = w.mouths.iter().map(|mouth| mouth.distance(skin.at)).fold(f32::MAX, f32::min);
-            let from_engines = w.thrust.min(1.5) * (1.0 - (to_mouth - skin.size * 0.4).max(0.0) / 5.5).max(0.0);
+            let from_engines = (w.thrust.min(1.5) - 0.3).max(0.0) * (1.0 - (to_mouth - skin.size * 0.3).max(0.0) / 3.6).max(0.0);
             let from_blade = w.blade.map_or(0.0, |(hilt, tip)| {
                 let share = ((skin.at - hilt).dot(tip - hilt) / (tip - hilt).length_squared().max(0.01)).clamp(0.0, 1.0);
                 (1.0 - (skin.at.distance(hilt.lerp(tip, share)) - skin.size * 0.4).max(0.0) / 6.5).max(0.0)
@@ -451,9 +451,13 @@ impl Mantle {
                     }
                 }
             }
-            // Water from below reaches the legs first.
+            // What comes up from below reaches the legs first.
             let low = 1.0 - ((skin.at.y - w.feet) / w.reaches.max(0.1)).clamp(0.0, 1.0);
-            on.wet = (on.wet + w.spray * low * 2.4 * w.seconds).min(1.0);
+            if lays.most > 0.0 {
+                on.lies = (on.lies + w.spray * low * 0.35 * (1.0 - heat) * self.stays * w.seconds).min(1.0).max(on.lies);
+            } else {
+                on.wet = (on.wet + w.spray * low * 2.4 * w.seconds).min(1.0);
+            }
             let was = on.wet;
             let dries = (0.045 + 0.1 * blown + 0.55 * heat) * w.seconds;
             on.wet = if on.wet > damp { (on.wet - dries).max(damp * (1.0 - heat)) } else { damp * (1.0 - heat * 0.8) };

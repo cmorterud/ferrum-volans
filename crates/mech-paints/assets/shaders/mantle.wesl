@@ -51,7 +51,7 @@ struct Coat {
 fn heap(p: vec3<f32>, lies: f32, up: f32, shade: f32) -> f32 {
     let n = noise(p * 1.25 + 4.0) * 0.62 + noise(p * 4.3 + 17.0) * 0.38;
     let holds = up * 0.78 + (n - 0.5) * 0.85 + (0.62 - shade) * 0.4;
-    let least = mix(1.28, -0.08, lies);
+    let least = mix(1.28, 0.04, lies * (2.0 - lies));
     return smoothstep(least, least + 0.3, holds);
 }
 

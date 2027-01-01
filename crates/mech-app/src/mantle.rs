@@ -232,7 +232,7 @@ fn mechs(
                 // A launch shakes nearly all of it off at once, and digs a hole where it began.
                 EventKind::Afterburner { charge } => {
                     let charge: f32 = charge.to_num();
-                    mantle.shake(body, -velocity * 0.15 + Vec3::Y * 9.0, 0.5 + 0.45 * charge);
+                    mantle.shake(body, -velocity * 0.15 + Vec3::Y * 9.0, 0.4 + 0.35 * charge);
                     if over_ground && at.y < 14.0 {
                         let strong = (0.6 + 0.6 * charge) * (1.0 - at.y / 22.0);
                         let away = back.with_y(0.0).normalize_or_zero();
@@ -319,6 +319,9 @@ fn mechs(
             } else {
                 (0.5 * thrust * (1.0 - high / 16.0).max(0.0), 12.0)
             };
+        } else if over_ground && body.grounded && mantle.lays().returns > 0.0 && speed > 25.0 {
+            // Its own legs get some of what its feet throw up.
+            (spray, reaches) = ((speed / 110.0).min(1.0), 4.0 + speed / 16.0);
         }
         mantle.weather(
             body,

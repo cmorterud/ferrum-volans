@@ -31,7 +31,8 @@
 # GPU_PROFILE_WHAT=graphics times what the settings offer, from low to best, in the colony and in a battle.
 #
 # GPU_PROFILE_WHAT=battles times main and the branch in turns in what costs the most: a battle, and Freefall with its base full
-# of enemies. For a change that is meant to make them cheaper.
+# of enemies. For a change that is meant to make them cheaper. GPU_PROFILE_ARENAS names other places for the two to take turns in:
+# arenas, missions, and battle-<arena> for a battle there.
 #
 # GPU_PROFILE_WHAT=background times arenas and missions with and without what goes on far from the fight, in turns: the
 # ones in GPU_PROFILE_ARENAS, or else the speeding starship.
@@ -174,9 +175,16 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
   exit
 fi
 if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
-  declare -A how=([battle]="--battle --autotest 60" [freefall]="--mission freefall --autotest 100")
+  missions=$("$(realpath "$branch")" --help 2>&1 | grep -oE -- '--mission [a-z|-]+' | head -1 | cut -d' ' -f2 | tr '|' ' ' || true)
+  declare -A how=([battle]="--battle --autotest 60")
+  for mission in $missions; do how[$mission]="--mission $mission --autotest 100"; done
+  places="${GPU_PROFILE_ARENAS:-battle freefall}"
+  for name in $places; do
+    if [[ "$name" == battle-* ]]; then how[$name]="--battle --arena ${name#battle-} --autotest 60"; fi
+    how[$name]="${how[$name]:---arena $name --autotest $seconds}"
+  done
   for round in 1 2; do
-    for name in battle freefall; do
+    for name in $places; do
       for build in "${builds[@]}"; do
         echo "Round $round: $name, $build"
         # shellcheck disable=SC2086 # These are several options.

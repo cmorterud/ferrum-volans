@@ -25,7 +25,7 @@ on:
         description: Arenas to time next to the colony, with a space between (none is every one). With mechs, missions
         default: ""
       what:
-        description: What to time next to the colony, the arenas, the mechs with aces and new enemies, the missions with all arenas and battles, the extra effects one by one, the graphics settings, what goes on far from the fight, or battles with main and this branch in turns
+        description: What to time next to the colony, the arenas, the mechs with aces and new enemies, the missions with all arenas and battles, the extra effects one by one, the graphics settings, what goes on far from the fight, or battles with main and this branch in turns (or the arenas, missions and battle-<arena> named above)
         type: choice
         options: [arenas, mechs, missions, effects, graphics, background, battles]
         default: arenas

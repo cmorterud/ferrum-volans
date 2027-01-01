@@ -47,6 +47,8 @@ pub enum Fight {
     Roam,
     /// Against somebody at another copy of the game (`online.rs`).
     Online,
+    /// A battle with them on the same side.
+    Together { full: u8, light: u8 },
     /// One mech against a place and all that defends it.
     Mission(MissionKind),
     /// A duel against this ace in the last of their mechs, where the campaign says (`campaign::HUNTS`).
@@ -72,6 +74,8 @@ pub enum Team {
 impl Fight {
     /// The battle there is to pick.
     pub const BATTLE: Self = Self::Battle { full: 3, light: 15 };
+    /// The one for two.
+    pub const TOGETHER: Self = Self::Together { full: 3, light: 15 };
     pub const ALL: [Self; 4] = [Self::Duel, Self::BATTLE, Self::Practice, Self::Roam];
 
     /// What it is called in the file with the settings.
@@ -83,6 +87,7 @@ impl Fight {
             Self::Lesson => "first-flight",
             Self::Roam => "roam",
             Self::Online => "online",
+            Self::Together { .. } => "online-battle",
             Self::Mission(kind) => kind.name(),
             Self::Hunt(ace) => match ace {
                 Ace::Marrow => "hunt-marrow",
@@ -141,12 +146,28 @@ impl Fight {
         matches!(self, Self::Duel | Self::Battle { .. } | Self::Mission(_) | Self::Hunt(_))
     }
 
+    /// Whether somebody at another copy of the game is in it.
+    pub fn is_online(self) -> bool {
+        matches!(self, Self::Online | Self::Together { .. })
+    }
+
+    /// What the two are in who have met to fight this.
+    pub fn online_in(world: &SimWorld) -> Self {
+        match &world.battle {
+            Some(battle) => {
+                let (full, light) = (world.mechs.len() / 2, battle.troops.len() / 2);
+                Self::Together { full: full as u8, light: light as u8 }
+            }
+            None => Self::Online,
+        }
+    }
+
     /// Whether it can be fought there.
     pub fn fits(self, place: Place) -> bool {
         match self {
             Self::Duel | Self::Practice | Self::Roam | Self::Online => !Place::OF_MISSIONS.contains(&place),
             Self::Lesson => place == Place::Colony,
-            Self::Battle { .. } => place.holds_battles(),
+            Self::Battle { .. } | Self::Together { .. } => place.holds_battles(),
             Self::Mission(_) | Self::Hunt(_) => self.place() == Some(place),
         }
     }
@@ -156,7 +177,7 @@ impl Fight {
         match self {
             Self::Duel | Self::Practice | Self::Lesson | Self::Hunt(_) | Self::Online => 2,
             Self::Mission(kind) => kind.crew().0,
-            Self::Battle { full, .. } => usize::from(full) * 2,
+            Self::Battle { full, .. } | Self::Together { full, .. } => usize::from(full) * 2,
             Self::Roam => 1,
         }
     }
@@ -164,7 +185,7 @@ impl Fight {
     /// How many full mechs are on the player's side, the player included.
     fn ours(self) -> usize {
         match self {
-            Self::Battle { full, .. } => usize::from(full).max(1),
+            Self::Battle { full, .. } | Self::Together { full, .. } => usize::from(full).max(1),
             Self::Mission(kind) => kind.crew().1,
             _ => 1,
         }
@@ -210,7 +231,8 @@ pub struct Sim {
     /// The mechs one tick earlier, to draw between.
     before: Vec<Mech>,
     light_before: Vec<Troop>,
-    /// Who drives every mech but the player's, in order.
+    /// Who drives every mech but the player's, in order. In a battle for two they are only known here to look ahead with, and
+    /// come after the other pilot.
     pub(crate) bots: Vec<Bot>,
     /// A mission as it was when the last of its goals was reached, to go on from.
     kept: Option<(SimWorld, Vec<Bot>)>,
@@ -235,7 +257,7 @@ pub struct Sim {
 }
 
 /// What there is to know here of whoever is at the other end of a network.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Far {
     /// Ticks since the first match. The world's own begin again with each.
     pub tick: u32,
@@ -243,23 +265,26 @@ pub struct Far {
     pub runs: bool,
     /// The last that is known of what they do.
     pub does: Input,
-    /// How far from where their mech is it is drawn, before the last tick and after it. It was thought to be there.
-    pub off: [Vec3; 2],
+    /// How far from where it is each unit is drawn, before the last tick and after it. It was thought to be there. Mostly that is
+    /// their mech, and hardly ever somebody who only acted in another way because of it.
+    pub off: Vec<[Vec3; 2]>,
 }
 
 /// Everybody but the player, to look ahead with: the bots, and whoever is at the other end of a network as if they went on
 /// with what they did last.
 #[derive(Clone)]
 pub struct Others {
-    bots: Vec<Bot>,
     does: Option<Input>,
+    bots: Vec<Bot>,
 }
 
 impl Others {
     /// What all of them do in the next tick, after what the player does.
     pub fn after(&mut self, own: Input, world: &SimWorld) -> Vec<Input> {
-        let bots = self.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(world, index + 1));
-        std::iter::once(own).chain(bots).chain(self.does).collect()
+        let mut inputs: Vec<Input> = std::iter::once(own).chain(self.does).collect();
+        let first = inputs.len();
+        inputs.extend(self.bots.iter_mut().enumerate().map(|(index, bot)| bot.think(world, first + index)));
+        inputs
     }
 }
 
@@ -366,11 +391,21 @@ impl Sim {
         sim
     }
 
-    /// A duel over a network, as it is before its first tick. The bots stay at home. `own` is what other fights go by.
+    /// A fight over a network, as it is before its first tick. The bots stay at home. `own` is what other fights go by.
     pub fn online(world: SimWorld, own: Tuning) -> Self {
         let loadouts: Vec<Loadout> = world.mechs.iter().map(|mech| mech.loadout).collect();
-        let sim = Self::new(world.arena.place, Fight::Online, world.tuning, &loadouts);
-        Self { before: world.mechs.clone(), world, bots: Vec::new(), far: Some(Far::default()), own: Some(own), ..sim }
+        let sim = Self::new(world.arena.place, Fight::Online, world.tuning, &loadouts[..2]);
+        Self {
+            before: world.mechs.clone(),
+            light_before: light(&world).to_vec(),
+            fight: Fight::online_in(&world),
+            built: loadouts,
+            world,
+            bots: Vec::new(),
+            far: Some(Far::default()),
+            own: Some(own),
+            ..sim
+        }
     }
 
     /// What the next fight goes by.
@@ -406,18 +441,26 @@ impl Sim {
         self.world.tuning = tuning;
     }
 
-    /// Goes on to this world, which came from somewhere else. `jumped` is by how much their mech is somewhere else than it was
-    /// thought to be a tick ago: it is drawn where it was, and gets to where it is within a tenth of a second.
-    pub fn follow(&mut self, world: SimWorld, tick: u32, does: Input, jumped: Vec3) {
+    /// Goes on to this world, which came from somewhere else. `jumped` is by how much each unit is somewhere else than it was
+    /// thought to be a tick ago, or nothing if none is: it is drawn where it was, and gets to where it is within a tenth of a
+    /// second. `bots` are those who drive the full mechs after the first two.
+    pub fn follow(&mut self, world: SimWorld, tick: u32, does: Input, jumped: &[Vec3], bots: &[Bot]) {
         /// What is left of that from one tick to the next.
         const LEFT: f32 = 0.78;
         /// Further than this, in meters, it didn't fly there.
         const MOST: f32 = 40.0;
         let Some(far) = &mut self.far else { return };
-        self.before = std::mem::replace(&mut self.world, world).mechs;
-        let off = far.off[1] - jumped;
-        let off = if off.length() < MOST { off } else { Vec3::ZERO };
-        *far = Far { tick, does, off: [far.off[1], off * LEFT], ..*far };
+        let was = std::mem::replace(&mut self.world, world);
+        self.before = was.mechs;
+        self.light_before = was.battle.map_or_else(Vec::new, |battle| battle.troops);
+        self.bots.clear();
+        self.bots.extend_from_slice(bots);
+        (far.tick, far.does) = (tick, does);
+        far.off.resize(self.world.crowd(), [Vec3::ZERO; 2]);
+        for (unit, off) in far.off.iter_mut().enumerate() {
+            let now = off[1] - jumped.get(unit).copied().unwrap_or_default();
+            *off = [off[1], if now.length() < MOST { now * LEFT } else { Vec3::ZERO }];
+        }
     }
 
     /// Nothing moves on from what was shown last.
@@ -425,7 +468,7 @@ impl Sim {
         self.remember();
         self.world.events.clear();
         if let Some(far) = &mut self.far {
-            far.off[0] = far.off[1];
+            far.off.iter_mut().for_each(|off| off[0] = off[1]);
         }
     }
 
@@ -439,11 +482,11 @@ impl Sim {
 
     /// Ticks since it began, over all matches if there is more than one.
     pub fn ticks(&self) -> u32 {
-        self.far.map_or(self.world.tick, |far| far.tick)
+        self.far.as_ref().map_or(self.world.tick, |far| far.tick)
     }
 
     pub fn others(&self) -> Others {
-        Others { bots: self.bots.clone(), does: self.far.map(|far| far.does) }
+        Others { bots: self.bots.clone(), does: self.far.as_ref().map(|far| far.does) }
     }
 
     /// The same, but if so every bot draws its blade as soon as it can and never puts it away.
@@ -563,7 +606,7 @@ impl Sim {
                 self.world.expect(1..2, ace, &mechs, kind.form().unwrap_or(beaten), 0);
                 self.set_level(self.level);
             }
-            Fight::Practice | Fight::Lesson | Fight::Roam | Fight::Online => {}
+            Fight::Practice | Fight::Lesson | Fight::Roam | Fight::Online | Fight::Together { .. } => {}
         }
         self
     }
@@ -974,7 +1017,7 @@ pub fn step(
         happened.write_batch(sim.world.events.iter().copied().map(Happened));
         return;
     }
-    if sim.fight == Fight::Online {
+    if sim.fight.is_online() {
         if let Some(mut online) = online {
             online.step(sim, &mut controls);
         }
@@ -1084,8 +1127,10 @@ pub(crate) fn show(sim: Res<Sim>, fixed: Res<Time<Fixed>>, mut shown: ResMut<Sho
             body_yaw: (f32::from(from.2) + turned * part) / 65_536.0 * TAU,
         }
     }));
-    if let Some(far) = sim.far {
-        shown.0[1].position += far.off[0].lerp(far.off[1], part);
+    if let Some(far) = &sim.far {
+        for (shown, off) in shown.0.iter_mut().zip(&far.off) {
+            shown.position += off[0].lerp(off[1], part);
+        }
     }
 }
 
@@ -1138,8 +1183,8 @@ mod tests {
         app.add_systems(Update, show);
         let mut shows = |world: &SimWorld, tick: u32, jumped: Vec3| {
             let mut sim = app.world_mut().resource_mut::<Sim>();
-            sim.follow(world.clone(), tick, default(), jumped);
-            let off = sim.far.unwrap().off[1];
+            sim.follow(world.clone(), tick, default(), &[Vec3::ZERO, jumped], &[]);
+            let off = sim.far.as_ref().unwrap().off[1][1];
             app.update();
             (app.world().resource::<Shown>().0[1].position, off)
         };

@@ -17,7 +17,7 @@ It opens with a menu, worked with the mouse, the keys or a gamepad:
   roam**: your mech has the place to itself, takes no damage, and no fight begins or ends.
 - **More options**, the last line there, has what is left for that kind of fight. For a duel that is who the enemy is, the bot or an
   [ace](fighting.md#rival-aces), [how well they play](fighting.md#easy-normal-and-hard), and whether it is a duel of [nothing but blades](fighting.md#nothing-but-blades).
-- **Online duel** is a duel with [a friend at another computer](online.md). One of you hosts and the other joins.
+- **Online** is a duel with [a friend at another computer](online.md), or a [battle](online.md#a-battle-together) with them on your side. One of you hosts and the other joins.
 - **Replays** has the last two fights and the ones that you kept, to [watch again](replays.md). It is there once you have flown the first flight or
   been in a fight.
 - **Settings** has the volume, the controls and the picture, and a page to [pick your own keys](#your-own-keys).

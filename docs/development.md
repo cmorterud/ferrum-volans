@@ -83,7 +83,7 @@ Without a graphics card of your own, run "Film the trailer" by hand in the Actio
 | Path | What it holds |
 | --- | --- |
 | `crates/mech-sim` | The simulation. 60 ticks a second, fixed-point, no floats, no clocks, no drawing. |
-| `crates/mech-net` | A [duel over a network](online.md): what two copies send each other, and how both keep the same fight. No clocks and no drawing, so that tests play it over a bad line in no time. |
+| `crates/mech-net` | A [duel or a battle for two over a network](online.md): what two copies send each other, and how both keep the same fight. No clocks and no drawing, so that tests play it over a bad line in no time. |
 | `crates/mech-assets` | The models and pictures, built into the program. They are 700 MB, so they are packed once and not with every change to the look. |
 | `crates/mech-paints` | Every material with shaders of its own, and the shaders. Bevy makes a lot of code for each, so they are built once and not with every change to the look. |
 | `crates/mech-art` | The look: places, sky and effects, and how the models are put together. It draws what it is told and decides nothing. |
@@ -99,13 +99,15 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
 
 ### The same fight on every machine
 
-- In a duel over a network the player is still the first mech of the world that the game draws, on both sides:
-  `World::mirrored` in `mech-sim/src/mirror.rs` swaps the two seats. **Whatever is new in a `World` and says whose it is, by the number of a
+- In a fight over a network the player is still the first mech of the world that the game draws, on both sides:
+  `World::mirrored` in `mech-sim/src/mirror.rs` swaps the two seats, which in a battle are both on the same side. **Whatever is new in a `World` and says whose it is, by the number of a
   mech, has to be swapped there too.** `mech-sim/tests/rules/mirror.rs` plays fights that way round and compares.
 - What can't be taken back once it was seen, such as somebody going down, is only told once it is certain: `is_final` in
   `mech-net/src/session.rs`. A new event of that kind goes in there.
-- Two copies only play each other if `mech_net::fingerprint` is the same for both. It comes from a short fight, so whatever changes how
+- Two copies only play each other if `mech_net::fingerprint` is the same for both. It comes from a short duel and a short battle, so whatever changes how
   a fight goes changes it by itself.
+- In a battle for two the bots aren't sent either. `Bout` in `mech-net/src/bout.rs` has their minds next to the `World`, goes back with both,
+  and seeds them by the number of the battle. `cargo run --release -p mech-net --example battle_cost` times what going back costs.
 - A number that changes how a mech moves or fights goes in `mech-sim/src/tuning.rs`. The panel, the saved file
   and the tests over extreme values pick it up from there.
 - `World::checksum` won't compile until a new `Mech` field is added to it.
@@ -124,7 +126,7 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
 - `--tour FOLDER` also saves every page of the menu, and with `--film` every frame, at 30 a second. With `--no-window 1600x900`
   it needs no screen, and with `--hangar` it only shows the pages of the hangar. With `--campaign` it shows every mission and
   hunt on the campaign's page, and with `--won blowout` or `--won hunt-hush` it wins that one and shows what comes after.
-- `--tour FOLDER --online` saves only the pages of an [online duel](online.md). `mech-app/src/online.rs` looks for whoever
+- `--tour FOLDER --online` saves only the pages to [meet somebody online](online.md). `mech-app/src/online.rs` looks for whoever
   `Menu::calls` names, and says in `Told` what the pages show of that. Builds say when their commit was written (`FERRUM_WRITTEN`), so that
   two people with different ones read whose is older. That stands at the same place in every version of a knock (`mech-net/src/wire.rs`).
 - `--tour FOLDER --fights` goes from every fight to every other and breaks all that breaks before it leaves. No test draws

@@ -1,7 +1,8 @@
-//! The same duel with the two mechs in each other's place.
+//! The same fight with the first two mechs in each other's place.
 //!
 //! The mech of whoever sits at a screen is always the first one there. Of two who play over a network only one can have
-//! the first mech in the simulation, which has to be the same for both. So the other one sees it through this.
+//! the first mech in the simulation, which has to be the same for both. So the other one sees it through this, whether the two
+//! are against each other in a duel or on the same side of a battle.
 
 use crate::blade::Blade;
 use crate::burst::Burst;
@@ -16,7 +17,7 @@ fn other(unit: usize) -> usize {
     if unit < 2 { 1 - unit } else { unit }
 }
 
-fn turn(unit: &mut u8) {
+pub(crate) fn turn(unit: &mut u8) {
     *unit = other(usize::from(*unit)) as u8;
 }
 
@@ -25,22 +26,29 @@ impl World {
     /// It is there to be looked at: played on, it may go another way, because the first mech acts first.
     ///
     /// # Panics
-    /// If it isn't a duel. A battle and a mission have more in them that belongs to somebody.
+    /// If the two aren't alike: in a duel they are, and in a battle if they are on the same side. A mission has more in it that
+    /// belongs to the first.
     pub fn mirrored(&self) -> Self {
-        assert!(self.mechs.len() == 2 && self.battle.is_none() && self.mission.is_none(), "only a duel has two sides alike");
+        let alike = self.battle.as_ref().map_or(self.mechs.len() == 2, |battle| battle.first_side >= 2);
+        assert!(alike && self.mission.is_none() && self.rivals.is_empty(), "the first two are not alike");
         let mut world = self.clone();
         world.mechs.swap(0, 1);
-        for list in [world.rigs.len(), world.levels.len(), world.rewards.len()] {
-            debug_assert!(list == 0 || list == 2);
-        }
-        if world.rigs.len() == 2 {
+        // These are empty where nobody has been given any.
+        if world.rigs.len() > 1 {
             world.rigs.swap(0, 1);
         }
-        if world.levels.len() == 2 {
+        if world.levels.len() > 1 {
             world.levels.swap(0, 1);
         }
-        if world.rewards.len() == 2 {
+        if world.rewards.len() > 1 {
             world.rewards.swap(0, 1);
+        }
+        for cover in &mut world.covers {
+            cover.mech = other(cover.mech);
+        }
+        world.covers.sort_by_key(|cover| cover.mech);
+        if let Some(battle) = &mut world.battle {
+            battle.mirror();
         }
         for mech in &mut world.mechs {
             let Blade { target, cut, .. } = &mut mech.blade;

@@ -1,8 +1,8 @@
-//! Whole duels between two copies that only have a bad line between them.
+//! Whole duels, and battles for two, between two copies that only have a bad line between them.
 #![allow(clippy::float_arithmetic)]
 
-use mech_net::{Bad, Duel, Line, Link, Local, Made, Pilot, Rules, Side, Stage, Why, Worse};
-use mech_sim::{Bot, EventKind, Input, Loadout};
+use mech_net::{Bad, Bout, Line, Link, Local, Made, Pilot, Rules, Side, Stage, Together, Why, Worse, nobody};
+use mech_sim::{Bot, EventKind, Input, Level, Loadout, Place};
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -48,7 +48,7 @@ impl<L: Line> Copy<L> {
         }
         self.due -= 1.0;
         let fight = self.link.fight().unwrap();
-        let input = self.bot.think(&fight.duel().world, fight.seat());
+        let input = self.bot.think(&fight.bout().world, fight.seat());
         match self.link.advance(now, input) {
             Some(shown) => {
                 self.said.push(input);
@@ -76,7 +76,7 @@ fn meet(bad: Bad, delay: u32, rules: Rules, prints: [u64; 2]) -> [Copy<Rough>; 2
 
 /// The two copies have to have had exactly the fight that comes of what was pressed.
 fn check(copies: &[Copy<Rough>; 2], delay: usize, rules: Rules) {
-    let mut plain = Duel::new(rules, [Loadout::default(); 2]);
+    let mut plain = Bout::new(rules, [Loadout::default(); 2], &nobody());
     let fights = copies.each_ref().map(|copy| copy.link.fight().unwrap());
     let rest = [0, 1].map(|seat| plain.at_rest(seat));
     let ticks = fights.map(|fight| fight.certain().tick);
@@ -92,8 +92,7 @@ fn check(copies: &[Copy<Rough>; 2], delay: usize, rules: Rules) {
     }
 }
 
-fn play(bad: Bad, delay: u32, seconds: u64) -> [Copy<Rough>; 2] {
-    let rules = Rules { wins: 1, ..Rules::default() };
+fn play(bad: Bad, delay: u32, seconds: u64, rules: Rules) -> [Copy<Rough>; 2] {
     let mut copies = meet(bad, delay, rules, [1; 2]);
     for now in 0..seconds * 1_000 {
         let now = MS * now as u32;
@@ -128,7 +127,7 @@ fn a_duel_is_the_same_for_both_over_any_line() {
     std::thread::scope(|scope| {
         for (bad, most) in lines {
             scope.spawn(move || {
-                let copies = play(bad, 2, 60);
+                let copies = play(bad, 2, 60, Rules { wins: 1, ..Rules::default() });
                 for copy in &copies {
                     let waited = copy.waited as f32 / copy.said.len() as f32;
                     println!(
@@ -146,6 +145,19 @@ fn a_duel_is_the_same_for_both_over_any_line() {
             });
         }
     });
+}
+
+/// The rules come from the host alone, and so does what the bots do.
+#[test]
+fn a_battle_is_the_same_for_both_over_a_bad_line() {
+    let battle = Some(Together { level: Level::Hard, ..Together::default() });
+    for (ping, place) in [(100, Place::Colony), (200, Place::Drift)] {
+        let bad = Bad { delay: MS * ping / 2, jitter: MS * ping / 10, loss: 3 };
+        for copy in play(bad, 2, 30, Rules { battle, place, ..Rules::default() }) {
+            let waited = copy.waited as f32 / copy.said.len() as f32;
+            assert!(waited < 0.02, "{ping} ms waited {waited}");
+        }
+    }
 }
 
 #[test]

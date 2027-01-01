@@ -300,6 +300,36 @@ fn two_copies_meet_by_the_menu_fight_and_can_do_it_again() {
     assert_eq!(copies[1].menu().rows()[copies[1].menu().row], Row::Knock);
 }
 
+/// The host alone says that it is a battle and how hard, and the guest gets it, whatever stands on their own page.
+#[test]
+fn two_friends_get_a_battle_side_by_side_by_the_menu() {
+    let port = free_port();
+    let mut copies = [Play::at_port(port), Play::at_port(port)];
+    copies[0].pick(Row::Online);
+    copies[0].pick(Row::Fight);
+    assert!(copies[0].menu().together && copies[0].menu().rows().contains(&Row::Level));
+    copies[0].pick(Row::Host);
+    copies[1].pick(Row::Online);
+    copies[1].pick(Row::Join);
+    copies[1].types(&format!("127.0.0.1:{port}"));
+    copies[1].enter();
+    until(&mut copies, "both fight", |copies| {
+        copies.iter().all(|play| {
+            let sim = play.app.world().resource::<Sim>();
+            play.plays() && sim.fight() == Fight::TOGETHER && sim.ticks() > 30
+        })
+    });
+    for play in &mut copies {
+        let world = &play.sim().world;
+        assert!(world.side(0) == world.side(1) && world.side(2) != world.side(3), "the friend is on the same side");
+        play.tap(Start);
+        assert_eq!(play.menu().rows(), [Row::Resume, Row::Settings, Row::Leave], "nobody stops a fight of two");
+    }
+    copies[1].pick(Row::Leave);
+    until(&mut copies, "the host waits again", |copies| copies[0].page() == Some(Page::Host));
+    assert!(!copies[1].menu().together && copies[1].menu().picked().1 == Fight::default(), "the guest's own picks stay");
+}
+
 #[test]
 fn two_who_cannot_play_each_other_both_read_why() {
     let port = free_port();

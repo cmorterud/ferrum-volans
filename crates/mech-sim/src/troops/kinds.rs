@@ -12,6 +12,7 @@ use crate::combat::{Weapon, lead};
 use crate::cover::wide_of;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, fp_int, mul, per_tick, radians_per_tick, ticks};
 use crate::mech::forward;
+use crate::mirror::turn;
 use crate::tuning::Tuning;
 use crate::units::{Size, Unit};
 use crate::world::{Checksum, EventKind, World};
@@ -94,6 +95,13 @@ impl Knack {
         let Self { sight, dive, wreck, by } = self;
         sum.vec3(*sight);
         sum.add(i64::from(*dive) << 32 | i64::from(*wreck) << 8 | i64::from(*by));
+    }
+
+    /// See [`World::mirrored`]. Nobody shot down what isn't a wreck.
+    pub fn mirror(&mut self) {
+        if self.wreck > 0 {
+            turn(&mut self.by);
+        }
     }
 }
 

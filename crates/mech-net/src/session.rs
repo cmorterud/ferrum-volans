@@ -7,7 +7,7 @@
 //! What is seen of that is the present, but nothing in it that couldn't be taken back: a mech is only seen to go down, an
 //! arm to come off or a building to fall once nothing can change that any more.
 
-use crate::duel::Duel;
+use crate::bout::Bout;
 use mech_sim::{Event, EventKind, Fp, Input, Vec3Fp, World};
 use std::collections::VecDeque;
 
@@ -27,8 +27,9 @@ const SAME: u32 = 8;
 pub struct Shown {
     /// Its events are those that have to be told now, which can be some of earlier ticks.
     pub world: World,
-    /// How far the other mech is from where it was thought to be in the tick before this one.
-    pub jumped: Vec3Fp,
+    /// How far each unit is from where it was thought to be in the tick before this one, or nothing if all are where they were
+    /// thought to be. Those who weren't there both times haven't gone anywhere.
+    pub jumped: Vec<Vec3Fp>,
     /// How many ticks were played again for that.
     pub again: u32,
 }
@@ -47,7 +48,7 @@ pub struct Session {
     /// Which of the two mechs is ours.
     seat: usize,
     /// The fight before each tick from the last one that is certain to the present.
-    kept: VecDeque<Duel>,
+    kept: VecDeque<Bout>,
     /// What they were taken to do in each of those ticks.
     guessed: VecDeque<Input>,
     /// Both sides' inputs, each from a tick on.
@@ -68,16 +69,16 @@ pub struct Session {
 
 impl Session {
     /// `delay` is how many ticks later than it is pressed something counts. The two can have different ones.
-    pub fn new(duel: Duel, seat: usize, delay: u32) -> Self {
-        let rest = [0, 1].map(|seat| duel.at_rest(seat));
+    pub fn new(bout: Bout, seat: usize, delay: u32) -> Self {
+        let rest = [0, 1].map(|seat| bout.at_rest(seat));
         Self {
             seat,
-            own: (duel.tick, vec![rest[seat]; delay as usize].into()),
-            theirs: (duel.tick, VecDeque::new()),
+            own: (bout.tick, vec![rest[seat]; delay as usize].into()),
+            theirs: (bout.tick, VecDeque::new()),
             last: rest[1 - seat],
             wrong: None,
-            heard: duel.tick,
-            kept: VecDeque::from([duel]),
+            heard: bout.tick,
+            kept: VecDeque::from([bout]),
             guessed: VecDeque::new(),
             told: Vec::new(),
             held: Vec::new(),
@@ -90,12 +91,12 @@ impl Session {
     }
 
     /// The present as far as we know.
-    pub fn duel(&self) -> &Duel {
+    pub fn bout(&self) -> &Bout {
         self.kept.back().expect("there is always one")
     }
 
     /// The last moment that nothing can change any more.
-    pub fn certain(&self) -> &Duel {
+    pub fn certain(&self) -> &Bout {
         self.kept.front().expect("there is always one")
     }
 
@@ -116,12 +117,12 @@ impl Session {
 
     /// How many ticks later than it is pressed something of ours counts.
     pub fn delay(&self) -> u32 {
-        self.said() - self.duel().tick
+        self.said() - self.bout().tick
     }
 
     /// Whether it has to wait for the other one.
     pub fn waits(&self) -> bool {
-        self.duel().tick >= self.known() + BACK || (self.said() - self.heard) as usize >= UNHEARD
+        self.bout().tick >= self.known() + BACK || (self.said() - self.heard) as usize >= UNHEARD
     }
 
     /// What of ours the other side hasn't got yet: the first tick of it, and no more than `most` of them.
@@ -139,7 +140,7 @@ impl Session {
 
     /// Takes in what they did from tick `first` on. Whatever it is, it never reaches back to what is already known.
     pub fn receive(&mut self, first: u32, inputs: &[Input]) {
-        let present = self.duel().tick;
+        let present = self.bout().tick;
         for (tick, input) in (first..=u32::MAX).zip(inputs) {
             if tick < self.known() {
                 continue;
@@ -172,9 +173,8 @@ impl Session {
             return None;
         }
         self.own.1.push_back(input);
-        let present = self.duel().tick;
-        let other = 1 - self.seat;
-        let thought = self.duel().world.mechs[other].position;
+        let present = self.bout().tick;
+        let thought = self.wrong.map(|_| places(&self.bout().world));
         let mut news = Vec::new();
         let mut again = 0;
         if let Some(wrong) = self.wrong.take() {
@@ -184,7 +184,12 @@ impl Session {
                 self.play(&mut news);
             }
         }
-        let jumped = self.duel().world.mechs[other].position - thought;
+        let jumped = thought.map_or_else(Vec::new, |thought| {
+            let is = places(&self.bout().world).into_iter().zip(thought);
+            let mut jumped: Vec<_> = is.map(|(is, was)| is.zip(was).map_or(Vec3Fp::ZERO, |(is, was)| is - was)).collect();
+            jumped[..2].rotate_left(self.seat);
+            jumped
+        });
         self.play(&mut news);
         self.settle(&mut news);
         Some(Shown { world: self.view(news), jumped, again })
@@ -201,13 +206,13 @@ impl Session {
 
     /// Plays the next tick, with what is known of it or with a guess, and puts what there is to tell into `news`.
     fn play(&mut self, news: &mut Vec<Event>) {
-        let mut duel = self.duel().clone();
-        let tick = duel.tick;
+        let mut bout = self.bout().clone();
+        let tick = bout.tick;
         let own = self.own.1[(tick - self.own.0) as usize];
         let theirs = self.theirs.1.get((tick - self.theirs.0) as usize).copied().unwrap_or(self.last);
         self.guessed.push_back(theirs);
-        duel.step(if self.seat == 0 { [own, theirs] } else { [theirs, own] });
-        for event in &duel.world.events {
+        bout.step(if self.seat == 0 { [own, theirs] } else { [theirs, own] });
+        for event in &bout.world.events {
             if is_final(event.kind) {
                 self.held.push((tick, *event));
                 continue;
@@ -224,12 +229,12 @@ impl Session {
                 }
             }
         }
-        self.kept.push_back(duel);
+        self.kept.push_back(bout);
     }
 
     /// Lets go of what nobody has to go back to any more.
     fn settle(&mut self, news: &mut Vec<Event>) {
-        let certain = self.known().min(self.duel().tick);
+        let certain = self.known().min(self.bout().tick);
         while self.certain().tick < certain {
             self.kept.pop_front();
             self.guessed.pop_front();
@@ -262,7 +267,7 @@ impl Session {
 
     /// What there is to see: the present, without anything in it that couldn't be taken back.
     fn view(&self, news: Vec<Event>) -> World {
-        let (now, certain) = (&self.duel().world, &self.certain().world);
+        let (now, certain) = (&self.bout().world, &self.certain().world);
         let mut world = now.clone();
         world.events = news;
         // Unless that was the end of the match before.
@@ -278,9 +283,22 @@ impl Session {
                     (mech.down_ticks, mech.armor) = (0, Fp::DELTA);
                 }
             }
+            if let (Some(battle), Some(sure)) = (&mut world.battle, &certain.battle) {
+                (battle.strength, battle.winner) = (sure.strength, sure.winner);
+                for (troop, sure) in battle.troops.iter_mut().zip(&sure.troops) {
+                    if sure.alive() && !troop.alive() {
+                        (troop.down_ticks, troop.armor) = (0, Fp::DELTA);
+                    }
+                }
+            }
         }
         if self.seat == 0 { world } else { world.mirrored() }
     }
+}
+
+/// Where everybody is who is there.
+fn places(world: &World) -> Vec<Option<Vec3Fp>> {
+    world.units().map(|(_, unit)| unit.alive.then_some(unit.position)).collect()
 }
 
 /// Whether this can't be shown and then taken back. It is told of a moment late, together with what [`Session::view`] shows
@@ -308,19 +326,25 @@ fn is_final(kind: EventKind) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::duel::{COUNTDOWN, Rules};
+    use crate::bout::{COUNTDOWN, Rules, Together, nobody};
     use mech_sim::{Bot, Buttons, Loadout, Slot};
 
-    fn duel() -> Duel {
-        Duel::new(Rules::default(), [Loadout::default(); 2])
+    fn bout() -> Bout {
+        Bout::new(Rules::default(), [Loadout::default(); 2], &nobody())
+    }
+
+    /// The two side by side, with few enough others for a lot to happen around them.
+    fn battle() -> Bout {
+        let battle = Some(Together { full: 3, light: 8, ..Together::default() });
+        Bout::new(Rules { battle, ..Rules::default() }, [Loadout::default(); 2], &nobody())
     }
 
     /// Two copies, each with a bot, whose inputs take `late` ticks to get to the other side.
-    fn over_a_line(late: usize, ticks: u32) -> ([Session; 2], [Vec<Input>; 2], Vec<Shown>) {
-        let mut sides = [0, 1].map(|seat| Session::new(duel(), seat, 2));
+    fn over_a_line(bout: fn() -> Bout, late: usize, ticks: u32) -> ([Session; 2], [Vec<Input>; 2], Vec<Shown>) {
+        let mut sides = [0, 1].map(|seat| Session::new(bout(), seat, 2));
         let mut bots = [Bot::new(1, 0).with_blade(40), Bot::new(2, 0x8000).with_blade(40)];
         let mut way = [VecDeque::new(), VecDeque::new()];
-        let mut said = [0, 1].map(|seat| vec![duel().at_rest(seat); 2]);
+        let mut said = [0, 1].map(|seat| vec![bout().at_rest(seat); 2]);
         let mut shown = Vec::new();
         for _ in 0..ticks {
             for seat in [0, 1] {
@@ -331,7 +355,7 @@ mod tests {
                     let known = sides[seat].known();
                     sides[1 - seat].has_heard(known);
                 }
-                let input = bots[seat].think(&sides[seat].duel().world, seat);
+                let input = bots[seat].think(&sides[seat].bout().world, seat);
                 said[seat].push(input);
                 let one = sides[seat].advance(input).expect("it is never that late");
                 if seat == 1 {
@@ -344,9 +368,9 @@ mod tests {
 
     #[test]
     fn both_play_the_same_fight_however_late_everything_is() {
-        for late in [0, 1, 3, 9, 14] {
-            let (sides, said, _) = over_a_line(late, 3_000);
-            let mut plain = duel();
+        for (bout, late) in [0, 1, 3, 9, 14].map(|late| (bout as fn() -> Bout, late)).into_iter().chain([(battle as _, 9)]) {
+            let (sides, said, _) = over_a_line(bout, late, 3_000);
+            let mut plain = bout();
             let most = sides[0].certain().tick.max(sides[1].certain().tick) as usize;
             for (tick, (one, other)) in said[0].iter().zip(&said[1]).enumerate().take(most) {
                 for side in &sides {
@@ -364,8 +388,18 @@ mod tests {
 
     #[test]
     fn what_happened_is_told_once_and_nobody_is_seen_to_die_and_live() {
-        let (_, said, shown) = over_a_line(6, 14_000);
-        let mut plain = duel();
+        told_once(bout, 14_000, 2);
+    }
+
+    #[test]
+    fn it_is_the_same_for_everybody_in_a_battle() {
+        told_once(battle, 7_000, 12);
+    }
+
+    /// `falls` is how many have to go down at least, for this to have shown something.
+    fn told_once(bout: fn() -> Bout, ticks: u32, falls: usize) {
+        let (_, said, shown) = over_a_line(bout, 6, ticks);
+        let mut plain = bout();
         let (mut really, mut seen) = (Vec::new(), Vec::new());
         for (tick, one) in shown.iter().enumerate() {
             plain.step([said[0][tick], said[1][tick]]);
@@ -374,17 +408,19 @@ mod tests {
             really.extend(plain.world.mirrored().events.iter().filter(counts).copied());
             seen.extend(one.world.events.iter().filter(counts).copied());
             let gone = |mech: usize| {
-                one.world.events.iter().any(|event| event.mech == mech && matches!(event.kind, EventKind::Destroyed { .. }))
+                let falls = |kind| matches!(kind, EventKind::Destroyed { .. } | EventKind::Withdrew { .. });
+                one.world.events.iter().any(|event| event.mech == mech && falls(event.kind))
             };
             if tick > 0 {
-                for mech in [0, 1] {
-                    let (was, is) = (shown[tick - 1].world.mechs[mech].alive(), one.world.mechs[mech].alive());
+                let before = shown[tick - 1].world.units();
+                for ((mech, was), (_, is)) in before.zip(one.world.units()) {
+                    let (was, is) = (was.alive, is.alive);
                     assert!(is || !was || gone(mech), "{mech} went down untold at {tick}");
                     assert!(!gone(mech) || !is, "{mech} was told to go down and stands at {tick}");
                 }
             }
         }
-        assert!(really.iter().filter(|event| matches!(event.kind, EventKind::Destroyed { .. })).count() > 2);
+        assert!(really.iter().filter(|event| matches!(event.kind, EventKind::Destroyed { .. })).count() > falls);
         // The last few may still be on their way.
         let count = really.len().min(seen.len());
         assert!(really.len().abs_diff(seen.len()) < 3);
@@ -394,8 +430,8 @@ mod tests {
     #[test]
     fn the_same_is_not_told_twice() {
         let count = |late: usize| {
-            let (_, said, shown) = over_a_line(late, 6_000);
-            let mut plain = duel();
+            let (_, said, shown) = over_a_line(bout, late, 6_000);
+            let mut plain = bout();
             let mut really = 0;
             for (one, other) in said[0].iter().zip(&said[1]).take(shown.len()) {
                 plain.step([*one, *other]);
@@ -411,7 +447,7 @@ mod tests {
 
     #[test]
     fn it_waits_for_somebody_who_says_nothing() {
-        let mut one = Session::new(duel(), 0, 2);
+        let mut one = Session::new(bout(), 0, 2);
         let mut played = 0;
         while one.advance(Input::default()).is_some() {
             played += 1;
@@ -423,7 +459,7 @@ mod tests {
 
     #[test]
     fn nothing_that_comes_in_can_rewrite_the_past_or_run_far_ahead() {
-        let mut one = Session::new(duel(), 0, 2);
+        let mut one = Session::new(bout(), 0, 2);
         for _ in 0..10 {
             one.advance(Input::default());
         }
@@ -438,7 +474,7 @@ mod tests {
         one.receive(0, &[other; 8]);
         assert!(one.wrong.is_none(), "it is known already");
         one.receive(8, &vec![other; 500]);
-        assert!(one.known() < one.duel().tick + AHEAD + 1);
+        assert!(one.known() < one.bout().tick + AHEAD + 1);
         one.has_heard(u32::MAX);
         assert_eq!(one.to_send(64).0, 0, "they can't have heard what was never said");
         one.has_heard(5);
@@ -448,9 +484,14 @@ mod tests {
 
     #[test]
     fn whoever_sits_here_is_always_the_first() {
-        let mut sides = [0, 1].map(|seat| Session::new(duel(), seat, 0));
+        first(bout);
+        first(battle);
+    }
+
+    fn first(bout: fn() -> Bout) {
+        let mut sides = [0, 1].map(|seat| Session::new(bout(), seat, 0));
         for tick in 0..COUNTDOWN + 60 {
-            let own = [Input { move_forward: 100, ..duel().at_rest(0) }, Input { move_right: 100, ..duel().at_rest(1) }];
+            let own = [Input { move_forward: 100, ..bout().at_rest(0) }, Input { move_right: 100, ..bout().at_rest(1) }];
             let shown = [0, 1].map(|seat| {
                 sides[seat].receive(tick, &[own[1 - seat]]);
                 sides[seat].has_heard(tick);
@@ -458,6 +499,6 @@ mod tests {
             });
             assert_eq!(shown[0].checksum(), shown[1].mirrored().checksum());
         }
-        assert_eq!(sides[0].duel().checksum(), sides[1].duel().checksum());
+        assert_eq!(sides[0].bout().checksum(), sides[1].bout().checksum());
     }
 }

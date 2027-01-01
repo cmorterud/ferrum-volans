@@ -74,8 +74,8 @@ pub struct Designs {
     pub guest: Option<Guest>,
     /// Those that a mission brings of its own, whatever was picked.
     pub known: Vec<(Role, Design)>,
-    /// What somebody at the other end of a network flies, in place of the bot's.
-    pub met: Option<Design>,
+    /// What somebody at the other end of a network flies, against the player or next to them.
+    pub met: Option<(Role, Design)>,
     /// Those of a fight that is watched again, in place of all that is picked by now.
     pub film: Option<[Design; 2]>,
     /// The fights the player's mech has a mark for. See [`crate::record`].
@@ -106,9 +106,19 @@ impl Designs {
             _ => match &self.guest {
                 Some(guest) if guest.role == (Role { side, place: 0 }) => guest.design(),
                 _ if side == 0 => self.own(),
-                _ => self.film.as_ref().map(|[_, rival]| rival).or(self.met.as_ref()).unwrap_or(&self.chosen[side]),
+                _ => self
+                    .film
+                    .as_ref()
+                    .map(|[_, rival]| rival)
+                    .or(self.met_as(Role { side, place: 0 }))
+                    .unwrap_or(&self.chosen[side]),
             },
         }
+    }
+
+    /// What the one at the other end of a network brings, if this is theirs.
+    fn met_as(&self, role: Role) -> Option<&Design> {
+        self.met.as_ref().filter(|(whose, _)| *whose == role).map(|(_, design)| design)
     }
 
     /// What a full mech was built from, unless it is one of the hired ones, which wear nothing but the colors of their
@@ -116,6 +126,12 @@ impl Designs {
     fn design(&self, role: Role) -> Option<&Design> {
         if let Some((_, design)) = self.known.iter().find(|(known, _)| *known == role) {
             return Some(design);
+        }
+        // Who leads the enemy in a battle for two is hired like the rest, as each of the two may have picked somebody else.
+        if let Some((Role { side: 0, .. }, _)) = self.met
+            && role != (Role { side: 0, place: 0 })
+        {
+            return self.met_as(role);
         }
         let guest = self.guest.as_ref().filter(|guest| guest.role == role && role.place > 0).map(Guest::design);
         guest.or_else(|| (role.place == 0).then(|| self.shown(role.side)))
@@ -250,6 +266,11 @@ pub fn hired(role: Role) -> Design {
     let name = others[(role.place + role.side + others.len() - 1) % others.len()];
     let (_, text) = BUILT_IN.iter().find(|(known, _)| *known == name).expect("one of those above");
     Design::read(text).expect("a test reads every one of them")
+}
+
+/// What the bots fly in a battle for two people.
+pub fn hired_for_two() -> mech_net::Hired {
+    [0, 1].map(|side| std::array::from_fn(|place| hired(Role { side, place }).loadout))
 }
 
 /// Those among them whose every piece was made for them, around one idea.

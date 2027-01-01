@@ -39,6 +39,10 @@ const TOLD: usize = 12;
 /// How many squares may fill up again in one frame, so that no frame has to do all of them.
 const FILLS: usize = 12;
 
+/// No more than this far is cleared at once, in meters. The blast under a great rocket would go over half the map, and the frame
+/// in which it did so was twice as long.
+const WIDEST: f32 = 45.0;
+
 /// What a place lays on things.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lays {
@@ -346,7 +350,7 @@ impl Mantle {
             return;
         }
         let ragged = self.dice.unit() * 40.0;
-        self.map.clear(at.xz(), reach, much, if self.lays.melts { heat } else { 0.0 }, heat, ragged, self.now);
+        self.map.clear(at.xz(), reach.min(WIDEST), much, if self.lays.melts { heat } else { 0.0 }, heat, ragged, self.now);
     }
 
     /// Something pushes at whatever lies on a mech near a place: at most `much` of it goes, from 0 to 1, less toward `reach`.

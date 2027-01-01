@@ -280,8 +280,7 @@ pub mod whiteout {
     const CINDER: Ace = Ace::Cinder;
 
     /// On their way out from under the snow.
-    pub const BEGINS: &[Line] =
-        &[registrar("Hearthside is freezing. Its heat goes up this street and never comes back.")];
+    pub const BEGINS: &[Line] = &[registrar("Hearthside is freezing. Its heat goes up this street and never comes back.")];
     /// Past the first of those who were left here.
     pub const THEY_SLEEP: &[Line] = &[registrar("There are mechs under those drifts. Nobody told me they were here.")];
     pub const THE_HEAT: &[Line] = &[registrar("So that is what the storm is made of. Somebody is burning a city.")];

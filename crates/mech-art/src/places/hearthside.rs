@@ -219,12 +219,15 @@ fn depth(at: Vec2, stands: &[(Vec2, Vec2)]) -> f32 {
     let waves = (along / 3.7 + 3.0 * chance(Vec2::new(along / 30.0, side / 19.0))).sin() * 0.5 + 0.5;
     let mut deep = 1.05 + 1.1 * broad + 0.3 * fine + 0.3 * waves * broad;
     let open = smooth(LAST + 40.0, LAST - 90.0, z);
-    let in_the_square = smooth(IN_THE_SQUARE.0 - 20.0, IN_THE_SQUARE.0 + 10.0, z)
-        * smooth(IN_THE_SQUARE.1 + 20.0, IN_THE_SQUARE.1 - 10.0, z);
+    let in_the_square =
+        smooth(IN_THE_SQUARE.0 - 20.0, IN_THE_SQUARE.0 + 10.0, z) * smooth(IN_THE_SQUARE.1 + 20.0, IN_THE_SQUARE.1 - 10.0, z);
     // It lies deep against the fronts, and deeper on the side that the wind blows to.
     let front = STREET.lerp(SQUARE, in_the_square);
     let lee = if at.x > 0.0 { 1.5 } else { 1.0 };
-    deep += smooth(front - 22.0, front + 2.0, x) * (1.5 + 2.2 * chance(Vec2::new(at.y / 21.0, 3.0 + at.x.signum()))) * lee * (1.0 - open);
+    deep += smooth(front - 22.0, front + 2.0, x)
+        * (1.5 + 2.2 * chance(Vec2::new(at.y / 21.0, 3.0 + at.x.signum())))
+        * lee
+        * (1.0 - open);
     // Behind whatever stands in the wind there is a long drift, and in front of it a hollow.
     for (middle, half) in stands {
         let off = at - *middle;
@@ -288,7 +291,13 @@ fn mesh(positions: Vec<[f32; 3]>, normals: Vec<[f32; 3]>, deep: Vec<[f32; 2]>, i
 /// A lump of packed snow of this size round its middle, and ice that hangs from the lower edge of it on the side toward +x.
 fn lump(size: Vec3, seed: u32, icicles: usize) -> Mesh {
     let ball = Sphere::new(1.0).mesh().ico(9).expect("few enough triangles");
-    let ways: Vec<Vec3> = ball.attribute(Mesh::ATTRIBUTE_POSITION).and_then(|at| at.as_float3()).unwrap_or_default().iter().map(|at| Vec3::from(*at)).collect();
+    let ways: Vec<Vec3> = ball
+        .attribute(Mesh::ATTRIBUTE_POSITION)
+        .and_then(|at| at.as_float3())
+        .unwrap_or_default()
+        .iter()
+        .map(|at| Vec3::from(*at))
+        .collect();
     let indices: Vec<u32> = ball.indices().map(|all| all.iter().map(|i| i as u32).collect()).unwrap_or_default();
     let off = seed as f32 * 7.3;
     let surface = |way: Vec3| {
@@ -296,7 +305,8 @@ fn lump(size: Vec3, seed: u32, icicles: usize) -> Mesh {
         // Nearly a box, with everything about it rounded.
         let box_like = (way.abs().powf(5.0).element_sum()).powf(-0.2);
         let p = way * box_like * size / 2.0;
-        let bumps = chance(Vec2::new(p.x + p.y * 0.6 + off, p.z + p.y * 0.5) / 5.5) * 0.7 + chance(Vec2::new(p.x - p.y, p.z + off) / 2.1) * 0.3;
+        let bumps = chance(Vec2::new(p.x + p.y * 0.6 + off, p.z + p.y * 0.5) / 5.5) * 0.7
+            + chance(Vec2::new(p.x - p.y, p.z + off) / 2.1) * 0.3;
         let mut p = p + way * (bumps - 0.5) * size.min_element() * 0.42;
         // What the wind has laid over the edge curls down.
         p.y -= smooth(0.0, size.x / 2.0, p.x).powi(2) * size.y * 0.26;
@@ -341,7 +351,8 @@ fn buried_mech() -> Mesh {
         let out = (p / half).length().min(1.0);
         let bend = Vec2::new(chance(p / 9.0 + 3.0), chance(p / 9.0 + 21.0)) * 5.0 - 2.5;
         let dome = |middle: Vec2, wide: Vec2, high: f32| {
-            high * (1.0 - ((p + bend - middle) / wide).abs().powf(2.5).element_sum().powf(1.0 / 2.5).min(1.0).powf(2.4)).powf(0.75)
+            high * (1.0 - ((p + bend - middle) / wide).abs().powf(2.5).element_sum().powf(1.0 / 2.5).min(1.0).powf(2.4))
+                .powf(0.75)
         };
         let body = dome(Vec2::ZERO, Vec2::new(14.5, 12.0), 15.5).max(dome(Vec2::new(-2.0, 4.0), Vec2::new(20.0, 18.0), 9.0));
         let lumps = chance(p / 4.3 + 3.0) * 1.9 + chance(p / 1.9 + 8.0) * 0.7;
@@ -463,19 +474,22 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         for piece in 0..PIECES {
             let size = Vec3::new(21.0, 7.5, 12.6);
             let mesh = scenery.workshop.later(move || lump(size, (index * PIECES + piece) as u32 % 11, 9));
-            commands.spawn((Part::Hangs(index, piece), Mesh3d(mesh), MeshMaterial3d(hangs.clone()), hanging(index, piece), ChildOf(parent)));
+            commands.spawn((
+                Part::Hangs(index, piece),
+                Mesh3d(mesh),
+                MeshMaterial3d(hangs.clone()),
+                hanging(index, piece),
+                ChildOf(parent),
+            ));
         }
         let mesh = scenery.workshop.later(move || heap(Vec2::new(27.0, 30.0), 4.6, index as f32 * 3.1));
         let below = Transform::from_xyz(at.x - side * 16.0, 0.0, at.z).with_rotation(turn);
         commands.spawn((Part::Lies(index), Mesh3d(mesh), MeshMaterial3d(lies.clone()), below, NotShadowCaster, ChildOf(parent)));
     }
-    let heaps: Vec<_> = (0..5).map(|index| scenery.workshop.later(move || heap(Vec2::splat(9.5), 9.0, index as f32 * 5.7))).collect();
+    let heaps: Vec<_> =
+        (0..5).map(|index| scenery.workshop.later(move || heap(Vec2::splat(9.5), 9.0, index as f32 * 5.7))).collect();
     for index in 0..MOUNDS {
-        let mesh = if index == 0 {
-            scenery.workshop.later(buried_mech)
-        } else {
-            heaps[index % heaps.len()].clone()
-        };
+        let mesh = if index == 0 { scenery.workshop.later(buried_mech) } else { heaps[index % heaps.len()].clone() };
         commands.spawn((Part::Mound(index), Mesh3d(mesh), MeshMaterial3d(lies.clone()), Transform::default(), ChildOf(parent)));
     }
     let ring = scenery.workshop.meshes.add(crest());
@@ -664,7 +678,11 @@ fn ground(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, lies: 
         let middle = from + size / 2.0;
         let near = |stand: &&(Vec2, Vec2)| (stand.0 - middle).abs().cmplt(size / 2.0 + stand.1 + 45.0).all();
         let stands: Vec<_> = stands.iter().filter(near).copied().collect();
-        let mesh = scenery.workshop.later(move || sheet(from, cells, size / cells.as_vec2(), |at| depth(at, &stands) - sunk - if coarse && is_laid(at) { 6.0 } else { 0.0 }));
+        let mesh = scenery.workshop.later(move || {
+            sheet(from, cells, size / cells.as_vec2(), |at| {
+                depth(at, &stands) - sunk - if coarse && is_laid(at) { 6.0 } else { 0.0 }
+            })
+        });
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(lies.clone()), Transform::default(), NotShadowCaster, ChildOf(parent)));
     };
     // The street, up to where the ground opens.
@@ -711,7 +729,8 @@ fn feast(scenery: &mut Scenery, commands: &mut Commands, parent: Entity) {
         commands.spawn((Mesh3d(lanterns.clone()), MeshMaterial3d(glow.clone()), at, NotShadowCaster, ChildOf(parent)));
     }
     for index in 0..LIT {
-        let light = PointLight { color: Color::linear_rgb(1.0, 0.56, 0.24), range: 120.0, radius: 0.8, intensity: 0.0, ..default() };
+        let light =
+            PointLight { color: Color::linear_rgb(1.0, 0.56, 0.24), range: 120.0, radius: 0.8, intensity: 0.0, ..default() };
         commands.spawn((Lamp(index), light, Transform::default(), ChildOf(parent)));
     }
 }
@@ -720,7 +739,8 @@ fn lights(commands: &mut Commands, parent: Entity) {
     commands.spawn((
         Light::Key,
         DirectionalLight { shadow_maps_enabled: true, ..default() },
-        CascadeShadowConfigBuilder { num_cascades: 3, first_cascade_far_bound: 55.0, maximum_distance: 620.0, ..default() }.build(),
+        CascadeShadowConfigBuilder { num_cascades: 3, first_cascade_far_bound: 55.0, maximum_distance: 620.0, ..default() }
+            .build(),
         shadows::layers(),
         Transform::default(),
         ChildOf(parent),
@@ -738,7 +758,11 @@ fn snow_settings(storm: &Storm, hangs: bool) -> SnowSettings {
 }
 
 fn squall(storm: &Storm) -> [Vec4; 3] {
-    [air(storm).extend(storm.blown.length()), BUNKER.with_y(40.0).extend(storm.hot), Vec4::new(storm.open, storm.morning, 0.0, 0.0)]
+    [
+        air(storm).extend(storm.blown.length()),
+        BUNKER.with_y(40.0).extend(storm.hot),
+        Vec4::new(storm.open, storm.morning, 0.0, 0.0),
+    ]
 }
 
 fn flurry(storm: &Storm) -> [Vec4; 3] {
@@ -841,7 +865,9 @@ fn go(storm: Res<Storm>, mut parts: Query<(&Part, &mut Transform, &mut Visibilit
                 (place.with_scale(Vec3::new(1.0, (risen * settled).max(0.01), 1.0)), since > 0.0)
             }
             Part::Mound(index) => match storm.mounds.get(index) {
-                Some((at, true)) => (Transform::from_translation(*at).with_rotation(Quat::from_rotation_y(index as f32 * 2.1)), true),
+                Some((at, true)) => {
+                    (Transform::from_translation(*at).with_rotation(Quat::from_rotation_y(index as f32 * 2.1)), true)
+                }
                 _ => (*place, false),
             },
             Part::Ring(index) => match storm.rings.get(index) {
@@ -861,7 +887,11 @@ fn go(storm: Res<Storm>, mut parts: Query<(&Part, &mut Transform, &mut Visibilit
 }
 
 /// A few of the lamps light whoever walks by. Those behind are put out and lit again further on.
-fn shine(storm: Res<Storm>, eye: Single<&GlobalTransform, crate::voyage::Main>, mut lamps: Query<(&Lamp, &mut PointLight, &mut Transform)>) {
+fn shine(
+    storm: Res<Storm>,
+    eye: Single<&GlobalTransform, crate::voyage::Main>,
+    mut lamps: Query<(&Lamp, &mut PointLight, &mut Transform)>,
+) {
     let eye = eye.translation();
     let rows = LIT / 2;
     let nearest = ((FIRST_LAMP - eye.z + 30.0) / LAMPS).round() as i32;

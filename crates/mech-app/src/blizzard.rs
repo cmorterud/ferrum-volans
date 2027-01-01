@@ -307,7 +307,15 @@ impl Weather {
             let out = Vec3::new(turn.cos(), 0.0, turn.sin());
             let up = self.dust.dice.range(0.15, 1.5);
             let velocity = (out + Vec3::Y * up) * self.dust.dice.range(9.0, 21.0) * (wide / 10.0).sqrt();
-            self.smoke(fx, at + out * wide * 0.45 + Vec3::Y * wide * 0.4 * up, velocity, [wide * 0.3, wide * 1.05], 1.5, POWDER, 0.55);
+            self.smoke(
+                fx,
+                at + out * wide * 0.45 + Vec3::Y * wide * 0.4 * up,
+                velocity,
+                [wide * 0.3, wide * 1.05],
+                1.5,
+                POWDER,
+                0.55,
+            );
             for _ in 0..4 {
                 let dice = &mut self.dust.dice;
                 let fast = (out + Vec3::Y * dice.range(0.5, 2.0) + dice.ball() * 0.4) * dice.range(9.0, 24.0);
@@ -501,7 +509,11 @@ fn drift(
     let bright = cracked.map_or(0.0, |tick| shaft(seconds(sim.world.tick.saturating_sub(tick) as f32)));
     if bright > 0.01 {
         let (foot, head) = (BUNKER + Vec3::Y * 12.0, BUNKER + Vec3::Y * 900.0);
-        for (wide, color) in [(62.0, Vec3::new(1.0, 0.36, 0.1) * 0.9), (26.0, Vec3::new(1.0, 0.62, 0.3) * 2.6), (9.0, Vec3::new(1.0, 0.9, 0.76) * 6.0)] {
+        for (wide, color) in [
+            (62.0, Vec3::new(1.0, 0.36, 0.1) * 0.9),
+            (26.0, Vec3::new(1.0, 0.62, 0.3) * 2.6),
+            (9.0, Vec3::new(1.0, 0.9, 0.76) * 6.0),
+        ] {
             fx.beam(foot, head, wide * (0.35 + 0.65 * bright), color * bright, weather.clock);
         }
         fx.glow(foot + Vec3::Y * 20.0, 150.0, Vec3::new(1.0, 0.5, 0.2) * 1.4 * bright);

@@ -49,7 +49,8 @@ pub(super) const SHOW: Show = Show {
         match now.objective() {
             // What hangs over those who are left.
             Some(Objective::Storm(Part::Square)) => {
-                let troops = world.battle.iter().flat_map(|battle| &battle.troops).filter(|troop| troop.side == 1 && troop.alive());
+                let troops =
+                    world.battle.iter().flat_map(|battle| &battle.troops).filter(|troop| troop.side == 1 && troop.alive());
                 let under: Vec<_> = troops.map(|troop| troop.position).collect();
                 let whole = storm.shelves.iter().filter(|shelf| shelf.broke.is_none());
                 let over = whole.filter(|shelf| under.iter().any(|at| shelf.is_over(*at, mech_sim::Fp::ZERO)));

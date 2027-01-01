@@ -1923,6 +1923,7 @@ fn cover(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mech_sim::MissionKind;
 
     #[test]
     fn what_comes_in_starts_from_nothing_and_ends_whole() {

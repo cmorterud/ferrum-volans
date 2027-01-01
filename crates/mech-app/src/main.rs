@@ -20,8 +20,8 @@ mod battle;
 mod beacon;
 mod bindings;
 
-mod bulwark;
 mod blizzard;
+mod bulwark;
 mod camera;
 mod campaign;
 mod candlemas;

@@ -60,7 +60,7 @@ pub enum Page {
     Places,
     /// What few want to change about the kind of fight that is picked.
     Options,
-    /// A duel with somebody at another copy of the game: who comes to whom, and what each brings.
+    /// A fight with somebody at another copy of the game: who comes to whom, what each brings, and what they fight.
     Online,
     /// Waits for them, and says where they have to go.
     Host,
@@ -218,7 +218,10 @@ impl Page {
             Self::FreePlay if fight == Fight::Roam => &[Row::Go, Row::Place, Row::Fight, Row::YourMech],
             Self::FreePlay => &[Row::Go, Row::Place, Row::Fight, Row::YourMech, Row::Options],
             Self::Places => &[Row::Place],
-            Self::Online => &[Row::Host, Row::Join, Row::Pilot, Row::YourMech, Row::Place],
+            Self::Online if matches!(fight, Fight::Together { .. }) => {
+                &[Row::Host, Row::Join, Row::Pilot, Row::YourMech, Row::Fight, Row::Level, Row::Place]
+            }
+            Self::Online => &[Row::Host, Row::Join, Row::Pilot, Row::YourMech, Row::Fight, Row::Place],
             Self::Host => &[Row::Copy, Row::Back],
             Self::Join => &[Row::Address, Row::Knock, Row::Back],
             Self::Options => match fight {
@@ -244,7 +247,7 @@ impl Page {
             // Another mech would have to begin again.
             Self::Pause if fight == Fight::Lesson => &[Row::Resume, Row::SkipMove, Row::Restart, Row::Settings, Row::Leave],
             // Neither is for one of two people to decide.
-            Self::Pause if fight == Fight::Online => &[Row::Resume, Row::Settings, Row::Leave],
+            Self::Pause if fight.is_online() => &[Row::Resume, Row::Settings, Row::Leave],
             Self::Pause => &[Row::Resume, Row::Restart, Row::YourMech, Row::Settings, Row::Leave],
             Self::Flown => &[Row::Next, Row::FirstDuel, Row::Leave],
             Self::Won if can_be_kept(fight) => &[Row::Next, Row::Watch, Row::Restart, Row::YourMech, Row::Leave],
@@ -347,15 +350,17 @@ pub struct Menu {
     aside: Option<(Place, Fight)>,
     /// What the page after a win is about.
     won: Option<MissionWon>,
-    /// How a duel over a network looks before it begins.
+    /// How a fight over a network looks before it begins.
     met: Option<SimWorld>,
     /// The fight to watch next.
     film: Option<Arc<Tape>>,
     on_hold: Option<Box<OnHold>>,
     /// Whether one more press removes the replay that is in use.
     sure: bool,
-    /// Whether the way leads to such a duel, and not to a fight of free play.
+    /// Whether the way leads to such a fight, and not to one of free play.
     online: bool,
+    /// Whether whoever hosts one wants a battle with the other on their side, and not a duel against them.
+    pub together: bool,
     /// Who is looked for. `online.rs` does the looking.
     pub calls: Option<Call>,
     /// They are gone, and the player may want to meet them again.
@@ -417,6 +422,7 @@ impl Default for Menu {
             home: Page::Pause,
             row: 0,
             left_at: 0,
+            together: false,
             place: Place::default(),
             fight: Fight::default(),
             level: Level::Normal,
@@ -528,11 +534,12 @@ pub fn plugin(app: &mut App) {
     let sabers = options.blades_only;
     let named = options.designs[0].is_some();
     let call = options.online.as_ref().map(crate::online::Wanted::call);
+    let together = call.is_some() && matches!(fight, Fight::Battle { .. });
     let (straight, as_new, flies) = (options.straight(), options.as_new(), !options.plain);
     // Whoever has something to watch has been in a fight.
     let tours_replays = options.tour.is_some() && options.watch.is_some();
     let mut menu = app.world_mut().resource_mut::<Menu>();
-    (menu.place, menu.fight, menu.veil) = (place, fight, 1.0);
+    (menu.place, menu.fight, menu.together, menu.veil) = (place, fight, together, 1.0);
     (menu.level, menu.target, menu.army) = (level.unwrap_or(menu.level), target, army.unwrap_or(menu.army));
     if named {
         menu.mech = campaign::mechs().len();
@@ -618,7 +625,7 @@ fn first_place(
 impl Menu {
     /// This kind of fight at the chosen place, against whoever was picked.
     fn begins(&self, fight: Fight, last: &Sim, designs: &Designs, record: &Record) -> Sim {
-        if let (Fight::Online, Some(world)) = (fight, &self.met) {
+        if let (true, Some(world)) = (fight.is_online(), &self.met) {
             return Sim::online(world.clone(), last.own_tuning());
         }
         let ace = match fight {
@@ -627,7 +634,7 @@ impl Menu {
             Fight::Battle { .. } => record.surprises().then(|| record.next()),
             Fight::Mission(kind) => Some(kind.ace()),
             Fight::Hunt(ace) => Some(ace),
-            Fight::Practice | Fight::Lesson | Fight::Online => None,
+            Fight::Practice | Fight::Lesson | Fight::Online | Fight::Together { .. } => None,
             Fight::Roam => Some(record.next()),
         };
         let beaten = ace.map_or(0, |ace| record.beaten(ace));
@@ -682,7 +689,7 @@ impl Menu {
         self.darken(Then::Title);
     }
 
-    /// The same for a duel that the other one has left: to where the two met, to do that again.
+    /// The same for a fight that the other one has left: to where the two met, to do that again.
     pub fn leave_to_meet_again(&mut self) {
         if self.then != Some(Then::Title) {
             self.again = true;
@@ -697,16 +704,16 @@ impl Menu {
         self.calls = Some(call);
     }
 
-    /// Whether it is in the middle of a first flight, or right after one, or in a duel with somebody at another copy of the
+    /// Whether it is in the middle of a first flight, or right after one, or in a fight with somebody at another copy of the
     /// game. Another mech would have to begin again.
     fn keeps_its_mech(&self) -> bool {
-        matches!(self.fight, Fight::Lesson | Fight::Online) && self.home != Page::Title
+        (self.fight == Fight::Lesson || self.fight.is_online()) && self.home != Page::Title
     }
 
-    /// To a duel with somebody at another copy of the game, which looks like this before it begins.
+    /// To a fight with somebody at another copy of the game, which looks like this before it begins.
     pub fn meet(&mut self, world: SimWorld) {
         self.aside = Some(self.picked());
-        self.launch(world.arena.place, Fight::Online);
+        self.launch(world.arena.place, Fight::online_in(&world));
         self.met = Some(world);
     }
 
@@ -755,7 +762,16 @@ impl Menu {
     }
 
     fn rows(&self) -> &'static [Row] {
-        self.page.map_or(&[], |page| page.rows(self.fight, self.flown))
+        self.page.map_or(&[], |page| page.rows(self.about(), self.flown))
+    }
+
+    /// The fight that the page is about.
+    fn about(&self) -> Fight {
+        match self.page {
+            Some(Page::Online | Page::Host | Page::Join) if self.together => Fight::TOGETHER,
+            Some(Page::Online | Page::Host | Page::Join) => Fight::Online,
+            _ => self.fight,
+        }
     }
 
     fn open(&mut self, page: Page) {
@@ -784,6 +800,7 @@ impl Menu {
             if !self.fight.fits(place) {
                 self.fight = Fight::default();
             }
+            self.together &= Fight::TOGETHER.fits(place);
             self.cues.push(Sound::Nudge);
         }
     }
@@ -820,7 +837,7 @@ impl Menu {
 
     /// The place and the kind of fight for the next time, which a mission's never are.
     pub fn picked(&self) -> (Place, Fight) {
-        let lasts = self.fight.place().is_none() && !matches!(self.fight, Fight::Lesson | Fight::Online);
+        let lasts = self.fight.place().is_none() && self.fight != Fight::Lesson && !self.fight.is_online();
         let own = lasts.then_some((self.place, self.fight));
         self.aside.or(own).unwrap_or_default()
     }
@@ -853,6 +870,11 @@ impl Menu {
 
     /// On to the next kind of fight that there is room for in the place.
     fn next_fight(&mut self, steps: i32) {
+        if self.page == Some(Page::Online) {
+            self.together = !self.together && Fight::TOGETHER.fits(self.place);
+            self.cues.push(Sound::Nudge);
+            return;
+        }
         let fights: Vec<Fight> = Fight::ALL.into_iter().filter(|fight| fight.fits(self.place)).collect();
         self.fight = after(&fights, self.fight, steps);
         self.cues.push(Sound::Nudge);

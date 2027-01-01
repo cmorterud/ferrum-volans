@@ -3,11 +3,11 @@
 //! Anybody can send anything here. So nothing is taken for granted about what comes in: whatever isn't exactly as one of
 //! these would have been written is nothing at all, and no number in it says how much room to make.
 
-use crate::duel::Rules;
-use mech_sim::{Buttons, Input, Loadout, Place, Strikes};
+use crate::bout::{Rules, Together};
+use mech_sim::{Buttons, Input, Level, Loadout, Place, Strikes};
 
 /// Goes up with every change to what is sent, and with a change to the rules that the fight in `fingerprint` may not show.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// From this version on, a knock and a refusal say which build they come from, at the same place in every version.
 const TELLS_ITS_BUILD: u32 = 4;
 /// Where somebody waits for the other one, unless they say otherwise.
@@ -217,7 +217,15 @@ impl In<'_> {
         let place = Place::ALL.get(usize::from(self.byte()?)).copied()?;
         let strikes = Strikes::ALL.get(usize::from(self.byte()?)).copied()?;
         let wins = Some(self.byte()?).filter(|wins| (1..=9).contains(wins))?;
-        Some(Rules { place, strikes, wins })
+        // No full mechs is no battle.
+        let [full, light, level] = self.take()?;
+        let level = Level::ALL.get(usize::from(level)).copied()?;
+        let battle = Together { full, light, level };
+        let battle = match full {
+            0 => None,
+            _ => Some(Some(battle).filter(|battle| battle.is_possible() && place.holds_battles())?),
+        };
+        Some(Rules { place, strikes, wins, battle })
     }
 
     fn input(&mut self) -> Option<Input> {
@@ -259,6 +267,7 @@ impl Message {
                 out.byte(rules.place.index() as u8);
                 out.byte(rules.strikes as u8);
                 out.byte(rules.wins);
+                out.put(rules.battle.map_or([0; 3], |battle| [battle.full, battle.light, battle.level as u8]));
                 out.pilot(who);
             }
             Self::Refused { token, why, made } => {
@@ -378,12 +387,15 @@ mod tests {
             inputs: vec![input; MOST_INPUTS],
         };
         let made = Made { at: 1_798_000_000, commit: 0x1A2_7F5D };
+        let battle = Some(Together { full: 4, light: 30, level: Level::Hard });
+        let (together, nobody) = (Rules { battle, ..Rules::default() }, Pilot { name: String::new(), ..who.clone() });
         vec![
             Message::Knock { print: 1, token: 2, pass: 3, made, who: who.clone() },
             Message::Pass { token: 2, pass: 9 },
             Message::Welcome { token: 2, session: 5, made, rules: Rules { place: Place::Drift, ..Rules::default() }, who },
             Message::Refused { token: 2, why: Reason::Taken, made },
             Message::Ready { session: 5 },
+            Message::Welcome { token: 2, session: 5, made, rules: together, who: nobody },
             Message::Loading { session: 5 },
             Message::Play { session: 5, play },
             Message::Bye { session: 5, why: Reason::Apart },
@@ -452,6 +464,20 @@ mod tests {
         assert_eq!(name_of("  <b>Cody\n\u{202e} the 1st, of many</b>"), "bCody the 1st");
         assert_eq!(name_of("\u{1f600}"), "");
         assert_eq!(name_of(&"a".repeat(99)).len(), MOST_NAME);
+    }
+
+    /// Whoever hosts could ask for anything.
+    #[test]
+    fn a_battle_that_is_too_much_is_none() {
+        let asks = |place, full, light| {
+            let rules = Rules { place, battle: Some(Together { full, light, ..Together::default() }), ..Rules::default() };
+            let who = Pilot { name: String::new(), mech: Loadout::default(), design: String::new() };
+            let bytes = Message::Welcome { token: 1, session: 1, made: Made::default(), rules, who }.write();
+            Message::read(&bytes).is_some()
+        };
+        assert!(asks(Place::Colony, 3, 15) && asks(Place::Colony, 6, 60));
+        assert!(!asks(Place::Colony, 7, 15) && !asks(Place::Colony, 1, 15) && !asks(Place::Colony, 3, 61));
+        assert!(!asks(Place::FrozenSea, 3, 15), "it is for duels");
     }
 
     #[test]

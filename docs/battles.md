@@ -31,6 +31,8 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 - **Easy, normal and hard** are under **More options** in **Free play** and in the pause, or `--level easy`. They set how well the bots of both sides
   play, and how many of the enemies turn to you. Every other friend plays one level better.
 
+A friend at another computer can be [on your side](online.md#a-battle-together).
+
 `--battle-of 4x30` sets how many full and how many light mechs each side has.
 
 ## Enemies that nobody pilots

@@ -1,6 +1,6 @@
 //! Two copies that find each other, agree on what to fight, and stay together until one of them has had enough.
 
-use crate::duel::{Duel, Rules};
+use crate::bout::{Bout, Hired, Rules, nobody};
 use crate::line::Line;
 use crate::session::{Session, Shown};
 use crate::wire::{MOST_INPUTS, Made, Message, Pilot, Play, Reason};
@@ -59,6 +59,7 @@ pub struct Link<L> {
     side: Side,
     me: Pilot,
     rules: Rules,
+    hired: Hired,
     /// See [`crate::fingerprint`].
     print: u64,
     /// Which build this is, and which one the other one has, once they have said so.
@@ -107,6 +108,7 @@ impl<L: Line> Link<L> {
             side,
             me,
             rules,
+            hired: nobody(),
             print,
             made: Made::default(),
             theirs: None,
@@ -133,6 +135,11 @@ impl<L: Line> Link<L> {
     /// Tells the other one which build this is.
     pub fn built(self, made: Made) -> Self {
         Self { made, ..self }
+    }
+
+    /// What the bots of a battle fly.
+    pub fn with_hired(self, hired: Hired) -> Self {
+        Self { hired, ..self }
     }
 
     /// The build of the other one, or of the host who didn't let this one in.
@@ -220,7 +227,7 @@ impl<L: Line> Link<L> {
         }
         let Some((_, other)) = &self.other else { return };
         let (mechs, seat) = if self.is_host() { ([self.me.mech, other.mech], 0) } else { ([other.mech, self.me.mech], 1) };
-        self.fight = Some(Session::new(Duel::new(self.rules, mechs), seat, self.delay));
+        self.fight = Some(Session::new(Bout::new(self.rules, mechs, &self.hired), seat, self.delay));
         self.stage = Stage::Playing;
         (self.heard, self.news) = (now, now);
     }
@@ -379,7 +386,7 @@ impl<L: Line> Link<L> {
             self.echo = Some((play.sent, now));
             let way = self.ping.unwrap_or(0.0) / 2.0 / 1_000.0 * TICKS_PER_SECOND as f32;
             let there = play.tick as f32 + way;
-            let ahead = (fight.duel().tick as f32 - there).clamp(-300.0, 300.0);
+            let ahead = (fight.bout().tick as f32 - there).clamp(-300.0, 300.0);
             self.ahead[0] += (ahead - self.ahead[0]) * 0.1;
             self.ahead[1] += (f32::from(play.ahead) / 10.0 - self.ahead[1]) * 0.1;
         }
@@ -418,7 +425,7 @@ impl<L: Line> Link<L> {
         let (first, inputs) = fight.to_send(MOST_INPUTS);
         let (echo, since) = self.echo.map_or((0, 0), |(echo, at)| (echo, now.saturating_sub(at).as_millis().min(60_000) as u16));
         let play = Play {
-            tick: fight.duel().tick,
+            tick: fight.bout().tick,
             ahead: (self.ahead[0] * 10.0) as i16,
             // 0 is none.
             sent: (now.as_millis() as u32).max(1),

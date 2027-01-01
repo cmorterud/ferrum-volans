@@ -301,7 +301,7 @@ pub fn start_or_pause(
 /// Nothing moves while the game is paused, or before there is something to see. But whoever is at the other end of a network
 /// can't be paused.
 pub(crate) fn hold(controls: Res<Controls>, loading: Res<Loading>, sim: Res<Sim>, mut time: ResMut<Time<Virtual>>) {
-    let goes_on = sim.far.is_some_and(|far| far.runs);
+    let goes_on = sim.far.as_ref().is_some_and(|far| far.runs);
     match (controls.playing || controls.idle || goes_on) && loading.ready {
         true => time.unpause(),
         false => time.pause(),

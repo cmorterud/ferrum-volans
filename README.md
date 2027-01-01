@@ -101,7 +101,7 @@ A PlayStation or Xbox controller [works too](docs/controls.md#with-a-controller)
 | [Arenas](docs/arenas.md) | The ten places, and what is dangerous in each |
 | [Battles](docs/battles.md) | How large battles work, and the light mechs in them |
 | [Replays](docs/replays.md) | Watch a fight again from anywhere, and keep the best ones |
-| [Online duels](docs/online.md) | How to fight a friend at another computer |
+| [Online](docs/online.md) | How to fight a friend at another computer, or a battle at their side |
 | [Settings](docs/settings.md) | Graphics, and what to do after a crash |
 
 | For people who want to change it | |

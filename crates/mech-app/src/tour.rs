@@ -5,7 +5,7 @@
 //! It starts as if the game had never been played, and leaves `garage/` alone.
 //!
 //! With `--hangar` it only goes through the pages of the hangar, and with `--settings` through those of the settings.
-//! With `--online` it only goes through the pages of a duel with somebody at another copy, where nobody comes.
+//! With `--online` it only goes through the pages of a fight with somebody at another copy, where nobody comes.
 //! With `--fights` it goes from every fight to every other. Before it leaves it breaks all that breaks and tears an arm off
 //! everybody else, because what one place leaves behind must not be taken for a part of the next. With `--flight NAME` as well only from that one to
 //! all others and back.
@@ -156,11 +156,13 @@ fn campaign() -> Vec<Step> {
     steps
 }
 
-/// From its row on the title through the pages of a duel with somebody at another copy, and back.
+/// From its row on the title through the pages of a fight with somebody at another copy, and back.
 fn online() -> Vec<Step> {
     let mut steps = vec![Press(Enter), Rest(2.0), Shot("online"), Press(ArrowDown), Rest(0.2), Press(ArrowDown), Rest(0.2)];
     steps.extend([Press(Enter), Rest(0.2), Type("Somebody"), Rest(0.6), Shot("online-name"), Press(Enter), Rest(0.2)]);
-    steps.extend([Press(ArrowUp), Rest(0.2), Press(ArrowUp), Rest(0.2)]);
+    // From the name on to the fight, and back up to the host.
+    steps.extend([Press(ArrowDown), Rest(0.2), Press(ArrowDown), Rest(0.2), Press(ArrowRight), Rest(0.6), Shot("online-battle")]);
+    steps.extend((0..4).flat_map(|_| [Press(ArrowUp), Rest(0.2)]));
     steps.extend([Press(Enter), Rest(1.0), Shot("online-host"), Press(Escape), Rest(0.4), Press(ArrowDown), Rest(0.2)]);
     // Nobody ever waits at this address, as it is kept for examples.
     steps.extend([Press(Enter), Rest(0.6), Type("192.0.2.7"), Rest(0.6), Shot("online-join"), Press(Enter), Rest(8.0)]);

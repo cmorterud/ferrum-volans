@@ -1,7 +1,7 @@
-//! A duel seen from the other side is the same duel.
+//! A duel seen from the other side is the same duel, and a battle seen by the other one of two friends the same battle.
 
 #[allow(dead_code)]
-use mech_sim::{Bot, Place, Strikes, Tuning, World, fp_int};
+use mech_sim::{Army, Bot, Input, Level, Place, Strikes, Tuning, World, fp_int};
 
 /// Everything that whoever plays has on.
 fn tuning(strikes: Strikes) -> Tuning {
@@ -54,6 +54,48 @@ fn a_tick_comes_out_the_same_with_the_mechs_in_each_others_place() {
                 let kills: u16 = world.mechs.iter().map(|mech| mech.kills).sum();
                 println!("{one} {other}: {same} the same and {alike} alike of {TICKS}, {told} told alike, {kills} destroyed");
                 assert!(told > same * 99 / 100, "{one} {other}: only {told} of {same} were told of alike");
+                assert!(alike > TICKS * 95 / 100 && same > TICKS * 80 / 100, "{one} {other}: {same}, {alike}");
+            });
+        }
+    });
+}
+
+/// The same for two friends with a third one and light mechs on each side. Whoever of the two fires first in a tick changes which
+/// way the next shots of everybody go, so fewer ticks come out the same. What it must not be is different all the time.
+#[test]
+fn a_battle_comes_out_the_same_for_either_of_two_friends() {
+    let all = [
+        ("falconer", "groundswell", Place::Colony),
+        ("lamplighter", "skipjack", Place::Glacier),
+        ("wrecklight", "seawall", Place::Drift),
+    ];
+    std::thread::scope(|scope| {
+        for (one, other, place) in all {
+            scope.spawn(move || {
+                let side = [one, other, "standard"].map(|name| crate::common::design(name).expect("a design"));
+                let mut world = World::for_battle(place.arena(), tuning(Strikes::Parry), [&side, &side], 15);
+                world.field(Army::Mixed);
+                world.steady_ids();
+                [0, 1].into_iter().for_each(|mech| world.cover(mech, Level::Normal));
+                (2..6).for_each(|mech| world.set_level(mech, Level::Normal));
+                let mut bots: Vec<_> =
+                    (0..6).map(|mech| Bot::new(mech, world.mechs[mech as usize].aim_yaw).with_blade(40)).collect();
+                let (mut same, mut alike) = (0, 0);
+                const TICKS: u32 = 5_400;
+                for _ in 0..TICKS {
+                    let inputs: Vec<Input> = bots.iter_mut().enumerate().map(|(mech, bot)| bot.think(&world, mech)).collect();
+                    let mut seen = world.mirrored();
+                    assert_eq!(seen.mirrored().checksum(), world.checksum());
+                    let mut turned = inputs.clone();
+                    turned.swap(0, 1);
+                    seen.step(&turned);
+                    world.step(&inputs);
+                    let (now, other) = (world.mirrored(), seen);
+                    same += u32::from(other.checksum() == now.checksum());
+                    let places = |world: &World| world.units().map(|(_, unit)| (unit.position, unit.alive)).collect::<Vec<_>>();
+                    alike += u32::from(places(&other) == places(&now));
+                }
+                println!("{one} {other}: {same} the same and {alike} alike of {TICKS}");
                 assert!(alike > TICKS * 95 / 100 && same > TICKS * 80 / 100, "{one} {other}: {same}, {alike}");
             });
         }

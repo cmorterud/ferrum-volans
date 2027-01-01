@@ -89,6 +89,11 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Whether what it could end with is on the screen, at the top, to pick from.
+    pub fn asks(&self) -> bool {
+        self.poised && !self.options.is_empty()
+    }
+
     fn seen(&self) -> Option<&Seen> {
         self.options.get(self.shows)
     }
@@ -580,7 +585,7 @@ fn show(
     bindings: Res<Bindings>,
     mut pieces: Query<(&Piece, &mut Node, &mut Visibility, Option<(&mut Text, &mut TextColor)>)>,
 ) {
-    let on = plan.poised && !plan.options.is_empty();
+    let on = plan.asks();
     let names = controls.names(&bindings);
     for (piece, mut node, mut visibility, text) in &mut pieces {
         if let Piece::All = piece {

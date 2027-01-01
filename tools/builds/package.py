@@ -93,8 +93,9 @@ If it runs badly, pick a lower choice under Settings, Graphics.
 
 HOW TO PLAY A FRIEND
 
-Both of you need the same build: Online duel in the menu shows which one this is. One of you picks Online duel, then Host, and
-sends the address that it shows to the other one, who picks Online duel, then Join, and types it in.
+Both of you need the same build: Online in the menu shows which one this is. One of you picks Online, then Host, and sends the
+address that it shows to the other one, who picks Online, then Join, and types it in. Under Fight the host picks whether that is a
+duel or a battle with both of you on the same side.
 
 In the same house that is all. Over the internet both of you need Tailscale (tailscale.com), which is free for two people, or
 whoever hosts opens UDP port 41150 in their router.

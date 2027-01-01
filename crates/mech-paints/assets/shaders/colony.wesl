@@ -10,6 +10,8 @@ import bevy_pbr::render::{
 import mech_art::shaders::scars::{CERAMIC, METAL, Skin, cell_at, marks_at, scarred, slot_of, word};
 @if(BINDLESS)
 import mech_art::shaders::scars::settings_of;
+@if(MANTLED)
+import mech_art::shaders::{mantle, scars::noise2};
 
 struct Surface {
     // 1 for things that light up and go dark when they break, 2 for markings, 0 for the rest.
@@ -37,6 +39,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let wide = fwidth(p);
     let slot = slot_of(in.instance_index);
     let cell = cell_at(p);
+@if(MANTLED) {
+    // Ash or sand that has settled on whatever is level, in drifts. Blasts, jets and feet clear it off the ground.
+    let level = smoothstep(0.6, 0.9, pbr.world_normal.y);
+    if level > 0.0 {
+        let swept = mantle::swept_ground(slot, p, pbr.world_normal.y);
+        let stuff = mantle::told(slot, 0);
+        let much = mantle::told(slot, 1).y;
+        let drifts = noise2(p.xz * 0.041) * 0.5 + noise2(p.xz * 0.17 + 19.0) * 0.3 + noise2(p.xz * 0.83 + 5.0) * 0.2;
+        let there = smoothstep(0.86 - much, 1.16 - much, drifts) * level * step(0.001, much);
+        let lies = max(there, swept.piled * step(0.001, much)) * (1.0 - swept.cleared);
+        let m = &pbr.material;
+        (*m).base_color = vec4(mix((*m).base_color.rgb, stuff.rgb * (0.85 + 0.3 * noise2(p.xz * 5.3)), lies * 0.88), (*m).base_color.a);
+        (*m).perceptual_roughness = mix((*m).perceptual_roughness, stuff.a, lies);
+        (*m).metallic *= 1.0 - lies;
+        (*m).emissive = vec4((*m).emissive.rgb * (1.0 - lies), (*m).emissive.a);
+        (*m).base_color = vec4((*m).base_color.rgb * (1.0 - 0.4 * swept.wet), (*m).base_color.a);
+        (*m).perceptual_roughness = mix((*m).perceptual_roughness, 0.12, swept.wet);
+        pbr.N = normalize(pbr.N - vec3(swept.slope.x, 0.0, swept.slope.y) * 0.4 * step(0.001, much));
+    }
+}
     let first = word(slot, cell);
     if first != 0u {
         @if(BINDLESS)

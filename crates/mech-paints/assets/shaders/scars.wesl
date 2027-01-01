@@ -18,11 +18,14 @@ struct Kept {
     maps: u32,
     maps_sampler: u32,
     bumps: u32,
+    // What the place lays on things: see mantle.wesl.
+    mantle: u32,
 }
 @group(3) @binding(100) var<storage> kept: array<Kept>;
 }
 @else {
 @group(3) @binding(51) var scars: texture_2d<f32>;
+@group(3) @binding(55) var mantle: texture_2d<f32>;
 }
 
 // The place of a thing's material among all of its kind.

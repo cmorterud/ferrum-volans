@@ -12,6 +12,8 @@ import mech_art::shaders::scars::{ICE, METAL, Skin, cell_at, marks_at, pieces, s
 import bevy_render::bindless::{bindless_samplers_filtering, bindless_textures_2d};
 @if(BINDLESS)
 import mech_art::shaders::scars::kept;
+@if(MANTLED)
+import mech_art::shaders::mantle;
 
 struct Frost {
     // How the clear ice looks where it is deep, and where it is shallow. w of the first is 1 for
@@ -79,6 +81,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let turned = vec2(uv.y * 0.139 + 0.31, 0.137 * uv.x);
     let far = map(slot, turned, vec2(ux.y, ux.x) * 0.139, vec2(uy.y, uy.x) * 0.139);
     let up = clamp(flat.y, 0.0, 1.0);
+    // What blasts, jets and feet have done to what lies here.
+    @if(MANTLED)
+    let swept = mantle::swept_ground(slot, p, flat.y);
 
     if frost.deep.w > 0.5 {
         let bump = bump_at(slot, uv, ux, uy);
@@ -98,7 +103,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let thin = frost.glacier.z;
         // Hardly any gets down into a crevasse.
         let sunk = frost.glacier.x * smoothstep(-3.0, -40.0, p.y);
-        let snow = smoothstep(0.1, 0.62, lies - 0.5 * sunk) * (1.0 - thin);
+        var snow = smoothstep(0.1, 0.62, lies - 0.5 * sunk) * (1.0 - thin);
+        @if(MANTLED)
+        snow = max(snow, swept.piled * (1.0 - thin)) * (1.0 - swept.cleared);
         // Great cracks, stained by what seeps up through them, and small ones that are only white.
         let great = far.g * up;
         let small = near.g * (1.0 - snow * 0.7);
@@ -109,6 +116,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         color = mix(color, vec3(0.095, 0.075, 0.085), great * 0.7);
         pbr.material.base_color = vec4(color * shade, 1.0);
         pbr.material.perceptual_roughness = mix(0.24, 0.82, max(snow, great)) + small * 0.2;
+        @if(MANTLED) {
+            pbr.material.base_color = vec4(pbr.material.base_color.rgb * (1.0 - 0.35 * swept.wet), 1.0);
+            pbr.material.perceptual_roughness = mix(pbr.material.perceptual_roughness, 0.07, swept.wet);
+            pbr.N = normalize(pbr.N - vec3(swept.slope.x, 0.0, swept.slope.y) * 0.7);
+        }
         pbr.material.metallic = 0.0;
         // Light that went in elsewhere and comes out here, blue. Least where frost covers it.
         let glow = (1.0 - snow) * (0.35 + 0.65 * near.b) * (0.4 + 0.6 * shade);
@@ -159,7 +171,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     } else {
         let lies = near.r * 0.5 + far.r * 0.62 + 0.18 * near.b - 0.92 + up * frost.shallow.w;
-        let snow = smoothstep(0.0, 0.62, lies);
+        var snow = smoothstep(0.0, 0.62, lies);
+        @if(MANTLED)
+        snow *= 1.0 - swept.cleared;
         // In a desert it is sand that settles.
         let settled = select(vec3(0.62, 0.68, 0.75), frost.shallow.rgb, frost.shallow.r > 0.0);
         let color = mix(pbr.material.base_color.rgb, settled, snow * 0.85);

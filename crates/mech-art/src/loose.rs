@@ -21,11 +21,13 @@ pub enum Thing {
     Chunk,
     /// Broken ice.
     Splinter,
+    /// A lump of whatever lies about in this place: snow, ash or sand. It breaks up where it lands.
+    Clod,
 }
 
 /// Whether it lies any way up.
 fn lump(thing: Thing) -> bool {
-    matches!(thing, Thing::Chunk | Thing::Splinter)
+    matches!(thing, Thing::Chunk | Thing::Splinter | Thing::Clod)
 }
 
 struct Kindred {
@@ -39,12 +41,13 @@ struct Kindred {
     spin: f32,
 }
 
-const KINDS: [Kindred; 5] = [
+const KINDS: [Kindred; 6] = [
     Kindred { thing: Thing::Casing, most: 90, life: 11.0, bounce: 0.42, half: 0.12, spin: 17.0 },
     Kindred { thing: Thing::GreatCasing, most: 10, life: 25.0, bounce: 0.36, half: 0.36, spin: 6.0 },
     Kindred { thing: Thing::Shard, most: 130, life: 6.0, bounce: 0.3, half: 0.12, spin: 16.0 },
     Kindred { thing: Thing::Chunk, most: 150, life: 7.0, bounce: 0.24, half: 0.45, spin: 9.0 },
     Kindred { thing: Thing::Splinter, most: 150, life: 9.0, bounce: 0.34, half: 0.4, spin: 10.0 },
+    Kindred { thing: Thing::Clod, most: 140, life: 3.2, bounce: 0.06, half: 0.25, spin: 5.0 },
 ];
 
 /// Falling as fast as it really would makes the mechs look small. The simulation has its own reasons
@@ -129,11 +132,12 @@ impl Loose {
     }
 }
 
-/// Makes every piece there will be, under `parent`.
+/// Makes every piece there will be, under `parent`. `clods` is the color of what lies about here.
 pub fn spawn(
     commands: &mut Commands,
     parent: Entity,
     loose: &mut Loose,
+    clods: Vec3,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
@@ -155,6 +159,7 @@ pub fn spawn(
         (meshes.add(shard()), paint(Vec3::splat(0.13), 0.85, 0.5)),
         (meshes.add(chunk(Vec3::ONE)), paint(Vec3::new(0.4, 0.38, 0.35), 0.0, 0.95)),
         (meshes.add(chunk(Vec3::new(0.6, 1.5, 0.7))), paint(Vec3::new(0.42, 0.6, 0.68), 0.0, 0.2)),
+        (meshes.add(chunk(Vec3::new(0.9, 0.6, 0.8))), paint(clods, 0.0, 0.95)),
     ];
     loose.pools.clear();
     for (kind, (mesh, material)) in KINDS.iter().zip(looks) {
@@ -482,7 +487,7 @@ mod tests {
              mut meshes: ResMut<Assets<Mesh>>,
              mut paints: ResMut<Assets<StandardMaterial>>| {
                 let parent = commands.spawn_empty().id();
-                spawn(&mut commands, parent, &mut loose, &mut meshes, &mut paints);
+                spawn(&mut commands, parent, &mut loose, Vec3::ONE, &mut meshes, &mut paints);
             },
         );
         app.add_systems(Update, tumble);

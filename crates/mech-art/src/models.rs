@@ -6,10 +6,11 @@ use crate::coats::Pattern;
 use crate::extras::{self, Extras, Fixed};
 use crate::joined::{self, Paint, Pictures};
 use crate::kit::{self, Kit, Wanted, ZONES, Zone};
+use crate::mantle::Mantle;
 use crate::marks::{self, Marks, Stencils};
 use crate::mech::{Drive, Mech, Piece};
 use crate::moving::{self, Coat, SCALES};
-use crate::places::Own;
+use crate::places::{Own, Place};
 use crate::puffers::{self, Puffer};
 use crate::scars::Scars;
 use crate::severed;
@@ -451,6 +452,17 @@ pub struct Workshop<'w> {
 }
 
 impl Workshop<'_> {
+    /// Lays what there is in this place on everything in it, as it is when a fight begins. To be called before it is built.
+    pub fn lay(&mut self, mantle: &mut Mantle, place: Place, half: f32) {
+        let lays = Mantle::of(place);
+        mantle.go_to(lays, half);
+        let mantled = lays.returns > 0.0;
+        if std::mem::replace(&mut self.scars.mantled, mantled) != mantled {
+            // Paints that were made for the last place would know nothing of it.
+            self.models.paints.clear();
+        }
+    }
+
     /// A mesh that takes long to work out. That is done beside the game, and [`Models::is_made`] says when all of these
     /// are there.
     pub fn later(&mut self, make: impl FnOnce() -> Mesh + Send + 'static) -> Handle<Mesh> {

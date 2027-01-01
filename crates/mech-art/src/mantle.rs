@@ -102,14 +102,14 @@ impl Lays {
     };
 
     pub const ASH: Self = Self {
-        color: Vec3::new(0.225, 0.213, 0.205),
+        color: Vec3::new(0.15, 0.145, 0.142),
         rough: 0.97,
         thick: 0.06,
         most: 0.78,
         at_first: 0.68,
         gathers: 0.02,
         clings: 0.35,
-        ground: 0.52,
+        ground: 0.42,
         returns: 200.0,
         embers: 0.09,
         dusting: 0.4,

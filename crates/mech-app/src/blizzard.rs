@@ -404,7 +404,7 @@ fn stir(
                     weather.smoke(fx, BUNKER + out * (SHIELD + 3.0) + Vec3::Y * 2.0, out * 95.0, [6.0, 20.0], 1.3, POWDER, 0.5);
                 }
             }
-            Blizzard::Cracks { nth, at } => {
+            Blizzard::Cracks { at, .. } => {
                 let at = vec3(at);
                 let out = (at - BUNKER).normalize_or(Vec3::Z);
                 weather.struck = 1.0;
@@ -420,9 +420,6 @@ fn stir(
                     let dice = &mut weather.dust.dice;
                     let fast = (out + dice.ball() * 0.8 + Vec3::Y * 0.3) * dice.range(25.0, 75.0);
                     loose.throw(Thing::Splinter, at + dice.ball() * 5.0, fast, dice.range(1.0, 3.4), false, fx.now);
-                }
-                if nth == 3 {
-                    mantle.clear(BUNKER, SHIELD + 30.0, 1.0, 0.7);
                 }
             }
         }

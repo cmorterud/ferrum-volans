@@ -209,10 +209,10 @@ fn tell(
     storm.hard = weather.hard;
     storm.passes = velocity - moves;
     storm.thaw = since.filter(|since| *since > THAWS).map(|since| SHIELD * 0.5 + RUNS * (since - THAWS));
-    storm.open = since.map_or(0.0, |since| ((since - THAWS) / 15.0).clamp(0.0, 1.0));
-    storm.morning = since.map_or(0.0, |since| smooth((since - 2.4) / 9.0));
+    storm.open = since.map_or(0.0, |since| ((since - THAWS) / 9.5).clamp(0.0, 1.0));
+    storm.morning = since.map_or(0.0, |since| smooth((since - 2.2) / 6.0));
     storm.hot = match since {
-        Some(since) => 0.9 * (1.0 - smooth((since - BREAKS) / 2.0)) + 1.2 * (-since * 2.0).exp(),
+        Some(since) => 0.9 * (1.0 - smooth((since - BREAKS) / 2.0)) + 1.2 * (-since * 2.0).exp() + 2.6 * shaft(since),
         None => 0.55 + 0.1 * (t * 0.9).sin(),
     };
     storm.lamps = weather.lamps;
@@ -490,11 +490,28 @@ fn drift(
             let at = BUNKER + way * SHIELD;
             loose.throw(Thing::Splinter, at, way * dice.range(15.0, 60.0), dice.range(1.6, 5.0), false, fx.now);
             weather.sparks(fx, at, way, 4, 60.0, HOT);
-            weather.smoke(fx, at, way * 30.0, [8.0, 34.0], 2.6, Vec3::new(0.9, 0.76, 0.68), 0.4);
+            weather.smoke(fx, at, way * 30.0, [8.0, 34.0], 2.2, Vec3::new(0.84, 0.83, 0.87), 0.4);
         }
     }
     if std::mem::replace(&mut *broke, breaks) != breaks && breaks {
         weather.flash(fx, BUNKER + Vec3::Y * 45.0, 190.0, Vec3::new(5.0, 3.0, 1.6), 0.6);
+    }
+    // All that it had taken goes straight up, and through the clouds.
+    let cracked = sim.world.whiteout().filter(|storm| !storm.is_shut()).and_then(|storm| storm.cracked);
+    let bright = cracked.map_or(0.0, |tick| shaft(seconds(sim.world.tick.saturating_sub(tick) as f32)));
+    if bright > 0.01 {
+        let (foot, head) = (BUNKER + Vec3::Y * 12.0, BUNKER + Vec3::Y * 900.0);
+        for (wide, color) in [(62.0, Vec3::new(1.0, 0.36, 0.1) * 0.9), (26.0, Vec3::new(1.0, 0.62, 0.3) * 2.6), (9.0, Vec3::new(1.0, 0.9, 0.76) * 6.0)] {
+            fx.beam(foot, head, wide * (0.35 + 0.65 * bright), color * bright, weather.clock);
+        }
+        fx.glow(foot + Vec3::Y * 20.0, 150.0, Vec3::new(1.0, 0.5, 0.2) * 1.4 * bright);
+        for _ in 0..2 {
+            let dice = &mut weather.dust.dice;
+            let round = Vec3::new(dice.spread(26.0), dice.range(0.0, 30.0), dice.spread(26.0));
+            let velocity = Vec3::Y * dice.range(110.0, 210.0) + round.with_y(0.0) * 0.5;
+            weather.smoke(fx, foot + round, velocity, [14.0, 48.0], 1.9, Vec3::new(0.9, 0.84, 0.84), 0.24);
+        }
+        weather.sparks(fx, foot, Vec3::Y, 4, 190.0, HOT);
     }
     // The warm ring: steam along all of its front.
     if let Some(far) = storm.thaw.filter(|far| *far < 2_600.0) {
@@ -503,9 +520,14 @@ fn drift(
             let turn = PI * 0.5 + dice.spread(0.3 + 60.0 / far);
             let at = BUNKER + Vec3::new(turn.cos(), 0.0, turn.sin()) * (far - dice.unit() * 30.0);
             let velocity = Vec3::Y * dice.range(8.0, 22.0) + Vec3::Z * 60.0;
-            weather.smoke(fx, at, velocity, [9.0, 34.0], 2.6, Vec3::new(1.0, 0.84, 0.72), 0.3);
+            weather.smoke(fx, at, velocity, [9.0, 34.0], 2.6, Vec3::new(0.9, 0.86, 0.87), 0.3);
         }
     }
+}
+
+/// How bright the shaft of light is that goes up as the shield breaks, so many seconds after the third crack.
+fn shaft(since: f32) -> f32 {
+    smooth((since - BREAKS) / 0.25) * (1.0 - smooth((since - BREAKS - 1.1) / 2.3))
 }
 
 /// How hard what it does shakes whoever is there.

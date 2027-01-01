@@ -775,7 +775,9 @@ fn weather(
     // The houses take long to paint anew, so that is done in steps.
     let step = |x: f32| (x * 24.0).round() / 24.0;
     let roofs = step(storm.thaw.map_or(0.0, |far| smooth(300.0, 2_200.0, far)));
-    let shown = (step(storm.lamps), roofs);
+    // With the heat back, more and more windows light up, and brighter than they have been all night.
+    let back = storm.thaw.map_or(0.0, |far| smooth(200.0, 1_500.0, far));
+    let shown = (step(storm.lamps * (1.0 + 2.6 * back)), roofs);
     if shown != paints.shown {
         if roofs != paints.shown.1 {
             for paint in &paints.roofs {
@@ -799,7 +801,7 @@ fn weather(
         let (color, strong, from) = match light {
             Light::Key => {
                 let from = Vec3::new(-0.5, 0.95, 0.34).normalize().lerp(sun(), smooth(0.1, 0.9, storm.open)).normalize();
-                (Vec3::new(0.62, 0.78, 1.0).lerp(Vec3::new(1.0, 0.6, 0.34), day), 2_600.0.lerp(10_500.0, day), from)
+                (Vec3::new(0.62, 0.78, 1.0).lerp(Vec3::new(1.0, 0.6, 0.34), day), 2_600.0.lerp(17_000.0, day), from)
             }
             Light::Fill => (Vec3::new(0.5, 0.68, 1.0), 1_100.0.lerp(2_600.0, day), Vec3::new(0.55, 0.5, 0.65)),
         };

@@ -239,8 +239,6 @@ fn tell(
         };
         storm.rings.extend(whiteout.shivers.iter().map(ring));
     }
-    // What lies on mechs goes as well.
-    // (mantle.rs melts it by what is left here.)
 }
 
 impl Weather {

@@ -43,7 +43,7 @@ macro_rules! built_in {
 
 /// Keeps the shaders that only other shaders use.
 #[derive(Resource)]
-struct Shared(#[expect(dead_code)] [Handle<Shader>; 3]);
+struct Shared(#[expect(dead_code)] [Handle<Shader>; 4]);
 
 /// Makes every paint known to Bevy, and its shaders. They are found under the name of `mech_art`, as the shaders name each other so,
 /// too.
@@ -59,6 +59,7 @@ pub fn plugin(app: &mut App) {
         "shaders/fireball.wesl" "shaders/scorch.wesl" "shaders/wake.wesl" "shaders/blaze.wesl" "shaders/ascent.wesl"
         "shaders/halyard.wesl" "shaders/rend.wesl" "shaders/umbra.wesl" "shaders/flood.wesl" "shaders/karman.wesl"
         "shaders/plunge.wesl" "shaders/drift.wesl" "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"
+        "shaders/mantle.wesl"
     ] {
         registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
     }
@@ -111,7 +112,8 @@ pub fn plugin(app: &mut App) {
     ));
     // Other shaders are written with these. They are found by name, once they are loaded.
     let assets = app.world().resource::<AssetServer>();
-    let shared = ["scars", "coats", "sea_mirror"].map(|name| assets.load(format!("embedded://mech_art/shaders/{name}.wesl")));
+    let shared =
+        ["scars", "coats", "sea_mirror", "mantle"].map(|name| assets.load(format!("embedded://mech_art/shaders/{name}.wesl")));
     app.insert_resource(Shared(shared));
 }
 

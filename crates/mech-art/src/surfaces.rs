@@ -16,7 +16,14 @@ pub(crate) use mech_paints::surfaces::MECH_PAINTS;
 
 /// Ice with the scars of the fight on it.
 fn frost(settings: FrostSettings, t: &Textures, scars: &Scars) -> Frost {
-    Frost { settings, scars: scars.colony.clone(), maps: t.ice[0].clone(), bumps: t.ice[1].clone() }
+    Frost {
+        settings,
+        scars: scars.colony.clone(),
+        maps: t.ice[0].clone(),
+        bumps: t.ice[1].clone(),
+        mantle: scars.mantle.clone(),
+        mantled: scars.mantled,
+    }
 }
 pub use mech_paints::surfaces::{
     Battle, BattleMaterial, BattleSettings, Coated, ColonyMaterial, Frost, FrostMaterial, FrostSettings, Scarred, Surface,
@@ -263,7 +270,7 @@ pub fn mech(name: &str, l: &Livery, t: &Textures, scars: &Scars) -> BattleMateri
         base
     };
     base.emissive_exposure_weight = 0.0;
-    ExtendedMaterial { base, extension: Battle { settings, wounds: scars.wounds.clone() } }
+    ExtendedMaterial { base, extension: Battle { settings, wounds: scars.wounds.clone(), mantle: scars.mantle.clone() } }
 }
 
 /// What a material is made of, its kind as battle.wesl has it, and how much it glows with heat.
@@ -368,7 +375,7 @@ pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
         "decal" => 2,
         _ => 0,
     };
-    let extension = Scarred { kind, scars: scars.colony.clone() };
+    let extension = Scarred { kind, scars: scars.colony.clone(), mantle: scars.mantle.clone(), mantled: scars.mantled };
     ExtendedMaterial { base: plain_colony(name, t), extension }
 }
 

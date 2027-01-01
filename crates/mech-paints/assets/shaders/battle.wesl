@@ -27,6 +27,8 @@ import mech_art::shaders::scars::settings_of;
 
 @if(!PREPASS_PIPELINE)
 import mech_art::shaders::coats::{cloud, noise};
+@if(!PREPASS_PIPELINE)
+import mech_art::shaders::mantle;
 @if(COATED)
 import mech_art::shaders::coats::{Weathered, patterned, pearly, weathered};
 
@@ -139,6 +141,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let local = (mesh_functions::get_local_from_world(in.instance_index) * in.world_position).xyz;
     let wide = fwidth(local);
     let px = max(wide.x, max(wide.y, wide.z));
+    let local_x = dpdx(local);
+    let local_y = dpdy(local);
+    let world_x = dpdx(in.world_position.xyz);
+    let world_y = dpdy(in.world_position.xyz);
     @if(BINDLESS)
     let settings = settings_of(slot);
     @else
@@ -268,6 +274,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Wounds, where each shot struck this part.
     let part = tag >> 24u;
+    // How much of what lies here the last hits have burned away.
+    var scoured = 0.0;
     if part != 0u && battle.kind != 2u && battle.kind < 5u && word(slot, part * PER_PART * 12u + 3u) != 0u {
         let to_world = mesh_functions::get_world_from_local(in.instance_index);
         let turn = mat3x3(to_world[0].xyz, to_world[1].xyz, to_world[2].xyz);
@@ -287,6 +295,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         light = now.light;
         alpha *= 1.0 - step(0.5, marks.bare);
         pbr.N = normalize(pbr.N + turn * marks.bump);
+        scoured = clamp(max(max(marks.soot, marks.bare), marks.slag) * 1.6, 0.0, 1.0);
+    }
+    // And over all that, what the place has laid on it.
+    if battle.kind < 5u && battle.kind != 2u {
+        let on = mantle::on_part(slot, part);
+        if any(on > vec4(0.0)) {
+            let steep = normalize(in.world_normal);
+            let up = dot(steep, normalize(mesh_functions::get_world_from_local(in.instance_index)[1].xyz));
+            let now = mantle::covered(slot, on, mantle::Coat(color, rough, metal, light, vec3(0.0)), local, local_x, local_y,
+                world_x, world_y, steep, up, shade, scoured, globals.time);
+            color = now.color;
+            rough = now.rough;
+            metal = now.metal;
+            light = now.light;
+            pbr.N = normalize(pbr.N + now.tilt);
+        }
     }
     light += vec3(9.0, 6.0, 3.5) * tag_flash(tag) * (0.3 + 0.7 * noise(local * 2.0));
     if tag_burns(tag) {

@@ -5,6 +5,7 @@
 //! Both lists have a fixed size. When one is full the oldest scar gives way, and great scars never
 //! give way to bullet holes.
 
+use crate::mantle::Mantle;
 use bevy::{
     asset::RenderAssetUsages,
     platform::collections::HashSet,
@@ -180,10 +181,14 @@ pub struct Scars {
     /// The list with the table of cubes after it.
     pub(crate) colony: Handle<Image>,
     pub(crate) wounds: Handle<Image>,
+    /// What a place lays on things comes the same way: see mantle.rs. And whether there is a map of its ground.
+    pub(crate) mantle: Handle<Image>,
+    pub(crate) mantled: bool,
 }
 
 impl FromWorld for Scars {
     fn from_world(world: &mut World) -> Self {
+        let mantle = world.get_resource_or_init::<Mantle>().image();
         let mut images = world.resource_mut::<Assets<Image>>();
         Self {
             great: Ring::new(GREAT),
@@ -194,6 +199,8 @@ impl FromWorld for Scars {
             parts_changed: false,
             colony: images.add(picture(vec![0; (GREAT + SMALL) * NUMBERS + CELLS * WORDS])),
             wounds: images.add(picture(vec![0; PARTS * PER_PART * NUMBERS])),
+            mantle,
+            mantled: false,
         }
     }
 }
@@ -359,6 +366,8 @@ mod tests {
             parts_changed: false,
             colony: Handle::default(),
             wounds: Handle::default(),
+            mantle: Handle::default(),
+            mantled: false,
         }
     }
 

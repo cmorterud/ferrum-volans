@@ -9,7 +9,6 @@ use std::f32::consts::TAU;
 /// The step that [`Spray`]'s steady effects count in.
 pub const STEP: f32 = 1.0 / 60.0;
 
-const DUST: Vec3 = Vec3::new(0.64, 0.62, 0.6);
 /// Water that was thrown up.
 pub(crate) const FOAM: Vec3 = Vec3::new(1.3, 1.02, 1.05);
 
@@ -90,7 +89,7 @@ impl Spray {
                         drag: 2.2,
                         hide: 0.34 * pull,
                         seed: self.dice.unit(),
-                        ..self.puff(Kind::Smoke, p.with_y(self.floor + 0.8) + out * 2.0, life, Vec2::new(1.2, 5.5), DUST)
+                        ..self.puff(Kind::Smoke, p.with_y(self.floor + 0.8) + out * 2.0, life, Vec2::new(1.2, 5.5), fx.dust())
                     },
                 ));
             }
@@ -173,7 +172,7 @@ impl Spray {
                     drag: 2.3,
                     hide: 0.62,
                     seed: self.dice.unit(),
-                    ..self.puff(Kind::Smoke, at, life, size, DUST * grey)
+                    ..self.puff(Kind::Smoke, at, life, size, fx.dust() * grey)
                 },
             ));
         }
@@ -226,7 +225,7 @@ impl Spray {
                     drag: 2.2,
                     hide: 0.4 * power,
                     seed: self.dice.unit(),
-                    ..self.puff(Kind::Smoke, at, life, size, DUST)
+                    ..self.puff(Kind::Smoke, at, life, size, fx.dust())
                 },
             ));
         }
@@ -277,7 +276,7 @@ impl Spray {
                     drag: 2.4,
                     hide,
                     seed: self.dice.unit(),
-                    ..self.puff(Kind::Smoke, c + out * 2.0, life, size, DUST)
+                    ..self.puff(Kind::Smoke, c + out * 2.0, life, size, fx.dust())
                 },
             ));
         }
@@ -319,7 +318,7 @@ impl Spray {
                 drag: 2.0,
                 hide: 0.3 * k,
                 seed: self.dice.unit(),
-                ..self.puff(Kind::Smoke, p + Vec3::Y * 0.5, 1.3, Vec2::new(1.0, 4.0), Vec3::splat(0.6))
+                ..self.puff(Kind::Smoke, p + Vec3::Y * 0.5, 1.3, Vec2::new(1.0, 4.0), fx.dust())
             });
         }
     }
@@ -337,7 +336,7 @@ impl Spray {
                     drag: 2.6,
                     hide: 0.16 + 0.2 * hard,
                     seed: self.dice.unit(),
-                    ..self.puff(Kind::Smoke, at + out * 1.1 + Vec3::Y * 0.3, life, size, DUST)
+                    ..self.puff(Kind::Smoke, at + out * 1.1 + Vec3::Y * 0.3, life, size, fx.dust())
                 },
             ));
         }
@@ -390,7 +389,7 @@ impl Spray {
                         drag: 2.4,
                         hide: 0.4 * p.min(1.0),
                         seed: self.dice.unit(),
-                        ..self.puff(Kind::Smoke, hit + out * 2.0, 1.4, Vec2::new(2.0, 7.0), Vec3::splat(0.62))
+                        ..self.puff(Kind::Smoke, hit + out * 2.0, 1.4, Vec2::new(2.0, 7.0), fx.dust())
                     },
                 ));
             }

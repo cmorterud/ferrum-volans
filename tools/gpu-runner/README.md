@@ -20,7 +20,8 @@ By hand it can also time mechs instead of arenas (`what`: `mechs`): duels of the
 signature mechs, the aces, battles that an ace turns up in, and ten at once of each enemy that nobody
 pilots. `missions` times every mission next to every arena and two battles, for when several changed
 at once. `battles` has main and the branch take turns in a battle and in Freefall, for a change that is
-meant to make those cheaper.
+meant to make those cheaper, or in the arenas, missions and battles in an arena (`battle-glacier`) that `arenas` names, for a
+change that shows only there.
 
 "Film the trailer" (`film-trailer.yml`) uses the machine for something else: it films the trailer's 36 scenes,
 which takes about 33 minutes of it, and cuts them on GitHub's machine. It starts only by hand and takes turns with the profile.

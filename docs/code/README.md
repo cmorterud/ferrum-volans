@@ -75,6 +75,7 @@ Slow time, as in a finishing cut, is only a clock that hands out ticks more slow
 | The camera | `camera.rs`, and `cinema.rs` for shots that a mission shows by itself |
 | How a mech is put together, posed and painted | `kit.rs`, `models.rs`, `mech.rs`, `surfaces.rs` in `mech-art` |
 | Smoke, fire, sparks | `fx.rs` and `impacts.rs` in `mech-art` |
+| Snow, ash, sand and water on mechs and ground | `mantle.rs` in `mech-art` and in `mech-app`, `mantle.wesl` in `mech-paints` |
 | Sounds and music | `bank.rs`, `director.rs` and `music/` in `mech-sound` |
 | Replays | `replay.rs` and `replay/` in `mech-app`, and [what they depend on](../development.md#replays) |
 | What is kept for the next time | `kept.rs` in `mech-app`, which every file of that kind goes through |

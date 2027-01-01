@@ -39,6 +39,7 @@ In the art:
    materials go in `SLOTS` of `kit.py`, and the new file in `export.py`. See [Models and art](../../art/README.md#change-it).
 4. Every model and picture is named in the list in `mech-assets/src/lib.rs`. A new material goes in `mech-paints`, with its shader and
    its `MaterialPlugin` in the lists of `mech-paints/src/lib.rs`, and `rehearse.rs` [draws it once while the place loads](drawing.md#freezes). Tests notice if one is missing.
+5. If something lies there or falls, such as snow, `Mantle::of`. Mechs and the ground then carry it by themselves.
 
 Around it:
 

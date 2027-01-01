@@ -30,6 +30,7 @@ mod lance;
 pub mod light_mechs;
 pub mod limbs;
 pub mod loose;
+pub mod mantle;
 pub mod marks;
 pub mod mech;
 pub mod models;
@@ -83,7 +84,7 @@ impl Plugin for ArtPlugin {
                 places::cantonment::plugin,
                 places::karman::plugin,
             ))
-            .add_plugins((severed::plugin, limbs::plugin, moving::plugin))
+            .add_plugins((severed::plugin, limbs::plugin, moving::plugin, mantle::plugin))
             .init_resource::<fx::Fx>()
             .init_resource::<shadows::Shapes>()
             .init_resource::<scars::Scars>()

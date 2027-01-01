@@ -303,6 +303,11 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
   and by place on the colony, and the surface shaders draw them, so they cost nothing where there are
   none. `mech-app/src/strikes.rs` reads what the simulation says was hit, and `mech-art/src/impacts.rs`
   says what flies when each weapon strikes each kind of surface.
+- Snow, ash, sand and water lie on mechs and on the ground. `Mantle::of` in `mech-art/src/mantle.rs` says what each place has, and the
+  file keeps how much of it there is on each part of each mech and, where the place has a map, on each meter of the ground. All of
+  that is one picture. `mantle.wesl` reads it for the surface shaders, so it adds no meshes and no layers. `mech-app/src/mantle.rs`
+  says what shots, jets, blades and feet do to it and lets loose what comes off. A ground with a shader of its own reads the map
+  with `swept_in`. None of it is known to the simulation.
 - The readouts of a fight have the letters of the menu. `small` and `loud` in `mech-app/src/hud.rs` give them their size and shadow, and
   text that names no face gets the narrow one of `letters.rs` by itself. Numbers in columns want `letters::typed`. Orders and what else a
   mission says stand in one column at the top (`mission.rs`), so that nothing lies over anything else, and what to do at once is

@@ -679,7 +679,7 @@ enum Piece {
     /// Large, over the middle, and what stands under it.
     Big,
     Under,
-    /// Who it is against and how good the line is, over the armor.
+    /// What was won and how good the line is, at the top.
     Line,
 }
 
@@ -763,7 +763,13 @@ fn over(why: Why, other: &str, theirs: Option<Made>) -> (String, String) {
     (what.into(), about)
 }
 
-fn tell(online: Res<Online>, sim: Res<Sim>, mut texts: Query<(&Piece, &mut Text)>, mut wait: Local<f32>, time: Res<Time<Real>>) {
+fn tell(
+    online: Res<Online>,
+    sim: Res<Sim>,
+    mut texts: Query<(&Piece, &mut Text, &mut Node)>,
+    mut wait: Local<f32>,
+    time: Res<Time<Real>>,
+) {
     *wait -= time.delta_secs();
     if *wait > 0.0 {
         return;
@@ -772,7 +778,12 @@ fn tell(online: Res<Online>, sim: Res<Sim>, mut texts: Query<(&Piece, &mut Text)
     let link = online.link.as_ref();
     let fights = sim.fight().is_online();
     let (big, under) = link.filter(|_| fights).map(|link| words(&online, link)).unwrap_or_default();
-    for (piece, mut text) in &mut texts {
+    // Under the strength of both sides, where there is any.
+    let clear = px(if sim.world.battle.is_some() { 32 } else { 0 });
+    for (piece, mut text, mut node) in &mut texts {
+        if *piece == Piece::Line && node.margin.top != clear {
+            node.margin.top = clear;
+        }
         let said = match piece {
             Piece::Big => big.clone(),
             Piece::Under => under.clone(),

@@ -926,7 +926,9 @@ fn online_fight(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Show
                     Row::Level => (level(shows.level, shows.fight).0.into(), true),
                     _ => (own.unwrap_or("Your own build").into(), false),
                 };
-                line_to_pick(list, letters, index, called(*row, shows).0, &value, turns, after);
+                // What the row is called elsewhere already says which level.
+                let name = if *row == Row::Level { "Bots" } else { called(*row, shows).0 };
+                line_to_pick(list, letters, index, name, &value, turns, after);
             }
         });
         foot(low, letters, shows);

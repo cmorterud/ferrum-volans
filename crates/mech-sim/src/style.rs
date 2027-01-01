@@ -14,7 +14,7 @@ use crate::greatsword::{Stage, Vow};
 use crate::level::{Habits, Level};
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul};
-use crate::mech::{Buttons, Input, Mech, forward};
+use crate::mech::{Buttons, Input, Mech, forward, stick};
 use crate::quills::Quill;
 use crate::tuning::Tuning;
 use crate::units::Unit;
@@ -492,12 +492,11 @@ impl Bot {
         let Some(other) = world.mechs.get(foe) else { return };
         let ahead = forward(other.aim_yaw);
         let top = world.tuning_of(foe).boost_speed.max(Fp::ONE);
-        let part = |way: Fp| mul((way / top).clamp(-Fp::ONE, Fp::ONE), fp_int(127)).to_num::<i8>();
         let flat = other.velocity.flat();
         self.mind.seen.push_back(Done {
             buttons: other.held,
-            right: part(flat.dot(Vec2Fp::new(-ahead.z, ahead.x))),
-            forward: part(flat.dot(ahead)),
+            right: stick(flat.dot(Vec2Fp::new(-ahead.z, ahead.x)) / top),
+            forward: stick(flat.dot(ahead) / top),
         });
         let shoots = |done: &Done| SHOOTS.iter().any(|button| done.buttons.has(*button));
         let arrived = world.rival(me).is_none_or(|rival| rival.arrives == 0);
@@ -970,7 +969,6 @@ const BENCH: Fp = fp_int(230);
 /// Moves that way, wherever it looks.
 pub(crate) fn go(input: &mut Input, way: Vec2Fp) {
     let ahead = forward(input.yaw);
-    let part = |way: Fp| mul(way, fp_int(127)).to_num::<i8>();
-    input.move_forward = part(way.dot(ahead));
-    input.move_right = part(way.dot(Vec2Fp::new(-ahead.z, ahead.x)));
+    input.move_forward = stick(way.dot(ahead));
+    input.move_right = stick(way.dot(Vec2Fp::new(-ahead.z, ahead.x)));
 }

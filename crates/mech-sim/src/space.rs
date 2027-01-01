@@ -13,7 +13,7 @@
 
 use crate::arena::Arena;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, fp_int, mul, per_tick, wide_mul};
-use crate::mech::{self, Buttons, Input, Mech, look, stick_direction};
+use crate::mech::{self, Buttons, Input, Mech, look, stick, stick_direction};
 use crate::props::PropState;
 use crate::tuning::Tuning;
 use crate::units::{Size, Unit};
@@ -161,7 +161,6 @@ pub(crate) fn steer(mut input: Input, way: Vec3Fp) -> Input {
     let level = ahead.flat().length().max(Fp::lit("0.3"));
     let forward = (way.flat().dot(flat) / level).clamp(Fp::NEG_ONE, Fp::ONE);
     let rise = way.y - mul(forward, ahead.y);
-    let stick = |share: Fp| (share.clamp(Fp::NEG_ONE, Fp::ONE) * 127).to_num::<i32>() as i8;
     (input.move_right, input.move_forward) = (stick(way.flat().dot(right)), stick(forward));
     input.buttons = input.buttons.without(Buttons::JUMP).without(Buttons::HOVER);
     if rise.abs() > Fp::lit("0.2") {

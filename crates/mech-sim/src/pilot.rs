@@ -10,7 +10,7 @@ use crate::gale::Stretch;
 use crate::giant::{Giant, from_under};
 use crate::loadout::Slot;
 use crate::math::{Fp, Vec2Fp, Vec3Fp, angle_of, cos_sin, fp_int, mul, ticks, turn_per_tick, turn_toward, yaw_of};
-use crate::mech::{Buttons, Input, Mech, forward, look};
+use crate::mech::{Buttons, Input, Mech, forward, look, stick};
 use crate::mission::{MissionKind, Objective};
 use crate::places::halyard::LEGS;
 use crate::places::spaceport::DECKS;
@@ -327,8 +327,7 @@ impl Pilot {
         let ahead = crate::mech::forward(input.yaw);
         let right = Vec2Fp::new(-ahead.z, ahead.x);
         let mut go = |way: Vec2Fp| {
-            let part = |along: Vec2Fp| (way.dot(along) * 127).to_num::<i32>().clamp(-127, 127) as i8;
-            (input.move_forward, input.move_right) = (part(ahead), part(right));
+            (input.move_forward, input.move_right) = (stick(way.dot(ahead)), stick(way.dot(right)));
         };
         let far = (world.unit(target).position - mech.position).flat().length();
         if mech.position.z < NEAR {
@@ -759,7 +758,6 @@ impl Pilot {
         self.pitch = angle_of(way.flat().length(), way.y) as i16;
         let (gap, ahead) = (to - feet, forward(self.yaw));
         let push = if gap.flat().length() > 6 { gap.flat().normalized() } else { Vec2Fp::ZERO };
-        let stick = |share: Fp| (share * 127).to_num::<i32>() as i8;
         let (move_right, move_forward) = (stick(push.dot(Vec2Fp::new(-ahead.z, ahead.x))), stick(push.dot(ahead)));
         let mut buttons = Buttons::default();
         // What it shoots at is what it sees.

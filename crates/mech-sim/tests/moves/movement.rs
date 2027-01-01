@@ -509,3 +509,27 @@ fn a_ledge_under_a_low_roof_is_not_stepped_onto() {
         assert!(!inside, "its head is in the roof at {at:?}");
     });
 }
+
+/// A pillar under a bridge, with a piece shot out of its corner and a ledge left beside that. From the ledge up to the bridge it
+/// is less than a mech is tall, and the nearest way out from under the bridge leads into the rest of the pillar.
+#[test]
+fn nobody_steps_up_where_there_is_no_room_to_stand() {
+    let block = |from: (i32, i32, i32), to: (i32, i32, i32)| Solid {
+        min: Vec3Fp::ints(from.0, from.1, from.2),
+        max: Vec3Fp::ints(to.0, to.1, to.2),
+    };
+    let pillar = [block((-8, 0, -18), (8, 20, 22)), block((-8, 20, -18), (-1, 44, 22)), block((-1, 20, 0), (8, 28, 22))];
+    let bridge = [block((-160, 44, -13), (0, 54, 17)), block((0, 44, -13), (160, 54, 17))];
+    let solids = [&pillar[..], &bridge].concat();
+    for rises in [fp_int(0), fp_int(130)] {
+        let spawns = [(Vec3Fp::ints(7, 27, -3), 0), (Vec3Fp::ints(0, 0, 200), 0)];
+        let mut world = World::new(Arena::new(fp_int(3_000), fp_int(1_000), solids.clone(), spawns), Tuning::default(), 1);
+        world.mechs[0].velocity = Vec3Fp::up(rises);
+        let was = world.mechs[0].position;
+        hold(&mut world, Input::default(), 30, |world| {
+            let at = world.mechs[0].position;
+            assert!((at - was).flat().length() < 3, "pushed from {was:?} to {at:?}");
+        });
+        assert!(world.mechs[0].position.y < 21, "it hangs in the air at {:?}", world.mechs[0].position);
+    }
+}

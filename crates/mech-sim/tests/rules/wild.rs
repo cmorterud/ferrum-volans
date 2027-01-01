@@ -457,7 +457,12 @@ fn nothing_breaks_whatever_is_pressed() {
                     if number >= last || ends.is_some_and(|ends| std::time::Instant::now() >= ends) {
                         return;
                     }
-                    let found = play(number, trace);
+                    // A step that crashes is caught in there. This is for the bots, the pilot and the looks at a copy of the world, or
+                    // one crash would take the whole night's work along, and nobody would know which fight it was.
+                    let found = catch_unwind(|| play(number, trace)).unwrap_or_else(|_| {
+                        println!("FIRST={number} COUNT=1: it crashed outside of a step: see above");
+                        vec!["it crashed outside of a step".into()]
+                    });
                     wrong.lock().unwrap().extend(found.into_iter().map(|what| format!("{number}: {what}")));
                 }
             });

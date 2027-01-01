@@ -8,6 +8,7 @@ use crate::camera::ChaseCamera;
 use crate::controls::Controls;
 use crate::hud::{self, loud, small};
 use crate::letters::BONE;
+use crate::online::{self, Online};
 use crate::sim::{PLAYER, Shown, Sim, Team};
 use crate::targeting::on_screen;
 use bevy::prelude::*;
@@ -42,7 +43,7 @@ enum Piece {
 #[derive(Component)]
 struct Mark(usize);
 
-/// The name of an ace, over their mark.
+/// The name of an ace, or of a friend at another copy of the game, over their mark.
 #[derive(Component)]
 struct Name;
 
@@ -104,6 +105,7 @@ fn tell(
     sim: Res<Sim>,
     controls: Res<Controls>,
     bindings: Res<Bindings>,
+    online: Option<Res<Online>>,
     mut all: Single<&mut Visibility, With<Readouts>>,
     mut bars: Query<(&Piece, &mut Node)>,
     mut words: Query<(&Piece, &mut Text, &mut TextColor)>,
@@ -127,6 +129,7 @@ fn tell(
                 color.set_if_neq(TextColor(if won { OURS } else { THEIRS }));
                 if won { "VICTORY" } else { "DEFEAT" }.into()
             }
+            (Piece::After, Some(_)) if sim.far.is_some() => online::next_battle(online.as_deref()).unwrap_or_default(),
             (Piece::After, Some(_)) => {
                 let names = controls.names(&bindings);
                 format!("{}  again        {}  menu", names.or(names.key(Act::Restart), GamepadButton::South), names.pauses())
@@ -144,6 +147,7 @@ fn place_marks(
     shown: Res<Shown>,
     camera: Single<(&Camera, &Transform), With<ChaseCamera>>,
     readouts: Single<Entity, With<Readouts>>,
+    online: Option<Res<Online>>,
     mut marks: Query<(&Mark, &mut Node, &mut UiTransform, &mut BackgroundColor, &mut Visibility)>,
     name: Single<(&mut Text, &mut TextColor, &ComputedNode, &mut UiTransform, &mut Visibility), (With<Name>, Without<Mark>)>,
 ) {
@@ -155,7 +159,10 @@ fn place_marks(
         commands.entity(*readouts).with_child(mark);
     }
     let (camera, view) = *camera;
-    let ace = sim.ace().filter(|rival| count > 0 && sim.world.mechs[rival.mech].alive());
+    // There is either an ace or a friend, as nobody of their own turns up in a battle for two.
+    let ace = sim.ace().map(|rival| (rival.mech, billing(rival.ace).name.to_owned()));
+    let friend = || online::against(online.as_deref()).filter(|_| sim.far.is_some()).map(|name| (PLAYER + 1, name));
+    let ace = ace.or_else(friend).filter(|(mech, _)| count > 0 && sim.world.mechs[*mech].alive());
     let mut named = None;
     for (Mark(index), mut node, mut transform, mut color, mut visibility) in &mut marks {
         let unit = (*index < count && *index != PLAYER).then(|| sim.world.unit(*index)).filter(|unit| unit.alive);
@@ -171,7 +178,7 @@ fn place_marks(
             continue;
         };
         visibility.set_if_neq(Visibility::Inherited);
-        let is_ace = ace.is_some_and(|ace| ace.mech == *index);
+        let is_ace = ace.as_ref().is_some_and(|(mech, _)| mech == index);
         let size = if is_ace { ACE } else { MARKS[usize::from(!full)] };
         if is_ace {
             named = Some(at);
@@ -192,11 +199,11 @@ fn place_marks(
         color.set_if_neq(BackgroundColor(if friend { OURS } else { THEIRS }.with_alpha(solid)));
     }
     let (mut text, mut color, size, mut transform, mut visibility) = name.into_inner();
-    if let Some((at, ace)) = named.zip(ace) {
+    if let Some((at, (mech, who))) = named.zip(ace) {
         let wide = size.size.x * size.inverse_scale_factor;
         transform.translation = Val2::px(at.x - wide / 2.0, at.y - OVER);
-        text.set_if_neq(Text(billing(ace.ace).name.into()));
-        color.set_if_neq(TextColor(if sim.team(ace.mech) == Team::Foe { THEIRS } else { OURS }));
+        text.set_if_neq(Text(who));
+        color.set_if_neq(TextColor(if sim.team(mech) == Team::Foe { THEIRS } else { OURS }));
     }
     visibility.set_if_neq(if named.is_some() { Visibility::Inherited } else { Visibility::Hidden });
 }

@@ -27,6 +27,7 @@ use crate::math::{
     Fp, Vec2Fp, Vec3Fp, approach, cos_sin, fp_int, mul, per_tick, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of,
 };
 use crate::mech::{Mech, Mount, forward};
+use crate::mirror::turn;
 use crate::props::{Ground, PropState};
 use crate::space;
 use crate::tuning::Tuning;
@@ -864,6 +865,17 @@ impl Battle {
                 let way = (troop.knack.sight - troop.eye()).normalized();
                 world.send_off(me, troop.kind.weapon(), 0, from, way.scaled(arms.plasma_speed));
             }
+        }
+    }
+
+    /// The first two full mechs in each other's place: see [`World::mirrored`].
+    pub(crate) fn mirror(&mut self) {
+        self.starts.swap(0, 1);
+        self.hush.swap(0, 1);
+        self.squads.iter_mut().filter_map(|squad| squad.target.as_mut()).for_each(turn);
+        for troop in &mut self.troops {
+            troop.target.iter_mut().for_each(turn);
+            troop.knack.mirror();
         }
     }
 

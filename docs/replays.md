@@ -32,7 +32,7 @@ the screen says how far the fight is. A red mark on it is where your side lost a
 
 ## What it can't do yet
 
-- Missions, the first flight, free roam and [online duels](online.md) can't be watched again.
+- Missions, the first flight, free roam and [fights online](online.md) can't be watched again.
 - A replay is not a film but everything that everybody did, and the game fights it once more. After an update that changes how
   mechs move or what weapons do, the same moves lead to another fight. The game notices that before it shows anything. It then says
   that another version made the replay, or shows it up to where it would become another fight.

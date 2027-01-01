@@ -284,7 +284,7 @@ impl Knobs<'_, '_> {
                 // The fight's, read elsewhere.
                 (
                     "arena" | "enemy" | "fight" | "level" | "rival" | "army" | "weapons" | "target" | "mech" | "flown" | "joined"
-                    | "pilot",
+                    | "pilot" | "online",
                     ..,
                 ) => {}
                 ("keys", ..) if value.is_table() => {
@@ -415,6 +415,7 @@ pub fn load(
                 menu.joins = text("joined");
             }
             menu.pilot = mech_net::name_of(&text("pilot"));
+            menu.together |= text("online") == BATTLE;
             // One that was named to the program is flown.
             if options.designs[0].is_none() {
                 let named = table.get("mech").and_then(|name| name.as_str());
@@ -450,6 +451,9 @@ fn first_mech(own: &Design) -> usize {
 /// What a duel is fought with, if that is nothing but blades.
 const BLADES: &str = "blades";
 
+/// What two people fight, if that isn't a duel.
+const BATTLE: &str = "battle";
+
 fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     let mut table = knobs.as_table();
     let (place, fight) = menu.picked();
@@ -461,6 +465,7 @@ fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     table.insert("flown".into(), menu.flown.into());
     table.insert("mech".into(), campaign::name_of(menu.mech).into());
     table.insert("weapons".into(), if menu.sabers { BLADES } else { "all" }.into());
+    table.insert("online".into(), if menu.together { BATTLE } else { "duel" }.into());
     for (name, text) in [("joined", &menu.joins), ("pilot", &menu.pilot)] {
         if !text.is_empty() {
             table.insert(name.into(), text.as_str().into());
@@ -542,6 +547,7 @@ mod tests {
         first.resource_mut::<Menu>().sabers = true;
         first.resource_mut::<Menu>().mech = 3;
         first.resource_mut::<Menu>().joins = "100.101.102.103".into();
+        first.resource_mut::<Menu>().together = true;
         first.resource_mut::<Menu>().pilot = "Somebody".into();
         let kick = crate::bindings::Key::Board(KeyCode::KeyK);
         first.resource_mut::<Bindings>().put(crate::bindings::Act::Blade, 0, kick);
@@ -563,7 +569,7 @@ mod tests {
         assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
         assert_eq!((menu.rival, menu.sabers, menu.target, menu.flown), (Some(Ace::Odile), true, Target::Stands, true));
         assert_eq!((menu.army, menu.mech), (Army::Rockets, 3));
-        assert_eq!((&*menu.joins, &*menu.pilot), ("100.101.102.103", "Somebody"));
+        assert_eq!((&*menu.joins, &*menu.pilot, menu.together), ("100.101.102.103", "Somebody", true));
         assert_eq!(second.resource::<Bindings>(), first.resource::<Bindings>());
         assert_ne!(*second.resource::<Bindings>(), Bindings::default());
     }

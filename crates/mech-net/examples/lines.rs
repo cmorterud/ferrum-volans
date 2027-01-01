@@ -4,7 +4,7 @@
 //! `cargo run --release -p mech-net --example lines`
 #![allow(clippy::float_arithmetic)]
 
-use mech_net::{Bad, Duel, Line, Link, Local, Pilot, Rules, Side, Stage, Worse};
+use mech_net::{Bad, Bout, Line, Link, Local, Pilot, Rules, Side, Stage, Worse, nobody};
 use mech_sim::{Bot, EventKind, Input, Loadout};
 use std::time::Duration;
 
@@ -47,13 +47,13 @@ impl<L: Line> Copy<L> {
         }
         self.due -= 1.0;
         let Some(fight) = self.link.fight() else { return };
-        let input = self.bot.think(&fight.duel().world, fight.seat());
+        let input = self.bot.think(&fight.bout().world, fight.seat());
         match self.link.advance(now, input) {
             Some(shown) => {
                 self.said.push(input);
                 self.again += shown.again;
                 self.shown.push(meters(shown.world.mechs[1].position));
-                self.jumps.push(apart(meters(shown.jumped), [0.0; 3]));
+                self.jumps.push(apart(shown.jumped.get(1).map_or([0.0; 3], |jumped| meters(*jumped)), [0.0; 3]));
                 self.hits += hits(&shown.world.events, 1);
             }
             None => self.waited += 1,
@@ -92,7 +92,7 @@ fn play(bad: Bad, mechs: [Loadout; 2], seed: u32) -> Seen {
         other.runs(now);
         assert!(!matches!(one.link.stage(), Stage::Over(_)));
     }
-    let mut truth = Duel::new(rules, mechs);
+    let mut truth = Bout::new(rules, mechs, &nobody());
     let rest = [0, 1].map(|seat| truth.at_rest(seat));
     let copies = [one, other];
     let ticks = copies[0].said.len().min(copies[1].said.len());

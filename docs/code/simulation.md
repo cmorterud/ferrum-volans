@@ -58,19 +58,20 @@ tests over extreme values take it from there.
 - When it was meant, put the new number in, and say in the pull request that it moved and why. Look at every one that moved: a change to
   one weapon shouldn't move a fight without it.
 
-## Duels over a network
+## Fights over a network
 
 After any change here, ask these:
 
 1. Does something new in the `World` say whose it is, or whom it is after, by the number of a mech? Then swap it in `World::mirrored`.
-   Each player is the first mech on their own screen. `cargo test -p mech-sim --test rules mirror::` compares both ways round.
+   Each player is the first mech on their own screen, and in a battle for two both are on the same side. `cargo test -p mech-sim --test rules mirror::` compares both ways round.
 2. Is there a new event that can't be taken back once somebody has seen it, such as a mech or a tower going down? Then it belongs in
    `is_final`, and is shown only once it is certain.
-3. Is there a new choice that changes a duel? Then the host decides it for both, in `Rules`.
+3. Is there a new choice that changes a duel or a battle for two? Then the host decides it for both, in `Rules`.
 4. Is there a new button? It has to be in `Buttons::ALL`, or it is dropped on the way.
-5. Would two versions of the game disagree without noticing? `mech_net::fingerprint` plays 15 seconds between two bots and compares,
+5. Would two versions of the game disagree without noticing? `mech_net::fingerprint` plays 15 seconds between two bots and four of a battle, and compares,
    along with the names of all parts and the defaults of the tuning. For a change that such a short fight doesn't show, raise `VERSION`.
-6. Does it need slow time or a pause? There is neither in a duel over a network.
+6. Does it need slow time or a pause? There is neither in a fight over a network.
+7. Does it make a tick of a battle dearer? After a late message up to 15 of them are played again within one frame.
 
 Then run `cargo test --profile ci -p mech-net`. Balance can change freely: only two copies of the same version play each other.
 

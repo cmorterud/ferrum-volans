@@ -32,7 +32,8 @@
 #
 # GPU_PROFILE_WHAT=battles times main and the branch in turns in what costs the most: a battle, and Freefall with its base full
 # of enemies. For a change that is meant to make them cheaper. GPU_PROFILE_ARENAS names other places for the two to take turns in:
-# arenas, missions, and battle-<arena> for a battle there. The branch then profiles itself in each of those.
+# arenas, missions, and battle-<arena> for a battle there. The branch then profiles itself in each of those,
+# and with a number after it, as in whiteout+2900, in moments that many ticks later as well.
 #
 # GPU_PROFILE_WHAT=background times arenas and missions with and without what goes on far from the fight, in turns: the
 # ones in GPU_PROFILE_ARENAS, or else the speeding starship.
@@ -178,7 +179,8 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
   missions=$("$(realpath "$branch")" --help 2>&1 | grep -oE -- '--mission [a-z|-]+' | head -1 | cut -d' ' -f2 | tr '|' ' ' || true)
   declare -A how=([battle]="--battle --autotest 60")
   for mission in $missions; do how[$mission]="--mission $mission --autotest 100"; done
-  places="${GPU_PROFILE_ARENAS:-battle freefall}"
+  places=""
+  for name in ${GPU_PROFILE_ARENAS:-battle freefall}; do [[ "$name" == *+* ]] || places="$places $name"; done
   for name in $places; do
     if [[ "$name" == battle-* ]]; then how[$name]="--battle --arena ${name#battle-} --autotest 60"; fi
     how[$name]="${how[$name]:---arena $name --autotest $seconds}"
@@ -196,8 +198,11 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
   for name in ${GPU_PROFILE_ARENAS:-}; do
     echo "Profile of $name"
     mkdir -p "$out/profile-$name/pictures"
+    what="${how[${name%+*}]}"
+    later=0
+    if [[ "$name" == *+* ]]; then later="${name#*+}"; fi
     # shellcheck disable=SC2086
-    play branch "$out/profile-$name" --profile --shots pictures ${how[$name]%--autotest*} || true
+    play branch "$out/profile-$name" --profile --later "$later" --shots pictures ${what%--autotest*} || true
     { echo; echo "$name"; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$out/profile-$name/log.txt"; echo '```'; } >> "$out/summary.md"
   done
   shrink_pictures

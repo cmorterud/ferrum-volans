@@ -320,18 +320,19 @@ impl Profile {
             }
             Stage::Playing => {
                 self.run.push((tick, took, steps_now(world, own)));
+                let later = world.resource::<Options>().profile_later;
                 let Some(Scene(_, at, staged, before)) = SCENES.get(self.scene) else {
-                    if tick >= END {
+                    if tick >= END + later {
                         self.stage = Stage::Done;
                         self.finish(world);
                     }
                     return;
                 };
-                if !self.staged && tick + before >= *at {
+                if !self.staged && tick + before >= at + later {
                     self.staged = true;
                     set_off(world, *staged);
                 }
-                if tick >= *at {
+                if tick >= at + later {
                     play(world, false);
                     self.held.push(CUTS.iter().map(|_| Held::default()).collect());
                     let count = count(world);

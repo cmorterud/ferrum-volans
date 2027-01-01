@@ -9,7 +9,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     mesh_view_bindings::view,
 };
-import mech_art::shaders::mantle::{Swept, ragged, swept_in};
+import mech_art::shaders::mantle::{Swept, is_mapped, ragged, swept_in};
 
 struct Snow {
     // How far the wind has blown, which way, and how hard.
@@ -33,6 +33,21 @@ struct Snow {
 const LAMPS: f32 = 96.0;
 const FIRST: f32 = 1698.0;
 const ASIDE: f32 = 42.0;
+
+// How a place moves from one dot of the screen to the next. On ground that is seen from the side one of the two is many times as
+// long as the other, and the card then looks the picture up as often as that. Nobody sees more than four of them in soft snow,
+// and there are seven pictures on every dot of it.
+struct Steps {
+    x: vec2<f32>,
+    y: vec2<f32>,
+}
+
+fn steps(x: vec2<f32>, y: vec2<f32>) -> Steps {
+    let a = length(x);
+    let b = length(y);
+    let least = max(a, b) * 0.25;
+    return Steps(x * max(least / max(a, 1e-6), 1.0), y * max(least / max(b, 1e-6), 1.0));
+}
 
 // What the warm ring has done here, from 0 to 1.
 fn warmed(p: vec2<f32>) -> f32 {
@@ -86,18 +101,25 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     // Two sizes of the same picture, and the ripples that the wind leaves, which lie across it.
     let uv = p.xz + p.yy * vec2(0.7, 0.9);
-    let ux = dx.xz + dx.yy * vec2(0.7, 0.9);
-    let uy = dy.xz + dy.yy * vec2(0.7, 0.9);
+    let step = steps(dx.xz + dx.yy * vec2(0.7, 0.9), dy.xz + dy.yy * vec2(0.7, 0.9));
+    let ux = step.x;
+    let uy = step.y;
     let near = textureSampleGrad(maps, maps_sampler, uv / 23.0, ux / 23.0, uy / 23.0).rgb;
     let broad = textureSampleGrad(maps, maps_sampler, uv.yx / 171.0, ux.yx / 171.0, uy.yx / 171.0).rgb;
     let ripple = textureSampleGrad(bumps, maps_sampler, uv * vec2(0.021, 0.052), ux * vec2(0.021, 0.052), uy * vec2(0.021, 0.052)).xyz * 2.0 - 1.0;
-    let grain = textureSampleGrad(bumps, maps_sampler, uv / 5.3, ux / 5.3, uy / 5.3).xyz * 2.0 - 1.0;
+    // The finest of it is gone long before the haze has taken the rest.
+    var grain = vec2(0.0);
+    let fine = smoothstep(130.0, 90.0, away);
+    if fine > 0.0 {
+        grain = (textureSampleGrad(bumps, maps_sampler, uv / 5.3, ux / 5.3, uy / 5.3).xy * 2.0 - 1.0) * fine;
+    }
 
     // How much is gone, and which way that slopes.
     var here = Swept(0.0, 0.0, 0.0, 0.0, vec2(0.0));
     var ring = 0.0;
     if !hangs {
-        here = swept_in(swept, snow.frame, ragged(p.xz));
+        // The map ends not far from whoever fights, and all that is beyond it can do without the noise.
+        if is_mapped(snow.frame, p.xz) { here = swept_in(swept, snow.frame, ragged(p.xz)); }
         ring = warmed(p.xz);
     }
     let all = max(here.cleared, ring);
@@ -122,10 +144,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let blown = dot(p.xz, snow.wind.yz);
     let side = dot(p.xz, vec2(-snow.wind.z, snow.wind.y));
     let stream = vec2((blown - snow.wind.x) / 95.0, side / 17.0);
-    let gx = vec2(dot(dx.xz, snow.wind.yz) / 95.0, dot(dx.xz, vec2(-snow.wind.z, snow.wind.y)) / 17.0);
-    let gy = vec2(dot(dy.xz, snow.wind.yz) / 95.0, dot(dy.xz, vec2(-snow.wind.z, snow.wind.y)) / 17.0);
-    let drift = textureSampleGrad(maps, maps_sampler, stream, gx, gy).r * textureSampleGrad(maps, maps_sampler, stream * vec2(0.37, 0.41) + 0.3, gx * 0.4, gy * 0.4).b;
-    let drives = select(smoothstep(0.1, 0.55, drift) * snow.wind.w * (1.0 - 0.45 * heat) * (1.0 - ring), 0.0, hangs);
+    let along = vec2(dot(dx.xz, snow.wind.yz) / 95.0, dot(dx.xz, vec2(-snow.wind.z, snow.wind.y)) / 17.0);
+    let across = vec2(dot(dy.xz, snow.wind.yz) / 95.0, dot(dy.xz, vec2(-snow.wind.z, snow.wind.y)) / 17.0);
+    var drives = 0.0;
+    if !hangs && snow.wind.w > 0.0 {
+        let g = steps(along, across);
+        let drift = textureSampleGrad(maps, maps_sampler, stream, g.x, g.y).r
+            * textureSampleGrad(maps, maps_sampler, stream * vec2(0.37, 0.41) + 0.3, g.x * 0.4, g.y * 0.4).b;
+        drives = smoothstep(0.1, 0.55, drift) * snow.wind.w * (1.0 - 0.45 * heat) * (1.0 - ring);
+    }
 
     // The street: dark, wet where the snow has just gone, and with what was spilled and mended on it.
     let street = vec3(0.06, 0.066, 0.076) * (0.65 + 0.8 * near.b + 0.3 * broad.g);
@@ -149,10 +176,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Light that went in elsewhere comes out of it here, and single crystals flash at whoever goes by.
     var glow = vec3(0.016, 0.027, 0.046) * cover * (0.55 + 0.45 * n.y) * (1.0 - 0.3 * trodden);
     glow += vec3(0.02, 0.05, 0.07) * min(ice, 1.0) + vec3(0.25, 0.6, 0.9) * max(ice - 1.0, 0.0);
-    let sheen = textureSampleGrad(bumps, maps_sampler, uv / 1.9, ux / 1.9, uy / 1.9).xyz * 2.0 - 1.0;
-    let glint = normalize(vec3(sheen.x * 2.4, 0.7, sheen.y * 2.4));
-    let flash = pow(max(dot(glint, pbr.V), 0.0), 90.0) * smoothstep(75.0, 8.0, away) * cover;
-    glow += vec3(0.5, 0.6, 0.75) * flash * 0.5;
+    if away < 75.0 && cover > 0.0 {
+        let sheen = textureSampleGrad(bumps, maps_sampler, uv / 1.9, ux / 1.9, uy / 1.9).xyz * 2.0 - 1.0;
+        let glint = normalize(vec3(sheen.x * 2.4, 0.7, sheen.y * 2.4));
+        let flash = pow(max(dot(glint, pbr.V), 0.0), 90.0) * smoothstep(75.0, 8.0, away) * cover;
+        glow += vec3(0.5, 0.6, 0.75) * flash * 0.5;
+    }
     // The lamps. Wet stone throws more of it at the eye than it keeps.
     let lit = lamps(p) * snow.melt.w;
     glow += vec3(1.25, 0.66, 0.25) * lit * (color * 0.9 + vec3(0.03)) * (0.45 + 0.55 * max(n.y, 0.0));

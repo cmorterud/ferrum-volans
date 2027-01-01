@@ -235,6 +235,8 @@ pub struct Options {
     pub set: Vec<(String, f32)>,
     /// Times a few heavy moments with one thing at a time left out, and quits.
     pub profile: bool,
+    /// How many ticks later than usual the profile's moments are, for what a long mission has toward its end.
+    pub profile_later: u32,
     /// Crashes after so many seconds, to see what that leaves behind.
     pub crash: Option<f32>,
     /// A duel against somebody at another copy of the game.
@@ -286,7 +288,7 @@ fn usage() -> String {
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}] [--blades-only]
     [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK] [--check]] [--seed NUMBER] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades] [--keep FILE | --watch FILE]] [--set NAME=NUMBER] [--crash SECONDS]
-       mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
+       mech-app --profile [--later TICKS] [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --online | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight | --watch FILE] [--film] [--no-window WIDTHxHEIGHT]
        mech-app --host | --join ADDRESS [--port PORT] [--name NAME] [--mech DESIGN] [--flown [--level {levels}]] [--window WIDTHxHEIGHT]
     [--lag MILLISECONDS] [--jitter MILLISECONDS] [--loss PERCENT] [--delay TICKS]; --host also with [--arena {arenas}] [--battle | --battle-of FULLxLIGHT] [--level {levels}]
@@ -494,6 +496,10 @@ impl Options {
                     options.seed = Some(seed.ok_or("--seed needs a whole number")?);
                 }
                 "--profile" => options.profile = true,
+                "--later" => {
+                    let later = args.next().and_then(|value| value.parse().ok());
+                    options.profile_later = later.ok_or("--later needs a whole number of ticks")?;
+                }
                 "--crash" => {
                     let after = args.next().and_then(|value| value.parse().ok());
                     options.crash = Some(after.ok_or("--crash needs after how many seconds")?);
@@ -740,6 +746,7 @@ mod tests {
         }
         assert!(read("--rival kestrel").unwrap().straight());
         assert!(read("--profile").unwrap().profile);
+        assert_eq!(read("--profile --later 2900").unwrap().profile_later, 2_900);
         assert!(read("--breaks").unwrap().breaks && !read("").unwrap().breaks && !read("--breaks").unwrap().straight());
         assert!(read("--commit").unwrap().commit && !read("--commit").unwrap().straight());
         assert_eq!(read("--graphics low").unwrap().graphics, Some(graphics::Preset::Low));

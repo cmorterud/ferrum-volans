@@ -24,6 +24,9 @@ pub const ACTS: [&[MissionKind]; 3] = [
     &[MissionKind::Umbra, MissionKind::Perigee, MissionKind::Rearguard, MissionKind::LastLight],
 ];
 
+/// Missions that stand beside the story. Nothing waits for them, and it is over without them.
+pub const BONUS: [MissionKind; 1] = [MissionKind::Whiteout];
+
 /// What each act is about, in the order of [`ACTS`].
 const TITLES: [&str; ACTS.len()] = ["Act 1: the ground", "Act 2: the way up", "Act 3: the last weapon"];
 
@@ -236,7 +239,7 @@ pub fn opened_by(fight: Fight) -> Option<&'static Mech> {
     mechs().iter().find(|mech| mech.prize.wants() == Some(fight))
 }
 
-/// All of the missions, one after the other.
+/// All of the missions of the story, one after the other.
 pub fn order() -> impl Iterator<Item = MissionKind> {
     ACTS.into_iter().flatten().copied()
 }
@@ -244,9 +247,9 @@ pub fn order() -> impl Iterator<Item = MissionKind> {
 /// How many stops there are on the campaign's page.
 pub const STOPS: usize = MissionKind::ALL.len() + HUNTS.len();
 
-/// Everything on the campaign's page: the missions in their order, and then the hunts.
+/// Everything on the campaign's page: the missions in their order, those beside them, and then the hunts.
 pub fn route() -> impl Iterator<Item = Fight> {
-    order().map(Fight::Mission).chain(HUNTS.iter().map(|hunt| Fight::Hunt(hunt.ace)))
+    order().chain(BONUS).map(Fight::Mission).chain(HUNTS.iter().map(|hunt| Fight::Hunt(hunt.ace)))
 }
 
 /// Where it stands there, if it does.
@@ -261,6 +264,9 @@ pub fn numbered(number: usize) -> Fight {
 
 /// What stands over one of them: which act it is in.
 pub fn heading(fight: Fight) -> &'static str {
+    if matches!(fight, Fight::Mission(kind) if BONUS.contains(&kind)) {
+        return "Bonus";
+    }
     let within = |act: &&[MissionKind]| matches!(fight, Fight::Mission(kind) if act.contains(&kind));
     ACTS.iter().position(within).map_or("Hunts", |act| TITLES[act])
 }
@@ -586,8 +592,8 @@ mod tests {
 
     #[test]
     fn every_mission_has_one_place_in_the_campaign() {
-        assert_eq!(order().count(), MissionKind::ALL.len());
-        assert!(MissionKind::ALL.into_iter().all(|kind| order().any(|other| other == kind)));
+        assert_eq!(order().chain(BONUS).count(), MissionKind::ALL.len());
+        assert!(MissionKind::ALL.into_iter().all(|kind| order().chain(BONUS).any(|other| other == kind)));
     }
 
     #[test]

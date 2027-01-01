@@ -52,6 +52,8 @@ The place leaves its marks on the mechs, and they leave theirs on the place. Non
 
 - On the **glacier** everybody begins snowed in. Hits and launches throw the snow off, engines and a lit blade melt it, and the wet
   armor freezes over again. Speed blows most of it away. On **shipfall** it is mostly frost.
+- In the city of **whiteout**, the bonus mission, snow lies in drifts up to the knee and sinks wherever a blast, a jet, a foot or a dash has been, down to
+  the wet street. The storm covers that again in about a minute.
 - In the **forge** it is ash, and sparks that glow for a moment where they come down. At the **spaceport** it is sand.
 - On the **tether** legs get wet from below, and a hard landing soaks all of you. In the clouds of the **refinery** everything is damp.
 - Snow, ash and sand on the ground show where somebody walked, slid, landed or flew low, and what went off there. Two or three

@@ -378,6 +378,8 @@ pub enum EventKind {
     },
     /// It was thrown, and is in control again.
     Righted,
+    /// What only the snowed-in city has, and its bunker.
+    InTheStorm(crate::whiteout::Blizzard),
     /// This mech and another flew at each other, and here they are locked.
     HeadOn {
         with: usize,
@@ -802,7 +804,8 @@ impl World {
         self.begin_bursts();
         self.walk_on();
         self.roll_on();
-        let swept = (!self.mechs.is_empty()).then(|| self.swept_along(inputs[0]));
+        self.snow_on();
+        let swept = (!self.mechs.is_empty()).then(|| self.with_iced_engines(self.swept_along(inputs[0])));
         let stands = self.has_just_landed();
         let kept: Vec<_> = self.mechs.iter().map(rend::kept).collect();
         let (mut smashed, mut landed) = (Vec::new(), Vec::new());
@@ -935,6 +938,7 @@ impl World {
         let presses = Presses { switches, gates, cores, blades, reprisals };
         self.finish_rips(inputs);
         self.fight(inputs, &presses, &before);
+        self.see_what_sits();
         self.judge();
         self.restock();
         self.tick += 1;
@@ -988,6 +992,7 @@ impl World {
             "drop" => self.drop().is_some(),
             "plunge" => self.plunge().is_some(),
             "stand" => self.stand.is_some(),
+            "white" => self.whiteout().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),

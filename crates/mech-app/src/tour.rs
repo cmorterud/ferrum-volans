@@ -152,7 +152,7 @@ fn campaign() -> Vec<Step> {
         Rest(2.0),
     ]);
     steps.extend([Shot("mechs-next"), Press(Escape), Rest(0.6), Press(ArrowUp), Rest(0.6), Ready]);
-    steps.extend((1..STOPS).flat_map(|_| [Press(ArrowRight), Rest(0.6), Ready, Rest(2.0), Page]));
+    steps.extend((1..STOPS).flat_map(|_| [Press(ArrowRight), Rest(0.6), Ready, Rest(2.0), Page, Card]));
     steps
 }
 

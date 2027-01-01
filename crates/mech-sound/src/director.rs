@@ -2,9 +2,9 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Ace, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, GnomonPhase, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS,
-    LIGHT_LANDS, LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke,
-    TICKS_PER_SECOND, Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas,
+    Ace, Blizzard, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, GnomonPhase, LANE_REACH, LIGHT_BREAKS,
+    LIGHT_FINDS, LIGHT_LANDS, LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, StormPart,
+    Strike, Stroke, TICKS_PER_SECOND, Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas, hearthside,
 };
 
 /// Metres walked from one footfall to the next.
@@ -14,6 +14,9 @@ const RUSH: f32 = 110.0;
 /// How far a vent carries, and the hole in a hull.
 const VENT: f32 = 340.0;
 const BREACH: f32 = 900.0;
+
+/// Where the wind of the snowed-in city is heard from: up the street, as it is drawn.
+const UPWIND: [f32; 3] = [-25.0, 8.0, -54.0];
 
 /// How much of an afterburner's roar a held dash has.
 const HELD_DASH: f32 = 0.3;
@@ -37,6 +40,11 @@ impl Ears {
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// Where something hangs from the fronts of the snowed-in city.
+fn shelf_at(world: &World, shelf: usize) -> Vec3Fp {
+    world.whiteout().and_then(|storm| storm.shelves.get(shelf)).map_or(Vec3Fp::ZERO, |shelf| shelf.at)
 }
 
 /// Something so large that it carries more than twice as far.
@@ -980,6 +988,39 @@ impl Director {
                     huge(ears, at, Sound::Rubble).level(1.3).pitch(0.35),
                 ],
             },
+            EventKind::InTheStorm(what) => match what {
+                // Snow slides off it, and then its engine catches.
+                Blizzard::Wakes => vec![place(Sound::Rubble).level(0.5).pitch(1.5), place(Sound::PowerUp).level(0.8).pitch(1.1)],
+                Blizzard::SnowBreaks { shelf } => {
+                    vec![there(Sound::IceCrack, shelf_at(world, shelf)).level(1.3).pitch(0.7)]
+                }
+                Blizzard::SnowLands { shelf } => {
+                    let at = Vec3Fp { y: Fp::ZERO, ..shelf_at(world, shelf) };
+                    vec![
+                        huge(ears, at, Sound::Rubble).level(1.3).pitch(0.55),
+                        huge(ears, at, Sound::Crash).level(0.7).pitch(0.35),
+                    ]
+                }
+                Blizzard::Opens { at } => vec![huge(ears, at, Sound::Bell).level(1.2).pitch(1.5)],
+                Blizzard::Feeds { at } => vec![huge(ears, at, Sound::CannonCharge).level(1.2).pitch(0.5)],
+                Blizzard::Shivers => {
+                    let at = hearthside::BUNKER;
+                    vec![
+                        huge(ears, at, Sound::IceCrack).level(1.3).pitch(0.45),
+                        huge(ears, at, Sound::Rubble).level(0.8).pitch(0.4),
+                    ]
+                }
+                Blizzard::Holds { .. } => vec![Play::here(Sound::Bell).level(1.0).pitch(0.7)],
+                // The last one brings all of it down.
+                Blizzard::Cracks { nth, at } => {
+                    let deep = if nth == 3 { 0.7 } else { 1.0 };
+                    vec![
+                        huge(ears, at, Sound::IceCrack).level(1.6).pitch(0.5 * deep),
+                        huge(ears, at, Sound::BigBlast).level(1.3).pitch(0.6 * deep),
+                        huge(ears, at, Sound::Crumple).level(1.2).pitch(0.45 * deep),
+                    ]
+                }
+            },
             // Louder and lower the nearer it is to giving way.
             EventKind::PropHit { prop, at } if world.arena.props()[prop].kind == PropKind::Crust => {
                 let worn = float(world.props[prop].damage) / float(world.tuning.crust_armor).max(1.0);
@@ -1551,6 +1592,24 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         let level = (float(gale.strength) * (0.3 + 0.45 * near)).min(1.0);
         if level > loudest.0 {
             loudest = (level, hole.map(|part| part * 0.15));
+        }
+    }
+    // A blizzard blows down the street in gusts, and the bunker roars with all that it drinks. Once it is off, both are over.
+    if let Some(storm) = world.whiteout().filter(|storm| storm.part != StormPart::Over) {
+        let now = tick as f32 / TICKS_PER_SECOND as f32;
+        let calms =
+            storm.cracked.map_or(1.0, |cracked| (1.0 - (tick - cracked) as f32 / (4.0 * TICKS_PER_SECOND as f32)).max(0.0));
+        let gusts = 0.3 + 0.08 * (now * 0.37).sin() + 0.06 * (now * 0.83 + 1.0).sin();
+        let bunker = ears.offset(hearthside::BUNKER);
+        let far = bunker.iter().map(|part| part * part).sum::<f32>().sqrt();
+        let roars = 0.62 * (1.0 - far / 700.0).max(0.0);
+        let (level, at) = if roars > gusts {
+            (roars, bunker.map(|part| part * 0.3))
+        } else {
+            (gusts, [ears.right, ears.up, ears.back].map(|axis| dot(axis, UPWIND)))
+        };
+        if level * calms > loudest.0 {
+            loudest = (level * calms, at);
         }
     }
     loudest

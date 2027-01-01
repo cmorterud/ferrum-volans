@@ -320,6 +320,7 @@ fn place_of(name: &str) -> Place {
         _ if name.starts_with("glacier") => Place::Glacier,
         _ if name.starts_with("spaceport") => Place::Spaceport,
         _ if name.starts_with("candlemas") => Place::Candlemas,
+        _ if name.starts_with("hearthside") => Place::Hearthside,
         _ => Place::Colony,
     }
 }
@@ -350,6 +351,8 @@ fn stand(place: Place) -> Arena {
         Place::Halyard => mech_sim::Place::Halyard.arena(),
         // The wrecks burn away only in the game.
         Place::Umbra => mech_sim::Place::Umbra.arena(),
+        // The storm stands still, and nothing falls.
+        Place::Hearthside => mech_sim::Place::Hearthside.arena(),
         Place::Cantonment => mech_sim::Place::Cantonment.arena(),
         Place::Karman => mech_sim::Place::Karman.arena(),
     };

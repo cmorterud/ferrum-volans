@@ -8,7 +8,7 @@ use crate::math::Fp;
 pub struct Param {
     pub name: &'static str,
     /// What it belongs to: dash, movement, aim, weapons, parry, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, limb, battle, kinds, cover, mission,
-    /// blaze, gale, launch, rend, giant, drop, plunge, stand or gnomon.
+    /// blaze, gale, launch, rend, giant, drop, plunge, stand, white or gnomon.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -1118,6 +1118,18 @@ tuning! {
         stand_shared = "40", "1" ..= "500" by "5" "% of normal", "THE FRIEND: what a hit does to the player while there are two of them";
         stand_waits = "26", "5" ..= "300" by "1" "s", "THE LIFT: how long until the cable starts to give";
         stand_frays = "2.5", "0" ..= "50" by "0.5" "% per s", "THE LIFT: how fast it does";
+    }
+    white {
+        white_shelf = "40", "1" ..= "5000" by "5" "armor", "SNOW ON THE FRONTS: what it takes to break it off";
+        white_slide = "240", "0" ..= "5000" by "10" "armor", "SNOW ON THE FRONTS: damage to a full mech under it";
+        white_cools = "420", "0" ..= "5000" by "10" "armor", "SNOW ON THE FRONTS: what it takes off Cinder, who is hot. It stops them for a moment as well";
+        white_guard = "45", "1" ..= "500" by "5" "% of normal", "CINDER: what a hit of theirs does to the player here";
+        white_bored = "70", "5" ..= "600" by "5" "s", "CINDER: how long until they let the player by anyway";
+        white_mark = "13", "2" ..= "60" by "1" "m", "THE THREE SHOTS: how near to the middle of the mark one has to be";
+        white_eye = "1", "0.1" ..= "10" by "0.05" "s", "SECOND SHOT: how long the eye is open. Longer on easy, shorter on hard";
+        white_holds = "0.95", "0.1" ..= "10" by "0.05" "s", "THIRD SHOT: how long the light stands still before it fires. Longer on easy, shorter on hard";
+        white_ring = "190", "0" ..= "5000" by "10" "armor", "THE SHIELD: damage of a ring that it lets go, right beside it";
+        white_light = "420", "0" ..= "5000" by "10" "armor", "THIRD SHOT: damage of the light when it fires";
     }
     rend {
         rend_most = "320", "110" ..= "600" by "10" "m/s", "BLADE IN THE HULL: how fast it goes down the long line";

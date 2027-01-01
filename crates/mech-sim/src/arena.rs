@@ -162,11 +162,13 @@ pub enum Place {
     Karman,
     /// The tether once more, in a war that has come to the foot of its cable. Only a mission goes there.
     Moorings,
+    /// A city that is snowed in, with a bunker at the end of its main street. Only a mission goes there.
+    Hearthside,
 }
 
 impl Place {
     /// The places that only missions go to.
-    pub const OF_MISSIONS: [Self; 11] = [
+    pub const OF_MISSIONS: [Self; 12] = [
         Self::Cape,
         Self::Gravamen,
         Self::Candlemas,
@@ -178,6 +180,7 @@ impl Place {
         Self::Cantonment,
         Self::Karman,
         Self::Moorings,
+        Self::Hearthside,
     ];
 
     /// The places for a duel or a battle, which can be picked by themselves.
@@ -223,6 +226,7 @@ impl Place {
             Self::Cantonment => "cantonment",
             Self::Karman => "karman",
             Self::Moorings => "moorings",
+            Self::Hearthside => "hearthside",
         }
     }
 
@@ -237,7 +241,7 @@ impl Place {
             Self::Forge | Self::Tether | Self::Refinery | Self::Headlong | Self::Drift => true,
             Self::FrozenSea => false,
             Self::Cape | Self::Gravamen | Self::Candlemas | Self::Bulkhead | Self::Spaceport | Self::Outskirts => false,
-            Self::Halyard | Self::Umbra | Self::Cantonment | Self::Karman | Self::Moorings => false,
+            Self::Halyard | Self::Umbra | Self::Cantonment | Self::Karman | Self::Moorings | Self::Hearthside => false,
         }
     }
 
@@ -275,6 +279,7 @@ impl Place {
             Self::Cantonment => crate::places::cantonment(),
             Self::Karman => crate::places::karman::arena(0),
             Self::Moorings => crate::places::moorings(),
+            Self::Hearthside => crate::places::hearthside::hearthside(),
         }
     }
 }

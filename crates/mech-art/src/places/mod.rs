@@ -18,6 +18,7 @@ pub mod glacier;
 pub mod gravamen;
 pub mod halyard;
 pub mod headlong;
+pub mod hearthside;
 pub mod karman;
 mod moorings;
 pub mod outskirts;
@@ -88,6 +89,8 @@ pub enum Place {
     Karman,
     /// The tether, with a war that has come to the foot of its cable.
     Moorings,
+    /// A city that is snowed in, and the bunker that drinks its heat.
+    Hearthside,
 }
 
 impl Place {
@@ -110,6 +113,12 @@ impl Place {
             let cannon = assets.load(format!("{}/models/umbra.glb", crate::ROOT));
             return Own { models: fleet.models.into_iter().chain([cannon]).collect(), ..fleet };
         }
+        if self == Self::Hearthside {
+            // Its houses are those of the other cities.
+            let files = ["outskirts.glb", "hearthside.glb"].map(|file| assets.load(format!("{}/models/{file}", crate::ROOT)));
+            let pictures = hearthside::PICTURES.iter().map(|&(name, kind)| (name, kind.load(assets, name))).collect();
+            return Own { models: files.into(), pictures };
+        }
         // What of the fortress is taken apart has a file of its own.
         let more = (self == Self::Cape).then_some("keep.glb");
         let (models, pictures): (_, &[Picture]) = match self {
@@ -126,7 +135,7 @@ impl Place {
             Self::Cape => (Some("cape.glb"), &cape::PICTURES),
             Self::Gravamen => (Some("gravamen.glb"), &gravamen::PICTURES),
             Self::Candlemas => (Some("candlemas.glb"), &candlemas::PICTURES),
-            Self::Bulkhead | Self::Umbra | Self::Moorings => unreachable!("they have two files of models"),
+            Self::Bulkhead | Self::Umbra | Self::Moorings | Self::Hearthside => unreachable!("they have two files of models"),
             Self::Spaceport => (Some("spaceport.glb"), &spaceport::PICTURES),
             Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
             Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
@@ -163,6 +172,7 @@ impl Place {
             Self::Umbra => umbra::sun(),
             Self::Cantonment => cantonment::sun(),
             Self::Karman => karman::sun(),
+            Self::Hearthside => hearthside::sun(),
         }
     }
 }
@@ -176,6 +186,9 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
     } else if textures.has(&halyard::PICTURES) {
         // The wreckage in the last duel is that of the fortress ship, under the same night.
         halyard::paint(name, textures).or_else(|| gravamen::paint(name, textures))
+    } else if textures.has(&hearthside::PICTURES) {
+        // Before the next one, whose pictures it has as well.
+        hearthside::paint(name, textures)
     } else if textures.has(&drum::PICTURES) {
         drum::paint(name, textures)
     } else if textures.has(&forge::PICTURES) {
@@ -241,6 +254,8 @@ pub struct Arena {
     pub rams: Vec<Vec3>,
     /// The lines that a blade can cut along.
     pub seams: Vec<halyard::Seam>,
+    /// The picture of what was swept off the ground, and where that is in it: see mantle.rs.
+    pub swept: (Handle<Image>, Vec4),
 }
 
 /// Something solid that the simulation has put in the arena.
@@ -362,6 +377,10 @@ pub struct Scenery<'w> {
     scorches: ResMut<'w, Assets<reentry::ScorchMaterial>>,
     wakes: ResMut<'w, Assets<reentry::WakeMaterial>>,
     blaze: ResMut<'w, Assets<candlemas::BlazeMaterial>>,
+    snow: ResMut<'w, Assets<hearthside::SnowMaterial>>,
+    flurries: ResMut<'w, Assets<hearthside::FlurryMaterial>>,
+    squall: ResMut<'w, Assets<hearthside::SquallMaterial>>,
+    shields: ResMut<'w, Assets<hearthside::ShieldMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
@@ -397,6 +416,7 @@ impl Scenery<'_> {
             Place::Umbra => umbra::raise(self, commands, parent, hulks),
             Place::Cantonment => cantonment::raise(self, commands, parent, arena),
             Place::Karman => karman::raise(self, commands, parent, arena),
+            Place::Hearthside => hearthside::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

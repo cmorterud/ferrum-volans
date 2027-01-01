@@ -6,7 +6,7 @@ The campaign, mission by mission. It tells what happens in them. Back to the [RE
 
 `cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
 `--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock`, `--mission breakaway`,
-`--mission umbra`, `--mission freefall`, `--mission rearguard` and `--mission last-light`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
+`--mission umbra`, `--mission freefall`, `--mission rearguard`, `--mission last-light` and the bonus mission, `--mission whiteout`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
 
 What a mission is about is told over the radio while you fly: a line or two at a time under the middle of the screen, with the
@@ -133,6 +133,21 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   pushes whoever gets into it back to the middle. At half of its armor the heat burns the guns off both of you, and there is
   nothing left to fight with but the firebrand, which never goes out in here. Then it throws you apart and you come at each other
   one last time: strike as the ring closes. After that there is one more order, and what you do about it is up to you.
+
+### The bonus mission
+
+It stands below the three acts and can be flown at any time. The campaign is complete without it, and it has the same three marks to earn.
+
+- **whiteout**: a city is snowed in, on a night that was meant for a feast, because a command bunker from the war is still on and
+  drinks its heat. You stood there so long that you begin under the snow. Your engines are iced, so there is no afterburner until
+  you reach the square. Follow the dark strip up the main street, where the pipes keep the snow away. There are mechs under the drifts, and
+  they get up as you come near: one that still lies there can be shot first. All round the square they get up at once.
+  **Snow hangs from the fronts** over their heads, tons of it. One shot breaks it off, and a moment later it buries whoever stands under it, and that goes for
+  you as well. Cinder is still on guard there, and lets you by once you have shown them that you mean it. Then run: the snow comes down on
+  both sides of the street behind you. The bunker has a shield and no armor at all, so nothing wears it down. It takes **three shots that
+  sit**, from any weapon there is, and nothing locks on to them. The first has to hit the bare patch that runs over the shield. The second has to come in the moment in which the eye
+  opens, at the end of each breath: a shot that is too early only feeds it, and it lets that go as a ring over the ground that you have to jump over. For the third it
+  looks for you with a light, holds it still on you, and burns along it: shoot back into the light while it holds still, and then get out of the way.
 
 ## Mechs in the campaign
 

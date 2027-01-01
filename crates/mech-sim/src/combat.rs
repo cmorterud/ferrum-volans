@@ -1315,6 +1315,7 @@ impl World {
         };
         let duel = duel.or_else(|| self.in_the_breach(victim, damage));
         let duel = duel.or_else(|| self.holds_on(victim, damage));
+        let duel = duel.or_else(|| self.in_the_snow(victim, by, damage));
         let only_blades = self.blades_only();
         let through = self.past_the_sword(victim, push);
         let mech = &mut self.mechs[victim];

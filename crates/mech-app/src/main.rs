@@ -20,6 +20,7 @@ mod battle;
 mod beacon;
 mod bindings;
 
+mod blizzard;
 mod bulwark;
 mod camera;
 mod campaign;
@@ -674,7 +675,7 @@ fn main() -> AppExit {
                     halyard::plugin,
                     (rearguard::plugin, umbra::plugin),
                     freefall::plugin,
-                    plunge::plugin,
+                    (plunge::plugin, blizzard::plugin),
                 ),
             ),
             (props::plugin, props_art::plugin, background::plugin),

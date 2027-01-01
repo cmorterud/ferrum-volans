@@ -101,6 +101,7 @@ mod twin;
 mod units;
 mod vents;
 mod ward;
+mod whiteout;
 mod world;
 
 pub use aces::{Ace, Rival};
@@ -155,6 +156,7 @@ pub use places::candlemas::{self, HALLS, Hall};
 pub use places::cantonment;
 pub use places::gravamen::{Lies, Section};
 pub use places::halyard::{LEGS, LEVEL as HALYARD_LEVEL, PAIRS, RING, STAYS, Seam};
+pub use places::hearthside;
 pub use places::spaceport::DECKS;
 pub use places::umbra::{BORE, BREECH, LEVEL as UMBRA_LEVEL, MUZZLE, SEAT};
 pub use plunge::{
@@ -181,6 +183,9 @@ pub use tuning::{Param, Tuning};
 pub use twin::JOINED;
 pub use units::{Size, Unit};
 pub use vents::{Blow, Vent};
+pub use whiteout::{
+    BREATH, Blizzard, FALLS as SNOW_FALLS, Gaze, Part as StormPart, STUNNED, Shelf, Shiver, Target as Mark, Whiteout,
+};
 pub use world::{Event, EventKind, World};
 
 /// Steps per second. Speeds are stored per second and divided by this each step.

@@ -36,6 +36,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/colony.jpg"),
             card: include_bytes!("../../assets/places/colony-card.jpg"),
         },
+        Place::Hearthside => Showing {
+            name: "Hearthside",
+            about: "A city snowed in to the first floor, in a storm that never stops, and the bunker that drinks its heat.",
+            from: Vec3::new(-34.0, 46.0, 640.0),
+            to: Vec3::new(0.0, 42.0, 300.0),
+            picture: include_bytes!("../../assets/places/hearthside.jpg"),
+            card: include_bytes!("../../assets/places/hearthside-card.jpg"),
+        },
         Place::Refinery => Showing {
             name: "Refinery",
             about: "Decks on stilts over the storms of a giant planet. Whoever falls into the clouds is struck by lightning and thrown back up.",
@@ -272,6 +280,10 @@ fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Umbra => Briefing {
             name: "Umbra",
             about: "A cannon more than a kilometre long keeps watch over the fleet it killed, and it still fires. Hide behind what is left of a ship, let the light go by, and run for the next one, because no wreck takes that twice. Then fly down its barrel, sit down at it, and see to it that it fires once more.",
+        },
+        MissionKind::Whiteout => Briefing {
+            name: "Whiteout",
+            about: "Hearthside is freezing, because a bunker that nobody switched off drinks its heat and makes a storm of it. Walk up the one warm street, past whatever sleeps under the snow. Bring the snow on the roofs down on those who get up. Then it is you and the shield, and only three shots count: one in the right place, one at the right moment, and one straight back into its light.",
         },
         MissionKind::LastLight => Briefing {
             name: "Last Light",

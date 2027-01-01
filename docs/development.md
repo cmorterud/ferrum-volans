@@ -297,6 +297,13 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
   it: `cargo test --release -p mech-sim --test missions -- --ignored --nocapture last_light::how_it_goes`, with `LEVEL=easy` or
   `SET="plunge_open=70"` in front.
 
+- The bunker of whiteout has no armor, and its mission is no part of an act: it is the `BONUS` in `mech-app/src/campaign.rs`. `mech-sim/src/whiteout.rs`
+  has who waits under the snow, what hangs from the fronts, and the three shots. `bunker_target` says what there is to hit at any moment, and only
+  where a shot ends counts. The city is `mech-sim/src/places/hearthside.rs`. `mech-app/src/blizzard.rs` tells `mech-art/src/places/hearthside.rs` how the
+  storm goes, and has its powder and steam, the four shots of the camera and the words that flash up. The snow on the ground is one mesh that is higher the deeper it lies. `shaders/snow.wesl` lowers it by what
+  was swept away there, which `mech-art/src/mantle.rs` keeps for every place. Everything in the air is one mesh of dice, in `shaders/flurry.wesl`, and the shield with its patch, its eye and its cracks is
+  one ball, in `shaders/shield.wesl`. To balance it: `cargo test --release -p mech-sim --test missions -- --ignored --nocapture whiteout::flights`.
+
 ### What is seen in a fight
 
 - In the detailed look every hit leaves a scar. `mech-art/src/scars.rs` keeps them, by part on a mech

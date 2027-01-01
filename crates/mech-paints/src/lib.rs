@@ -22,6 +22,7 @@ pub mod glacier;
 pub mod gravamen;
 pub mod halyard;
 pub mod headlong;
+pub mod hearthside;
 pub mod heavens;
 pub mod karman;
 pub mod reentry;
@@ -59,6 +60,7 @@ pub fn plugin(app: &mut App) {
         "shaders/fireball.wesl" "shaders/scorch.wesl" "shaders/wake.wesl" "shaders/blaze.wesl" "shaders/ascent.wesl"
         "shaders/halyard.wesl" "shaders/rend.wesl" "shaders/umbra.wesl" "shaders/flood.wesl" "shaders/karman.wesl"
         "shaders/plunge.wesl" "shaders/drift.wesl" "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"
+        "shaders/snow.wesl" "shaders/flurry.wesl" "shaders/squall.wesl" "shaders/shield.wesl"
         "shaders/mantle.wesl"
     ] {
         registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
@@ -109,6 +111,12 @@ pub fn plugin(app: &mut App) {
         MaterialPlugin::<karman::FallMaterial>::default(),
         MaterialPlugin::<cut::CutMaterial>::default(),
         MaterialPlugin::<voyage::VoyageMaterial>::default(),
+    ))
+    .add_plugins((
+        MaterialPlugin::<hearthside::SnowMaterial>::default(),
+        MaterialPlugin::<hearthside::FlurryMaterial>::default(),
+        MaterialPlugin::<hearthside::SquallMaterial>::default(),
+        MaterialPlugin::<hearthside::ShieldMaterial>::default(),
     ));
     // Other shaders are written with these. They are found by name, once they are loaded.
     let assets = app.world().resource::<AssetServer>();

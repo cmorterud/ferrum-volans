@@ -83,6 +83,7 @@ impl Plugin for ArtPlugin {
                 places::umbra::plugin,
                 places::cantonment::plugin,
                 places::karman::plugin,
+                places::hearthside::plugin,
             ))
             .add_plugins((severed::plugin, limbs::plugin, moving::plugin, mantle::plugin))
             .init_resource::<fx::Fx>()

@@ -291,6 +291,8 @@ impl Mantle {
             // No air, so nothing falls: what lies there is frost from the vents.
             Place::Shipfall => Lays { most: 0.5, at_first: 0.42, gathers: 0.01, frost: 0.9, clings: 0.6, ..Lays::SNOW },
             Place::Cantonment => Lays { at_first: 0.3, most: 0.5, returns: 0.0, ..Lays::SNOW },
+            // Whoever starts there lies under it, and the storm soon covers every track again.
+            Place::Hearthside => Lays { at_first: 1.0, dusting: 0.8, returns: 70.0, ..Lays::SNOW },
             Place::Forge => Lays::ASH,
             Place::Spaceport => Lays::SAND,
             Place::Tether | Place::Moorings | Place::Cape => Lays::SPRAY,

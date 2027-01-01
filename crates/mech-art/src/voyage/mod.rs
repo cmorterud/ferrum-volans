@@ -198,6 +198,7 @@ impl Goal {
                 falls(down(Kind::Ice, 0.15, icy), giant)
             }
             Place::Shipfall => falls(down(Kind::Ice, 0.55, icy), none),
+            Place::Hearthside => falls(down(Kind::Ice, 0.35, icy), none),
             Place::FrozenSea => {
                 let hole = World {
                     toward: Vec3::new(-0.5, 0.2, -1.0).normalize(),

@@ -20,7 +20,7 @@ use GamepadButton::{East, LeftTrigger, North, RightTrigger2, South, West};
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use bevy::ui::UiTransform;
-use mech_sim::{Ace, Army, Level, MissionKind, Place, Target};
+use mech_sim::{Ace, Army, Level, Place, Target};
 use settings::{Knobs, Reading};
 
 const NOTHING: Color = Color::srgba(0.0, 0.0, 0.0, 0.0);
@@ -1082,9 +1082,10 @@ fn mission(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows, pi
     let Some(place) = campaign::number(fight) else { return };
     let told = view::briefing(fight);
     page.spawn(column(10.0)).with_children(|top| {
-        let of = MissionKind::ALL.len();
+        // Only those of the story are counted.
+        let of = campaign::order().count();
         let which = if place < of { format!("   {} of {of}", place + 1) } else { String::new() };
-        let act = if place < of { campaign::heading(fight) } else { "Hunt" };
+        let act = if matches!(fight, Fight::Hunt(_)) { "Hunt" } else { campaign::heading(fight) };
         top.spawn((words(format!("{act}{which}"), ORANGE, 0.0), letters.strong(26.0)));
         top.spawn((words(told.name.to_uppercase(), BONE, 0.03), letters.name(104.0)));
         let narrow = Node { max_width: px(720), ..default() };
@@ -1929,6 +1930,7 @@ fn cover(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mech_sim::MissionKind;
 
     #[test]
     fn what_comes_in_starts_from_nothing_and_ends_whole() {

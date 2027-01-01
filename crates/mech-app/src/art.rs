@@ -148,6 +148,7 @@ pub fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Candlemas => Place::Candlemas,
         mech_sim::Place::Bulkhead => Place::Bulkhead,
         mech_sim::Place::Spaceport => Place::Spaceport,
+        mech_sim::Place::Hearthside => Place::Hearthside,
         mech_sim::Place::Outskirts => Place::Outskirts,
         mech_sim::Place::Halyard => Place::Halyard,
         mech_sim::Place::Umbra => Place::Umbra,
@@ -273,6 +274,7 @@ fn build(
         anchors: outrush::feet(&sim.world, FixtureKind::Anchor),
         rams: outrush::feet(&sim.world, FixtureKind::Ram),
         seams: halyard::seams(&sim.world),
+        swept: (mantle.image(), mantle.frame()),
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);

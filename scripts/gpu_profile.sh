@@ -32,7 +32,7 @@
 #
 # GPU_PROFILE_WHAT=battles times main and the branch in turns in what costs the most: a battle, and Freefall with its base full
 # of enemies. For a change that is meant to make them cheaper. GPU_PROFILE_ARENAS names other places for the two to take turns in:
-# arenas, missions, and battle-<arena> for a battle there.
+# arenas, missions, and battle-<arena> for a battle there. The branch then profiles itself in each of those.
 #
 # GPU_PROFILE_WHAT=background times arenas and missions with and without what goes on far from the fight, in turns: the
 # ones in GPU_PROFILE_ARENAS, or else the speeding starship.
@@ -193,6 +193,14 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
     done
   done
   python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
+  for name in ${GPU_PROFILE_ARENAS:-}; do
+    echo "Profile of $name"
+    mkdir -p "$out/profile-$name/pictures"
+    # shellcheck disable=SC2086
+    play branch "$out/profile-$name" --profile --shots pictures ${how[$name]%--autotest*} || true
+    { echo; echo "$name"; echo '```'; sed -n '/^==== profile/,/^==== end/p' "$out/profile-$name/log.txt"; echo '```'; } >> "$out/summary.md"
+  done
+  shrink_pictures
   exit
 fi
 if [[ "${GPU_PROFILE_WHAT:-arenas}" == missions ]]; then

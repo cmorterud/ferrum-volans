@@ -182,6 +182,8 @@ pub struct Fx {
     pub sun: Vec3,
     /// How far down the crevasses go, in a place that has some.
     pub floor: f32,
+    /// The color of what lies on the ground here, if that isn't plain dust.
+    pub lies: Option<Vec3>,
     /// In open space nothing falls, whatever it weighs.
     pub weightless: bool,
     /// There is nothing below, not even a deck that smoke and light would end at.
@@ -189,6 +191,11 @@ pub struct Fx {
 }
 
 impl Fx {
+    /// The color of what flies up from the ground.
+    pub fn dust(&self) -> Vec3 {
+        self.lies.unwrap_or(Vec3::new(0.64, 0.62, 0.59))
+    }
+
     pub fn puff(&mut self, p: Puff) {
         self.puffs.push(p);
     }

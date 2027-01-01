@@ -19,7 +19,6 @@ use bevy::{
     pbr::ExtendedMaterial,
     platform::collections::HashMap,
     prelude::*,
-    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 pub use mech_paints::hearthside::{FlurryMaterial, Shield, ShieldMaterial, Snow, SnowMaterial, SnowSettings, SquallMaterial};
 use std::f32::consts::{PI, TAU};
@@ -96,8 +95,6 @@ pub struct Storm {
     pub mounds: Vec<(Vec3, bool)>,
     /// Rings on their way over the ground: how far from the bunker, and how much of each is left.
     pub rings: Vec<(f32, f32)>,
-    /// What was swept away or melted, and how a place on the ground becomes one on that map: added first, and multiplied then.
-    pub swept: Option<(Handle<Image>, Vec4)>,
 }
 
 impl Default for Storm {
@@ -115,7 +112,6 @@ impl Default for Storm {
             shelves: Vec::new(),
             mounds: Vec::new(),
             rings: Vec::new(),
-            swept: None,
         }
     }
 }
@@ -161,7 +157,6 @@ struct Paints {
     windows: Vec<(Handle<FrostMaterial>, LinearRgba)>,
     /// Everything that snow lies on.
     roofs: Vec<Handle<FrostMaterial>>,
-    nothing: Handle<Image>,
     /// How bright the windows and how white the roofs were last made.
     shown: (f32, f32),
 }
@@ -184,7 +179,7 @@ fn air(storm: &Storm) -> Vec3 {
 fn haze(storm: &Storm) -> DistanceFog {
     let air = air(storm);
     // Harder gusts bring more of it. Whoever fights here is at most a few hundred metres off, and has to be seen.
-    let far = 430.0 - 190.0 * storm.hard;
+    let far = 330.0 - 150.0 * storm.hard;
     let density = (1.0 / far).lerp(1.0 / 9_000.0, storm.open.powf(0.35));
     DistanceFog {
         color: Color::linear_rgb(air.x, air.y, air.z),
@@ -330,14 +325,28 @@ fn lump(size: Vec3, seed: u32, icicles: usize) -> Mesh {
     mesh(positions, normals, deep, all)
 }
 
+/// What a mech looks like that stands under so much snow that only its shoulders and its head can be told.
+fn buried_mech() -> Mesh {
+    let half = Vec2::splat(25.0);
+    sheet(-half, UVec2::splat(64), half / 32.0, move |p| {
+        let out = (p / half).length().min(1.0);
+        let hump = |middle: Vec2, wide: Vec2| (-((p - middle) / wide).abs().powf(3.4).element_sum()).exp();
+        let body = 11.5 * hump(Vec2::new(0.0, 0.5), Vec2::new(8.8, 6.6)) + 3.6 * hump(Vec2::new(0.0, -0.5), Vec2::new(3.0, 3.2));
+        let arms = 4.5 * (hump(Vec2::new(-9.5, -1.5), Vec2::new(3.6, 5.4)) + hump(Vec2::new(9.5, -1.5), Vec2::new(3.6, 5.4)));
+        let lumps = chance(p / 5.1 + 3.0) * 1.5 + chance(p / 2.2 + 8.0) * 0.6;
+        let skirt = 6.6 * (1.0 - out).powf(1.35);
+        (body + arms + skirt + lumps * smooth(1.0, 0.8, out)) - 0.9 * smooth(0.9, 1.0, out)
+    })
+}
+
 /// A heap this wide and high, for who lies under it or what came down.
 fn heap(half: Vec2, high: f32, seed: f32) -> Mesh {
-    let cells = UVec2::splat(22);
+    let cells = UVec2::splat(30);
     let cell = half * 2.0 / cells.as_vec2();
     sheet(-half, cells, cell, move |p| {
         let out = (p / half).length();
         let lumps = chance(p / 4.3 + seed) * 0.5 + chance(p / 1.9 - seed) * 0.16;
-        let round = (1.0 - out.min(1.0).powf(2.6)).max(0.0);
+        let round = (1.0 - out.min(1.0).powi(2)).max(0.0).powf(0.8);
         high * round * (0.66 + 0.6 * lumps) - 0.3 * smooth(0.86, 1.0, out)
     })
 }
@@ -373,7 +382,7 @@ fn crest() -> Mesh {
 fn flakes() -> Mesh {
     let mut dice = Dice(2_031);
     let (mut positions, mut corners, mut indices) = (Vec::new(), Vec::new(), Vec::new());
-    for (kind, many) in [(0.0, 5_200), (1.0, 260), (2.0, 340)] {
+    for (kind, many) in [(0.0, 7_000), (1.0, 420), (2.0, 420)] {
         for _ in 0..many {
             let at = [dice.unit(), dice.unit(), dice.unit()];
             let begins = positions.len() as u32;
@@ -412,24 +421,18 @@ fn garland(wide: f32, sags: f32) -> [Mesh; 2] {
 
 pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, arena: &super::Arena) -> Backdrop {
     let storm = Storm::default();
+    let (swept, frame) = arena.swept.clone();
     let (ice, threads, clouds) = {
         let textures = &scenery.workshop.models.textures;
         (textures.ice.clone(), textures.own("blaze.jpg"), textures.own("clouds.png"))
     };
-    let nothing = scenery.images.add(Image::new_fill(
-        Extent3d { width: 1, height: 1, ..default() },
-        TextureDimension::D2,
-        &[0, 0, 0, 255],
-        TextureFormat::Rgba8Unorm,
-        RenderAssetUsages::RENDER_WORLD,
-    ));
     let snow = |hangs: bool| ExtendedMaterial {
         base: StandardMaterial { perceptual_roughness: 0.85, ..default() },
         extension: Snow {
-            settings: snow_settings(&storm, hangs),
+            settings: SnowSettings { frame, ..snow_settings(&storm, hangs) },
             maps: ice[0].clone(),
             bumps: ice[1].clone(),
-            swept: nothing.clone(),
+            swept: swept.clone(),
         },
     };
     let (lies, hangs) = (scenery.snow.add(snow(false)), scenery.snow.add(snow(true)));
@@ -458,7 +461,7 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
     let heaps: Vec<_> = (0..5).map(|index| scenery.workshop.later(move || heap(Vec2::splat(9.5), 9.0, index as f32 * 5.7))).collect();
     for index in 0..MOUNDS {
         let mesh = if index == 0 {
-            scenery.workshop.later(|| heap(Vec2::splat(21.0), 21.5, 2.2))
+            scenery.workshop.later(buried_mech)
         } else {
             heaps[index % heaps.len()].clone()
         };
@@ -513,7 +516,6 @@ pub(super) fn raise(scenery: &mut Scenery, commands: &mut Commands, parent: Enti
         shield,
         windows,
         roofs: roofs.into_values().collect(),
-        nothing,
         shown: (-1.0, -1.0),
     });
     commands.insert_resource(storm.clone());
@@ -566,8 +568,8 @@ fn houses(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, roofs:
         let quarter = at.with_rotation(Quat::from_rotation_y(PI / 2.0));
         let (name, at) = match size.round().as_ivec3().to_array() {
             [26, 40, 26] => ("pier".to_string(), at),
-            [52, 13, 13] => ("tram".to_string(), at),
-            [13, 13, 52] => ("tram".to_string(), quarter),
+            [52, 13 | 12, 13 | 12] => ("tram".to_string(), at),
+            [13 | 12, 13 | 12, 52] => ("tram".to_string(), quarter),
             [40, 5, 40] => ("fountain".to_string(), at),
             [10, 21, 10] => continue,
             _ => (drum::building_name(size), block.stand()),
@@ -720,7 +722,7 @@ fn snow_settings(storm: &Storm, hangs: bool) -> SnowSettings {
         wind: Vec4::new(storm.blown.dot(wind()), wind().x, wind().z, (storm.hard * 1.15).min(1.0) * (1.0 - storm.open)),
         melt: Vec4::new(storm.thaw.unwrap_or(-1.0e6), 0.12, if hangs { 1.0 } else { 0.0 }, storm.lamps),
         place: Vec4::new(BUNKER.x, BUNKER.z, LAST, FIRST_LAMP + 1.0),
-        window: storm.swept.as_ref().map_or(Vec4::ZERO, |swept| swept.1),
+        frame: Vec4::ZERO,
     }
 }
 
@@ -746,11 +748,8 @@ fn weather(
 ) {
     for (paint, hangs) in [(&paints.lies, false), (&paints.hangs, true)] {
         if let Some(mut paint) = snow.get_mut(paint) {
-            paint.extension.settings = snow_settings(&storm, hangs);
-            let swept = storm.swept.as_ref().map_or(&paints.nothing, |swept| &swept.0);
-            if paint.extension.swept != *swept {
-                paint.extension.swept = swept.clone();
-            }
+            let frame = paint.extension.settings.frame;
+            paint.extension.settings = SnowSettings { frame, ..snow_settings(&storm, hangs) };
         }
     }
     if let Some(mut paint) = flurries.get_mut(&paints.flurry) {

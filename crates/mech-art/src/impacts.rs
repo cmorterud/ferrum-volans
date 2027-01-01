@@ -179,7 +179,6 @@ pub struct FlashLight(usize);
 
 const SPARK: Vec3 = Vec3::new(10.0, 5.4, 1.9);
 const MOLTEN: Vec3 = Vec3::new(9.0, 3.0, 0.5);
-const DUST: Vec3 = Vec3::new(0.64, 0.61, 0.57);
 const FOAM: Vec3 = crate::moves::FOAM;
 const SNOW: Vec3 = Vec3::new(0.78, 0.87, 0.96);
 
@@ -411,7 +410,7 @@ impl Impacts {
         let ice = i.surface == Surface::Ice;
         // What crumbles instead of tearing.
         let deck = ice || i.surface == Surface::Deck;
-        let dust_color = if ice { SNOW } else { DUST };
+        let dust_color = if ice { SNOW } else { fx.dust() };
         match i.weapon {
             Weapon::Rotary | Weapon::Slug => {
                 if i.weapon == Weapon::Slug {
@@ -625,7 +624,7 @@ impl Impacts {
                     let steam = self.count(4.0, i.at);
                     self.smoke(fx, i, steam, Vec2::new(18.0, 75.0), Vec2::new(1.8, 11.0), 2.2, SNOW, 0.45);
                 } else {
-                    let grey = if deck { DUST * 0.6 } else { Vec3::splat(0.3) };
+                    let grey = if deck { fx.dust() * 0.6 } else { Vec3::splat(0.3) };
                     self.smoke(fx, i, soot, Vec2::new(16.0, 46.0), Vec2::new(1.8, 8.0), 1.6, grey, 0.45);
                 }
                 if self.dice.unit() < 0.35 {
@@ -881,7 +880,7 @@ impl Impacts {
         let color = match surface {
             Surface::Ice => SNOW,
             Surface::Water => FOAM,
-            _ => DUST,
+            _ => fx.dust(),
         };
         for _ in 0..self.count(14.0, at) {
             let to = self.cone(way, 0.5);
@@ -996,7 +995,7 @@ impl Impacts {
                         drag: 2.2,
                         hide: 0.3,
                         seed: self.dice.unit(),
-                        ..puff(Kind::Smoke, now, foot, 1.1, Vec2::new(1.2, 4.6), if s.icy { SNOW } else { DUST })
+                        ..puff(Kind::Smoke, now, foot, 1.1, Vec2::new(1.2, 4.6), if s.icy { SNOW } else { fx.dust() })
                     });
                 }
                 self.flash(now, s.at + s.way * 3.0, Vec3::new(1.0, 0.7, 0.38), 4.5e7 * burst, 0.075);
@@ -1051,7 +1050,7 @@ impl Impacts {
                     });
                 }
                 if s.at.y - s.floor < 20.0 {
-                    let color = if s.icy { SNOW } else { DUST };
+                    let color = if s.icy { SNOW } else { fx.dust() };
                     self.sweep(fx, s.at.with_y(s.floor + 0.6), Vec3::Y, near(6.0), 15.0 * p, color);
                 }
                 self.flash(now, s.at + s.way * 3.0, Vec3::new(1.0, 0.76, 0.46), 6.0e7 * p, 0.06);
@@ -1135,7 +1134,7 @@ impl Impacts {
                     // The blast lifts the dust off the ground under it.
                     let c = s.at.with_y(s.floor + 0.6);
                     self.ring(fx, c, Vec3::Y, Vec2::new(4.0, 42.0) * p, 0.55, Vec3::splat(0.8), 0.35);
-                    let color = if s.icy { SNOW } else { DUST };
+                    let color = if s.icy { SNOW } else { fx.dust() };
                     self.sweep(fx, c, Vec3::Y, near(16.0), 25.0 * p, color);
                 }
                 self.flash(now, s.at + s.way * 4.0, Vec3::new(1.0, 0.68, 0.36), 2.4e8 * p, 0.2);

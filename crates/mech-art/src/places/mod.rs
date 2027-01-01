@@ -254,6 +254,8 @@ pub struct Arena {
     pub rams: Vec<Vec3>,
     /// The lines that a blade can cut along.
     pub seams: Vec<halyard::Seam>,
+    /// The picture of what was swept off the ground, and where that is in it: see mantle.rs.
+    pub swept: (Handle<Image>, Vec4),
 }
 
 /// Something solid that the simulation has put in the arena.

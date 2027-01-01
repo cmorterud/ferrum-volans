@@ -20,9 +20,8 @@ pub struct SnowSettings {
     pub melt: Vec4,
     /// Where the bunker is, and from where to where along the street there are lamps.
     pub place: Vec4,
-    /// What turns a place on the ground into one on the map of what was swept away: what is added first, and then what it is
-    /// multiplied by.
-    pub window: Vec4,
+    /// How a place on the ground is found on the map of what was swept away.
+    pub frame: Vec4,
 }
 
 /// Snow, and what shows where there is none left. The first number of its texture coordinates is how deep it lies, in metres, and
@@ -36,9 +35,8 @@ pub struct Snow {
     pub maps: Handle<Image>,
     #[texture(54)]
     pub bumps: Handle<Image>,
-    /// How much of it was swept away or melted, and how wet and hot it is there.
+    /// How much of it was swept away or melted, and how wet and hot it is there. mantle.rs in mech-art keeps that.
     #[texture(55, visibility(vertex, fragment))]
-    #[sampler(56, visibility(vertex, fragment))]
     pub swept: Handle<Image>,
 }
 

@@ -12,6 +12,7 @@ mod liftoff;
 mod perigee;
 mod rearguard;
 mod umbra;
+mod whiteout;
 
 use crate::Draw;
 use crate::aces::billing;
@@ -122,6 +123,7 @@ fn show(kind: MissionKind) -> &'static Show {
         MissionKind::Umbra => &umbra::SHOW,
         MissionKind::Freefall => &freefall::SHOW,
         MissionKind::LastLight => &last_light::SHOW,
+        MissionKind::Whiteout => &whiteout::SHOW,
     }
 }
 

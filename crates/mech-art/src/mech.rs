@@ -11,6 +11,7 @@ use crate::holds::{self, CELL, COLLAR, Hold, RAIL, SPADE};
 use crate::kit::{GREAT, HOOP, YOKE};
 use crate::knives::{self, Brace, KNIFE};
 use crate::lance::{self, Couch, LANCE, MAST};
+use crate::mantle::Skin;
 use crate::moving::{self, FLAP, HUB, SCALES, SHIELD, SPINE, VISOR, Worn};
 use crate::puffers::Puffer;
 use crate::raised::{self, BULWARK};
@@ -3158,6 +3159,24 @@ impl Mech {
                 scars.wound(n.scars, Scar { at, out, way, ..scar });
             }
         }
+    }
+
+    /// Every part with a number of its own, for what the place lays on it.
+    pub fn skins(&self) -> impl Iterator<Item = Skin> {
+        let d = &self.drive;
+        self.nodes.iter().filter(|n| n.scars != 0).filter_map(move |n| {
+            let (min, max) = n.shape.bounds()?;
+            let (drawn, half) = (n.drawn(), (max - min) / 2.0);
+            let hot = ["engine", "vane", "petal"].iter().any(|of| n.base.starts_with(of));
+            Some(Skin {
+                part: n.scars,
+                at: drawn.transform_point3((min + max) / 2.0),
+                top: drawn.transform_point3((min + max) / 2.0 + Vec3::Y * half.y * 0.8),
+                size: half.length() * 2.0,
+                heat: if hot { d.heat.max(d.thrust.min(1.0) * 0.8) } else { 0.0 },
+                away: self.is_away(n),
+            })
+        })
     }
 
     /// Sets the cloak on fire round a place in the world.

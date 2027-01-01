@@ -21,6 +21,7 @@ mod beacon;
 mod bindings;
 
 mod bulwark;
+mod blizzard;
 mod camera;
 mod campaign;
 mod candlemas;
@@ -73,6 +74,7 @@ mod cuts;
 mod loading;
 mod long_guns;
 mod look;
+mod mantle;
 mod maw;
 mod menu;
 mod mission;
@@ -641,7 +643,7 @@ fn main() -> AppExit {
                 (tempest::plugin, twin::plugin, carapace::plugin),
                 cuts::plugin,
                 lines::plugin,
-                strikes::plugin,
+                (strikes::plugin, mantle::plugin),
                 (barrage::plugin, sever::plugin, ruins::plugin, hewn::plugin, commit::plugin),
                 (grab::plugin, plough::plugin, joust::plugin, topple::plugin, limbs::plugin),
                 (
@@ -659,7 +661,7 @@ fn main() -> AppExit {
                     halyard::plugin,
                     (rearguard::plugin, umbra::plugin),
                     freefall::plugin,
-                    plunge::plugin,
+                    (plunge::plugin, blizzard::plugin),
                 ),
             ),
             (props::plugin, props_art::plugin, background::plugin),

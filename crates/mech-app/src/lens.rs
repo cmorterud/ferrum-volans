@@ -39,6 +39,7 @@ use bevy::render::view::{ExtractedView, ViewTarget, ViewUniform, ViewUniformOffs
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use mech_art::fx::Fx;
 use mech_art::impacts::{Blast, Impacts};
+use mech_art::places::hearthside::Storm;
 use mech_art::places::karman::Fall;
 use mech_art::places::umbra::Gloom;
 
@@ -145,7 +146,7 @@ fn look_through(
     mut commands: Commands,
     time: Res<Time>,
     (set, look, resolution): (Res<ViewTuning>, Res<Look>, Res<Resolution>),
-    (sim, shown, plan, gloom, fall): (Res<Sim>, Res<Shown>, Res<Plan>, Res<Gloom>, Res<Fall>),
+    (sim, shown, plan, gloom, fall, storm): (Res<Sim>, Res<Shown>, Res<Plan>, Res<Gloom>, Res<Fall>, Res<Storm>),
     controls: Res<Controls>,
     (fx, impacts, exhausts): (Res<Fx>, Res<Impacts>, Res<Exhausts>),
     camera: Single<(Entity, &GlobalTransform, &Projection, Option<&mut Lens>), With<ChaseCamera>>,
@@ -163,7 +164,7 @@ fn look_through(
         let eye = Eye { from_world: at.affine().inverse().into(), half: Vec2::new(high * wide, high), at: at.translation() };
         now.view = Vec4::new(eye.half.x, eye.half.y, wide, time.elapsed_secs_wrapped() % 60.0);
         bend(&mut now, &eye, set.bent_air * spare, fx.now, impacts.blasts(), &exhausts);
-        let lights = lights(sim.place(), &gloom, &fall, eye.at, rearguard::leaves(&sim.world));
+        let lights = lights(sim.place(), &gloom, &fall, storm.open * storm.morning, eye.at, rearguard::leaves(&sim.world));
         stream(&mut now, &eye, set.light_rays * spare, fx.now, impacts.blasts(), &lights);
         // The camera's own way and not the mech's: the picture shows what that one passes.
         // While time stands still, it is as fast as it was.
@@ -223,10 +224,12 @@ fn bend(lens: &mut Lens, eye: &Eye, much: f32, now: f32, blasts: &[Blast], exhau
 
 /// Which way the great lights of a place are, and how strongly they stream. There are none where there is no air for them to be
 /// seen in, and `leaves` is how much of that is gone.
-fn lights(place: mech_sim::Place, gloom: &Gloom, fall: &Fall, eye: Vec3, leaves: f32) -> Vec<(Vec3, f32)> {
+fn lights(place: mech_sim::Place, gloom: &Gloom, fall: &Fall, clears: f32, eye: Vec3, leaves: f32) -> Vec<(Vec3, f32)> {
     let sun = art_of(place).sun();
     if place != mech_sim::Place::Umbra {
         let (sun, shines) = fall.shines(sun);
+        // None gets through the clouds before those tear open.
+        let shines = if place == mech_sim::Place::Hearthside { 0.6 * clears } else { shines };
         return vec![(sun, 1.6 * shines * (1.0 - leaves))];
     }
     // There it is behind the planet, and its light is little next to that of a shot.

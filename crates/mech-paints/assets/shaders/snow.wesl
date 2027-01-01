@@ -9,6 +9,7 @@ import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     mesh_view_bindings::view,
 };
+import mech_art::shaders::mantle::{Swept, ragged, swept_in};
 
 struct Snow {
     // How far the wind has blown, which way, and how hard.
@@ -17,8 +18,8 @@ struct Snow {
     melt: vec4<f32>,
     // Where the bunker is, and from where to where along the street there are lamps.
     place: vec4<f32>,
-    // From a place on the ground to one on the map of what was swept away.
-    window: vec4<f32>,
+    // How a place on the ground is found on the map of what was swept away. See mantle.wesl.
+    frame: vec4<f32>,
 }
 
 @group(3) @binding(50) var<uniform> snow: Snow;
@@ -26,20 +27,12 @@ struct Snow {
 @group(3) @binding(53) var maps_sampler: sampler;
 @group(3) @binding(54) var bumps: texture_2d<f32>;
 @group(3) @binding(55) var swept: texture_2d<f32>;
-@group(3) @binding(56) var swept_sampler: sampler;
 
 // How far apart the lamps are along the street, where the first is, and how far each is from the middle of the street: as
 // places/hearthside.rs has them.
 const LAMPS: f32 = 96.0;
 const FIRST: f32 = 1698.0;
 const ASIDE: f32 = 42.0;
-
-// How much of the snow is gone here, and how wet it is.
-fn gone_at(p: vec2<f32>) -> vec2<f32> {
-    let at = (p + snow.window.xy) * snow.window.zw;
-    let inside = step(abs(at.x - 0.5), 0.5) * step(abs(at.y - 0.5), 0.5);
-    return textureSampleLevel(swept, swept_sampler, at, 0.0).rg * inside;
-}
 
 // What the warm ring has done here, from 0 to 1.
 fn warmed(p: vec2<f32>) -> f32 {
@@ -54,8 +47,10 @@ fn vertex(v: Vertex) -> VertexOutput {
     let world_from_local = mesh_functions::get_world_from_local(v.instance_index);
     var p = mesh_functions::mesh_position_local_to_world(world_from_local, vec4(vert.position, 1.0));
     if snow.melt.z < 0.5 {
-        let gone = max(gone_at(p.xz).x, warmed(p.xz) * 0.97);
-        p.y -= vert.uv.x * gone * 0.98;
+        // Pressed down where something has been, and thrown up round that.
+        let here = swept_in(swept, snow.frame, p.xz);
+        let gone = max(here.cleared, warmed(p.xz) * 0.97);
+        p.y += vert.uv.x * (0.45 * here.piled * (1.0 - gone) - gone * 0.98);
     }
     out.world_position = p;
     out.position = position_world_to_clip(p.xyz);
@@ -99,30 +94,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let grain = textureSampleGrad(bumps, maps_sampler, uv / 5.3, ux / 5.3, uy / 5.3).xyz * 2.0 - 1.0;
 
     // How much is gone, and which way that slopes.
-    var gone = vec2(0.0);
-    var slope = vec2(0.0);
+    var here = Swept(0.0, 0.0, 0.0, 0.0, vec2(0.0));
     var ring = 0.0;
     if !hangs {
-        gone = gone_at(p.xz);
-        let step = 1.4;
-        slope = vec2(gone_at(p.xz + vec2(step, 0.0)).x - gone_at(p.xz - vec2(step, 0.0)).x, gone_at(p.xz + vec2(0.0, step)).x - gone_at(p.xz - vec2(0.0, step)).x) / (2.0 * step);
+        here = swept_in(swept, snow.frame, ragged(p.xz));
         ring = warmed(p.xz);
     }
-    let all = max(gone.x, ring);
+    let all = max(here.cleared, ring);
     // What is left here in metres, with an edge that is never a smooth line.
     let ragged = (near.r - 0.5) * 0.7 + (broad.r - 0.5) * 0.5 + grain.x * 0.12;
     let left = in.uv.x * (1.0 - all) + ragged * 0.34 * smoothstep(0.02, 0.6, all + (1.0 - smoothstep(0.1, 0.9, in.uv.x)));
     let cover = select(smoothstep(0.05, 0.3, left), 1.0, hangs);
-    let heat = clamp(gone.y, 0.0, 1.0);
+    let heat = here.hot;
 
     let soft = 1.0 / (1.0 + away * 0.012);
-    var n = flat + vec3(slope.x, 0.0, slope.y) * in.uv.x * 1.15;
-    n += vec3(ripple.x * 0.34 + grain.x * 0.24 * soft, 0.0, ripple.y * 0.34 + grain.y * 0.24 * soft);
+    var n = flat - vec3(here.slope.x, 0.0, here.slope.y) * min(in.uv.x, 2.2);
+    n += vec3(ripple.x * 0.6 + grain.x * 0.34 * soft, 0.0, ripple.y * 0.6 + grain.y * 0.34 * soft);
     n = normalize(n);
 
     // Snow is never grey: blue where it turns away, and darker where something has been through it.
     let trodden = smoothstep(0.02, 0.5, all) * (1.0 - smoothstep(0.8, 1.0, all));
-    var white = mix(vec3(0.56, 0.64, 0.76), vec3(0.8, 0.85, 0.91), 0.35 + 0.65 * clamp(near.b * 0.5 + broad.r * 0.6, 0.0, 1.0));
+    var white = mix(vec3(0.4, 0.49, 0.63), vec3(0.72, 0.78, 0.86), clamp(near.b * 0.55 + broad.r * 0.75 - 0.05, 0.0, 1.0));
     white *= 1.0 - 0.2 * trodden * (0.5 + near.r);
     // More of it on its way over the ground, in long thin streams.
     let blown = dot(p.xz, snow.wind.yz);
@@ -134,10 +126,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let drives = select(smoothstep(0.1, 0.55, drift) * snow.wind.w * (1.0 - 0.75 * heat) * (1.0 - ring), 0.0, hangs);
 
     // The street: dark, wet where the snow has just gone, and with what was spilled and mended on it.
-    let street = vec3(0.028, 0.031, 0.037) * (0.65 + 0.8 * near.b + 0.3 * broad.g);
-    let wet = clamp(smoothstep(0.25, 0.75, broad.b * 0.6 + near.b * 0.5) * 0.7 + heat + ring, 0.0, 1.0);
+    let street = vec3(0.045, 0.05, 0.058) * (0.65 + 0.8 * near.b + 0.3 * broad.g);
+    let wet = clamp(smoothstep(0.25, 0.75, broad.b * 0.6 + near.b * 0.5) * 0.7 + here.wet + ring, 0.0, 1.0);
 
-    var color = mix(street, white, cover);
+    // Between snow and street there is slush: grey, soaked and half see-through.
+    let slush = smoothstep(0.0, 0.2, left) * (1.0 - smoothstep(0.2, 0.62, left)) * (1.0 - f32(hangs));
+    var color = mix(street, mix(white, vec3(0.2, 0.25, 0.31), 0.72 * slush), select(smoothstep(0.0, 0.32, left), 1.0, hangs));
     color = mix(color, vec3(0.74, 0.8, 0.88), drives * 0.62);
     var rough = mix(mix(0.62, 0.1, wet), 0.86, max(cover, drives * 0.8));
     // Ice that hangs: clear, blue, and bright where light comes through it.

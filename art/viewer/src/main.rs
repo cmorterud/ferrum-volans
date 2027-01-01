@@ -257,7 +257,7 @@ fn furnish(
     let workshop = &mut scenery.workshop;
     fx::spawn(&mut commands, root, &mut workshop.meshes, &mut effects, &mut scenery.images, fx.sun);
     impacts::spawn(&mut commands, root);
-    loose::spawn(&mut commands, root, &mut debris, &mut workshop.meshes, &mut paints);
+    loose::spawn(&mut commands, root, &mut debris, Vec3::ONE, &mut workshop.meshes, &mut paints);
     // On the range it has the guns that throw out casings.
     let guns = Kit { right_hand: "bellringer", left_hand: "millstone", ..default() };
     let great = Kit { right_hand: "solstice", left_hand: "solstice", ..default() };

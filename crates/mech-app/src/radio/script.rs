@@ -17,8 +17,9 @@
 //! - Penitent confesses, and asks for nothing.
 //! - Anneke Twice says what you did, and does it better.
 //! - Volans is courteous, and means to be the last.
-//! - Marshal gives orders, keeps to the rules of war, and was never told that it is over. Neither were Verdict, Vigil and
-//!   Cinder, who can only be hunted. None of the four is one of the eight.
+//! - Marshal gives orders, keeps to the rules of war, and was never told that it is over. Neither were Verdict and
+//!   Vigil, who can only be hunted, and Cinder. None of the four is one of the eight.
+//! - Cinder is young, tired and cold, does as told, and has begun to wonder who it is that tells.
 
 use super::{Line, Voice};
 use mech_sim::Ace;
@@ -271,6 +272,36 @@ pub mod rearguard {
         &[friend(MARROW, "Go on up. Put me down as stood down."), registrar("Marrow, stood down. I'm glad to write that one.")];
     /// On the way up.
     pub const THE_LIFT: &[Line] = &[registrar("One name left. It is waiting for you at the top.")];
+}
+
+/// A city in the snow, beside the story, and the bunker that nobody switched off.
+pub mod whiteout {
+    use super::*;
+    const CINDER: Ace = Ace::Cinder;
+
+    /// On their way out from under the snow.
+    pub const BEGINS: &[Line] =
+        &[registrar("Hearthside is freezing. Its heat goes up this street and never comes back.")];
+    /// Past the first of those who were left here.
+    pub const THEY_SLEEP: &[Line] = &[registrar("There are mechs under those drifts. Nobody told me they were here.")];
+    pub const THE_HEAT: &[Line] = &[registrar("So that is what the storm is made of. Somebody is burning a city.")];
+    /// All of them get up at once.
+    pub const SQUARE: &[Line] = &[registrar("They all woke at once. That was an order, and it wasn't mine.")];
+    pub const CINDER_COMES: &[Line] = &[rival(CINDER, "Hold the street. That's all it ever says.")];
+    pub const CINDER_LEAVES: &[Line] = &[
+        rival(CINDER, "I never asked who gives the orders. You ask them."),
+        registrar("Cinder thinks there is still a war. So does whoever they listen to."),
+    ];
+    /// The snow comes down on both sides.
+    pub const THE_RUN: &[Line] = &[registrar("The roofs are letting go. Keep moving.")];
+    pub const THE_ICEHOUSE: &[Line] = &[registrar("A command bunker, and nobody in it. We forgot to switch it off.")];
+    /// Each of the first two that sat.
+    pub const ONE: &[Line] = &[registrar("It felt that. It is taking a breath.")];
+    pub const TWO: &[Line] = &[registrar("Now it is looking for you. I take that as a good sign.")];
+    pub const WON: &[Line] = &[
+        friend(CINDER, "It stopped talking. What do I do now?"),
+        registrar("Go inside, Cinder. It's over. They have the heating on."),
+    ];
 }
 
 /// Two mechs on their way down through the edge of the air.

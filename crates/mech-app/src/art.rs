@@ -58,6 +58,7 @@ use mech_art::{
     impacts,
     kit::{Kit, ZONES},
     loose::{self, Loose},
+    mantle::Mantle,
     marks::Marks,
     mech::{Drive, Jet, Manner, Mech as Body, PLACES},
     models::{self, Models, Rehearsal, Workshop, Worn},
@@ -147,6 +148,7 @@ pub fn art_of(place: mech_sim::Place) -> Place {
         mech_sim::Place::Candlemas => Place::Candlemas,
         mech_sim::Place::Bulkhead => Place::Bulkhead,
         mech_sim::Place::Spaceport => Place::Spaceport,
+        mech_sim::Place::Hearthside => Place::Hearthside,
         mech_sim::Place::Outskirts => Place::Outskirts,
         mech_sim::Place::Halyard => Place::Halyard,
         mech_sim::Place::Umbra => Place::Umbra,
@@ -230,6 +232,7 @@ fn build(
     mut effects: ResMut<Assets<FxMaterial>>,
     mut paints: ResMut<Assets<StandardMaterial>>,
     mut debris: ResMut<Loose>,
+    mut mantle: ResMut<Mantle>,
 ) {
     // A little in each frame, and then this is asked for again.
     if !scenery.workshop.foresee_some(&needed(&designs, &sim)) {
@@ -240,8 +243,9 @@ fn build(
     let place = art_of(sim.place());
     fx::spawn(&mut commands, root, &mut scenery.workshop.meshes, &mut effects, &mut scenery.images, place.sun());
     impacts::spawn(&mut commands, root);
-    loose::spawn(&mut commands, root, &mut debris, &mut scenery.workshop.meshes, &mut paints);
     let arena = &sim.world.arena;
+    scenery.workshop.lay(&mut mantle, place, arena.half.to_num());
+    loose::spawn(&mut commands, root, &mut debris, mantle.lays().color, &mut scenery.workshop.meshes, &mut paints);
     let on_ground = |at: mech_sim::Vec2Fp| Vec3::new(at.x.to_num(), 0.0, at.z.to_num());
     let vents = arena.vents.iter().map(|vent| places::Vent {
         at: on_ground(vent.at),
@@ -270,6 +274,7 @@ fn build(
         anchors: outrush::feet(&sim.world, FixtureKind::Anchor),
         rams: outrush::feet(&sim.world, FixtureKind::Ram),
         seams: halyard::seams(&sim.world),
+        swept: (mantle.image(), mantle.frame()),
     };
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);

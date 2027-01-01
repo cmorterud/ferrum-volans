@@ -243,3 +243,15 @@ fn whoever_stands_still_in_the_light_is_burned() {
     }
     assert!(world.mechs[0].armor < before - fp_int(100));
 }
+
+/// The same start and the same pilot get to the same end on every machine.
+#[test]
+fn a_flight_reaches_the_known_checksum() {
+    let mut world = begin(Loadout::default(), Level::Normal);
+    let (mut pilot, mut bot) = (Pilot::new(3), Bot::new(53, 0x8000));
+    while outcome(&world).is_none() && world.tick < 60 * 120 {
+        let inputs = [pilot.think(&world), bot.think(&world, 1)];
+        world.step(&inputs);
+    }
+    assert_eq!(format!("{:016x}", world.checksum()), "7ca3fde52b21f1dd");
+}

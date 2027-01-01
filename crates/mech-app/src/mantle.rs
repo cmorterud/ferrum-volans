@@ -28,7 +28,7 @@ use mech_sim::{EventKind, Strike, Stuff, Weapon};
 const SEEN: f32 = 260.0;
 /// At most this many clods and this many puffs come off everybody together in one frame.
 const CLODS: usize = 26;
-const PUFFS: usize = 30;
+const PUFFS: usize = 44;
 /// About how long a lit blade is.
 const BLADE: f32 = 14.0;
 /// Whoever comes this near to falling metal stands in its sparks.
@@ -154,7 +154,7 @@ fn ground(
             }
         }
         // Small shots only shake off what lay right there.
-        let (far, hard) = if reach > 2.0 { (reach * 1.9, 0.9) } else { (4.5, 0.45) };
+        let (far, hard) = if reach > 2.0 { (reach * 1.35, 0.95) } else { (4.5, 0.45) };
         for body in near(at, far) {
             mantle.knock(body, at, far, hard, hot > 0.6);
             if water && struck.is_none() && reach > 3.0 && at.y < 1.5 {
@@ -224,7 +224,8 @@ fn mechs(
         let (mech, shown) = (&world.mechs[drawn.mech], &shown.0[drawn.mech]);
         let (at, velocity) = (body.at, shown.velocity);
         let speed = velocity.length();
-        let over_ground = art::floor_under(&sim, at) < 0.5;
+        // Not at the bottom of a crevasse: the map is of what lies at the height of 0.
+        let over_ground = (-1.0..0.5).contains(&art::floor_under(&sim, at)) && at.y > -2.0;
         let exhausts = body.exhausts();
         let back = exhausts[0].1;
         for event in happened.iter().filter(|event| event.mech == drawn.mech) {
@@ -333,18 +334,11 @@ fn mechs(
                 blade,
                 spray: spray.min(1.6),
                 reaches,
-                feet: at.y.min(body.at.y),
+                feet: at.y,
             },
         );
-        let shed = mantle.take_shed();
-        if camera.translation.distance(at) > SEEN {
-            continue;
-        }
-        for shed in shed {
-            comes_off(&shed, velocity, &mantle, &mut weather, &mut loose, &mut fx);
-        }
         // It drips for as long as it is wet.
-        if steps > 0 {
+        if steps > 0 && camera.translation.distance(at) < SEEN {
             let drips = mantle.drips(body);
             for _ in 0..2.min(drips.len()) {
                 let (from, wet) = drips[(weather.dice.unit() * drips.len() as f32) as usize % drips.len()];
@@ -356,6 +350,9 @@ fn mechs(
                 }
             }
         }
+    }
+    for shed in mantle.take_shed().into_iter().filter(|shed| camera.translation.distance(shed.at) < SEEN) {
+        comes_off(&shed, &mantle, &mut weather, &mut loose, &mut fx);
     }
 }
 
@@ -399,9 +396,9 @@ fn drop_of(born: f32, at: Vec3, velocity: Vec3, life: f32) -> Puff {
 }
 
 /// Lets loose what came off one part: lumps of it that fall, powder that hangs in the air, steam or drops.
-fn comes_off(shed: &Shed, carried: Vec3, mantle: &Mantle, weather: &mut Weather, loose: &mut Loose, fx: &mut Fx) {
+fn comes_off(shed: &Shed, mantle: &Mantle, weather: &mut Weather, loose: &mut Loose, fx: &mut Fx) {
     let Weather { dice, clods, puffs, .. } = weather;
-    let born = fx.now;
+    let (born, carried) = (fx.now, shed.carried);
     let wide = shed.size.clamp(1.0, 9.0);
     if shed.steam {
         if *puffs > 0 {
@@ -436,19 +433,23 @@ fn comes_off(shed: &Shed, carried: Vec3, mantle: &Mantle, weather: &mut Weather,
     for _ in 0..lumps.min(4).min(*clods) {
         *clods -= 1;
         let way = carried * 0.8 + shed.way * dice.range(0.3, 1.0) + dice.ball() * 4.0;
-        let size = dice.range(0.22, 0.34) * wide.sqrt();
+        let size = dice.range(0.24, 0.5) * wide.sqrt();
         loose.throw(Thing::Clod, shed.at + dice.ball() * wide * 0.25, way, size, false, born);
     }
     let Some(color) = mantle.lays().in_the_air() else { return };
-    for _ in 0..(1 + usize::from(shed.much > 0.3 && wide > 3.0)).min(*puffs) {
+    // A blast drives it out well past its own fire, where it hangs for a while and sinks.
+    let driven = shed.way.length() > 12.0;
+    let most = if driven && wide > 2.0 { 1 + (shed.much * 3.5) as usize } else { 1 };
+    for _ in 0..most.min(*puffs) {
         *puffs -= 1;
+        let (life, goes) = if driven { (dice.range(0.9, 2.1), dice.range(0.5, 1.3)) } else { (dice.range(0.5, 1.2), 0.5) };
         fx.puff(Puff {
             kind: Kind::Smoke,
             born,
-            life: dice.range(0.5, 1.2),
+            life,
             at: shed.at + dice.ball() * wide * 0.25,
-            velocity: carried * 0.55 + shed.way * dice.range(0.2, 0.7) + dice.ball() * 2.5,
-            drag: 2.2,
+            velocity: carried * 0.55 + shed.way * goes + dice.ball() * if driven { 7.0 } else { 2.5 },
+            drag: if driven { 1.7 } else { 2.2 },
             size: Vec2::new(0.5 + 0.1 * wide, 1.6 + 0.5 * wide),
             color,
             hide: (0.22 + 0.4 * shed.much).min(0.5),

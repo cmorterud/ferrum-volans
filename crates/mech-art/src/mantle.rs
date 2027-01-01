@@ -185,7 +185,8 @@ pub struct Shed {
     /// How large the part is that it came from, and how much of it there was.
     pub size: f32,
     pub much: f32,
-    /// What pushed it, out of 0 for what only fell off. Its length is how hard.
+    /// How fast the mech goes, and what else pushed it off: nothing for what only fell.
+    pub carried: Vec3,
     pub way: Vec3,
     /// It went up in steam.
     pub steam: bool,
@@ -351,7 +352,13 @@ impl Mantle {
         for skin in mech.skins().filter(|skin| skin.part != 0 && !skin.away) {
             let off = skin.at - at;
             let near = 1.0 - ((off.length() - skin.size * 0.5).max(0.0) / reach).min(1.0);
-            self.throw_off(&skin, much * near.sqrt(), off.normalize_or(Vec3::Y) * (8.0 + 26.0 * near * much), hot && near > 0.3);
+            self.throw_off(
+                &skin,
+                mech.going,
+                much * near.sqrt(),
+                off.normalize_or(Vec3::Y) * (10.0 + 34.0 * near * much),
+                hot && near > 0.3,
+            );
         }
     }
 
@@ -359,11 +366,11 @@ impl Mantle {
     pub fn shake(&mut self, mech: &Mech, way: Vec3, much: f32) {
         for skin in mech.skins().filter(|skin| skin.part != 0 && !skin.away) {
             let share = much * self.dice.range(0.55, 1.35);
-            self.throw_off(&skin, share, way, false);
+            self.throw_off(&skin, mech.going, share, way, false);
         }
     }
 
-    fn throw_off(&mut self, skin: &Skin, share: f32, way: Vec3, hot: bool) {
+    fn throw_off(&mut self, skin: &Skin, carried: Vec3, share: f32, way: Vec3, hot: bool) {
         let on = &mut self.parts[skin.part as usize];
         let gone = on.lies * share.clamp(0.0, 1.0);
         on.lies -= gone;
@@ -372,9 +379,9 @@ impl Mantle {
             on.wet = (on.wet + gone).min(1.0);
         }
         if gone > 0.03 {
-            self.shed.push(Shed { at: skin.top, size: skin.size, much: gone, way, steam: false });
+            self.shed.push(Shed { at: skin.top, carried, size: skin.size, much: gone, way, steam: false });
         } else if on.wet > 0.25 && share > 0.2 {
-            self.shed.push(Shed { at: skin.top, size: skin.size, much: 0.0, way, steam: false });
+            self.shed.push(Shed { at: skin.top, carried, size: skin.size, much: 0.0, way, steam: false });
         }
     }
 
@@ -407,7 +414,7 @@ impl Mantle {
         let blown = ((w.speed - 35.0) / 190.0).clamp(0.0, 1.0);
         // This much holds on to it in that wind.
         let holds = lays.most.max(lays.at_first) * (1.0 - (1.0 - lays.clings) * blown);
-        let damp = lays.damp;
+        let (damp, carried) = (lays.damp, mech.going);
         for skin in mech.skins().filter(|skin| skin.part != 0) {
             let part = skin.part as usize;
             if !std::mem::replace(&mut self.known[part], true) {
@@ -434,7 +441,7 @@ impl Mantle {
                 on.lies -= gone;
                 // Now and then a piece of what the wind takes is large enough to see.
                 if self.dice.unit() < gone * 22.0 {
-                    self.shed.push(Shed { at: skin.top, size: skin.size, much: 0.09, way: Vec3::ZERO, steam: false });
+                    self.shed.push(Shed { at: skin.top, carried, size: skin.size, much: 0.09, way: Vec3::ZERO, steam: false });
                 }
             } else {
                 on.lies = (on.lies + lays.gathers * self.stays * (1.0 - heat) * w.seconds).min(holds);
@@ -447,7 +454,7 @@ impl Mantle {
                     on.lies = (on.lies - (melts - of_frost)).max(0.0);
                     on.wet = (on.wet + melts * 1.9).min(1.0);
                     if self.dice.unit() < melts * 2.4 {
-                        self.shed.push(Shed { at: skin.top, size: skin.size, much: 0.3, way: Vec3::ZERO, steam: true });
+                        self.shed.push(Shed { at: skin.top, carried, size: skin.size, much: 0.3, way: Vec3::ZERO, steam: true });
                     }
                 }
             }

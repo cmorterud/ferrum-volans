@@ -14,12 +14,13 @@ use crate::mech::{Buttons, Input, Mech, forward, look};
 use crate::mission::{MissionKind, Objective};
 use crate::places::halyard::LEGS;
 use crate::places::spaceport::DECKS;
-use crate::places::{bulkhead, gravamen, halyard};
+use crate::places::{bulkhead, gravamen, halyard, hearthside};
 use crate::props::PropKind;
 use crate::rend::{Drag, next_leg};
 use crate::stand::{CRAWLERS, FIRST_GUN, FIRST_STAY, Part, SWEPT};
 use crate::storm::steer;
 use crate::tell::tell_of;
+use crate::whiteout::{self, Gaze};
 use crate::world::World;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,12 +99,23 @@ impl Pilot {
         match objective {
             Objective::Bore | Objective::Seat | Objective::Fire => Input::default(),
             Objective::Reach(_) if mission.kind == MissionKind::Perigee => self.fly_through(world),
+            Objective::Reach(z) if mission.kind == MissionKind::Whiteout => {
+                // Round the two trams that lie across the street.
+                let at = mech.position.z;
+                let side = [(1_230, 32), (820, -34)].into_iter().find(|(past, _)| at > *past).map_or(0, |(_, side)| side);
+                let to = if side == 0 { z - 120 } else { (at.to_num::<i32>() - 130).max(z - 120) };
+                let input = self.burn_to(world, Vec3Fp::ints(side, 5, to), false);
+                // While the engines are iced it dashes.
+                let buttons = if world.is_iced() { Buttons::QUICK_BOOST } else { input.buttons };
+                Input { buttons, ..input }
+            }
             Objective::Reach(_) => self.cross(world),
             Objective::Beat(_) if world.giant.is_some() => self.guns_down(world),
             // The light ones only look on, and so there is one to go for.
-            Objective::Beat(_) if world.duels_on_the_cliff() => self.bot.fight(world, 0, 1),
+            Objective::Beat(_) if world.duels_on_the_cliff() || world.whiteout().is_some() => self.bot.fight(world, 0, 1),
             Objective::Beat(_) => self.bot.think(world, 0),
             Objective::Stand(part) => self.stand_fast(world, part),
+            Objective::Storm(part) => self.brave_the_storm(world, part),
             Objective::Hold if world.drop().is_some() => self.bot.think(world, 0),
             // Straight up the avenue, low, and out of the way of what comes down it.
             Objective::Upwind(z) => self.burn_to(world, Vec3Fp::ints(0, 24, z + 90), true),
@@ -167,6 +179,80 @@ impl Pilot {
                 }
             }
         }
+    }
+
+    /// In the snowed-in city: those under the snow first, and then the three shots.
+    fn brave_the_storm(&mut self, world: &World, part: whiteout::Part) -> Input {
+        /// How far from the shield it means to stand.
+        const OFF: Fp = fp_int(170);
+        let mech = &world.mechs[0];
+        if part == whiteout::Part::Square {
+            // What hangs over two of them or more is worth more than any of them, while it has somebody under it.
+            let first = world.first_fixture();
+            let storm = world.whiteout().expect("only the snowed-in city has these goals");
+            let light = || world.units().take(first).skip(world.mechs.len()).filter(|(_, unit)| unit.alive && unit.side == 1);
+            let under = |shelf: &whiteout::Shelf| light().filter(|(_, unit)| shelf.is_over(unit.position, Fp::ZERO)).count();
+            let hangs = storm.shelves.iter().enumerate().filter(|(_, shelf)| shelf.broke.is_none() && under(shelf) > 1);
+            if let Some((shelf, _)) = hangs.min_by_key(|(_, shelf)| (shelf.at - mech.position).length())
+                && !self.stubborn
+            {
+                return self.bot.fight(world, 0, first + shelf);
+            }
+            let near = light().filter(|(_, unit)| unit.position.z < 360);
+            return match near.min_by_key(|(_, unit)| (unit.position - mech.position).length()) {
+                Some((target, _)) => self.bot.fight(world, 0, target),
+                None => self.bot.think(world, 0),
+            };
+        }
+        let Some(mark) = world.bunker_target() else {
+            // Back to where all of it can be seen.
+            return self.burn_to(world, hearthside::BUNKER + Vec3Fp::ints(40, 5, 260), false);
+        };
+        // From in front of where it is.
+        let out = (mark.at - hearthside::BUNKER).flat().normalized();
+        let post = mark.at.flat() + out.scaled(OFF);
+        let gap = post - mech.position.flat();
+        let way = mark.at - mech.middle();
+        self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), turn_per_tick(fp_int(240)));
+        self.pitch = angle_of(way.flat().length(), way.y) as i16;
+        let mut input = steer(Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() }, gap);
+        // Whoever aims well enough has the mark in the middle, and can see coming when it opens. Otherwise a person is a little
+        // late.
+        self.looks_in = if mark.open { self.looks_in.saturating_add(1) } else { 0 };
+        let aims = self.yaw.wrapping_sub(yaw_of(way.flat())) as i16;
+        let good = aims.abs() < 500 && gap.length() < 260;
+        for slot in Slot::MOUNTS {
+            let weapon = mech.loadout.weapon(slot);
+            // By how much sooner it has to be let go: what has to spin up, or gathers once more.
+            let sooner = match weapon {
+                Weapon::Rotary => 30,
+                Weapon::Swell => 12,
+                _ => 0,
+            };
+            let now = good && mark.opens_in <= sooner && (sooner > 0 || self.looks_in > 12);
+            let pulls = match weapon {
+                Weapon::Brace | Weapon::Guard | Weapon::Ward => false,
+                // These go off when they are let go.
+                Weapon::Swell => !(now && mech.swelling(&world.rig(0)) == Some(Fp::ONE)),
+                Weapon::Coil => !now,
+                _ => now,
+            };
+            if pulls && (world.tick.is_multiple_of(2) || weapon != Weapon::Slug) {
+                input.buttons = input.buttons.with(slot.button());
+            }
+        }
+        // Over the rings, and out of the light once it has been answered or is about to burn.
+        let storm = world.whiteout().expect("only the snowed-in city has these goals");
+        let far = (mech.position - hearthside::BUNKER).flat().length();
+        let comes = storm.shivers.iter().any(|shiver| (fp_int(4)..fp_int(50)).contains(&(far - shiver.radius())));
+        if comes && !world.tick.is_multiple_of(4) {
+            input.buttons = input.buttons.with(Buttons::JUMP);
+        }
+        if storm.gaze == Gaze::Holds && self.looks_in > 34 && !self.stubborn {
+            (input.move_right, input.move_forward) = (127, 0);
+            input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+        }
+        input
     }
 
     /// Down in a shell, through the gaps in what comes up, and out of it late. Then it waits for the ground.

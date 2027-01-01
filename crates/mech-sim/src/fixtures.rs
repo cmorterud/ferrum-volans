@@ -12,6 +12,7 @@ use crate::mission::{Objective, Outcome};
 use crate::troops::roll;
 use crate::tuning::Tuning;
 use crate::units::{Size, Unit};
+use crate::whiteout::{LIGHT_BURNS, LOOKS};
 use crate::world::{Checksum, EventKind, World};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -62,6 +63,10 @@ pub enum FixtureKind {
     Mast,
     /// What holds up a tower or a bridge that is to come down on something.
     Stay,
+    /// Snow that hangs from a front, and is only waiting for a shot.
+    Shelf,
+    /// The light that looks for the player out of the bunker's shield. Only `whiteout.rs` says when.
+    Glare,
 }
 
 /// How many beams a rake has, and from one to the next where its target is.
@@ -98,6 +103,8 @@ pub struct Fixture {
     /// How near the player it has come so far without striking it, and where, until that has counted.
     brushed: Option<(Fp, Vec3Fp)>,
     counted: bool,
+    /// For how many ticks its line stands still before it burns, if a mission says so and not its kind.
+    holds: u16,
 }
 
 /// A line that a gun burns along, or is about to.
@@ -162,6 +169,8 @@ impl FixtureKind {
             Self::Lifter => (22, 44, 22),
             Self::Mast => (6, 48, 26),
             Self::Stay => (11, 24, 12),
+            Self::Shelf => (15, 14, 7),
+            Self::Glare => (6, 12, 6),
         };
         Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
     }
@@ -178,8 +187,9 @@ impl FixtureKind {
             Self::Lifter => tuning.lifter_armor,
             Self::Mast => tuning.stand_mast,
             Self::Stay => tuning.stand_stay,
+            Self::Shelf => tuning.white_shelf,
             // The great shot's own numbers say how long it lasts.
-            Self::Heart | Self::Rocket => fp_int(1_000),
+            Self::Heart | Self::Rocket | Self::Glare => fp_int(1_000),
             Self::Breaker => tuning.breaker_armor,
             Self::Gunship => tuning.gunship_armor,
             Self::Raider => tuning.raider_armor,
@@ -217,8 +227,9 @@ impl FixtureKind {
             Self::Gunship => Some(shot(130, Self::GUNSHIP_BURNS, 200, 4, tuning.gunship_damage, 1_600)),
             Self::Raider => Some(shot(210, Self::RAIDER_BURNS, 1_200, 6, tuning.gunship_damage, 2_000)),
             Self::Spotter => Some(shot(100, 16, 110, 3, tuning.needle_damage, 2_500)),
+            Self::Glare => Some(Shot { warning: 0, fixed: 0, ..shot(100, LIGHT_BURNS, 0, 9, tuning.white_light, 3_000) }),
             Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
-            Self::Ankle | Self::Lock | Self::Furnace | Self::Mast | Self::Stay => None,
+            Self::Ankle | Self::Lock | Self::Furnace | Self::Mast | Self::Stay | Self::Shelf => None,
             Self::Dynamo | Self::Brace | Self::Hinge | Self::Lifter => None,
         }
     }
@@ -226,6 +237,7 @@ impl FixtureKind {
     pub fn is_gun(self) -> bool {
         !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket)
             && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace | Self::Lifter | Self::Mast | Self::Stay)
+            && !matches!(self, Self::Shelf | Self::Glare)
             && !self.is_held()
     }
 
@@ -266,6 +278,7 @@ impl Fixture {
             struck: 0,
             brushed: None,
             counted: false,
+            holds: 0,
         }
     }
 
@@ -359,6 +372,14 @@ impl Fixture {
             self.take_aim(Vec3Fp::ZERO, tuning);
             (self.aim, self.sweep) = (at, Vec3Fp::ZERO);
         }
+    }
+
+    /// Starts to look for somebody with its light, which then stands still for so many ticks and burns.
+    pub(crate) fn look_at(&mut self, target: &Unit, holds: u16, tuning: &Tuning) {
+        self.holds = holds;
+        self.take_aim(Vec3Fp::ZERO, tuning);
+        self.warning = LOOKS + holds;
+        self.follow(target, tuning);
     }
 
     /// Starts to warn of a beam right at somebody, if it is ready to.
@@ -465,6 +486,7 @@ impl World {
         for (index, fixture) in mission.fixtures.iter_mut().enumerate() {
             fixture.wait = fixture.wait.saturating_sub(1);
             let Some(shot) = fixture.kind.shot(&tuning).filter(|_| fixture.standing()) else { continue };
+            let shot = if fixture.holds > 0 { Shot { warning: LOOKS + fixture.holds, fixed: fixture.holds, ..shot } } else { shot };
             let gun = first + index;
             let mut ray = Ray {
                 gun,
@@ -738,6 +760,7 @@ impl Fixture {
             struck,
             brushed,
             counted,
+            holds,
         } = self;
         sum.add((*kind as i64) << 1 | i64::from(*shut));
         for value in [yaw, wait, warning, burning] {
@@ -750,6 +773,9 @@ impl Fixture {
             sum.fp(*missed);
             sum.vec3(*at);
             sum.add(i64::from(*counted));
+        }
+        if *holds > 0 {
+            sum.add(i64::from(*holds));
         }
         for place in [position, velocity, aim, sweep, off] {
             sum.vec3(*place);

@@ -72,6 +72,8 @@ pub struct Troop {
     pub down_ticks: u16,
     /// Parked, with this many ticks until it is on its feet. Only a mission has any like that.
     asleep: u16,
+    /// It fights from where it stands, whatever its squad is up to. Only a mission has any like that.
+    pub(crate) stays: bool,
     pub gun: Mount,
     /// Whom it is after, by [`World::unit`].
     pub target: Option<u8>,
@@ -326,6 +328,7 @@ impl World {
                 armor: tuning.troop_armor,
                 down_ticks: 0,
                 asleep: 0,
+                stays: false,
                 gun: Mount::default(),
                 target: None,
                 misses: false,
@@ -654,7 +657,9 @@ impl Battle {
             troop.target = Some(target as u8);
             let up = if in_space || troop.kind.flies() { FLOORS[(place + squad) % FLOORS.len()] + shift / 2 } else { 0 };
             let over = if troop.kind.flies() && !in_space { OVER_GROUND } else { Fp::ZERO };
-            troop.post = units[target].position + Vec3Fp::up(over + fp_int(up)).with_flat(out);
+            if !troop.stays {
+                troop.post = units[target].position + Vec3Fp::up(over + fp_int(up)).with_flat(out);
+            }
         }
     }
 
@@ -688,6 +693,10 @@ impl Battle {
         if world.wave_comes(troop.position) {
             let out = world.arena.melts.iter().find_map(|melt| melt.way_out(troop.position.flat()));
             troop.heading = Vec3Fp::ZERO.with_flat(out.unwrap_or_default());
+            return;
+        }
+        if troop.stays {
+            troop.heading = Vec3Fp::ZERO;
             return;
         }
         // Without a line to its target it has to come closer, whatever its post is.
@@ -883,6 +892,7 @@ impl Battle {
                 armor,
                 down_ticks,
                 asleep,
+                stays,
                 gun,
                 target,
                 misses,
@@ -892,6 +902,9 @@ impl Battle {
             } = troop;
             if *asleep > 0 {
                 sum.add(i64::from(*asleep));
+            }
+            if *stays {
+                sum.add(1);
             }
             let Mount { wait, windup, left, next } = gun;
             for value in [yaw, down_ticks, wait, windup, left, next] {

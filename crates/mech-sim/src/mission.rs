@@ -16,6 +16,7 @@ mod liftoff;
 mod perigee;
 mod rearguard;
 mod umbra;
+mod whiteout;
 
 use crate::aces::Ace;
 use crate::arena::Place;
@@ -38,6 +39,7 @@ use crate::rend::Rend;
 use crate::stand::Part;
 use crate::troops::TroopKind;
 use crate::tuning::Tuning;
+use crate::whiteout::{self as storm, Whiteout};
 use crate::world::{Checksum, EventKind, World};
 
 /// The missions there are.
@@ -65,6 +67,8 @@ pub enum MissionKind {
     Rearguard,
     /// The last duel, on the way down through the burning air.
     LastLight,
+    /// Up the main street of a city that is snowed in, to a bunker that takes three shots and no more.
+    Whiteout,
 }
 
 /// What has to be done.
@@ -106,6 +110,8 @@ pub enum Objective {
     Choose,
     /// What the last stand asks for: see `stand.rs`.
     Stand(Part),
+    /// What the snowed-in city and its bunker ask for: see `whiteout.rs`.
+    Storm(storm::Part),
 }
 
 /// A time that can be tuned.
@@ -267,13 +273,15 @@ pub struct Mission {
     pub(crate) drop: Option<Drop>,
     /// How far down the last duel is, if it is that.
     pub(crate) plunge: Option<Plunge>,
+    /// How the snowed-in city and its bunker are doing, if it is there.
+    pub(crate) whiteout: Option<Whiteout>,
     /// Ticks until the next gun gets its turn.
     pub(crate) quiet: u16,
     pub(crate) dice: u32,
 }
 
 impl MissionKind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Landfall,
         Self::Perigee,
         Self::Flashover,
@@ -285,6 +293,7 @@ impl MissionKind {
         Self::Freefall,
         Self::Rearguard,
         Self::LastLight,
+        Self::Whiteout,
     ];
 
     fn plan(self) -> &'static Plan {
@@ -300,6 +309,7 @@ impl MissionKind {
             Self::Umbra => &umbra::PLAN,
             Self::Freefall => &freefall::PLAN,
             Self::LastLight => &last_light::PLAN,
+            Self::Whiteout => &whiteout::PLAN,
         }
     }
 
@@ -409,6 +419,7 @@ impl Mission {
             gnomon,
             drop,
             plunge,
+            whiteout,
             quiet,
             dice,
         } = self;
@@ -447,6 +458,9 @@ impl Mission {
         }
         if let Some(plunge) = plunge {
             plunge.add_to(sum);
+        }
+        if let Some(whiteout) = whiteout {
+            whiteout.add_to(sum);
         }
     }
 }
@@ -496,6 +510,7 @@ impl World {
             gnomon: None,
             drop: None,
             plunge: None,
+            whiteout: None,
             quiet: 90,
             dice: 4_241,
         });
@@ -570,6 +585,8 @@ impl World {
                 let seen_enough = self.mechs[1].armor <= self.rigs[1].body.armor_max / 100 * left;
                 if self.mechs[1].alive() { seen_enough } else { self.is_leaving(1) }
             }
+            // Whoever is on guard in the snow lets the player by in the end, whatever they have left.
+            Objective::Beat(left) if mission.whiteout.is_some() => self.has_got_past(left),
             // Or the hall goes first, and there is another behind it.
             Objective::Beat(left) => {
                 let spent = mission.blaze.as_ref().is_some_and(|blaze| blaze.left == 0 && !blaze.is_last());
@@ -589,6 +606,7 @@ impl World {
             Objective::Choose => self.has_answered(),
             Objective::Catch => self.rocket().is_some_and(|launch| launch.caught.is_some()),
             Objective::Stand(part) => self.stood(part),
+            Objective::Storm(part) => self.weathered(part),
             Objective::Climb(height) => {
                 self.rocket().is_some_and(|launch| launch.aboard(me.position, height))
                     || launch::over(mission, self.tick, &self.tuning)
@@ -686,7 +704,7 @@ impl World {
             Objective::Fall => Some((self.mechs[0].position.y - fp_int(crate::drop::OPENS)).max(Fp::ZERO)),
             Objective::Choose => None,
             Objective::Catch => self.rocket().map(|launch| launch.away(self.mechs[0].position)),
-            Objective::Stand(_) => None,
+            Objective::Stand(_) | Objective::Storm(_) => None,
             Objective::Breach(stretch) => self.way_past(stretch),
             Objective::Upwind(z) => Some((fp_int(z) - self.mechs[0].position.z).max(Fp::ZERO)),
             Objective::Climb(height) => Some((fp_int(height) - self.mechs[0].position.y).max(Fp::ZERO)),

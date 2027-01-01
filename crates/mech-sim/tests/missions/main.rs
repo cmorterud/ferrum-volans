@@ -16,3 +16,4 @@ mod mission;
 mod perigee;
 mod rearguard;
 mod umbra;
+mod whiteout;

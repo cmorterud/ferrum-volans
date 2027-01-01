@@ -26,6 +26,10 @@ use mech_sim::{EventKind, Strike, Stuff, Weapon};
 
 /// Further off than this, nobody sees what comes off a mech.
 const SEEN: f32 = 260.0;
+/// Further off than this, lumps are too small to see, and one puff does for several.
+const NEAR: f32 = 120.0;
+/// This far behind the camera, things may still come into view before they are gone.
+const BEHIND: f32 = 30.0;
 /// At most this many clods and this many puffs come off everybody together in one frame.
 const CLODS: usize = 26;
 const PUFFS: usize = 44;
@@ -36,6 +40,8 @@ const SPARKS: f32 = 75.0;
 /// This low and this fast over the ground, a mech drags what lies there along behind it, in two curtains.
 const LOW: f32 = 15.0;
 const FAST: f32 = 130.0;
+/// Each light mech marks the ground in one frame out of this many.
+const TURNS: usize = 6;
 const FOAM: Vec3 = Vec3::new(1.15, 0.98, 1.02);
 
 #[derive(Resource)]
@@ -48,21 +54,32 @@ struct Weather {
     owed: f32,
     clods: usize,
     puffs: usize,
+    /// Whose turn it is to leave tracks.
+    turn: usize,
 }
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(Weather { dice: Dice(23), last_tick: 0, afresh: false, seen: 0.0, owed: 0.0, clods: 0, puffs: 0 })
-        .add_systems(PreUpdate, leap)
-        .add_systems(FixedUpdate, follow.after(step))
-        .add_systems(
-            Update,
-            (begin, (ground, mechs).chain().run_if(not(menu::on_stage)))
-                .chain()
-                .in_set(Draw::Effects)
-                .after(art::flames)
-                .before(fx::draw)
-                .run_if(art_shows),
-        );
+    app.insert_resource(Weather {
+        dice: Dice(23),
+        last_tick: 0,
+        afresh: false,
+        seen: 0.0,
+        owed: 0.0,
+        clods: 0,
+        puffs: 0,
+        turn: 0,
+    })
+    .add_systems(PreUpdate, leap)
+    .add_systems(FixedUpdate, follow.after(step))
+    .add_systems(
+        Update,
+        (begin, (ground, mechs).chain().run_if(not(menu::on_stage)))
+            .chain()
+            .in_set(Draw::Effects)
+            .after(art::flames)
+            .before(fx::draw)
+            .run_if(art_shows),
+    );
 }
 
 /// After a jump to another moment, everything lies as it did at first.
@@ -127,6 +144,7 @@ fn ground(
     mut loose: ResMut<Loose>,
     fx: Res<Fx>,
     bodies: Query<(&Drawn, &Body)>,
+    camera: Single<&Transform, With<ChaseCamera>>,
 ) {
     let near = |at: Vec3, reach: f32| {
         bodies.iter().filter(move |(drawn, body)| drawn.present && body.at.distance(at) < reach + 20.0).map(|(_, body)| body)
@@ -144,7 +162,8 @@ fn ground(
         }
         if struck.is_none() {
             mantle.clear(at, reach, 1.0, hot);
-            if reach > 3.0 && at.y.abs() < 2.5 && mantle.lays().returns > 0.0 {
+            let shows = in_view(&camera, at).is_some_and(|far| far < NEAR);
+            if shows && reach > 3.0 && at.y.abs() < 2.5 && mantle.lays().returns > 0.0 {
                 let Weather { dice, clods, .. } = &mut *weather;
                 for _ in 0..((reach * 1.3) as usize).min(*clods) {
                     let out = (dice.ball() * Vec3::new(1.0, 0.0, 1.0) + Vec3::Y * dice.range(0.7, 1.9)) * dice.range(8.0, 19.0);
@@ -181,9 +200,12 @@ fn ground(
             mantle.sear(body, 0.5 * (1.0 - body.at.distance(blast.at) / (strong * 10.0 + 20.0)));
         }
     }
-    // Light mechs leave tracks, too.
+    // Light mechs leave tracks, too. There are many, and none gets far in a few frames, so they take turns.
     if mantle.lays().returns > 0.0 {
-        for (_, unit) in sim.world.units().filter(|(unit, is)| is.alive && sim.world.is_troop(*unit)) {
+        weather.turn = (weather.turn + 1) % TURNS;
+        let turn = weather.turn;
+        let troop = |unit: usize| unit % TURNS == turn && sim.world.is_troop(unit);
+        for (_, unit) in sim.world.units().filter(|(unit, is)| is.alive && troop(*unit)) {
             let (at, speed) = (vec3(unit.position), vec3(unit.velocity).length());
             if at.y < 1.5 && speed > 2.0 {
                 mantle.clear(at, 2.2, 0.75, 0.0);
@@ -293,8 +315,8 @@ fn mechs(
         let low = (1.0 - at.y / LOW).clamp(0.0, 1.0) * ((velocity.with_y(0.0).length() - FAST) / 170.0).clamp(0.0, 1.0);
         if over_ground && low > 0.0 && !body.grounded {
             sweep(&mut mantle, at, velocity * seconds, 3.0 + 3.0 * low, 0.35 + 0.65 * low, 0.1);
-            if camera.translation.distance(at) < SEEN * 1.5 && (water || mantle.lays().returns > 0.0) {
-                for step in 0..steps {
+            if let Some(far) = in_view(&camera, at).filter(|_| water || mantle.lays().returns > 0.0) {
+                for step in (0..steps).step_by(if far < NEAR { 1 } else { 2 }) {
                     curtain(&mut fx, &mut weather.dice, at, velocity, step as f32 * STEP, low, water);
                 }
             }
@@ -338,7 +360,7 @@ fn mechs(
             },
         );
         // It drips for as long as it is wet.
-        if steps > 0 && camera.translation.distance(at) < SEEN {
+        if steps > 0 && in_view(&camera, at).is_some_and(|far| far < NEAR) {
             let drips = mantle.drips(body);
             for _ in 0..2.min(drips.len()) {
                 let (from, wet) = drips[(weather.dice.unit() * drips.len() as f32) as usize % drips.len()];
@@ -351,8 +373,10 @@ fn mechs(
             }
         }
     }
-    for shed in mantle.take_shed().into_iter().filter(|shed| camera.translation.distance(shed.at) < SEEN) {
-        comes_off(&shed, &mantle, &mut weather, &mut loose, &mut fx);
+    for shed in mantle.take_shed() {
+        if let Some(far) = in_view(&camera, shed.at) {
+            comes_off(&shed, far < NEAR, &mantle, &mut weather, &mut loose, &mut fx);
+        }
     }
 }
 
@@ -379,6 +403,12 @@ fn curtain(fx: &mut Fx, dice: &mut Dice, at: Vec3, velocity: Vec3, ago: f32, str
     }
 }
 
+/// How far off it is, or nothing where nobody would see it. In a big battle most of it is there.
+fn in_view(camera: &Transform, at: Vec3) -> Option<f32> {
+    let to = at - camera.translation;
+    (to.length() < SEEN && to.dot(camera.forward().as_vec3()) > -BEHIND).then_some(to.length())
+}
+
 fn drop_of(born: f32, at: Vec3, velocity: Vec3, life: f32) -> Puff {
     Puff {
         kind: Kind::Streak,
@@ -396,7 +426,7 @@ fn drop_of(born: f32, at: Vec3, velocity: Vec3, life: f32) -> Puff {
 }
 
 /// Lets loose what came off one part: lumps of it that fall, powder that hangs in the air, steam or drops.
-fn comes_off(shed: &Shed, mantle: &Mantle, weather: &mut Weather, loose: &mut Loose, fx: &mut Fx) {
+fn comes_off(shed: &Shed, near: bool, mantle: &Mantle, weather: &mut Weather, loose: &mut Loose, fx: &mut Fx) {
     let Weather { dice, clods, puffs, .. } = weather;
     let (born, carried) = (fx.now, shed.carried);
     let wide = shed.size.clamp(1.0, 9.0);
@@ -430,7 +460,7 @@ fn comes_off(shed: &Shed, mantle: &Mantle, weather: &mut Weather, loose: &mut Lo
     // What lies thicker breaks off in lumps.
     let lumps = if mantle.lays().thick > 0.07 { (shed.much * wide * 0.9).ceil() as usize } else { (shed.much * 1.6) as usize };
     let lumps = if shed.way == Vec3::ZERO { usize::from(dice.unit() < 0.35) } else { lumps };
-    for _ in 0..lumps.min(4).min(*clods) {
+    for _ in 0..if near { lumps.min(4).min(*clods) } else { 0 } {
         *clods -= 1;
         let way = carried * 0.8 + shed.way * dice.range(0.3, 1.0) + dice.ball() * 4.0;
         let size = dice.range(0.24, 0.5) * wide.sqrt();
@@ -439,7 +469,7 @@ fn comes_off(shed: &Shed, mantle: &Mantle, weather: &mut Weather, loose: &mut Lo
     let Some(color) = mantle.lays().in_the_air() else { return };
     // A blast drives it out well past its own fire, where it hangs for a while and sinks.
     let driven = shed.way.length() > 12.0;
-    let most = if driven && wide > 2.0 { 1 + (shed.much * 3.5) as usize } else { 1 };
+    let most = if driven && near && wide > 2.0 { 1 + (shed.much * 3.5) as usize } else { 1 };
     for _ in 0..most.min(*puffs) {
         *puffs -= 1;
         let (life, goes) = if driven { (dice.range(0.9, 2.1), dice.range(0.5, 1.3)) } else { (dice.range(0.5, 1.2), 0.5) };

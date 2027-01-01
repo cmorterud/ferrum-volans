@@ -78,9 +78,9 @@ fn tuning() -> Tuning {
     tuning
 }
 
-/// Pushes the first mech toward a place, and round it once it is there.
-fn steer(world: &World, input: &mut Input, stays: Stays) {
-    let me = world.mechs[0].position.flat();
+/// Pushes a mech toward a place, and round it once it is there.
+fn steer(world: &World, mech: usize, input: &mut Input, stays: Stays) {
+    let me = world.mechs[mech].position.flat();
     let mut foes: Vec<Vec2Fp> =
         world.units().filter(|(_, unit)| unit.alive && unit.side == 1).map(|(_, unit)| unit.position.flat()).collect();
     if foes.is_empty() {
@@ -102,8 +102,9 @@ fn steer(world: &World, input: &mut Input, stays: Stays) {
     input.move_right = ((x * -ahead.1 + z * ahead.0) * 127.0) as i8;
 }
 
-/// `level` is None for a battle that spares nobody and is on hard, as they all were at first.
-fn play(stays: Stays, level: Option<Level>, seed: u32, seconds: u32) -> Tally {
+/// `level` is None for a battle that spares nobody and is on hard, as they all were at first. Of `people` who stay there, one or
+/// two, it is about the first.
+fn play(stays: Stays, level: Option<Level>, people: usize, seed: u32, seconds: u32) -> Tally {
     let side = [Loadout::default(); 3];
     let place = std::env::var("PLACE").map_or(Place::Colony, |name| Place::named(&name).expect("a place"));
     let mut world = World::for_battle(place.arena(), tuning(), [&side, &side], 15);
@@ -115,24 +116,31 @@ fn play(stays: Stays, level: Option<Level>, seed: u32, seconds: u32) -> Tally {
         }),
     }
     // A person: neither as quick nor as sure as a bot at its best.
-    world.set_level(0, if std::env::var_os("GOOD").is_some() { Level::Hard } else { Level::Normal });
-    (1..6).for_each(|mech| world.set_rewards(mech, Level::Normal));
+    let good = if std::env::var_os("GOOD").is_some() { Level::Hard } else { Level::Normal };
+    (people..6).for_each(|mech| world.set_rewards(mech, Level::Normal));
     if let Some(level) = level {
-        world.cover(0, level);
-        // As in the game: one of the two friends is a level better.
-        (1..6).for_each(|mech| world.set_level(mech, if mech == 1 { level.next() } else { level }));
+        if people == 2 {
+            world.cover_two(level)
+        } else {
+            world.cover(0, level)
+        };
+        // As in the game: of the friends that are left the first is a level better.
+        (people..6).for_each(|mech| world.set_level(mech, if mech == people { level.next() } else { level }));
     }
+    (0..people).for_each(|mech| world.set_level(mech, good));
     let mut bots: Vec<_> = (0..6).map(|index| Bot::new(seed * 100 + index, world.mechs[index as usize].aim_yaw)).collect();
     let mut tally = Tally { fights: 1.0, ..Tally::default() };
     let mut since: BTreeMap<u8, u32> = BTreeMap::new();
     let mut nerve = Fp::ZERO;
     while world.battle.as_ref().unwrap().winner.is_none() && world.tick < 60 * seconds {
         let mut inputs: Vec<_> = bots.iter_mut().enumerate().map(|(index, bot)| bot.think(&world, index)).collect();
-        // It forgets a weapon, as somebody new does.
-        inputs[0].buttons = inputs[0].buttons.without(Buttons::LEFT_HAND);
-        if stays != Stays::Front && world.mechs[0].alive() && !inputs[0].buttons.has(Buttons::QUICK_BOOST) {
-            steer(&world, &mut inputs[0], stays);
-            inputs[0].buttons = inputs[0].buttons.without(Buttons::AFTERBURNER);
+        for (mech, input) in inputs.iter_mut().enumerate().take(people) {
+            // It forgets a weapon, as somebody new does.
+            input.buttons = input.buttons.without(Buttons::LEFT_HAND);
+            if stays != Stays::Front && world.mechs[mech].alive() && !input.buttons.has(Buttons::QUICK_BOOST) {
+                steer(&world, mech, input, stays);
+                input.buttons = input.buttons.without(Buttons::AFTERBURNER);
+            }
         }
         world.step(&inputs);
         tally.seconds += 1.0 / 60.0;
@@ -181,11 +189,13 @@ fn play(stays: Stays, level: Option<Level>, seed: u32, seconds: u32) -> Tally {
     tally
 }
 
-fn fights(stays: Stays, level: Option<Level>, count: u32, seconds: u32) -> Tally {
+fn fights(stays: Stays, level: Option<Level>, people: usize, count: u32, seconds: u32) -> Tally {
     let seeds: Vec<u32> = (1..=count).collect();
     std::thread::scope(|scope| {
         let of = |some: Vec<u32>| {
-            scope.spawn(move || some.into_iter().map(|seed| play(stays, level, seed, seconds)).fold(Tally::default(), Tally::and))
+            scope.spawn(move || {
+                some.into_iter().map(|seed| play(stays, level, people, seed, seconds)).fold(Tally::default(), Tally::and)
+            })
         };
         let running: Vec<_> = seeds.chunks(count.div_ceil(4) as usize).map(|some| of(some.to_vec())).collect();
         running.into_iter().map(|one| one.join().unwrap()).fold(Tally::default(), Tally::and)
@@ -193,7 +203,7 @@ fn fights(stays: Stays, level: Option<Level>, count: u32, seconds: u32) -> Tally
 }
 
 /// `cargo test --release -p mech-sim --test enemies crowd:: -- --ignored --nocapture`, with SET, and with ONLY="Front normal" for some of it.
-/// FIGHTS=48 is surer. ARMY=mixed is the other army, ARMY=lancer,stoker is of those, and PLACE=drift is elsewhere.
+/// PEOPLE=2 has two of them side by side. FIGHTS=48 is surer. ARMY=mixed is the other army, ARMY=lancer,stoker is of those, and PLACE=drift is elsewhere.
 #[test]
 #[ignore = "prints what a player has to dodge in a battle, by where they are, to tune by"]
 fn crowd_table() {
@@ -201,6 +211,7 @@ fn crowd_table() {
     println!(
         "stays   level     deaths, kills a minute; damage a minute by full, light; attacks a second, share of time with 3 at once; enemy shots near, on course; nerve filled a minute; won"
     );
+    let people = std::env::var("PEOPLE").map_or(1, |people| people.parse().expect("1 or 2"));
     let only = std::env::var("ONLY").unwrap_or_default();
     for level in [None].into_iter().chain(Level::ALL.map(Some)) {
         let name = level.map_or("as it was", Level::name);
@@ -208,7 +219,7 @@ fn crowd_table() {
             if !format!("{stays:?} {}", name).contains(&only) {
                 continue;
             }
-            let all = fights(stays, level, many, 400);
+            let all = fights(stays, level, people, many, 400);
             let (minutes, alive) = (all.seconds / 60.0, all.alive);
             println!(
                 "{:7} {:9} {:5.2} {:5.2}  {:5.0} {:5.0}  {:5.2} {:4.0}%  {:5.1} {:5.2}  {:5.2}  {:3.0}% of {:.0}, {:.0} s each, {:.2} deep, ahead by {:.0}, lost full and light {:.0} {:.0}, they {:.0} {:.0}",
@@ -244,7 +255,7 @@ fn hurt(tally: &Tally) -> f64 {
 
 #[test]
 fn a_battle_hurts_less_at_the_edge_and_on_a_lower_level_and_the_sky_stays_full() {
-    let some = |stays, level| fights(stays, level, 8, 90);
+    let some = |stays, level| fights(stays, level, 1, 8, 90);
     let was = some(Stays::Front, None);
     let [easy, normal, hard] = Level::ALL.map(|level| some(Stays::Front, Some(level)));
     let [edge, middle] = [Stays::Edge, Stays::Middle].map(|stays| some(stays, Some(Level::Normal)));

@@ -8,6 +8,8 @@
 //!
 //! What a place lays is in [`Mantle::of`]. Whoever moves the mechs says what happens to them.
 
+use std::sync::Mutex;
+
 use crate::{fx::Dice, mech::Mech, places::Place};
 use bevy::{
     asset::RenderAssetUsages,
@@ -35,7 +37,7 @@ const PARTS: usize = 256;
 /// The numbers that say what the place lays.
 const TOLD: usize = 12;
 /// How many squares may fill up again in one frame, so that no frame has to do all of them.
-const FILLS: usize = 40;
+const FILLS: usize = 12;
 
 /// What a place lays on things.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,14 +104,14 @@ impl Lays {
     };
 
     pub const ASH: Self = Self {
-        color: Vec3::new(0.225, 0.213, 0.205),
+        color: Vec3::new(0.15, 0.145, 0.142),
         rough: 0.97,
         thick: 0.06,
         most: 0.78,
         at_first: 0.68,
         gathers: 0.02,
         clings: 0.35,
-        ground: 0.52,
+        ground: 0.42,
         returns: 200.0,
         embers: 0.09,
         dusting: 0.4,
@@ -531,8 +533,11 @@ impl Mantle {
         for square in 0..self.map.changed.len() {
             if std::mem::take(&mut self.map.changed[square]) {
                 let (x, y) = Map::corner(square);
-                let rows = (y..y + SQUARE).flat_map(|row| self.map.dots[row * WIDE + x..][..SQUARE].as_flattened());
-                all.push(([x, y + HEAD], [SQUARE, SQUARE], rows.copied().collect()));
+                let mut dots = Vec::with_capacity(SQUARE * SQUARE * 4);
+                for row in y..y + SQUARE {
+                    dots.extend_from_slice(self.map.dots[row * WIDE + x..][..SQUARE].as_flattened());
+                }
+                all.push(([x, y + HEAD], [SQUARE, SQUARE], dots));
             }
         }
         all
@@ -565,13 +570,22 @@ impl Map {
         let (least, most) = (least.clamp(Vec2::ZERO, Vec2::splat(end)), most.clamp(Vec2::ZERO, Vec2::splat(end)));
         let (from, to) = (least.as_uvec2(), most.as_uvec2());
         let mut changes = false;
+        let (third, seventh) = (Vec2::from_angle(ragged), Vec2::from_angle(ragged * 2.3));
+        // Further out than this nothing happens.
+        let outside = (far * 1.22).max(0.5) * 1.4;
         for y in from.y..=to.y {
             for x in from.x..=to.x {
                 let off = Vec2::new(x as f32, y as f32) - middle;
-                // Longer and shorter by turns all the way round.
-                let way = off.to_angle();
-                let uneven = 1.0 + 0.13 * (way * 3.0 + ragged).sin() + 0.09 * (way * 7.0 + ragged * 2.3).sin();
-                let share = off.length() / (far * uneven).max(0.5);
+                let length = off.length();
+                if length > outside {
+                    continue;
+                }
+                // Longer and shorter by turns all the way round: the sines of three and of seven times the angle. As there may be
+                // thousands of dots in a frame, they are made by multiplying, which turns a direction by another.
+                let way = off / length.max(0.001);
+                let thrice = way.rotate(way).rotate(way);
+                let uneven = 1.0 + 0.13 * thrice.rotate(third).y + 0.09 * thrice.rotate(thrice).rotate(way).rotate(seventh).y;
+                let share = length / (far * uneven).max(0.5);
                 let dot = &mut self.dots[y as usize * WIDE + x as usize];
                 let before = *dot;
                 let level = |from: f32, to: f32| {
@@ -648,18 +662,19 @@ fn settle(time: Res<Time>, mut mantle: ResMut<Mantle>) {
     }
 }
 
-/// What has changed leaves for the other world, and waits there until the picture exists.
+/// What has changed leaves for the other world, and waits there until the picture exists. That one may only look at this one, so
+/// a lock lets it take all of it without a copy.
 #[derive(Resource, Default)]
-struct Leaves(Vec<Square>);
+struct Leaves(Mutex<Vec<Square>>);
 
 fn hand_over(mut mantle: ResMut<Mantle>, mut leaves: ResMut<Leaves>) {
     let changes = mantle.bypass_change_detection().changes();
-    leaves.0 = changes;
+    leaves.0.get_mut().expect("nobody fails with it in hand").extend(changes);
 }
 
 fn take_over(mantle: Extract<Res<Mantle>>, leaves: Extract<Res<Leaves>>, mut sent: ResMut<Sent>) {
     sent.0 = Some(mantle.image.id());
-    sent.1.extend(leaves.0.iter().cloned());
+    sent.1.append(&mut leaves.0.lock().expect("nobody fails with it in hand"));
 }
 
 fn send(mut sent: ResMut<Sent>, images: Res<RenderAssets<GpuImage>>, queue: Res<RenderQueue>) {

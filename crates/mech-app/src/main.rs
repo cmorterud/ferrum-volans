@@ -164,7 +164,7 @@ pub struct Options {
     pub hangar: bool,
     /// The same for the settings.
     pub settings: bool,
-    /// The same for the pages of an online duel.
+    /// The same for the pages to meet somebody online.
     pub online_pages: bool,
     /// With `tour`, goes from every fight to every other.
     pub fights: bool,
@@ -289,7 +289,7 @@ fn usage() -> String {
        mech-app --profile [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --online | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight | --watch FILE] [--film] [--no-window WIDTHxHEIGHT]
        mech-app --host | --join ADDRESS [--port PORT] [--name NAME] [--mech DESIGN] [--flown [--level {levels}]] [--window WIDTHxHEIGHT]
-    [--lag MILLISECONDS] [--jitter MILLISECONDS] [--loss PERCENT] [--delay TICKS]; --host also with [--arena {arenas}]
+    [--lag MILLISECONDS] [--jitter MILLISECONDS] [--loss PERCENT] [--delay TICKS]; --host also with [--arena {arenas}] [--battle | --battle-of FULLxLIGHT] [--level {levels}]
     with --shots, --sound also saves what is heard"
     )
 }
@@ -509,11 +509,25 @@ impl Options {
             }
         }
         if options.online.is_some() {
-            if options.fight != sim::Fight::Duel || options.ace.is_some() || options.tour.is_some() || options.profile {
-                return Err("--host and --join are for a duel of two people, and nothing else goes with them".into());
+            let fits = match options.fight {
+                sim::Fight::Duel => true,
+                // Whoever joins gets what the host has.
+                sim::Fight::Battle { full, light } => {
+                    let level = options.level.unwrap_or_default();
+                    online.join.is_none() && mech_net::Together { full, light, level }.is_possible()
+                }
+                _ => false,
+            };
+            let army = options.army.is_some() || !options.enemies.is_empty();
+            if !fits || army || options.ace.is_some() || options.tour.is_some() || options.profile {
+                return Err(format!(
+                    "--host and --join are for two people. --battle and --battle-of, with 2x0 to {}x{}, go with --host",
+                    mech_net::MOST[0],
+                    mech_net::MOST[1]
+                ));
             }
             if !options.fight.fits(options.arena) {
-                return Err(format!("there is no duel in the {}", options.arena.name()));
+                return Err(format!("that can't be fought in the {}", options.arena.name()));
             }
             options.online = Some(online);
         } else if of_online {
@@ -756,6 +770,8 @@ mod tests {
         assert!(guest.as_new() && guest.window == Some(UVec2::new(960, 600)));
         let guest = guest.online.unwrap();
         assert!(guest.flown && guest.join == Some(([127, 0, 0, 1], mech_net::PORT).into()));
+        assert!(read("--host --battle-of 4x30").is_ok() && read("--join 127.0.0.1 --battle").is_err());
+        assert!(read("--host --battle-of 1x15").is_err() && read("--host --battle --arena frozen-sea").is_err());
         assert_eq!(read("--join 127.0.0.1:5000").unwrap().online.unwrap().join.unwrap().port(), 5000);
         for wrong in [
             "--join",
@@ -764,7 +780,8 @@ mod tests {
             "--host --lag",
             "--host --loss 95",
             "--host --port 70000",
-            "--host --battle",
+            "--host --roam",
+            "--host --battle --enemies mixed",
             "--host --ace marrow",
             "--host --tour out",
             "--window",

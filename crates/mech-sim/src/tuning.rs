@@ -998,6 +998,7 @@ tuning! {
         cover_deep_gap = "0.4", "0" ..= "10" by "0.05" "s", "LIGHT MECH: the same in the thick of it";
         cover_easy = "30", "0" ..= "100" by "5" "%", "EASY: how much less deep in it you count as";
         cover_hard = "35", "0" ..= "100" by "5" "%", "HARD: how much deeper in it you count as";
+        cover_two = "12", "0" ..= "100" by "2" "%", "TWO PEOPLE: how much more a side can lose that has both of them. What isn't aimed at them costs it more of the others. From the next battle";
         troop_lag = "80", "0" ..= "300" by "5" "%", "LIGHT MECH: how far its shots can fall behind a full mech at boost speed, of the way it goes until they arrive. Twice as fast, twice that";
     }
     mission {

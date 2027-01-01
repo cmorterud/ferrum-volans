@@ -93,7 +93,7 @@ fn announce(
     let top = match sim.fight() {
         _ if sim.watching().is_some() || entrance::is_on(&sim) || brings_a_friend && sim.stage.has_the_screen() => LOW,
         _ if sim.names_the_ace() => FRAMED,
-        Fight::Battle { .. } => UNDER,
+        Fight::Battle { .. } | Fight::Together { .. } => UNDER,
         Fight::Mission(_) => ORDERED,
         _ => TOP,
     };
@@ -188,7 +188,9 @@ fn announce(
     let left_of = |at: u32| (at + STAYS).saturating_sub(now);
     let said = said.map(|(at, words)| (left_of(at), words)).filter(|(left, _)| *left > 0);
     for (Line(side), mut text, mut color, mut shadow) in &mut lines {
-        let there = *side == 0 || (!sim.alone() && ace.is_none());
+        // Who leads the enemy in a battle for two was picked by nobody.
+        let led = !matches!(sim.fight(), Fight::Together { .. });
+        let there = *side == 0 || (!sim.alone() && ace.is_none() && led);
         let own = arrived.at[*side].filter(|_| there).map_or(0, left_of);
         let (left, words, whose) = match &said {
             Some((left, words)) => (*left, words[*side].clone(), 1),

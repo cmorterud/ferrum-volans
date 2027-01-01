@@ -1,5 +1,5 @@
-//! A duel against somebody at another copy of the game: one of them hosts and the other joins, on the pages of the menu or with
-//! `--host` and `--join ADDRESS`.
+//! A fight with somebody at another copy of the game: a duel against them, or a battle with them on the same side. One of them hosts
+//! and the other joins, on the pages of the menu or with `--host` and `--join ADDRESS`.
 //!
 //! [`Menu::calls`] is who the player wants to meet. Here they are looked for, and [`Online::told`] is what the pages say about
 //! that. Whoever sits in front of them can't look into the network, so anything that is known of why nobody comes is said.
@@ -8,8 +8,9 @@
 //! somewhere to be seen: [`Sim::world`] is the fight from this side, with the player in the first mech as always, so
 //! everything that draws or tells of a fight does so without knowing where the other pilot sits.
 
+use crate::commit::Plan;
 use crate::controls::{Controls, start_or_pause};
-use crate::design::{Design, Designs};
+use crate::design::{Design, Designs, hired_for_two};
 use crate::editor::Editor;
 use crate::hud::{loud, small};
 use crate::letters::{BONE, FAINT};
@@ -17,13 +18,15 @@ use crate::loading::Loading;
 use crate::look::Look;
 use crate::menu::{Call, Menu, Page};
 use crate::report;
-use crate::sim::{Fight, PLAYER, Sim, vec3};
+use crate::sim::{Fight, PLAYER, Role, Sim, vec3};
 use crate::{Draw, Options};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::clipboard::Clipboard;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use mech_net::{Bad, Duel, Line, Link, Made, PORT, Pilot, Rules, Side, Stage, Trouble, Udp, Why, Worse, fingerprint, name_of};
+use mech_net::{
+    Bad, Bout, Line, Link, Made, PORT, Pilot, Rules, Side, Stage, Together, Trouble, Udp, Why, Worse, fingerprint, name_of,
+};
 use mech_sim::math::ticks;
 use mech_sim::{Bot, Buttons, Level, Slot, TICKS_PER_SECOND};
 use std::io::ErrorKind;
@@ -85,6 +88,8 @@ type Wire = Link<Box<dyn Line + Send + Sync>>;
 pub struct Online {
     wanted: Wanted,
     rules: Rules,
+    /// How large a battle for two is.
+    size: (u8, u8),
     link: Option<Wire>,
     /// Who is looked for, and since when.
     calls: Option<Call>,
@@ -257,8 +262,13 @@ impl Online {
         } else {
             Vec::new()
         };
+        let (level, usual) = (options.level.unwrap_or(Level::Normal), Together::default());
+        let size = if let Fight::Battle { full, light } = options.fight { Some((full, light)) } else { None };
+        let size = size.filter(|(full, light)| Together { full: *full, light: *light, level }.is_possible());
+        let battle = size.map(|(full, light)| Together { full, light, level });
         Self {
-            rules: Rules { place: options.arena, strikes: options.strikes(), ..default() },
+            rules: Rules { place: options.arena, strikes: options.strikes(), battle, ..default() },
+            size: size.unwrap_or((usual.full, usual.light)),
             link: None,
             calls: None,
             since: Duration::ZERO,
@@ -270,7 +280,7 @@ impl Online {
             away: false,
             over: 0.0,
             bot: flown.then(|| Bot::new(if wanted.join.is_some() { 31 } else { 17 }, 0).with_blade(EAGER)),
-            level: options.level.unwrap_or(Level::Normal),
+            level,
             here,
             tick: 0,
             counts: default(),
@@ -423,7 +433,8 @@ impl Online {
             return;
         };
         let counts = &mut self.counts;
-        let jumped = vec3(shown.jumped);
+        let all: Vec<Vec3> = shown.jumped.iter().map(|jumped| vec3(*jumped)).collect();
+        let jumped = all.get(1).copied().unwrap_or_default();
         counts.ticks += 1;
         counts.again += shown.again;
         counts.most = counts.most.max(shown.again);
@@ -432,7 +443,7 @@ impl Online {
         let Some(fight) = link.fight() else { return };
         let begins = shown.world.tick < self.tick || self.tick == 0;
         self.tick = shown.world.tick;
-        sim.follow(shown.world, fight.duel().tick, fight.theirs(), jumped);
+        sim.follow(shown.world, fight.bout().tick, fight.theirs(), &all, fight.bout().minds());
         if begins {
             controls.look_along(sim.player().aim_yaw);
         }
@@ -468,8 +479,11 @@ fn offer(online: &Online, designs: &Designs, menu: &Menu, options: &Options, sim
         return (pilot, online.rules);
     }
     let picked = if options.arena_named { options.arena } else { menu.picked().0 };
-    let place = if Fight::Online.fits(picked) { picked } else { default() };
-    (pilot, Rules { place, strikes: sim.own_tuning().strikes(), ..online.rules })
+    let fight = if menu.together { Fight::TOGETHER } else { Fight::Online };
+    let place = if fight.fits(picked) { picked } else { default() };
+    let (full, light) = online.size;
+    let battle = menu.together.then_some(Together { full, light, level: menu.level });
+    (pilot, Rules { place, strikes: sim.own_tuning().strikes(), battle, ..online.rules })
 }
 
 /// Hears what the other copy says, puts the fight up once there is somebody, and goes back to the title when it is over.
@@ -493,7 +507,7 @@ pub fn meet(
     let now = online.now();
     let scripted = options.scripted();
     let home = if scripted { !online.up } else { menu.is_at_home() && !editor.is_open() };
-    let there = sim.fight() == Fight::Online;
+    let there = sim.fight().is_online();
     let calls = if scripted { Some(online.wanted.call()) } else { menu.calls.clone() };
     if calls != online.calls && !online.up {
         // Somebody changed their mind.
@@ -521,27 +535,19 @@ pub fn meet(
             Some(Err(why)) => return online.give_up(why, menu, scripted),
             Some(Ok((side, line))) => {
                 let (me, rules) = offer(online, &designs, menu, &options, &sim);
-                let print = *online.print.get_or_insert_with(fingerprint);
+                let hired = hired_for_two();
+                let print = *online.print.get_or_insert_with(|| fingerprint(&hired));
                 let line: Box<dyn Line + Send + Sync> =
                     Box::new(Worse::new(line, online.wanted.bad(), u64::from(std::process::id())));
-                online.link = Some(Link::new(line, side, me, rules, print, online.wanted.delay).built(made()));
+                online.link = Some(Link::new(line, side, me, rules, print, online.wanted.delay).built(made()).with_hired(hired));
                 (online.up, online.over, online.tick, online.counts, online.since) = (false, 0.0, 0, default(), now);
             }
         }
     }
-    let Some(link) = &mut online.link else { return };
-    if link.stage() == Stage::Alone && home {
-        let mut own = link.me().clone();
-        let mech = designs.own().loadout;
-        // Only what may have been picked since, as everything else takes a moment to put together.
-        if own.mech != mech || link.is_host() && !scripted && link.rules().place != menu.picked().0 && !options.arena_named {
-            let (me, rules) = {
-                let online = &*online;
-                offer(online, &designs, menu, &options, &sim)
-            };
-            own = me;
-            online.link.as_mut().expect("it is there").offer(own, rules);
-        }
+    if home && online.link.as_ref().is_some_and(|link| link.stage() == Stage::Alone) {
+        // Whatever may have been picked since.
+        let (me, rules) = offer(online, &designs, menu, &options, &sim);
+        online.link.as_mut().expect("it is there").offer(me, rules);
     }
     let Some(link) = &mut online.link else { return };
     // Whoever is in another fight, or puts a mech together, isn't there for anybody.
@@ -563,10 +569,13 @@ pub fn meet(
             let Some(other) = link.other() else { return };
             let (own, seat) = (link.me().mech, usize::from(!link.is_host()));
             let mechs = if seat == 0 { [own, other.mech] } else { [other.mech, own] };
-            let world = Duel::new(link.rules(), mechs).world;
+            let (rules, hired) = (link.rules(), hired_for_two());
+            let world = Bout::new(rules, mechs, &hired).world;
             let world = if seat == 0 { world } else { world.mirrored() };
             info!("met {}, who flies {}, in the {}", other.name, other.design, link.rules().place.name());
-            designs.met = Some(Design::of_somebody(&other.design, other.mech));
+            // Against the player, or next to them.
+            let role = if rules.battle.is_some() { Role { side: 0, place: 1 } } else { Role { side: 1, place: 0 } };
+            designs.met = Some((role, Design::of_somebody(&other.design, other.mech)));
             if scripted {
                 *sim = Sim::online(world, sim.own_tuning());
             } else {
@@ -671,7 +680,7 @@ enum Piece {
     /// Large, over the middle, and what stands under it.
     Big,
     Under,
-    /// Who it is against and how good the line is, over the armor.
+    /// What was won and how good the line is, at the top.
     Line,
 }
 
@@ -706,16 +715,23 @@ fn words(online: &Online, link: &Wire) -> (String, String) {
         Stage::Loading => ("GET READY".into(), format!("{other} isn't ready yet")),
         Stage::Over(why) => over(why, other, link.theirs()),
         Stage::Playing => {
-            let Some(duel) = link.fight().map(mech_net::Session::duel) else { return default() };
+            let Some(bout) = link.fight().map(mech_net::Session::bout) else { return default() };
             let quiet = link.silence(online.now()).as_secs_f32();
-            let left = duel.counts_down();
+            let left = bout.counts_down();
             if quiet > QUIET {
                 ("NO WORD FROM THEM".into(), format!("Nothing has come from {other} for {quiet:.0} s"))
             } else if left > 0 {
-                (seconds(left).to_string(), format!("Against {other}. First to {} wins", duel.rules.wins))
-            } else if duel.world.tick < mech_net::COUNTDOWN + 45 {
+                let about = match bout.rules.battle {
+                    Some(_) => format!("With {other}, against all of them"),
+                    None => format!("Against {other}. First to {} wins", bout.rules.wins),
+                };
+                (seconds(left).to_string(), about)
+            } else if bout.world.tick < mech_net::COUNTDOWN + 45 {
                 ("FIGHT".into(), String::new())
-            } else if let Some((since, winner)) = duel.over {
+            } else if bout.rules.battle.is_some() {
+                // How that ended is said where every battle says it: see [`next_battle`].
+                default()
+            } else if let Some((since, winner)) = bout.over {
                 let seat = usize::from(!link.is_host());
                 let who = match winner {
                     None => "NOBODY WINS".into(),
@@ -735,7 +751,7 @@ fn over(why: Why, other: &str, theirs: Option<Made>) -> (String, String) {
     let (what, about) = match why {
         Why::OtherGame => ("OTHER VERSION", who_is_behind(own, theirs)),
         Why::Taken => {
-            ("TAKEN", "Somebody is in a duel there already. If that was you a moment ago, try again in ten seconds.".into())
+            ("TAKEN", "Somebody is in a fight there already. If that was you a moment ago, try again in ten seconds.".into())
         }
         Why::Left => ("OVER", format!("{other} has left.")),
         Why::Lost => ("OVER", format!("Nothing comes from {other} any more.")),
@@ -748,19 +764,33 @@ fn over(why: Why, other: &str, theirs: Option<Made>) -> (String, String) {
     (what.into(), about)
 }
 
-fn tell(online: Res<Online>, sim: Res<Sim>, mut texts: Query<(&Piece, &mut Text)>, mut wait: Local<f32>, time: Res<Time<Real>>) {
+fn tell(
+    online: Res<Online>,
+    sim: Res<Sim>,
+    plan: Option<Res<Plan>>,
+    mut texts: Query<(&Piece, &mut Text, &mut Node)>,
+    mut wait: Local<f32>,
+    time: Res<Time<Real>>,
+) {
     *wait -= time.delta_secs();
     if *wait > 0.0 {
         return;
     }
     *wait = 0.05;
     let link = online.link.as_ref();
-    let fights = sim.fight() == Fight::Online;
+    let fights = sim.fight().is_online();
     let (big, under) = link.filter(|_| fights).map(|link| words(&online, link)).unwrap_or_default();
-    for (piece, mut text) in &mut texts {
+    // Under the strength of both sides, where there is any.
+    let clear = px(if sim.world.battle.is_some() { 32 } else { 0 });
+    for (piece, mut text, mut node) in &mut texts {
+        if *piece == Piece::Line && node.margin.top != clear {
+            node.margin.top = clear;
+        }
         let said = match piece {
             Piece::Big => big.clone(),
             Piece::Under => under.clone(),
+            // What a move could end with stands in the same place.
+            Piece::Line if plan.as_ref().is_some_and(|plan| plan.asks()) => default(),
             Piece::Line => link.filter(|_| fights).and_then(line).unwrap_or_default(),
         };
         if text.0 != said {
@@ -769,13 +799,24 @@ fn tell(online: Res<Online>, sim: Res<Sim>, mut texts: Query<(&Piece, &mut Text)
     }
 }
 
-/// How many matches each has won, and how long the way is.
+/// How many matches each has won, or how many battles both have, and how long the way is.
 fn line(link: &Wire) -> Option<String> {
-    let won = link.fight()?.duel().won;
-    let seat = usize::from(!link.is_host());
+    let bout = link.fight()?.bout();
+    let (won, seat) = (bout.won, usize::from(!link.is_host()));
     let ping = link.ping().map_or(String::new(), |ping| format!("    {ping:.0} MS"));
-    let matches = if won == [0; 2] { "ONLINE".into() } else { format!("MATCHES  {} : {}", won[seat], won[1 - seat]) };
+    let matches = match bout.rules.battle {
+        _ if won == [0; 2] => "ONLINE".into(),
+        Some(_) => format!("BATTLES WON  {}    LOST  {}", won[0], won[1]),
+        None => format!("MATCHES  {} : {}", won[seat], won[1 - seat]),
+    };
     Some(format!("{matches}{ping}"))
+}
+
+/// Under how a battle for two ended: when the next one begins.
+pub fn next_battle(online: Option<&Online>) -> Option<String> {
+    let (since, _) = online?.link.as_ref()?.fight()?.bout().over?;
+    let left = mech_net::REMATCH.saturating_sub(since).div_ceil(TICKS_PER_SECOND as u32);
+    Some(format!("The next battle begins in {left}"))
 }
 
 /// Who the other one is, for the readouts.
@@ -790,7 +831,7 @@ mod tests {
     use mech_net::Local as Pipe;
 
     /// A copy of the game without a window, that flies by itself at one end of a line.
-    fn copy(line: Pipe, join: Option<SocketAddr>, design: &str) -> App {
+    fn copy(line: Pipe, join: Option<SocketAddr>, design: &str, battle: Option<Together>) -> App {
         let design = Design::find(design).unwrap();
         let wanted = Wanted { join, ..default() };
         let options = Options { autotest: Some(60), online: Some(wanted.clone()), ..default() };
@@ -808,6 +849,7 @@ mod tests {
             .add_systems(Update, (meet, step).chain());
         app.world_mut().resource_mut::<Loading>().ready = true;
         let mut online = Online::new(wanted, &options, true);
+        online.rules.battle = battle;
         let designs = app.world().resource::<Designs>();
         let (me, rules) = offer(&online, designs, app.world().resource(), &options, app.world().resource());
         let side = join.map_or(Side::Host, Side::Guest);
@@ -821,7 +863,7 @@ mod tests {
     fn two_copies_have_one_fight_and_each_has_its_own_mech_first() {
         let [one, other] = Pipe::pair();
         let at = one.own;
-        let mut copies = [copy(one, None, "seawall"), copy(other, Some(at), "cloudburst")];
+        let mut copies = [copy(one, None, "seawall", None), copy(other, Some(at), "cloudburst", None)];
         for _ in 0..900 {
             copies.iter_mut().for_each(App::update);
         }
@@ -841,6 +883,27 @@ mod tests {
         gone.link.as_mut().unwrap().leave(now);
         copies[1].update();
         assert!(copies[1].should_exit().is_some_and(|exit| exit.is_success()));
+    }
+
+    #[test]
+    fn two_copies_have_one_battle_and_the_friend_is_the_second_in_both() {
+        let [one, other] = Pipe::pair();
+        let at = one.own;
+        let battle = Some(Together { full: 2, light: 6, ..default() });
+        let mut copies = [copy(one, None, "seawall", battle), copy(other, Some(at), "cloudburst", None)];
+        for _ in 0..900 {
+            copies.iter_mut().for_each(App::update);
+        }
+        let sims = copies.each_ref().map(|copy| copy.world().resource::<Sim>());
+        for (sim, own) in sims.iter().zip(["seawall", "cloudburst"]) {
+            assert!(sim.fight() == Fight::Together { full: 2, light: 6 } && sim.ticks() > 800, "{}", sim.ticks());
+            assert_eq!(sim.player().loadout, Design::find(own).unwrap().loadout);
+            assert_eq!([0, 1, 2, 3].map(|mech| sim.team(mech) == crate::sim::Team::Foe), [false, false, true, true]);
+        }
+        assert_eq!(sims[0].player().loadout, sims[1].world.mechs[1].loadout);
+        assert_eq!(sims[0].world.mechs[2].loadout, sims[1].world.mechs[2].loadout);
+        let results = copies.each_ref().map(|copy| copy.world().resource::<Online>().result().unwrap());
+        assert!(results.iter().all(|result| result.starts_with("both copies agree")), "{results:?}");
     }
 
     impl Online {

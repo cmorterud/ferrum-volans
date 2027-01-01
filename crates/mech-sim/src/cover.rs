@@ -66,6 +66,16 @@ impl World {
         }
     }
 
+    /// The same for the first two mechs, with a person in each. Every one of the two is spared as much as one alone would be, and
+    /// so the others on their side take more than those of one do. Their side can lose more for that. For the start of a battle.
+    pub fn cover_two(&mut self, level: Level) {
+        [0, 1].into_iter().for_each(|mech| self.cover(mech, level));
+        let Some(battle) = &mut self.battle else { return };
+        let more = u32::from(battle.full_strength[0]) * self.tuning.cover_two.to_num::<u32>() / 100;
+        battle.full_strength[0] += more as u16;
+        battle.strength[0] = battle.full_strength[0];
+    }
+
     /// How deep among the enemy a mech that is covered is, from 0 to 1.
     pub fn depth(&self, mech: usize) -> Option<Fp> {
         self.covers.iter().find(|cover| cover.mech == mech).map(|cover| cover.deep)

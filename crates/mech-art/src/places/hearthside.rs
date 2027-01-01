@@ -249,6 +249,14 @@ fn depth(at: Vec2, stands: &[(Vec2, Vec2)]) -> f32 {
     deep.max(0.0)
 }
 
+/// Whether the finer snow of the street, the square or the open ground is here. What lies round that stays well below it.
+fn is_laid(at: Vec2) -> bool {
+    const INSIDE: f32 = 8.0;
+    let in_the_square = at.y <= IN_THE_SQUARE.1 && at.y > IN_THE_SQUARE.0;
+    let half = if in_the_square { SQUARE } else { STREET };
+    at.x.abs() < half - INSIDE || (at.y < LAST - 130.0 && at.y > LAST - 660.0 && at.x.abs() < 450.0 - INSIDE)
+}
+
 /// A sheet of snow from one corner on. Its height is how deep it is, and that is what goes when something sweeps it away.
 fn sheet(from: Vec2, cells: UVec2, cell: Vec2, high: impl Fn(Vec2) -> f32) -> Mesh {
     let at = |x: u32, z: u32| from + Vec2::new(x as f32, z as f32) * cell;
@@ -325,17 +333,20 @@ fn lump(size: Vec3, seed: u32, icicles: usize) -> Mesh {
     mesh(positions, normals, deep, all)
 }
 
-/// What a mech looks like that stands under so much snow that only its shoulders and its head can be told.
+/// The drift that a mech stands in up to its neck. It is round on top, lies against the mech on the side that the wind comes
+/// from, and has slid here and there.
 fn buried_mech() -> Mesh {
-    let half = Vec2::splat(25.0);
-    sheet(-half, UVec2::splat(64), half / 32.0, move |p| {
+    let half = Vec2::splat(27.0);
+    sheet(-half, UVec2::splat(72), half / 36.0, move |p| {
         let out = (p / half).length().min(1.0);
-        let hump = |middle: Vec2, wide: Vec2| (-((p - middle) / wide).abs().powf(3.4).element_sum()).exp();
-        let body = 11.5 * hump(Vec2::new(0.0, 0.5), Vec2::new(8.8, 6.6)) + 3.6 * hump(Vec2::new(0.0, -0.5), Vec2::new(3.0, 3.2));
-        let arms = 4.5 * (hump(Vec2::new(-9.5, -1.5), Vec2::new(3.6, 5.4)) + hump(Vec2::new(9.5, -1.5), Vec2::new(3.6, 5.4)));
-        let lumps = chance(p / 5.1 + 3.0) * 1.5 + chance(p / 2.2 + 8.0) * 0.6;
-        let skirt = 6.6 * (1.0 - out).powf(1.35);
-        (body + arms + skirt + lumps * smooth(1.0, 0.8, out)) - 0.9 * smooth(0.9, 1.0, out)
+        let bend = Vec2::new(chance(p / 9.0 + 3.0), chance(p / 9.0 + 21.0)) * 5.0 - 2.5;
+        let dome = |middle: Vec2, wide: Vec2, high: f32| {
+            high * (1.0 - ((p + bend - middle) / wide).abs().powf(2.5).element_sum().powf(1.0 / 2.5).min(1.0).powf(2.4)).powf(0.75)
+        };
+        let body = dome(Vec2::ZERO, Vec2::new(14.5, 12.0), 15.5).max(dome(Vec2::new(-2.0, 4.0), Vec2::new(20.0, 18.0), 9.0));
+        let lumps = chance(p / 4.3 + 3.0) * 1.9 + chance(p / 1.9 + 8.0) * 0.7;
+        let skirt = 6.0 * (1.0 - out).powf(1.3);
+        body + skirt + lumps * smooth(1.0, 0.75, out) - 0.9 * smooth(0.9, 1.0, out)
     })
 }
 
@@ -648,12 +659,12 @@ fn ground(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, lies: 
     let low = blocks.iter().filter(|block| block.min.y < 1.0 && block.size().y < 45.0 && block.size().y > 4.0);
     let low = low.filter(|block| ((block.min + block.max) / 2.0).xz().distance(BUNKER.xz()) > SHIELD);
     let stands: Vec<_> = low.map(|block| (((block.min + block.max) / 2.0).xz(), block.size().xz() / 2.0)).collect();
-    let mut lay = |from: Vec2, size: Vec2, cell: f32, sunk: f32| {
+    let mut lay = |from: Vec2, size: Vec2, cell: f32, sunk: f32, coarse: bool| {
         let cells = (size / cell).round().as_uvec2();
         let middle = from + size / 2.0;
         let near = |stand: &&(Vec2, Vec2)| (stand.0 - middle).abs().cmplt(size / 2.0 + stand.1 + 45.0).all();
         let stands: Vec<_> = stands.iter().filter(near).copied().collect();
-        let mesh = scenery.workshop.later(move || sheet(from, cells, size / cells.as_vec2(), |at| depth(at, &stands) - sunk));
+        let mesh = scenery.workshop.later(move || sheet(from, cells, size / cells.as_vec2(), |at| depth(at, &stands) - sunk - if coarse && is_laid(at) { 6.0 } else { 0.0 }));
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(lies.clone()), Transform::default(), NotShadowCaster, ChildOf(parent)));
     };
     // The street, up to where the ground opens.
@@ -661,7 +672,7 @@ fn ground(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, lies: 
     while z > LAST - 20.0 {
         let in_the_square = z <= IN_THE_SQUARE.1 && z > IN_THE_SQUARE.0;
         let half = if in_the_square { SQUARE + 6.0 } else { STREET + 6.0 };
-        lay(Vec2::new(-half, z - 96.0), Vec2::new(half * 2.0, 96.0), 2.0, 0.0);
+        lay(Vec2::new(-half, z - 96.0), Vec2::new(half * 2.0, 96.0), 2.0, 0.0, false);
         z -= 96.0;
     }
     let end = z;
@@ -670,7 +681,7 @@ fn ground(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, lies: 
         for row in 0..5 {
             let size = Vec2::new(150.0, 132.0);
             let from = Vec2::new(-450.0 + size.x * column as f32, end - size.y * (row + 1) as f32);
-            lay(from, size, 3.0, 0.0);
+            lay(from, size, 3.0, 0.0, false);
         }
     }
     // And between and behind the houses, a little lower where it meets the rest.
@@ -678,10 +689,10 @@ fn ground(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, lies: 
         for row in 0..18 {
             let size = Vec2::splat(216.0);
             let from = Vec2::new(-1_296.0 + size.x * column as f32, 2_000.0 - size.y * (row + 1) as f32);
-            lay(from, size, 12.0, 0.9);
+            lay(from, size, 12.0, 0.9, true);
         }
     }
-    lay(Vec2::splat(-9_000.0), Vec2::splat(18_000.0), 300.0, 3.0);
+    lay(Vec2::splat(-9_000.0), Vec2::splat(18_000.0), 300.0, 3.0, false);
 }
 
 /// Lanterns from front to front, and the city's lamps.

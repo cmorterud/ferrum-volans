@@ -41,6 +41,10 @@ pub struct Snow {
 }
 
 impl MaterialExtension for Snow {
+    // It lies lower where it was swept away, which a pass before this one wouldn't know.
+    fn enable_prepass() -> bool {
+        false
+    }
     fn vertex_shader() -> ShaderRef {
         "embedded://mech_art/shaders/snow.wesl".into()
     }

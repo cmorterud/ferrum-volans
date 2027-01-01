@@ -342,7 +342,7 @@ fn stir(
         let me = shown.player().position;
         weather.burst(fx, loose, me, 21.0);
         if let Some(body) = bodies.iter().find(|body| body.at.distance(me) < 4.0) {
-            mantle.shake(body, Vec3::Y * 14.0, 0.45);
+            mantle.shake(body, Vec3::Y * 14.0, 0.2);
         }
         mantle.clear(me.with_y(0.0), 15.0, 1.0, 0.8);
     }
@@ -570,12 +570,12 @@ pub fn shot(world: &World) -> Option<Shot> {
 fn under_the_snow(scenery: &Scenery, since: f32) -> cinema::Frame {
     let me = scenery.shown.player().position;
     let out = since - BURIED;
-    let back = smooth(out / 2.0);
-    // Low over the snow from the front, and then round and up along the mech.
-    let turn = -0.55 + 0.1 * since + 0.35 * back;
-    let far = 43.0 - 2.2 * since + 5.0 * back;
-    let eye = me + Vec3::new(turn.sin() * far, 4.2 + 0.4 * since + 3.0 * back, -turn.cos() * far);
-    let at = me + Vec3::Y * (8.0 + 3.0 * smooth(out / 0.7));
+    // Low over the snow from the front, and then round to where the player looks from, so that nothing jumps.
+    let round = smooth((out - 0.55) / 1.75);
+    let turn = -0.6 + 0.09 * since - 2.35 * round;
+    let far = 56.0 - 3.0 * since - 8.0 * round;
+    let eye = me + Vec3::new(turn.sin() * far, 4.6 + 0.5 * since + 9.0 * round, -turn.cos() * far);
+    let at = me + Vec3::Y * (10.5 + 3.0 * round);
     let shakes = if out < 0.0 { 0.04 + 0.1 * (since / BURIED).powi(4) } else { 0.75 * (-out * 2.0).exp() };
     cinema::Frame { eye, at, lens: 46.0, shakes }
 }

@@ -50,7 +50,7 @@ fn vertex(v: Vertex) -> VertexOutput {
         // Pressed down where something has been, and thrown up round that.
         let here = swept_in(swept, snow.frame, p.xz);
         let gone = max(here.cleared, warmed(p.xz) * 0.97);
-        p.y += vert.uv.x * (0.45 * here.piled * (1.0 - gone) - gone * 0.98);
+        p.y += min(vert.uv.x, 2.0) * 0.45 * here.piled * (1.0 - gone) - vert.uv.x * gone * 0.98;
     }
     out.world_position = p;
     out.position = position_world_to_clip(p.xyz);
@@ -85,9 +85,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let ice = in.uv.y;
 
     // Two sizes of the same picture, and the ripples that the wind leaves, which lie across it.
-    let uv = select(p.xz, p.xz + p.yy * vec2(0.7, 0.9), hangs);
-    let ux = select(dx.xz, dx.xz + dx.yy * vec2(0.7, 0.9), hangs);
-    let uy = select(dy.xz, dy.xz + dy.yy * vec2(0.7, 0.9), hangs);
+    let uv = p.xz + p.yy * vec2(0.7, 0.9);
+    let ux = dx.xz + dx.yy * vec2(0.7, 0.9);
+    let uy = dy.xz + dy.yy * vec2(0.7, 0.9);
     let near = textureSampleGrad(maps, maps_sampler, uv / 23.0, ux / 23.0, uy / 23.0).rgb;
     let broad = textureSampleGrad(maps, maps_sampler, uv.yx / 171.0, ux.yx / 171.0, uy.yx / 171.0).rgb;
     let ripple = textureSampleGrad(bumps, maps_sampler, uv * vec2(0.021, 0.052), ux * vec2(0.021, 0.052), uy * vec2(0.021, 0.052)).xyz * 2.0 - 1.0;
@@ -103,7 +103,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let all = max(here.cleared, ring);
     // What is left here in metres, with an edge that is never a smooth line.
     let ragged = (near.r - 0.5) * 0.7 + (broad.r - 0.5) * 0.5 + grain.x * 0.12;
-    let left = in.uv.x * (1.0 - all) + ragged * 0.34 * smoothstep(0.02, 0.6, all + (1.0 - smoothstep(0.1, 0.9, in.uv.x)));
+    // Nothing but heat takes the last of it: whatever a blast or a jet has swept still lies in patches.
+    let rest = 0.34 + 0.75 * (1.0 - clamp(here.wet + here.hot + ring, 0.0, 1.0));
+    let left = in.uv.x * (1.0 - all) + (ragged + 0.06) * rest * smoothstep(0.02, 0.6, all + (1.0 - smoothstep(0.1, 0.9, in.uv.x)));
     let cover = select(smoothstep(0.05, 0.3, left), 1.0, hangs);
     let heat = here.hot;
 
@@ -123,17 +125,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let gx = vec2(dot(dx.xz, snow.wind.yz) / 95.0, dot(dx.xz, vec2(-snow.wind.z, snow.wind.y)) / 17.0);
     let gy = vec2(dot(dy.xz, snow.wind.yz) / 95.0, dot(dy.xz, vec2(-snow.wind.z, snow.wind.y)) / 17.0);
     let drift = textureSampleGrad(maps, maps_sampler, stream, gx, gy).r * textureSampleGrad(maps, maps_sampler, stream * vec2(0.37, 0.41) + 0.3, gx * 0.4, gy * 0.4).b;
-    let drives = select(smoothstep(0.1, 0.55, drift) * snow.wind.w * (1.0 - 0.75 * heat) * (1.0 - ring), 0.0, hangs);
+    let drives = select(smoothstep(0.1, 0.55, drift) * snow.wind.w * (1.0 - 0.45 * heat) * (1.0 - ring), 0.0, hangs);
 
     // The street: dark, wet where the snow has just gone, and with what was spilled and mended on it.
-    let street = vec3(0.045, 0.05, 0.058) * (0.65 + 0.8 * near.b + 0.3 * broad.g);
+    let street = vec3(0.06, 0.066, 0.076) * (0.65 + 0.8 * near.b + 0.3 * broad.g);
     let wet = clamp(smoothstep(0.25, 0.75, broad.b * 0.6 + near.b * 0.5) * 0.7 + here.wet + ring, 0.0, 1.0);
 
     // Between snow and street there is slush: grey, soaked and half see-through.
     let slush = smoothstep(0.0, 0.2, left) * (1.0 - smoothstep(0.2, 0.62, left)) * (1.0 - f32(hangs));
     var color = mix(street, mix(white, vec3(0.2, 0.25, 0.31), 0.72 * slush), select(smoothstep(0.0, 0.32, left), 1.0, hangs));
     color = mix(color, vec3(0.74, 0.8, 0.88), drives * 0.62);
-    var rough = mix(mix(0.62, 0.1, wet), 0.86, max(cover, drives * 0.8));
+    var rough = mix(mix(0.62, 0.2, wet), 0.86, max(cover, drives * 0.8));
     // Ice that hangs: clear, blue, and bright where light comes through it.
     color = mix(color, vec3(0.3, 0.5, 0.62), min(ice, 1.0));
     rough = mix(rough, 0.12, min(ice, 1.0));

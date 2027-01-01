@@ -70,29 +70,46 @@ pub fn advance(
             velocity.y = Fp::ZERO;
         }
         // Rising past the lip of a ledge it is already over: put the feet on top of the lip.
-        position.y = next.max(support);
-        if support > next {
-            settle(ground, position, velocity, step_height);
+        if support <= next || !climb(ground, position, velocity, support, step_height) {
+            position.y = next;
         }
         slow_down(ground, velocity);
         return Contact { grounded: false, landed: None };
     }
+    // Up onto a ledge can be up into a roof too low to stand under.
+    let climbs = support > start && (next <= support || was_grounded);
+    let speed = velocity.y;
+    if climbs {
+        velocity.y = Fp::ZERO;
+    }
+    let climbed = climbs && climb(ground, position, velocity, support, step_height);
+    velocity.y = speed;
+    // Where there is no room up there, it stays on what is under its feet.
+    let support = if climbs && !climbed { self::support(ground, at, start).0 } else { support };
     // Walking off a low step follows it down instead of falling.
     let follows = was_grounded && start - support <= step_height;
     if next <= support || follows {
-        let landed = (!was_grounded).then_some(-velocity.y);
+        let landed = (!was_grounded).then_some(-speed);
         position.y = support;
         velocity.y = Fp::ZERO;
-        // Up onto a ledge can be up into a roof too low to stand under.
-        if support > start {
-            settle(ground, position, velocity, step_height);
-        }
         slow_down(ground, velocity);
         return Contact { grounded: true, landed };
     }
     position.y = next;
     slow_down(ground, velocity);
     Contact { grounded: false, landed: None }
+}
+
+/// Puts the feet on top of a ledge, unless there is no room for the rest of the body up there: then it stays where it is, and
+/// this says no. Without that, a roof and a wall would push it back and forth, and leave it in one of them.
+fn climb(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp, top: Fp, step_height: Fp) -> bool {
+    let before = (*position, *velocity);
+    position.y = top;
+    let fits = settle(ground, position, velocity, step_height);
+    if !fits {
+        (*position, *velocity) = before;
+    }
+    fits
 }
 
 /// What going through props costs, once a tick however many there were.
@@ -105,11 +122,12 @@ fn slow_down(ground: &Ground, velocity: &mut Vec3Fp) {
 /// Nobody sees a body that is this deep in a wall.
 const SETTLED: Fp = Fp::lit("0.005");
 
-/// Pushes a body out of whatever walls it is in, and takes out its speed into them.
-pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp, step_height: Fp) {
+/// Pushes a body out of whatever walls it is in, and takes out its speed into them. Says whether it is out of all of them.
+pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp, step_height: Fp) -> bool {
     let mut at = position.flat();
     let mut heading = velocity.flat();
     let size = ground.size;
+    let mut settled = false;
     // Twice, so that being pushed off one wall into another in a corner settles. Between two blocks that leave
     // less room than it needs it can still be in one of them, and that takes a few more.
     for pass in 1..=8 {
@@ -132,12 +150,14 @@ pub fn settle(ground: &mut Ground, position: &mut Vec3Fp, velocity: &mut Vec3Fp,
             furthest = furthest.max(push_out_of_deck(deck, size, position, velocity, step_height, least, &mut at, &mut heading));
         }
         if pass >= 2 && furthest <= SETTLED {
+            settled = true;
             break;
         }
     }
     keep_inside(ground.arena, size.radius, &mut at, &mut heading);
     *position = position.with_flat(at);
     *velocity = velocity.with_flat(heading);
+    settled
 }
 
 /// The highest top no higher than `reach` under a body standing at `at`, and which prop that is

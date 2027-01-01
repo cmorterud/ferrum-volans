@@ -93,6 +93,12 @@ pub struct Input {
     pub buttons: Buttons,
 }
 
+/// So much of the stick's whole way, from -1 to 1. Made from two points that are nearly above each other, a direction comes out
+/// a little longer than 1, and that is more than the stick can say.
+pub(crate) fn stick(share: Fp) -> i8 {
+    mul(share.clamp(Fp::NEG_ONE, Fp::ONE), fp_int(127)).to_num()
+}
+
 /// A part of the body that can be hit.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -1257,4 +1263,19 @@ pub(crate) fn stick_direction(input: Input) -> Vec2Fp {
     let right = Vec2Fp::new(-ahead.z, ahead.x);
     let stick = right.scaled(part(input.move_right)) + ahead.scaled(part(input.move_forward));
     if stick.length() > Fp::ONE { stick.normalized() } else { stick }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_direction_made_from_next_to_nothing_fits_on_the_stick() {
+        // So short that its length, in whole steps of the numbers here, is a good deal too little.
+        let way = Vec2Fp::new(Fp::from_bits(1), Fp::from_bits(1)).normalized();
+        assert!(way.length() > Fp::ONE + Fp::ONE / 50, "{way:?}");
+        let ahead = forward(0x2000);
+        assert_eq!((stick(way.dot(ahead)), stick(-way.dot(ahead))), (-127, 127));
+        assert_eq!((stick(Fp::ONE / 2), stick(Fp::ZERO), stick(-Fp::ONE)), (63, 0, -127));
+    }
 }

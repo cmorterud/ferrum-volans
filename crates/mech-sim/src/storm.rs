@@ -4,7 +4,7 @@
 
 use crate::arena::{Arena, Solid};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, mul};
-use crate::mech::{self, Buttons, Input, Mech, forward, stick_direction};
+use crate::mech::{self, Buttons, Input, Mech, forward, stick, stick_direction};
 use crate::world::{EventKind, World};
 
 /// What one strike costs. A tenth of the standard mech.
@@ -209,6 +209,5 @@ pub(crate) fn steer(input: Input, way: Vec2Fp) -> Input {
     }
     let (way, ahead) = (way.normalized(), forward(input.yaw));
     let right = Vec2Fp::new(-ahead.z, ahead.x);
-    let stick = |share: Fp| (share * 127).to_num::<i32>().clamp(-127, 127) as i8;
     Input { move_right: stick(way.dot(right)), move_forward: stick(way.dot(ahead)), ..input }
 }

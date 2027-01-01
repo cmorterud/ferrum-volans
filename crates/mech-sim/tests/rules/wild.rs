@@ -379,7 +379,8 @@ fn play(number: u64, trace: Option<u32>) -> Vec<String> {
         // From places that only somebody wild gets to the scripted pilot doesn't find back, where anybody else would: outside of
         // the walls, far past the cannon, behind a corner of the station, or so near to the hole that it takes a dash to get away
         // from it.
-        let lost_in = [MissionKind::Landfall, MissionKind::Umbra, MissionKind::Breakaway, MissionKind::Blowout];
+        let lost_in =
+            [MissionKind::Landfall, MissionKind::Umbra, MissionKind::Breakaway, MissionKind::Blowout, MissionKind::Whiteout];
         let on_a_seam = world.rend().is_some_and(|rend| rend.drags[0].is_some());
         let gets_lost = kind.is_some_and(|kind| lost_in.contains(&kind)) && !on_a_seam;
         if gets_lost && tick > CALMS && tick.is_multiple_of(120 * 60) {
@@ -457,7 +458,12 @@ fn nothing_breaks_whatever_is_pressed() {
                     if number >= last || ends.is_some_and(|ends| std::time::Instant::now() >= ends) {
                         return;
                     }
-                    let found = play(number, trace);
+                    // A step that crashes is caught in there. This is for the bots, the pilot and the looks at a copy of the world, or
+                    // one crash would take the whole night's work along, and nobody would know which fight it was.
+                    let found = catch_unwind(|| play(number, trace)).unwrap_or_else(|_| {
+                        println!("FIRST={number} COUNT=1: it crashed outside of a step: see above");
+                        vec!["it crashed outside of a step".into()]
+                    });
                     wrong.lock().unwrap().extend(found.into_iter().map(|what| format!("{number}: {what}")));
                 }
             });

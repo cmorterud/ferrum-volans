@@ -10,7 +10,7 @@ use crate::greatsword::Vow;
 use crate::level::Habits;
 use crate::loadout::{MOUNTS, Slot};
 use crate::math::{Fp, FpWide, Vec2Fp, Vec3Fp, angle_of, fp_int, mul, ticks, turn_per_tick, turn_toward, wide_mul, yaw_of};
-use crate::mech::{Buttons, Input, Mech, forward};
+use crate::mech::{Buttons, Input, Mech, forward, stick};
 use crate::space;
 use crate::stature::Steep;
 use crate::storm;
@@ -523,8 +523,7 @@ impl Bot {
                 let own = one.lane.own(world.mechs[me].position.flat());
                 let (way, aim) = (one.lane.way(), forward(self.yaw));
                 let out = Vec2Fp::new(-way.z, way.x).scaled(if own.z < 0 { Fp::NEG_ONE } else { Fp::ONE });
-                let push = |share: Fp| (share * 127).to_num::<i8>();
-                self.dash((push(out.dot(Vec2Fp::new(-aim.z, aim.x))), push(out.dot(aim))), 22);
+                self.dash((stick(out.dot(Vec2Fp::new(-aim.z, aim.x))), stick(out.dot(aim))), 22);
             } else if self.dodge_in == 0 && world.is_ringed(me) {
                 // Out of the open side of the fan.
                 let ahead = if self.roll(100) < 50 { 127 } else { -127 };
@@ -1165,9 +1164,8 @@ fn keep_out_of_the_fire(world: &World, mech: &Mech, input: &mut Input) {
     // And with nothing left to fly on, the shortest way out.
     if hot && let Some(out) = world.arena.melts.iter().find_map(|melt| melt.way_out(mech.position.flat())) {
         let ahead = forward(input.yaw);
-        let part = |way: Fp| mul(way, fp_int(127)).to_num::<i8>();
-        input.move_forward = part(out.dot(ahead));
-        input.move_right = part(out.dot(Vec2Fp::new(-ahead.z, ahead.x)));
+        input.move_forward = stick(out.dot(ahead));
+        input.move_right = stick(out.dot(Vec2Fp::new(-ahead.z, ahead.x)));
     }
 }
 

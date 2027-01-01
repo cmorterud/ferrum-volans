@@ -28,11 +28,14 @@ use mech_sim::{EventKind, Strike, Stuff, Weapon};
 const SEEN: f32 = 260.0;
 /// At most this many clods and this many puffs come off everybody together in one frame.
 const CLODS: usize = 26;
-const PUFFS: usize = 30;
+const PUFFS: usize = 44;
 /// About how long a lit blade is.
 const BLADE: f32 = 14.0;
 /// Whoever comes this near to falling metal stands in its sparks.
 const SPARKS: f32 = 75.0;
+/// This low and this fast over the ground, a mech drags what lies there along behind it, in two curtains.
+const LOW: f32 = 15.0;
+const FAST: f32 = 130.0;
 const FOAM: Vec3 = Vec3::new(1.15, 0.98, 1.02);
 
 #[derive(Resource)]
@@ -105,6 +108,15 @@ fn sweeps(weapon: Weapon) -> (f32, f32) {
     }
 }
 
+/// Clears the ground along the way that something went in this frame, which may be far.
+fn sweep(mantle: &mut Mantle, to: Vec3, went: Vec3, reach: f32, much: f32, heat: f32) {
+    let went = went.with_y(0.0);
+    let times = (went.length() / reach).ceil().clamp(1.0, 8.0);
+    for part in 0..times as u32 {
+        mantle.clear(to.with_y(0.0) - went * (part as f32 / times), reach, much, heat);
+    }
+}
+
 /// What shots and blasts do where they end.
 fn ground(
     sim: Res<Sim>,
@@ -142,7 +154,7 @@ fn ground(
             }
         }
         // Small shots only shake off what lay right there.
-        let (far, hard) = if reach > 2.0 { (reach * 1.9, 0.9) } else { (4.5, 0.45) };
+        let (far, hard) = if reach > 2.0 { (reach * 1.35, 0.95) } else { (4.5, 0.45) };
         for body in near(at, far) {
             mantle.knock(body, at, far, hard, hot > 0.6);
             if water && struck.is_none() && reach > 3.0 && at.y < 1.5 {
@@ -167,6 +179,15 @@ fn ground(
         for body in near(blast.at, strong * 10.0) {
             mantle.knock(body, blast.at, strong * 10.0, 0.9, true);
             mantle.sear(body, 0.5 * (1.0 - body.at.distance(blast.at) / (strong * 10.0 + 20.0)));
+        }
+    }
+    // Light mechs leave tracks, too.
+    if mantle.lays().returns > 0.0 {
+        for (_, unit) in sim.world.units().filter(|(unit, is)| is.alive && sim.world.is_troop(*unit)) {
+            let (at, speed) = (vec3(unit.position), vec3(unit.velocity).length());
+            if at.y < 1.5 && speed > 2.0 {
+                mantle.clear(at, 2.2, 0.75, 0.0);
+            }
         }
     }
     // Time began anew.
@@ -203,7 +224,8 @@ fn mechs(
         let (mech, shown) = (&world.mechs[drawn.mech], &shown.0[drawn.mech]);
         let (at, velocity) = (body.at, shown.velocity);
         let speed = velocity.length();
-        let over_ground = art::floor_under(&sim, at) < 0.5;
+        // Not at the bottom of a crevasse: the map is of what lies at the height of 0.
+        let over_ground = (-1.0..0.5).contains(&art::floor_under(&sim, at)) && at.y > -2.0;
         let exhausts = body.exhausts();
         let back = exhausts[0].1;
         for event in happened.iter().filter(|event| event.mech == drawn.mech) {
@@ -211,7 +233,7 @@ fn mechs(
                 // A launch shakes nearly all of it off at once, and digs a hole where it began.
                 EventKind::Afterburner { charge } => {
                     let charge: f32 = charge.to_num();
-                    mantle.shake(body, -velocity * 0.15 + Vec3::Y * 9.0, 0.5 + 0.45 * charge);
+                    mantle.shake(body, -velocity * 0.15 + Vec3::Y * 9.0, 0.4 + 0.35 * charge);
                     if over_ground && at.y < 14.0 {
                         let strong = (0.6 + 0.6 * charge) * (1.0 - at.y / 22.0);
                         let away = back.with_y(0.0).normalize_or_zero();
@@ -257,13 +279,23 @@ fn mechs(
                 let far = from.y / -way.y;
                 if far < 34.0 {
                     let strong = thrust.min(1.4) * (1.0 - far / 34.0);
-                    mantle.clear(from + way * far, 3.0 + 5.5 * strong, (1.3 * strong).min(1.0), strong * 0.8);
+                    let reach = 3.0 + 5.5 * strong;
+                    sweep(&mut mantle, from + way * far, velocity * seconds, reach, (1.3 * strong).min(1.0), strong * 0.8);
                 }
             }
             if body.grounded {
                 let slides = speed > 20.0;
                 for (foot, _) in body.feet().into_iter().filter(|(foot, _)| slides || foot.y < 0.45) {
-                    mantle.clear(foot.with_y(0.0), if slides { 2.1 } else { 1.9 }, 0.9, 0.0);
+                    sweep(&mut mantle, foot, velocity * seconds, if slides { 2.3 } else { 2.0 }, 0.9, 0.0);
+                }
+            }
+        }
+        let low = (1.0 - at.y / LOW).clamp(0.0, 1.0) * ((velocity.with_y(0.0).length() - FAST) / 170.0).clamp(0.0, 1.0);
+        if over_ground && low > 0.0 && !body.grounded {
+            sweep(&mut mantle, at, velocity * seconds, 3.0 + 3.0 * low, 0.35 + 0.65 * low, 0.1);
+            if camera.translation.distance(at) < SEEN * 1.5 && (water || mantle.lays().returns > 0.0) {
+                for step in 0..steps {
+                    curtain(&mut fx, &mut weather.dice, at, velocity, step as f32 * STEP, low, water);
                 }
             }
         }
@@ -284,10 +316,13 @@ fn mechs(
         if water && over_ground {
             let high = at.y.max(0.0);
             (spray, reaches) = if body.grounded {
-                (0.35 + speed / 90.0, 5.0 + speed / 8.0)
+                (0.5 + speed / 90.0, 7.0 + speed / 7.0)
             } else {
                 (0.5 * thrust * (1.0 - high / 16.0).max(0.0), 12.0)
             };
+        } else if over_ground && body.grounded && mantle.lays().returns > 0.0 && speed > 25.0 {
+            // Its own legs get some of what its feet throw up.
+            (spray, reaches) = ((speed / 110.0).min(1.0), 4.0 + speed / 16.0);
         }
         mantle.weather(
             body,
@@ -299,18 +334,11 @@ fn mechs(
                 blade,
                 spray: spray.min(1.6),
                 reaches,
-                feet: at.y.min(body.at.y),
+                feet: at.y,
             },
         );
-        let shed = mantle.take_shed();
-        if camera.translation.distance(at) > SEEN {
-            continue;
-        }
-        for shed in shed {
-            comes_off(&shed, velocity, &mantle, &mut weather, &mut loose, &mut fx);
-        }
         // It drips for as long as it is wet.
-        if steps > 0 {
+        if steps > 0 && camera.translation.distance(at) < SEEN {
             let drips = mantle.drips(body);
             for _ in 0..2.min(drips.len()) {
                 let (from, wet) = drips[(weather.dice.unit() * drips.len() as f32) as usize % drips.len()];
@@ -322,6 +350,32 @@ fn mechs(
                 }
             }
         }
+    }
+    for shed in mantle.take_shed().into_iter().filter(|shed| camera.translation.distance(shed.at) < SEEN) {
+        comes_off(&shed, &mantle, &mut weather, &mut loose, &mut fx);
+    }
+}
+
+/// What a mech that goes low and fast tears up on both sides of its way. `ago` is how many seconds ago it was there.
+fn curtain(fx: &mut Fx, dice: &mut Dice, at: Vec3, velocity: Vec3, ago: f32, strong: f32, water: bool) {
+    let ahead = velocity.with_y(0.0).normalize_or(Vec3::NEG_Z);
+    let aside = Vec3::new(-ahead.z, 0.0, ahead.x);
+    let from = (at - velocity * (ago + 0.02)).with_y(0.6);
+    for side in [-1.0, 1.0] {
+        let up = dice.range(9.0, 21.0) * (0.5 + 0.5 * strong);
+        fx.puff(Puff {
+            kind: Kind::Smoke,
+            born: fx.now,
+            life: dice.range(0.7, 1.25) * if water { 0.8 } else { 1.2 },
+            at: from + aside * side * dice.range(1.5, 4.0) - ahead * dice.range(0.0, 8.0),
+            velocity: aside * side * dice.range(8.0, 20.0) + Vec3::Y * up + velocity * 0.12,
+            drag: if water { 0.6 } else { 1.7 },
+            size: Vec2::new(1.8, 7.0) * (0.7 + 0.5 * strong),
+            color: if water { FOAM } else { fx.dust() },
+            hide: 0.3 + 0.2 * strong,
+            seed: dice.unit(),
+            weight: if water { 26.0 } else { 7.0 },
+        });
     }
 }
 
@@ -342,9 +396,9 @@ fn drop_of(born: f32, at: Vec3, velocity: Vec3, life: f32) -> Puff {
 }
 
 /// Lets loose what came off one part: lumps of it that fall, powder that hangs in the air, steam or drops.
-fn comes_off(shed: &Shed, carried: Vec3, mantle: &Mantle, weather: &mut Weather, loose: &mut Loose, fx: &mut Fx) {
+fn comes_off(shed: &Shed, mantle: &Mantle, weather: &mut Weather, loose: &mut Loose, fx: &mut Fx) {
     let Weather { dice, clods, puffs, .. } = weather;
-    let born = fx.now;
+    let (born, carried) = (fx.now, shed.carried);
     let wide = shed.size.clamp(1.0, 9.0);
     if shed.steam {
         if *puffs > 0 {
@@ -379,19 +433,23 @@ fn comes_off(shed: &Shed, carried: Vec3, mantle: &Mantle, weather: &mut Weather,
     for _ in 0..lumps.min(4).min(*clods) {
         *clods -= 1;
         let way = carried * 0.8 + shed.way * dice.range(0.3, 1.0) + dice.ball() * 4.0;
-        let size = dice.range(0.22, 0.34) * wide.sqrt();
+        let size = dice.range(0.24, 0.5) * wide.sqrt();
         loose.throw(Thing::Clod, shed.at + dice.ball() * wide * 0.25, way, size, false, born);
     }
     let Some(color) = mantle.lays().in_the_air() else { return };
-    for _ in 0..(1 + usize::from(shed.much > 0.3 && wide > 3.0)).min(*puffs) {
+    // A blast drives it out well past its own fire, where it hangs for a while and sinks.
+    let driven = shed.way.length() > 12.0;
+    let most = if driven && wide > 2.0 { 1 + (shed.much * 3.5) as usize } else { 1 };
+    for _ in 0..most.min(*puffs) {
         *puffs -= 1;
+        let (life, goes) = if driven { (dice.range(0.9, 2.1), dice.range(0.5, 1.3)) } else { (dice.range(0.5, 1.2), 0.5) };
         fx.puff(Puff {
             kind: Kind::Smoke,
             born,
-            life: dice.range(0.5, 1.2),
+            life,
             at: shed.at + dice.ball() * wide * 0.25,
-            velocity: carried * 0.55 + shed.way * dice.range(0.2, 0.7) + dice.ball() * 2.5,
-            drag: 2.2,
+            velocity: carried * 0.55 + shed.way * goes + dice.ball() * if driven { 7.0 } else { 2.5 },
+            drag: if driven { 1.7 } else { 2.2 },
             size: Vec2::new(0.5 + 0.1 * wide, 1.6 + 0.5 * wide),
             color,
             hide: (0.22 + 0.4 * shed.much).min(0.5),

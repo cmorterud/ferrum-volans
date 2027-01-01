@@ -46,6 +46,17 @@ skips the menu and starts a fight there, and `--roam` with it starts without an 
 - **drift**: a fleet that died in orbit over a green planet, and the harbour it was defending. There is no ground and
   **no gravity**: see [below](#without-gravity). Made for a battle.
 
+## What lies there
+
+The place leaves its marks on the mechs, and they leave theirs on the place. None of it changes how anything moves or what it takes.
+
+- On the **glacier** everybody begins snowed in. Hits and launches throw the snow off, engines and a lit blade melt it, and the wet
+  armor freezes over again. Speed blows most of it away. On **shipfall** it is mostly frost.
+- In the **forge** it is ash, and sparks that glow for a moment where they come down. At the **spaceport** it is sand.
+- On the **tether** legs get wet from below, and a hard landing soaks all of you. In the clouds of the **refinery** everything is damp.
+- Snow, ash and sand on the ground show where somebody walked, slid, landed or flew low, and what went off there. Two or three
+  minutes later it is covered again.
+
 ## Without gravity
 
 In the drift, and in the missions out in space, every mech floats, and flying costs no energy. Up on the screen is always the

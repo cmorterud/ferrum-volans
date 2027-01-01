@@ -62,6 +62,8 @@ pub struct Lays {
     pub ground: f32,
     /// Seconds until what was cleared on the ground is covered again. 0 if nothing is ever cleared there.
     pub returns: f32,
+    /// How many sparks come down on everything all the time, for each part and second.
+    pub embers: f32,
     /// What light mechs and everything else without a list of its own carry all the time.
     pub dusting: f32,
 }
@@ -80,6 +82,7 @@ impl Lays {
         damp: 0.0,
         ground: 0.0,
         returns: 0.0,
+        embers: 0.0,
         dusting: 0.0,
     };
 
@@ -89,8 +92,8 @@ impl Lays {
         thick: 0.16,
         most: 0.95,
         at_first: 0.9,
-        gathers: 0.03,
-        clings: 0.3,
+        gathers: 0.085,
+        clings: 0.42,
         melts: true,
         frost: 0.55,
         returns: 150.0,
@@ -99,15 +102,16 @@ impl Lays {
     };
 
     pub const ASH: Self = Self {
-        color: Vec3::new(0.105, 0.098, 0.094),
+        color: Vec3::new(0.225, 0.213, 0.205),
         rough: 0.97,
-        thick: 0.045,
-        most: 0.62,
-        at_first: 0.5,
-        gathers: 0.014,
+        thick: 0.06,
+        most: 0.78,
+        at_first: 0.68,
+        gathers: 0.02,
         clings: 0.35,
-        ground: 0.66,
+        ground: 0.52,
         returns: 200.0,
+        embers: 0.09,
         dusting: 0.4,
         ..Self::NOTHING
     };
@@ -181,7 +185,8 @@ pub struct Shed {
     /// How large the part is that it came from, and how much of it there was.
     pub size: f32,
     pub much: f32,
-    /// What pushed it, out of 0 for what only fell off. Its length is how hard.
+    /// How fast the mech goes, and what else pushed it off: nothing for what only fell.
+    pub carried: Vec3,
     pub way: Vec3,
     /// It went up in steam.
     pub steam: bool,
@@ -198,7 +203,7 @@ pub struct Weathers {
     pub mouths: [Vec3; 2],
     /// Its blade, from hilt to tip, if that is lit.
     pub blade: Option<(Vec3, Vec3)>,
-    /// How much water comes up at it from below, from 0 to 1, and how high up over its feet.
+    /// How much water comes up at it from below, or whatever else lies there, from 0 to 1, and how high up over its feet.
     pub spray: f32,
     pub reaches: f32,
     pub feet: f32,
@@ -349,7 +354,13 @@ impl Mantle {
         for skin in mech.skins().filter(|skin| skin.part != 0 && !skin.away) {
             let off = skin.at - at;
             let near = 1.0 - ((off.length() - skin.size * 0.5).max(0.0) / reach).min(1.0);
-            self.throw_off(&skin, much * near.sqrt(), off.normalize_or(Vec3::Y) * (8.0 + 26.0 * near * much), hot && near > 0.3);
+            self.throw_off(
+                &skin,
+                mech.going,
+                much * near.sqrt(),
+                off.normalize_or(Vec3::Y) * (10.0 + 34.0 * near * much),
+                hot && near > 0.3,
+            );
         }
     }
 
@@ -357,11 +368,11 @@ impl Mantle {
     pub fn shake(&mut self, mech: &Mech, way: Vec3, much: f32) {
         for skin in mech.skins().filter(|skin| skin.part != 0 && !skin.away) {
             let share = much * self.dice.range(0.55, 1.35);
-            self.throw_off(&skin, share, way, false);
+            self.throw_off(&skin, mech.going, share, way, false);
         }
     }
 
-    fn throw_off(&mut self, skin: &Skin, share: f32, way: Vec3, hot: bool) {
+    fn throw_off(&mut self, skin: &Skin, carried: Vec3, share: f32, way: Vec3, hot: bool) {
         let on = &mut self.parts[skin.part as usize];
         let gone = on.lies * share.clamp(0.0, 1.0);
         on.lies -= gone;
@@ -370,9 +381,9 @@ impl Mantle {
             on.wet = (on.wet + gone).min(1.0);
         }
         if gone > 0.03 {
-            self.shed.push(Shed { at: skin.top, size: skin.size, much: gone, way, steam: false });
+            self.shed.push(Shed { at: skin.top, carried, size: skin.size, much: gone, way, steam: false });
         } else if on.wet > 0.25 && share > 0.2 {
-            self.shed.push(Shed { at: skin.top, size: skin.size, much: 0.0, way, steam: false });
+            self.shed.push(Shed { at: skin.top, carried, size: skin.size, much: 0.0, way, steam: false });
         }
     }
 
@@ -405,7 +416,7 @@ impl Mantle {
         let blown = ((w.speed - 35.0) / 190.0).clamp(0.0, 1.0);
         // This much holds on to it in that wind.
         let holds = lays.most.max(lays.at_first) * (1.0 - (1.0 - lays.clings) * blown);
-        let damp = lays.damp;
+        let (damp, carried) = (lays.damp, mech.going);
         for skin in mech.skins().filter(|skin| skin.part != 0) {
             let part = skin.part as usize;
             if !std::mem::replace(&mut self.known[part], true) {
@@ -420,7 +431,7 @@ impl Mantle {
             }
             // The closer to a flame, the hotter.
             let to_mouth = w.mouths.iter().map(|mouth| mouth.distance(skin.at)).fold(f32::MAX, f32::min);
-            let from_engines = w.thrust.min(1.5) * (1.0 - (to_mouth - skin.size * 0.4).max(0.0) / 5.5).max(0.0);
+            let from_engines = (w.thrust.min(1.5) - 0.3).max(0.0) * (1.0 - (to_mouth - skin.size * 0.3).max(0.0) / 3.6).max(0.0);
             let from_blade = w.blade.map_or(0.0, |(hilt, tip)| {
                 let share = ((skin.at - hilt).dot(tip - hilt) / (tip - hilt).length_squared().max(0.01)).clamp(0.0, 1.0);
                 (1.0 - (skin.at.distance(hilt.lerp(tip, share)) - skin.size * 0.4).max(0.0) / 6.5).max(0.0)
@@ -432,7 +443,7 @@ impl Mantle {
                 on.lies -= gone;
                 // Now and then a piece of what the wind takes is large enough to see.
                 if self.dice.unit() < gone * 22.0 {
-                    self.shed.push(Shed { at: skin.top, size: skin.size, much: 0.09, way: Vec3::ZERO, steam: false });
+                    self.shed.push(Shed { at: skin.top, carried, size: skin.size, much: 0.09, way: Vec3::ZERO, steam: false });
                 }
             } else {
                 on.lies = (on.lies + lays.gathers * self.stays * (1.0 - heat) * w.seconds).min(holds);
@@ -445,13 +456,17 @@ impl Mantle {
                     on.lies = (on.lies - (melts - of_frost)).max(0.0);
                     on.wet = (on.wet + melts * 1.9).min(1.0);
                     if self.dice.unit() < melts * 2.4 {
-                        self.shed.push(Shed { at: skin.top, size: skin.size, much: 0.3, way: Vec3::ZERO, steam: true });
+                        self.shed.push(Shed { at: skin.top, carried, size: skin.size, much: 0.3, way: Vec3::ZERO, steam: true });
                     }
                 }
             }
-            // Water from below reaches the legs first.
+            // What comes up from below reaches the legs first.
             let low = 1.0 - ((skin.at.y - w.feet) / w.reaches.max(0.1)).clamp(0.0, 1.0);
-            on.wet = (on.wet + w.spray * low * 2.4 * w.seconds).min(1.0);
+            if lays.most > 0.0 {
+                on.lies = (on.lies + w.spray * low * 0.35 * (1.0 - heat) * self.stays * w.seconds).min(1.0).max(on.lies);
+            } else {
+                on.wet = (on.wet + w.spray * low * 2.4 * w.seconds).min(1.0);
+            }
             let was = on.wet;
             let dries = (0.045 + 0.1 * blown + 0.55 * heat) * w.seconds;
             on.wet = if on.wet > damp { (on.wet - dries).max(damp * (1.0 - heat)) } else { damp * (1.0 - heat * 0.8) };
@@ -461,6 +476,9 @@ impl Mantle {
                 on.frost = (on.frost + grows).min(lays.frost.max(on.frost));
             }
             on.glows = (on.glows - 0.3 * w.seconds).max(0.0);
+            if lays.embers > 0.0 && self.dice.unit() < lays.embers * w.seconds {
+                on.glows = on.glows.max(self.dice.range(0.35, 0.8));
+            }
         }
         self.list_changed = true;
     }
@@ -546,6 +564,7 @@ impl Map {
         }
         let (least, most) = (least.clamp(Vec2::ZERO, Vec2::splat(end)), most.clamp(Vec2::ZERO, Vec2::splat(end)));
         let (from, to) = (least.as_uvec2(), most.as_uvec2());
+        let mut changes = false;
         for y in from.y..=to.y {
             for x in from.x..=to.x {
                 let off = Vec2::new(x as f32, y as f32) - middle;
@@ -554,6 +573,7 @@ impl Map {
                 let uneven = 1.0 + 0.13 * (way * 3.0 + ragged).sin() + 0.09 * (way * 7.0 + ragged * 2.3).sin();
                 let share = off.length() / (far * uneven).max(0.5);
                 let dot = &mut self.dots[y as usize * WIDE + x as usize];
+                let before = *dot;
                 let level = |from: f32, to: f32| {
                     let t = ((from - share) / (from - to)).clamp(0.0, 1.0);
                     t * t * (3.0 - 2.0 * t)
@@ -566,7 +586,11 @@ impl Map {
                 let rim = (1.0 - ((share - 1.14) / 0.24).abs()).max(0.0);
                 let was = f32::from(dot[3]) / 255.0 * (1.0 - much * inside);
                 dot[3] = byte(was.max(rim * much * 0.9 * (1.0 - f32::from(dot[0]) / 255.0)));
+                changes |= *dot != before;
             }
+        }
+        if !changes {
+            return;
         }
         for y in from.y as usize / SQUARE..=to.y as usize / SQUARE {
             for x in from.x as usize / SQUARE..=to.x as usize / SQUARE {

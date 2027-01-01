@@ -8,6 +8,7 @@
 //! somewhere to be seen: [`Sim::world`] is the fight from this side, with the player in the first mech as always, so
 //! everything that draws or tells of a fight does so without knowing where the other pilot sits.
 
+use crate::commit::Plan;
 use crate::controls::{Controls, start_or_pause};
 use crate::design::{Design, Designs, hired_for_two};
 use crate::editor::Editor;
@@ -766,6 +767,7 @@ fn over(why: Why, other: &str, theirs: Option<Made>) -> (String, String) {
 fn tell(
     online: Res<Online>,
     sim: Res<Sim>,
+    plan: Option<Res<Plan>>,
     mut texts: Query<(&Piece, &mut Text, &mut Node)>,
     mut wait: Local<f32>,
     time: Res<Time<Real>>,
@@ -787,6 +789,8 @@ fn tell(
         let said = match piece {
             Piece::Big => big.clone(),
             Piece::Under => under.clone(),
+            // What a move could end with stands in the same place.
+            Piece::Line if plan.as_ref().is_some_and(|plan| plan.asks()) => default(),
             Piece::Line => link.filter(|_| fights).and_then(line).unwrap_or_default(),
         };
         if text.0 != said {

@@ -140,6 +140,13 @@ fn between(a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, d: vec4<f32>, f: vec2<f32>,
     return Swept(all.x, all.y, all.z, all.w, vec2(x.w - x.x, z.w - z.x) * finely);
 }
 
+// Whether the map has anything to say here, however the edges on it are bent.
+fn is_mapped(frame: vec4<f32>, p: vec2<f32>) -> bool {
+    let at = (p - frame.xy) * frame.z;
+    let bent = 2.0 * frame.z;
+    return all(at > vec2(-bent)) && all(at < vec2(frame.w + bent));
+}
+
 // For a ground with a shader of its own, which has the picture bound as it likes.
 fn swept_in(map: texture_2d<f32>, frame: vec4<f32>, p: vec2<f32>) -> Swept {
     let at = (p - frame.xy) * frame.z - 0.5;

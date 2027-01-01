@@ -17,7 +17,9 @@ nothing. In order of what to watch:
 - **Lights that cast shadows.** Keep to one sun. Blasts and shots light what is around them through the few lights that are there for
   that.
 - **Another pass over the whole screen.** Paint haze into the sky, or use the distance fog.
-- **A ground that reads many pictures.** The ground fills half of the screen.
+- **A ground that reads many pictures.** The ground fills half of the screen. Never lay one sheet of it under another: the card paints
+  the lower one too, and nobody sees it. Without that, and with coarser ground far off, a frame in Hearthside got a tenth shorter.
+- **Triangles thinner than a dot of the screen**, on ground that is seen from the side. Each is painted as if it were four dots wide.
 - **`discard` and alpha masks on large surfaces.** They keep a card from skipping what is hidden, on Apple's above all. Where a shader has to, it is in
   `@if(MAY_DISCARD)`, so that it is only there for what needs it.
 

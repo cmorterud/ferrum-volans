@@ -48,6 +48,7 @@ cargo run --release -- --profile
 
 It opens no window and takes about two minutes. It stops at five moments, from standing still to a mech
 blowing up, and times each again with one thing at a time left out: shadows, explosions, half the pixels.
+With `--mission whiteout --later 2900` the moments are that many ticks later, for what a mission has toward its end.
 It draws at the size the game was last played at. The table is printed at the end and saved in `logs/`.
 
 Two runs on GitHub do this without a machine of your own. The `gpu-profile` label on a pull request does it on a rented

@@ -162,7 +162,7 @@ struct Paints {
 }
 
 pub(crate) fn plugin(app: &mut App) {
-    app.init_resource::<Storm>().add_systems(Update, (weather, go, shine).run_if(resource_exists::<Paints>));
+    app.init_resource::<Storm>().add_systems(Update, (weather, go, shine, refine).run_if(resource_exists::<Paints>));
 }
 
 /// The morning that is behind the storm comes up past the bunker.
@@ -262,6 +262,12 @@ fn is_laid(at: Vec2) -> bool {
 
 /// A sheet of snow from one corner on. Its height is how deep it is, and that is what goes when something sweeps it away.
 fn sheet(from: Vec2, cells: UVec2, cell: Vec2, high: impl Fn(Vec2) -> f32) -> Mesh {
+    sheet_round(from, cells, cell, high, |_| false)
+}
+
+/// The same with a hole in it, where all four corners of a cell are `covered` by another sheet. Snow is the dearest paint here, and
+/// what lies under more of it would be painted all the same.
+fn sheet_round(from: Vec2, cells: UVec2, cell: Vec2, high: impl Fn(Vec2) -> f32, covered: impl Fn(Vec2) -> bool) -> Mesh {
     let at = |x: u32, z: u32| from + Vec2::new(x as f32, z as f32) * cell;
     let (mut positions, mut normals, mut deep) = (Vec::new(), Vec::new(), Vec::new());
     for z in 0..=cells.y {
@@ -275,7 +281,10 @@ fn sheet(from: Vec2, cells: UVec2, cell: Vec2, high: impl Fn(Vec2) -> f32) -> Me
         }
     }
     let wide = cells.x + 1;
-    let corners = (0..cells.y).flat_map(|z| (0..cells.x).map(move |x| z * wide + x));
+    let all = (0..cells.y).flat_map(|z| (0..cells.x).map(move |x| (x, z)));
+    let open =
+        all.filter(|(x, z)| ![(0, 0), (1, 0), (0, 1), (1, 1)].iter().all(|(right, down)| covered(at(x + right, z + down))));
+    let corners = open.map(|(x, z)| z * wide + x);
     let indices = corners.flat_map(|i| [i, i + wide, i + 1, i + 1, i + wide, i + wide + 1]).collect();
     mesh(positions, normals, deep, indices)
 }
@@ -363,7 +372,7 @@ fn buried_mech() -> Mesh {
 
 /// A heap this wide and high, for who lies under it or what came down.
 fn heap(half: Vec2, high: f32, seed: f32) -> Mesh {
-    let cells = UVec2::splat(30);
+    let cells = UVec2::splat(20);
     let cell = half * 2.0 / cells.as_vec2();
     sheet(-half, cells, cell, move |p| {
         let out = (p / half).length();
@@ -673,24 +682,25 @@ fn ground(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, lies: 
     let low = blocks.iter().filter(|block| block.min.y < 1.0 && block.size().y < 45.0 && block.size().y > 4.0);
     let low = low.filter(|block| ((block.min + block.max) / 2.0).xz().distance(BUNKER.xz()) > SHIELD);
     let stands: Vec<_> = low.map(|block| (((block.min + block.max) / 2.0).xz(), block.size().xz() / 2.0)).collect();
-    let mut lay = |from: Vec2, size: Vec2, cell: f32, sunk: f32, coarse: bool| {
-        let cells = (size / cell).round().as_uvec2();
+    let near = move |from: Vec2, size: Vec2| -> Vec<_> {
         let middle = from + size / 2.0;
         let near = |stand: &&(Vec2, Vec2)| (stand.0 - middle).abs().cmplt(size / 2.0 + stand.1 + 45.0).all();
-        let stands: Vec<_> = stands.iter().filter(near).copied().collect();
-        let mesh = scenery.workshop.later(move || {
-            sheet(from, cells, size / cells.as_vec2(), |at| {
-                depth(at, &stands) - sunk - if coarse && is_laid(at) { 6.0 } else { 0.0 }
-            })
-        });
-        commands.spawn((Mesh3d(mesh), MeshMaterial3d(lies.clone()), Transform::default(), NotShadowCaster, ChildOf(parent)));
+        stands.iter().filter(near).copied().collect()
+    };
+    let mut lay = |mesh: Handle<Mesh>, which: Option<Sheet>| {
+        let sheet = (Mesh3d(mesh), MeshMaterial3d(lies.clone()), Transform::default(), NotShadowCaster, ChildOf(parent));
+        let mut sheet = commands.spawn(sheet);
+        if let Some(which) = which {
+            sheet.insert(which);
+        }
     };
     // The street, up to where the ground opens.
+    let mut finely = Vec::new();
     let mut z = 1_890.0;
     while z > LAST - 20.0 {
         let in_the_square = z <= IN_THE_SQUARE.1 && z > IN_THE_SQUARE.0;
         let half = if in_the_square { SQUARE + 6.0 } else { STREET + 6.0 };
-        lay(Vec2::new(-half, z - 96.0), Vec2::new(half * 2.0, 96.0), 2.0, 0.0, false);
+        finely.push((Vec2::new(-half, z - 96.0), Vec2::new(half * 2.0, 96.0), 2.0));
         z -= 96.0;
     }
     let end = z;
@@ -698,19 +708,67 @@ fn ground(scenery: &mut Scenery, commands: &mut Commands, parent: Entity, lies: 
     for column in 0..6 {
         for row in 0..5 {
             let size = Vec2::new(150.0, 132.0);
-            let from = Vec2::new(-450.0 + size.x * column as f32, end - size.y * (row + 1) as f32);
-            lay(from, size, 3.0, 0.0, false);
+            finely.push((Vec2::new(-450.0 + size.x * column as f32, end - size.y * (row + 1) as f32), size, 3.0));
         }
+    }
+    for (from, size, cell) in finely {
+        let (stands, same) = (near(from, size), near(from, size));
+        let mesh = scenery.workshop.later(move || {
+            let cells = (size / cell).round().as_uvec2();
+            sheet(from, cells, size / cells.as_vec2(), |at| depth(at, &stands))
+        });
+        lay(mesh, Some(Sheet { from, size, fine: true }));
+        // From far off, with a rim that goes down all round, so that no gap shows where it meets a fine one.
+        let mesh = scenery.workshop.later(move || {
+            let cells = (size / (cell * 3.0)).round().as_uvec2();
+            let cell = size / cells.as_vec2();
+            sheet(from - cell, cells + 2, cell, |at| {
+                let inside = (at - from).cmpge(Vec2::splat(-0.1)).all() && (at - from - size).cmple(Vec2::splat(0.1)).all();
+                depth(at, &same) - if inside { 0.0 } else { 1.5 }
+            })
+        });
+        lay(mesh, Some(Sheet { from, size, fine: false }));
     }
     // And between and behind the houses, a little lower where it meets the rest.
     for column in 0..12 {
         for row in 0..18 {
             let size = Vec2::splat(216.0);
             let from = Vec2::new(-1_296.0 + size.x * column as f32, 2_000.0 - size.y * (row + 1) as f32);
-            lay(from, size, 12.0, 0.9, true);
+            let stands = near(from, size);
+            let mesh = scenery.workshop.later(move || {
+                let high = |at| depth(at, &stands) - 0.9 - if is_laid(at) { 6.0 } else { 0.0 };
+                sheet_round(from, UVec2::splat(18), Vec2::splat(12.0), high, is_laid)
+            });
+            lay(mesh, None);
         }
     }
-    lay(Vec2::splat(-9_000.0), Vec2::splat(18_000.0), 300.0, 3.0, false);
+    let mesh = scenery.workshop.later(|| {
+        let covered = |at: Vec2| at.x.abs() < 1_296.0 && at.y < 2_000.0 && at.y > 2_000.0 - 18.0 * 216.0;
+        sheet_round(Vec2::splat(-9_000.0), UVec2::splat(60), Vec2::splat(300.0), |at| depth(at, &[]) - 3.0, covered)
+    });
+    lay(mesh, None);
+}
+
+/// A piece of the street or the open ground. Each is there twice: finely for whoever is near, and coarsely.
+#[derive(Component)]
+struct Sheet {
+    from: Vec2,
+    size: Vec2,
+    fine: bool,
+}
+
+/// How near somebody has to be to see every wave in the snow. From further off its triangles are thinner than a dot of the screen,
+/// and each of them would be painted as if it were four times that.
+const FINE: f32 = 160.0;
+
+/// Shows each piece of ground finely or coarsely.
+fn refine(eye: Single<&GlobalTransform, crate::voyage::Main>, mut sheets: Query<(&Sheet, &mut Visibility)>) {
+    let eye = eye.translation();
+    for (sheet, mut visibility) in &mut sheets {
+        let nearest = eye.xz().clamp(sheet.from, sheet.from + sheet.size);
+        let near = nearest.extend(0.0).distance(eye.xz().extend(eye.y)) < FINE;
+        visibility.set_if_neq(if near == sheet.fine { Visibility::Inherited } else { Visibility::Hidden });
+    }
 }
 
 /// Lanterns from front to front, and the city's lamps.
@@ -730,7 +788,7 @@ fn feast(scenery: &mut Scenery, commands: &mut Commands, parent: Entity) {
     }
     for index in 0..LIT {
         let light =
-            PointLight { color: Color::linear_rgb(1.0, 0.56, 0.24), range: 120.0, radius: 0.8, intensity: 0.0, ..default() };
+            PointLight { color: Color::linear_rgb(1.0, 0.56, 0.24), range: 80.0, radius: 0.8, intensity: 0.0, ..default() };
         commands.spawn((Lamp(index), light, Transform::default(), ChildOf(parent)));
     }
 }

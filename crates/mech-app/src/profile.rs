@@ -38,6 +38,7 @@ use bevy::time::TimeUpdateStrategy;
 use mech_art::cloak::ClothMaterial;
 use mech_art::fx::FxMesh;
 use mech_art::places::Column;
+use mech_art::places::hearthside::{FlurryMaterial, SnowMaterial};
 use mech_art::places::tether::TetherMaterial;
 use mech_art::scars::Scars;
 use mech_art::shadows::Caster;
@@ -113,6 +114,8 @@ enum Cut {
     Buildings,
     Mechs,
     LightMechs,
+    Snow,
+    Flakes,
     Words,
     Screen,
     CopiedScreen,
@@ -142,7 +145,7 @@ enum Part {
     Screen,
 }
 
-const CUTS: [(Cut, &str); 46] = [
+const CUTS: [(Cut, &str); 48] = [
     (Cut::Nothing, "as it is"),
     (Cut::Shadows, "no shadows"),
     (Cut::ShadowEdges, "shadows with plain edges"),
@@ -172,6 +175,8 @@ const CUTS: [(Cut, &str); 46] = [
     (Cut::Buildings, "no buildings, deck, props"),
     (Cut::Mechs, "no mechs"),
     (Cut::LightMechs, "no light mechs"),
+    (Cut::Snow, "no deep snow on the ground"),
+    (Cut::Flakes, "no flakes in the air"),
     (Cut::Words, "no readouts"),
     (Cut::Screen, "not stretched over the screen"),
     (Cut::CopiedScreen, "copied to the screen"),
@@ -315,18 +320,19 @@ impl Profile {
             }
             Stage::Playing => {
                 self.run.push((tick, took, steps_now(world, own)));
+                let later = world.resource::<Options>().profile_later;
                 let Some(Scene(_, at, staged, before)) = SCENES.get(self.scene) else {
-                    if tick >= END {
+                    if tick >= END + later {
                         self.stage = Stage::Done;
                         self.finish(world);
                     }
                     return;
                 };
-                if !self.staged && tick + before >= *at {
+                if !self.staged && tick + before >= at + later {
                     self.staged = true;
                     set_off(world, *staged);
                 }
-                if tick >= *at {
+                if tick >= at + later {
                     play(world, false);
                     self.held.push(CUTS.iter().map(|_| Held::default()).collect());
                     let count = count(world);
@@ -619,28 +625,14 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
                 With<Column>,
             )>;
             hide::<Stands>(world, undo);
+            leave_out(world, Cut::Snow, undo);
         }
         Cut::Mechs => {
             hide::<Or<(With<MeshMaterial3d<BattleMaterial>>, With<MeshMaterial3d<ClothMaterial>>)>>(world, undo);
         }
-        Cut::LightMechs => {
-            // Whether they show is said anew each frame, so they go where no camera and no light looks.
-            let mut pieces = world.query_filtered::<(Entity, Option<&RenderLayers>), With<Piece>>();
-            let all: Vec<_> = pieces.iter(world).map(|(piece, layers)| (piece, layers.cloned())).collect();
-            for &(piece, _) in &all {
-                world.entity_mut(piece).insert(RenderLayers::none());
-            }
-            undo.push(Box::new(move |world| {
-                for (piece, layers) in all {
-                    let Ok(mut piece) = world.get_entity_mut(piece) else { continue };
-                    // What casts their shadows has a layer of its own.
-                    match layers {
-                        Some(layers) => piece.insert(layers),
-                        None => piece.remove::<RenderLayers>(),
-                    };
-                }
-            }));
-        }
+        Cut::LightMechs => look_past::<With<Piece>>(world, undo),
+        Cut::Snow => look_past::<With<MeshMaterial3d<SnowMaterial>>>(world, undo),
+        Cut::Flakes => look_past::<With<MeshMaterial3d<FlurryMaterial>>>(world, undo),
         Cut::Words => hide::<(With<Node>, Without<ChildOf>, Without<Backdrop>)>(world, undo),
         Cut::Screen => {
             let screens: Vec<_> = world.query_filtered::<Entity, With<IsDefaultUiCamera>>().iter(world).collect();
@@ -690,9 +682,17 @@ fn leave_out(world: &mut World, cut: Cut, undo: &mut Vec<Undo>) {
             }
         }
         Cut::Everything => {
-            for cut in
-                [Cut::Shots, Cut::Flames, Cut::Buildings, Cut::Mechs, Cut::LightMechs, Cut::Words, Cut::Shadows, Cut::Lamps]
-            {
+            for cut in [
+                Cut::Shots,
+                Cut::Flames,
+                Cut::Buildings,
+                Cut::Mechs,
+                Cut::LightMechs,
+                Cut::Flakes,
+                Cut::Words,
+                Cut::Shadows,
+                Cut::Lamps,
+            ] {
                 leave_out(world, cut, undo);
             }
         }
@@ -786,6 +786,25 @@ fn hide_these(world: &mut World, all: Vec<Entity>, undo: &mut Vec<Undo>) {
             }
         }));
     }
+}
+
+/// For what is told anew in each frame whether it shows: puts it where no camera and no light looks.
+fn look_past<F: QueryFilter>(world: &mut World, undo: &mut Vec<Undo>) {
+    let mut pieces = world.query_filtered::<(Entity, Option<&RenderLayers>), F>();
+    let all: Vec<_> = pieces.iter(world).map(|(piece, layers)| (piece, layers.cloned())).collect();
+    for &(piece, _) in &all {
+        world.entity_mut(piece).insert(RenderLayers::none());
+    }
+    undo.push(Box::new(move |world| {
+        for (piece, layers) in all {
+            let Ok(mut piece) = world.get_entity_mut(piece) else { continue };
+            // What casts the shadows of light mechs has a layer of its own.
+            match layers {
+                Some(layers) => piece.insert(layers),
+                None => piece.remove::<RenderLayers>(),
+            };
+        }
+    }));
 }
 
 /// Draws the fight this much smaller on each side.

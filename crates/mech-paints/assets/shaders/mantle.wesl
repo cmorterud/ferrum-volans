@@ -80,8 +80,8 @@ fn covered(slot: u32, on: vec4<f32>, was: Coat, p: vec3<f32>, px: vec3<f32>, py:
     if on.y > 0.0 {
         let film = on.y * (1.0 - 0.6 * on.x);
         let h = runs(p, now, up);
-        let wets = clamp(film * 1.5 + (h - 0.5) * 0.5 * film, 0.0, 1.0);
-        out.color *= mix(1.0, 0.52, wets * (1.0 - 0.7 * out.metal));
+        let wets = clamp(film * 1.9 + (h - 0.5) * 0.7 * film, 0.0, 1.0);
+        out.color *= mix(1.0, 0.42, wets * (1.0 - 0.7 * out.metal));
         out.rough = mix(out.rough, mix(0.2, 0.05, h), wets);
         if near > 0.0 {
             out.tilt += slope(n, wx, wy, h, runs(p + px, now, up), runs(p + py, now, up)) * 0.016 * film * near;

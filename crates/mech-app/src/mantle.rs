@@ -33,6 +33,9 @@ const PUFFS: usize = 30;
 const BLADE: f32 = 14.0;
 /// Whoever comes this near to falling metal stands in its sparks.
 const SPARKS: f32 = 75.0;
+/// This low and this fast over the ground, a mech drags what lies there along behind it, in two curtains.
+const LOW: f32 = 15.0;
+const FAST: f32 = 130.0;
 const FOAM: Vec3 = Vec3::new(1.15, 0.98, 1.02);
 
 #[derive(Resource)]
@@ -105,6 +108,15 @@ fn sweeps(weapon: Weapon) -> (f32, f32) {
     }
 }
 
+/// Clears the ground along the way that something went in this frame, which may be far.
+fn sweep(mantle: &mut Mantle, to: Vec3, went: Vec3, reach: f32, much: f32, heat: f32) {
+    let went = went.with_y(0.0);
+    let times = (went.length() / reach).ceil().clamp(1.0, 8.0);
+    for part in 0..times as u32 {
+        mantle.clear(to.with_y(0.0) - went * (part as f32 / times), reach, much, heat);
+    }
+}
+
 /// What shots and blasts do where they end.
 fn ground(
     sim: Res<Sim>,
@@ -167,6 +179,15 @@ fn ground(
         for body in near(blast.at, strong * 10.0) {
             mantle.knock(body, blast.at, strong * 10.0, 0.9, true);
             mantle.sear(body, 0.5 * (1.0 - body.at.distance(blast.at) / (strong * 10.0 + 20.0)));
+        }
+    }
+    // Light mechs leave tracks, too.
+    if mantle.lays().returns > 0.0 {
+        for (_, unit) in sim.world.units().filter(|(unit, is)| is.alive && sim.world.is_troop(*unit)) {
+            let (at, speed) = (vec3(unit.position), vec3(unit.velocity).length());
+            if at.y < 1.5 && speed > 2.0 {
+                mantle.clear(at, 2.2, 0.75, 0.0);
+            }
         }
     }
     // Time began anew.
@@ -257,13 +278,23 @@ fn mechs(
                 let far = from.y / -way.y;
                 if far < 34.0 {
                     let strong = thrust.min(1.4) * (1.0 - far / 34.0);
-                    mantle.clear(from + way * far, 3.0 + 5.5 * strong, (1.3 * strong).min(1.0), strong * 0.8);
+                    let reach = 3.0 + 5.5 * strong;
+                    sweep(&mut mantle, from + way * far, velocity * seconds, reach, (1.3 * strong).min(1.0), strong * 0.8);
                 }
             }
             if body.grounded {
                 let slides = speed > 20.0;
                 for (foot, _) in body.feet().into_iter().filter(|(foot, _)| slides || foot.y < 0.45) {
-                    mantle.clear(foot.with_y(0.0), if slides { 2.1 } else { 1.9 }, 0.9, 0.0);
+                    sweep(&mut mantle, foot, velocity * seconds, if slides { 2.3 } else { 2.0 }, 0.9, 0.0);
+                }
+            }
+        }
+        let low = (1.0 - at.y / LOW).clamp(0.0, 1.0) * ((velocity.with_y(0.0).length() - FAST) / 170.0).clamp(0.0, 1.0);
+        if over_ground && low > 0.0 && !body.grounded {
+            sweep(&mut mantle, at, velocity * seconds, 3.0 + 3.0 * low, 0.35 + 0.65 * low, 0.1);
+            if camera.translation.distance(at) < SEEN * 1.5 && (water || mantle.lays().returns > 0.0) {
+                for step in 0..steps {
+                    curtain(&mut fx, &mut weather.dice, at, velocity, step as f32 * STEP, low, water);
                 }
             }
         }
@@ -284,7 +315,7 @@ fn mechs(
         if water && over_ground {
             let high = at.y.max(0.0);
             (spray, reaches) = if body.grounded {
-                (0.35 + speed / 90.0, 5.0 + speed / 8.0)
+                (0.5 + speed / 90.0, 7.0 + speed / 7.0)
             } else {
                 (0.5 * thrust * (1.0 - high / 16.0).max(0.0), 12.0)
             };
@@ -322,6 +353,29 @@ fn mechs(
                 }
             }
         }
+    }
+}
+
+/// What a mech that goes low and fast tears up on both sides of its way. `ago` is how many seconds ago it was there.
+fn curtain(fx: &mut Fx, dice: &mut Dice, at: Vec3, velocity: Vec3, ago: f32, strong: f32, water: bool) {
+    let ahead = velocity.with_y(0.0).normalize_or(Vec3::NEG_Z);
+    let aside = Vec3::new(-ahead.z, 0.0, ahead.x);
+    let from = (at - velocity * (ago + 0.02)).with_y(0.6);
+    for side in [-1.0, 1.0] {
+        let up = dice.range(9.0, 21.0) * (0.5 + 0.5 * strong);
+        fx.puff(Puff {
+            kind: Kind::Smoke,
+            born: fx.now,
+            life: dice.range(0.7, 1.25) * if water { 0.8 } else { 1.2 },
+            at: from + aside * side * dice.range(1.5, 4.0) - ahead * dice.range(0.0, 8.0),
+            velocity: aside * side * dice.range(8.0, 20.0) + Vec3::Y * up + velocity * 0.12,
+            drag: if water { 0.6 } else { 1.7 },
+            size: Vec2::new(1.8, 7.0) * (0.7 + 0.5 * strong),
+            color: if water { FOAM } else { fx.dust() },
+            hide: 0.3 + 0.2 * strong,
+            seed: dice.unit(),
+            weight: if water { 26.0 } else { 7.0 },
+        });
     }
 }
 

@@ -62,6 +62,8 @@ pub struct Lays {
     pub ground: f32,
     /// Seconds until what was cleared on the ground is covered again. 0 if nothing is ever cleared there.
     pub returns: f32,
+    /// How many sparks come down on everything all the time, for each part and second.
+    pub embers: f32,
     /// What light mechs and everything else without a list of its own carry all the time.
     pub dusting: f32,
 }
@@ -80,6 +82,7 @@ impl Lays {
         damp: 0.0,
         ground: 0.0,
         returns: 0.0,
+        embers: 0.0,
         dusting: 0.0,
     };
 
@@ -99,15 +102,16 @@ impl Lays {
     };
 
     pub const ASH: Self = Self {
-        color: Vec3::new(0.105, 0.098, 0.094),
+        color: Vec3::new(0.225, 0.213, 0.205),
         rough: 0.97,
-        thick: 0.045,
-        most: 0.62,
-        at_first: 0.5,
-        gathers: 0.014,
+        thick: 0.06,
+        most: 0.78,
+        at_first: 0.68,
+        gathers: 0.02,
         clings: 0.35,
-        ground: 0.66,
+        ground: 0.52,
         returns: 200.0,
+        embers: 0.09,
         dusting: 0.4,
         ..Self::NOTHING
     };
@@ -459,6 +463,9 @@ impl Mantle {
                 on.frost = (on.frost + grows).min(lays.frost.max(on.frost));
             }
             on.glows = (on.glows - 0.3 * w.seconds).max(0.0);
+            if lays.embers > 0.0 && self.dice.unit() < lays.embers * w.seconds {
+                on.glows = on.glows.max(self.dice.range(0.35, 0.8));
+            }
         }
         self.list_changed = true;
     }
@@ -544,6 +551,7 @@ impl Map {
         }
         let (least, most) = (least.clamp(Vec2::ZERO, Vec2::splat(end)), most.clamp(Vec2::ZERO, Vec2::splat(end)));
         let (from, to) = (least.as_uvec2(), most.as_uvec2());
+        let mut changes = false;
         for y in from.y..=to.y {
             for x in from.x..=to.x {
                 let off = Vec2::new(x as f32, y as f32) - middle;
@@ -552,6 +560,7 @@ impl Map {
                 let uneven = 1.0 + 0.13 * (way * 3.0 + ragged).sin() + 0.09 * (way * 7.0 + ragged * 2.3).sin();
                 let share = off.length() / (far * uneven).max(0.5);
                 let dot = &mut self.dots[y as usize * WIDE + x as usize];
+                let before = *dot;
                 let level = |from: f32, to: f32| {
                     let t = ((from - share) / (from - to)).clamp(0.0, 1.0);
                     t * t * (3.0 - 2.0 * t)
@@ -564,7 +573,11 @@ impl Map {
                 let rim = (1.0 - ((share - 1.14) / 0.24).abs()).max(0.0);
                 let was = f32::from(dot[3]) / 255.0 * (1.0 - much * inside);
                 dot[3] = byte(was.max(rim * much * 0.9 * (1.0 - f32::from(dot[0]) / 255.0)));
+                changes |= *dot != before;
             }
+        }
+        if !changes {
+            return;
         }
         for y in from.y as usize / SQUARE..=to.y as usize / SQUARE {
             for x in from.x as usize / SQUARE..=to.x as usize / SQUARE {

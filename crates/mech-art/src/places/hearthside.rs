@@ -299,7 +299,7 @@ fn mesh(positions: Vec<[f32; 3]>, normals: Vec<[f32; 3]>, deep: Vec<[f32; 2]>, i
 
 /// A lump of packed snow of this size round its middle, and ice that hangs from the lower edge of it on the side toward +x.
 fn lump(size: Vec3, seed: u32, icicles: usize) -> Mesh {
-    let ball = Sphere::new(1.0).mesh().ico(6).expect("few enough triangles");
+    let ball = Sphere::new(1.0).mesh().ico(9).expect("few enough triangles");
     let ways: Vec<Vec3> = ball
         .attribute(Mesh::ATTRIBUTE_POSITION)
         .and_then(|at| at.as_float3())

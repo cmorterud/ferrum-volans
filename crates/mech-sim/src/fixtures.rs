@@ -486,7 +486,8 @@ impl World {
         for (index, fixture) in mission.fixtures.iter_mut().enumerate() {
             fixture.wait = fixture.wait.saturating_sub(1);
             let Some(shot) = fixture.kind.shot(&tuning).filter(|_| fixture.standing()) else { continue };
-            let shot = if fixture.holds > 0 { Shot { warning: LOOKS + fixture.holds, fixed: fixture.holds, ..shot } } else { shot };
+            let shot =
+                if fixture.holds > 0 { Shot { warning: LOOKS + fixture.holds, fixed: fixture.holds, ..shot } } else { shot };
             let gun = first + index;
             let mut ray = Ray {
                 gun,

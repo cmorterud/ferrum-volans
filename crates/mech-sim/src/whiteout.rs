@@ -108,18 +108,31 @@ pub enum Blizzard {
     /// This light mech gets up from under the snow.
     Wakes,
     /// What hangs there came loose, and then it is down.
-    SnowBreaks { shelf: usize },
-    SnowLands { shelf: usize },
+    SnowBreaks {
+        shelf: usize,
+    },
+    SnowLands {
+        shelf: usize,
+    },
     /// The eye is open.
-    Opens { at: Vec3Fp },
+    Opens {
+        at: Vec3Fp,
+    },
     /// It was hit while it was shut.
-    Feeds { at: Vec3Fp },
+    Feeds {
+        at: Vec3Fp,
+    },
     /// A ring goes out from the shield.
     Shivers,
     /// The light was found and holds still.
-    Holds { at: Vec3Fp },
+    Holds {
+        at: Vec3Fp,
+    },
     /// One of the three has hit. The third is the last.
-    Cracks { nth: u8, at: Vec3Fp },
+    Cracks {
+        nth: u8,
+        at: Vec3Fp,
+    },
 }
 
 /// Ticks that the snow takes to come down.
@@ -313,6 +326,13 @@ impl World {
             }
             _ => None,
         }
+    }
+
+    /// Where that will be in so many ticks. Only the bare patch moves.
+    pub(crate) fn bunker_target_in(&self, later: u16) -> Option<Vec3Fp> {
+        let target = self.bunker_target()?;
+        let storm = self.whiteout()?;
+        Some(if storm.part == Part::Patch { Whiteout::patch((storm.clock + later) % ROUND) } else { target.at })
     }
 
     /// The bunker's light: which of the fixtures it is, and where it comes from.
@@ -586,7 +606,8 @@ impl World {
             let high = fp_int(LIGHT_UP);
             let radius = fp_int(SHIELD);
             let out = sqrt_wide(wide_mul(radius, radius) - wide_mul(high, high)) + Fp::ONE;
-            light.position = BUNKER.with_flat(BUNKER.flat() + way.scaled(out));
+            let foot = Vec3Fp::up(high) - (light.muzzle() - light.position);
+            light.position = foot.with_flat(BUNKER.flat() + way.scaled(out));
             light.yaw = yaw_of(way);
         }
         if was == Gaze::Shut && storm.gaze == Gaze::Looks {

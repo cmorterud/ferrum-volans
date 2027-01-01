@@ -2,9 +2,9 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Ace, Blizzard, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, GnomonPhase, LANE_REACH, LIGHT_BREAKS, LIGHT_FINDS,
-    LIGHT_LANDS, LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, Strike, Stroke,
-    TICKS_PER_SECOND, Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas, hearthside,
+    Ace, Blizzard, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, GnomonPhase, LANE_REACH, LIGHT_BREAKS,
+    LIGHT_FINDS, LIGHT_LANDS, LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, Strike,
+    Stroke, TICKS_PER_SECOND, Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas, hearthside,
 };
 
 /// Metres walked from one footfall to the next.
@@ -993,13 +993,19 @@ impl Director {
                 }
                 Blizzard::SnowLands { shelf } => {
                     let at = Vec3Fp { y: Fp::ZERO, ..shelf_at(world, shelf) };
-                    vec![huge(ears, at, Sound::Rubble).level(1.3).pitch(0.55), huge(ears, at, Sound::Crash).level(0.7).pitch(0.35)]
+                    vec![
+                        huge(ears, at, Sound::Rubble).level(1.3).pitch(0.55),
+                        huge(ears, at, Sound::Crash).level(0.7).pitch(0.35),
+                    ]
                 }
                 Blizzard::Opens { at } => vec![huge(ears, at, Sound::Bell).level(1.2).pitch(1.5)],
                 Blizzard::Feeds { at } => vec![huge(ears, at, Sound::CannonCharge).level(1.2).pitch(0.5)],
                 Blizzard::Shivers => {
                     let at = hearthside::BUNKER;
-                    vec![huge(ears, at, Sound::IceCrack).level(1.3).pitch(0.45), huge(ears, at, Sound::Rubble).level(0.8).pitch(0.4)]
+                    vec![
+                        huge(ears, at, Sound::IceCrack).level(1.3).pitch(0.45),
+                        huge(ears, at, Sound::Rubble).level(0.8).pitch(0.4),
+                    ]
                 }
                 Blizzard::Holds { .. } => vec![Play::here(Sound::Bell).level(1.0).pitch(0.7)],
                 // The last one brings all of it down.

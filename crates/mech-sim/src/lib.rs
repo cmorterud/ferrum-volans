@@ -154,9 +154,9 @@ pub use pilot::Pilot;
 pub use places::bulkhead::{GAPS, Piece, TOWER_FOOT, TOWER_TOP};
 pub use places::candlemas::{self, HALLS, Hall};
 pub use places::cantonment;
-pub use places::hearthside;
 pub use places::gravamen::{Lies, Section};
 pub use places::halyard::{LEGS, LEVEL as HALYARD_LEVEL, PAIRS, RING, STAYS, Seam};
+pub use places::hearthside;
 pub use places::spaceport::DECKS;
 pub use places::umbra::{BORE, BREECH, LEVEL as UMBRA_LEVEL, MUZZLE, SEAT};
 pub use plunge::{

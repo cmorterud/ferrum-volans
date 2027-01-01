@@ -44,8 +44,12 @@ pub const PIERS: [Solid; 4] = [
     block(270, -880, 26, 26, 0, 40),
 ];
 /// Trams that got no further, two of them across the street and two in the square, and the fountain in the middle of that.
-pub const TRAMS: [Solid; 4] =
-    [block(-22, 1_252, 52, 13, 0, 13), block(24, 842, 52, 13, 0, 13), block(-64, 158, 13, 52, 0, 13), block(58, 40, 13, 52, 0, 13)];
+pub const TRAMS: [Solid; 4] = [
+    block(-22, 1_252, 52, 13, 0, 13),
+    block(24, 842, 52, 13, 0, 13),
+    block(-64, 158, 13, 52, 0, 13),
+    block(58, 40, 13, 52, 0, 13),
+];
 pub const FOUNTAIN: [Solid; 2] = [block(0, 108, 40, 40, 0, 5), block(0, 108, 10, 10, 5, 26)];
 
 /// Where the player starts, and where the one comes down who is still on guard here.
@@ -103,9 +107,10 @@ pub fn buildings() -> Vec<(Solid, bool)> {
         }
     }
     // Round the open ground at the bunker.
-    for (index, (x, z)) in [(430, -700), (440, -830), (430, -960), (445, -1_090), (420, -1_220), (300, -1_240), (170, -1_245), (40, -1_240)]
-        .into_iter()
-        .enumerate()
+    for (index, (x, z)) in
+        [(430, -700), (440, -830), (430, -960), (445, -1_090), (420, -1_220), (300, -1_240), (170, -1_245), (40, -1_240)]
+            .into_iter()
+            .enumerate()
     {
         for side in [-1, 1] {
             let [wide, deep, tall] = TALL[(index * 2 + (side + 1) as usize) % 5];
@@ -129,10 +134,7 @@ pub(crate) fn steps() -> Vec<Solid> {
             let (x, z) = (mul(wide, cos), mul(wide, sin));
             let out = Vec2Fp::new(x, z);
             let bottom = Vec3Fp::up(fp_int(step * EACH));
-            Solid {
-                min: BUNKER + bottom.with_flat(-out),
-                max: BUNKER + Vec3Fp::up(top).with_flat(out),
-            }
+            Solid { min: BUNKER + bottom.with_flat(-out), max: BUNKER + Vec3Fp::up(top).with_flat(out) }
         })
     });
     steps.filter(|step| step.max.x - step.min.x > 2 && step.max.z - step.min.z > 2).collect()
@@ -140,9 +142,21 @@ pub(crate) fn steps() -> Vec<Solid> {
 
 /// Where each of those who were left here stands, and which way it looks.
 pub(crate) fn posts(index: usize) -> (Vec3Fp, u16) {
-    const STREET_POSTS: [(i32, i32); IN_THE_STREET] =
-        [(-34, 1_330), (30, 1_296), (14, 1_214), (-36, 1_120), (38, 1_070), (-6, 985), (-38, 900), (-12, 800), (36, 735), (-36, 690),
-         (12, 610), (-28, 545), (32, 500)];
+    const STREET_POSTS: [(i32, i32); IN_THE_STREET] = [
+        (-34, 1_330),
+        (30, 1_296),
+        (14, 1_214),
+        (-36, 1_120),
+        (38, 1_070),
+        (-6, 985),
+        (-38, 900),
+        (-12, 800),
+        (36, 735),
+        (-36, 690),
+        (12, 610),
+        (-28, 545),
+        (32, 500),
+    ];
     /// Under what hangs over the square, by threes.
     const UNDER: [(i32, i32); 4] = [(-1, 210), (1, 114), (-1, 18), (1, 18)];
     const AT_THE_BUNKER: [(i32, i32); 5] = [(-90, -800), (90, -800), (-150, -920), (150, -920), (0, -820)];

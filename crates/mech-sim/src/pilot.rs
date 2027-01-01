@@ -208,11 +208,27 @@ impl Pilot {
             // Back to where all of it can be seen.
             return self.burn_to(world, hearthside::BUNKER + Vec3Fp::ints(40, 5, 260), false);
         };
-        // From in front of where it is.
-        let out = (mark.at - hearthside::BUNKER).flat().normalized();
-        let post = mark.at.flat() + out.scaled(OFF);
+        // What a shot takes from the trigger to there: what it aims for the last time, and the way.
+        let own = world.tuning_of(0);
+        let far = (mark.at - mech.middle()).length();
+        let slowest = |weapon: Weapon| match weapon {
+            Weapon::Slug | Weapon::Shell => far / own.shell_speed,
+            Weapon::Rotary => far / own.rotary_speed,
+            Weapon::Twin => own.twin_flash,
+            Weapon::Rifle => own.rifle_flash,
+            Weapon::Swell => own.swell_fuse,
+            _ => Fp::ZERO,
+        };
+        let later = slowest(mech.loadout.weapon(Slot::RightHand));
+        let at = world.bunker_target_in(ticks(later)).unwrap_or(mark.at);
+        // From in front of where it is. What is behind the shield comes round again.
+        let out = (at - hearthside::BUNKER).flat().normalized();
+        if part == whiteout::Part::Patch && out.z < Fp::lit("0.2") {
+            return self.bot.think(world, 0);
+        }
+        let post = hearthside::BUNKER.flat() + Vec2Fp::new(out.x * 90, fp_int(hearthside::SHIELD) + OFF);
         let gap = post - mech.position.flat();
-        let way = mark.at - mech.middle();
+        let way = at - mech.middle();
         self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), turn_per_tick(fp_int(240)));
         self.pitch = angle_of(way.flat().length(), way.y) as i16;
         let mut input = steer(Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() }, gap);
@@ -226,6 +242,7 @@ impl Pilot {
             // By how much sooner it has to be let go: what has to spin up, or gathers once more.
             let sooner = match weapon {
                 Weapon::Rotary => 30,
+                Weapon::Twin | Weapon::Rifle => 14,
                 Weapon::Swell => 12,
                 _ => 0,
             };

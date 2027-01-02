@@ -20,6 +20,7 @@ pub mod halyard;
 pub mod headlong;
 pub mod hearthside;
 pub mod karman;
+pub mod keelrest;
 mod moorings;
 pub mod outskirts;
 pub mod reentry;
@@ -91,6 +92,8 @@ pub enum Place {
     Moorings,
     /// A city that is snowed in, and the bunker that drinks its heat.
     Hearthside,
+    /// A harbour for submarines on the floor of a sea.
+    Keelrest,
 }
 
 impl Place {
@@ -140,6 +143,7 @@ impl Place {
             Self::Outskirts => (Some("outskirts.glb"), &outskirts::PICTURES),
             Self::Halyard => (Some("halyard.glb"), &halyard::PICTURES),
             Self::Cantonment => (Some("cantonment.glb"), &cantonment::PICTURES),
+            Self::Keelrest => (Some("keelrest.glb"), &keelrest::PICTURES),
             // What is left of that ship.
             Self::Karman => (Some("gravamen.glb"), &karman::PICTURES),
         };
@@ -173,6 +177,7 @@ impl Place {
             Self::Cantonment => cantonment::sun(),
             Self::Karman => karman::sun(),
             Self::Hearthside => hearthside::sun(),
+            Self::Keelrest => keelrest::sun(),
         }
     }
 }
@@ -209,6 +214,9 @@ pub(crate) fn paint(name: &str, textures: &Textures) -> Option<StandardMaterial>
         candlemas::paint(name, textures)
     } else if textures.has(&tether::PICTURES) {
         moorings::paint(name, textures)
+    } else if textures.has(&keelrest::PICTURES) {
+        // After all others, some of which have that picture as well.
+        keelrest::paint(name, textures)
     } else {
         headlong::paint(name, textures)
     }
@@ -381,6 +389,11 @@ pub struct Scenery<'w> {
     flurries: ResMut<'w, Assets<hearthside::FlurryMaterial>>,
     squall: ResMut<'w, Assets<hearthside::SquallMaterial>>,
     shields: ResMut<'w, Assets<hearthside::ShieldMaterial>>,
+    seabed: ResMut<'w, Assets<keelrest::SeabedMaterial>>,
+    motes: ResMut<'w, Assets<keelrest::MotesMaterial>>,
+    shafts: ResMut<'w, Assets<keelrest::ShaftMaterial>>,
+    fathoms: ResMut<'w, Assets<keelrest::FathomsMaterial>>,
+    pens: ResMut<'w, Assets<keelrest::PensMaterial>>,
     pub images: ResMut<'w, Assets<Image>>,
 }
 
@@ -417,6 +430,7 @@ impl Scenery<'_> {
             Place::Cantonment => cantonment::raise(self, commands, parent, arena),
             Place::Karman => karman::raise(self, commands, parent, arena),
             Place::Hearthside => hearthside::raise(self, commands, parent, arena),
+            Place::Keelrest => keelrest::raise(self, commands, parent, arena),
         };
         commands.insert_resource(backdrop);
     }

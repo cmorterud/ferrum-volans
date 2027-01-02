@@ -128,6 +128,7 @@ mod topple;
 mod tour;
 mod twin;
 mod umbra;
+mod undersea;
 mod view_tuning;
 mod voyage;
 mod words;
@@ -695,7 +696,7 @@ fn main() -> AppExit {
                     halyard::plugin,
                     (rearguard::plugin, umbra::plugin),
                     freefall::plugin,
-                    (plunge::plugin, blizzard::plugin, stakes::plugin),
+                    (plunge::plugin, blizzard::plugin, stakes::plugin, undersea::plugin),
                 ),
             ),
             (props::plugin, props_art::plugin, background::plugin),

@@ -388,7 +388,8 @@ impl World {
     /// What it does to whatever it strikes.
     pub(crate) fn blow_of(&self, projectile: &Projectile) -> Blow {
         let blow = projectile.weapon.blow(self.maker(projectile));
-        Blow { damage: blow.damage + projectile.power, impact: blow.impact + projectile.power / 10, ..blow }
+        let blast = self.arena.blast_reach(blow.blast, &self.tuning);
+        Blow { damage: blow.damage + projectile.power, impact: blow.impact + projectile.power / 10, blast, ..blow }
     }
 
     /// Two mechs can't stand in the same place. The lighter one gives way more.
@@ -1247,7 +1248,7 @@ impl World {
     }
 
     /// What a blast at `at` does to one of them.
-    fn blast_unit(
+    pub(crate) fn blast_unit(
         &mut self,
         victim: usize,
         at: Vec3Fp,
@@ -1322,7 +1323,7 @@ impl World {
         };
         let duel = duel.or_else(|| self.in_the_breach(victim, damage));
         let duel = duel.or_else(|| self.holds_on(victim, damage));
-        let duel = duel.or_else(|| self.in_the_snow(victim, by, damage));
+        let duel = duel.or_else(|| self.on_guard(victim, by, damage));
         let only_blades = self.blades_only();
         let through = self.past_the_sword(victim, push);
         let mech = &mut self.mechs[victim];

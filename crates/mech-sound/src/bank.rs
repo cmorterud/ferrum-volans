@@ -139,6 +139,11 @@ pub enum Sound {
     RadioOn,
     Murmur,
     RadioOff,
+    /// Under the sea: a ring of sound going out and what comes back of it, a hull that groans under the weight of the water, and
+    /// a great many bubbles on their way up.
+    Sonar,
+    Groan,
+    Bubbles,
 }
 
 /// When whatever makes [`Sound::Passing`] is overhead, in seconds from the start of it.
@@ -263,6 +268,9 @@ impl Sound {
         Self::RadioOn,
         Self::Murmur,
         Self::RadioOff,
+        Self::Sonar,
+        Self::Groan,
+        Self::Bubbles,
     ];
 
     pub(crate) fn manner(self) -> Manner {
@@ -326,6 +334,9 @@ impl Sound {
             // It gives way to every other cue.
             Self::Murmur => Manner { weight: 2.0, ..cue(0.3, 0.05) },
             Self::RadioOff => cue(0.15, 0.2),
+            Self::Sonar => great(0.95, 2, (0.6, 0.5)),
+            Self::Groan => manner(1.0, 0.3, 2, 3.0),
+            Self::Bubbles => manner(0.5, 0.05, 5, 0.9),
             Self::Armor => manner(0.55, 0.035, 5, 1.3),
             Self::Blast => manner(0.62, 0.03, 9, 1.2),
             Self::BigBlast => manner(0.95, 0.05, 4, 2.5),
@@ -375,6 +386,8 @@ impl Sound {
             | Self::FuelTank
             | Self::IceBreak
             | Self::Slash
+            | Self::Groan
+            | Self::Bubbles
             | Self::Rend => 3,
             Self::Landing | Self::Thunder | Self::Plasma | Self::Rubble | Self::Snap | Self::Destroyed | Self::Launch => 2,
             _ => 1,
@@ -432,6 +445,9 @@ impl Sound {
             Self::RadioOn => 0.3,
             Self::Murmur => 0.24,
             Self::RadioOff => 0.26,
+            Self::Sonar => 4.2,
+            Self::Groan => 3.6,
+            Self::Bubbles => 1.9,
             Self::Wave => 2.4,
             Self::Bared => 1.2,
             Self::Ignite => 2.0,
@@ -985,6 +1001,48 @@ impl Sound {
                 sheet.rush(0.8, (2_600.0, 1_400.0, 0.08), (0.003, 0.045));
                 sheet.layer(|age, noise| 0.3 * noise.next() * hit(age - 0.07, 0.001, 0.01));
                 sheet.over_the_air();
+            }
+            Self::Sonar => {
+                // One clean note that hardly falls, and the sea gives it back again and again, each time duller.
+                let strike = |sheet: &mut Sheet, after: f32, level: f32, pitch: f32, decay: f32| {
+                    sheet.layer(|age, _| {
+                        let age = age - after;
+                        let turn = (pitch * age - 9.0 * age * age) * TAU;
+                        level * (turn.sin() + 0.22 * (turn * 2.01).sin() * (-age * 9.0).exp()) * hit(age, 0.006, decay)
+                    });
+                };
+                strike(&mut sheet, 0.0, 0.9, 742.0, 0.5);
+                strike(&mut sheet, 0.02, 0.3, 745.5, 1.1);
+                strike(&mut sheet, 0.62, 0.3, 737.0, 0.55);
+                strike(&mut sheet, 1.35, 0.17, 731.0, 0.7);
+                strike(&mut sheet, 2.3, 0.08, 727.0, 0.8);
+                sheet.drop(0.5, (70.0, 44.0, 0.1), (0.004, 0.16));
+            }
+            Self::Groan => {
+                // Long plates give way a little at a time: a low note that bends, and another that rubs against it.
+                let low = 46.0 * tone;
+                sheet.tone(0.9, |age| low * (1.0 + 0.24 * (age * 1.7).sin() - 0.06 * age), (0.35, 1.3), 1.6);
+                sheet.tone(0.55, |age| low * 2.37 * (1.0 - 0.1 * (age * 2.3 + 1.0).sin()), (0.6, 0.9), 2.2);
+                sheet.rise(0.35, (420.0, 170.0, 1.4), (0.4, 1.1));
+                sheet.crackle(0.35, 26.0, 1.6);
+                sheet.rumble(0.6, 1.5);
+                sheet.drive(1.7);
+                sheet.echo(0.23, 0.4);
+            }
+            Self::Bubbles => {
+                // Each of them is a short note that climbs as it shrinks. There are fewer and fewer.
+                for nth in 0..46 {
+                    let share = nth as f32 / 46.0;
+                    let after = 1.45 * share * share + sheet.noise.between(0.0, 0.07);
+                    let pitch = sheet.noise.between(190.0, 860.0) * tone;
+                    let (level, long) = (sheet.noise.between(0.1, 0.34) * (1.0 - 0.7 * share), sheet.noise.between(0.018, 0.05));
+                    sheet.layer(|age, _| {
+                        let age = age - after;
+                        let turn = pitch * (age + 2.6 * age * age) * TAU;
+                        level * turn.sin() * hit(age, 0.003, long)
+                    });
+                }
+                sheet.rush(0.5, (900.0, 320.0, 0.5), (0.03, 0.4));
             }
             Self::GatesOpen => {
                 // Two bolts knock back, the plates groan out and thud against their stops, and the drums are up.

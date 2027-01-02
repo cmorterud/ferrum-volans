@@ -151,6 +151,31 @@ Some places have no ground. Everybody floats there, and up on the screen is alwa
 - On a deck that lies level one stands and walks as anywhere.
 - Toward the edge of the place a mech that goes on outward is slowed more and more, down to nothing at the edge itself, and is pushed back in. There is no wall to run into.
 
+## Under water
+
+An arena can be under water. Then a mech's own numbers are multiplied as it moves, before anything else is worked out, so that every rule above stays as it is:
+
+| | Percent of normal |
+| --- | --- |
+| Walking | **72** (`water_walk`) |
+| Cruising and flying | **65** (`water_boost`) |
+| How hard the engines push and turn it | **62** (`water_push`) |
+| Speed of the burst at the start of a dash | **94** (`water_burst`) |
+| How hard that burst is stopped | **210** (`water_stops`) |
+| Time until the next burst | **70** (`water_rest`) |
+| What bursts cost | **80** (`water_costs`) |
+| Speed of a held dash | **74** (`water_dash`) |
+| Speed of the afterburner | **78** (`water_burn`) |
+| Gravity | **24** (`water_weight`) |
+| Greatest speed of a fall | **28** (`water_sinks`) |
+| Climbing | **66** (`water_rise`) |
+| What climbing and hovering cost | **30** (`water_floats`) |
+| Heat made, and cooling | **45** (`water_heat`), **300** (`water_cools`) |
+| How fast energy comes back | **135** (`water_fills`) |
+| How far a blast reaches | **160** (`water_blast`) |
+
+The idea: slow where you let yourself drift, quick where you swim. Cruising for three seconds takes you 135 m instead of 208 m, but short dashes one after another take you as far as on land, because the water stops each of them and the next comes sooner. So whoever moves in strokes is as fast as ever, and it feels different in the hands. Falling is so slow that height is a place to be and not a moment.
+
 ## Lanes
 
 Some decks have strips that carry whatever is on them, or up to 30 m over them, like a moving walkway. Before a mech on a lane moves, the lane's speed is taken off its velocity, and afterwards it is put back. So all of its own moves work on a lane as they do beside it, and the speeds add up. Whoever leaves a lane keeps its speed and coasts.

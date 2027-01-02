@@ -559,7 +559,7 @@ pub mod tests {
     const TICK: f32 = 1.0 / SECOND;
 
     /// Everybody whom each mission is about.
-    pub const CAST: [(MissionKind, Ace); 12] = [
+    pub const CAST: [(MissionKind, Ace); 13] = [
         (MissionKind::Umbra, Ace::Odile),
         (MissionKind::Freefall, Ace::Marrow),
         (MissionKind::Landfall, Ace::Odile),
@@ -572,6 +572,7 @@ pub mod tests {
         (MissionKind::Rearguard, Ace::Marrow),
         (MissionKind::LastLight, Ace::Volans),
         (MissionKind::Whiteout, Ace::Cinder),
+        (MissionKind::Slackwater, Ace::Vigil),
     ];
 
     /// One flight of a mission by the scripted pilot.

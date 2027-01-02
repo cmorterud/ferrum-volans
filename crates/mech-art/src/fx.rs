@@ -1,6 +1,7 @@
 //! Flames, blasts, smoke and beams. Everything is a quad in one mesh, sorted and rebuilt each
 //! frame, so a sky full of missiles is still a single draw.
 
+use crate::places::keelrest::{SWALLOWS, WATER};
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
@@ -59,6 +60,10 @@ pub enum Kind {
     Arc = 8,
     /// A tongue of burning gas that opens out along its velocity, which is its length.
     Jet = 9,
+    /// A swarm of bubbles, in water.
+    Bubbles = 10,
+    /// One great bubble with a skin that bends the light, which is what a blast makes of the water round it.
+    Hollow = 11,
 }
 
 /// What an engine burns in: the usual orange, or a color of its own, which is one at its brightest.
@@ -124,9 +129,14 @@ pub struct Puff {
 
 /// More than this and the oldest go early, so that the heaviest fighting still draws in time.
 const MOST: usize = 2_600;
+/// The color of bubbles, and of water that has nothing in it, and how much of each color a metre of that swallows.
+const FOAM: Vec3 = Vec3::new(0.5, 0.74, 0.78);
 /// How many times over smoke and fire may cover the screen. They are the dearest thing there is to
 /// draw, so when a fight fills the view with them, some of them thin out.
 const LAYERS: f32 = 5.0;
+
+/// For so many seconds a flash lights up what is in the water.
+const FLASHES: f32 = 0.4;
 
 struct Ribbon {
     points: Vec<Vec3>,
@@ -188,6 +198,12 @@ pub struct Fx {
     pub weightless: bool,
     /// There is nothing below, not even a deck that smoke and light would end at.
     pub bottomless: bool,
+    /// All of it is under water. Nothing burns for long there, smoke is bubbles, and light doesn't get far.
+    pub drowned: bool,
+    /// The lamp that bubbles and silt are seen by down there: where it is, which way it shines and how bright.
+    pub lamp: Option<(Vec3, Vec3, f32)>,
+    /// What flashed a moment ago: where, when, and how large it was. That lights up the water round it.
+    flashes: Vec<(Vec3, f32, f32)>,
 }
 
 impl Fx {
@@ -197,7 +213,145 @@ impl Fx {
     }
 
     pub fn puff(&mut self, p: Puff) {
-        self.puffs.push(p);
+        if self.drowned {
+            self.sink(p);
+        } else {
+            self.puffs.push(p);
+        }
+    }
+
+    /// The same under water, where whatever burns goes out at once and leaves steam, and everything is soon stopped.
+    fn sink(&mut self, p: Puff) {
+        let bubbles = Puff {
+            kind: Kind::Bubbles,
+            life: p.life.clamp(0.7, 2.4) * 1.25,
+            drag: p.drag * 2.0 + 1.5,
+            color: FOAM,
+            // They rise, and faster and faster.
+            weight: -7.0,
+            ..p
+        };
+        let puff = match p.kind {
+            // What was blown off the ground stays in the water for a long time.
+            Kind::Smoke if p.color.normalize_or_zero().dot(self.dust().normalize_or_zero()) > 0.9985 => Puff {
+                life: p.life * 1.8,
+                drag: p.drag * 1.6 + 1.2,
+                velocity: p.velocity * 0.8,
+                weight: 0.0,
+                hide: p.hide * 0.75,
+                ..p
+            },
+            Kind::Smoke => Puff { hide: p.hide * 0.8, ..bubbles },
+            Kind::Fire => {
+                let late = Puff { born: p.born + p.life * 0.2, hide: p.hide * 0.7, size: p.size * 1.05, ..bubbles };
+                self.puffs.push(late);
+                // No flames: only their light, for a moment, in the middle of the steam.
+                let color = Vec3::new(1.0, 0.44, 0.14) * p.color.max_element().min(2.0) * 0.5;
+                Puff { kind: Kind::Glow, life: p.life * 0.36, size: p.size * 0.9, drag: p.drag * 1.6, hide: 0.0, color, ..p }
+            }
+            Kind::Streak => Puff { life: p.life * 0.4, drag: p.drag * 3.0 + 4.0, weight: p.weight * 0.15, ..p },
+            Kind::Glow | Kind::Star => {
+                if p.size.max_element() > 5.0 && p.life < 1.0 {
+                    self.flashes.push((p.at, p.born, p.size.max_element()));
+                }
+                // The water round it shines as well.
+                Puff { life: p.life * 1.3, size: p.size * 1.25, ..p }
+            }
+            Kind::Ring => Puff { color: FOAM * 0.25 * p.color.max_element().min(1.5), hide: p.hide * 0.5, ..p },
+            _ => p,
+        };
+        self.puffs.push(puff);
+    }
+
+    /// A blast under water: a flash, a hollow that it tears open, which the water slams shut again so hard that it bursts a
+    /// second time, and then a cloud of bubbles on its way up.
+    fn burst(&mut self, at: Vec3, size: f32, dice: &mut Dice) {
+        let born = self.now;
+        // Right beside whoever looks, it must not take all of the picture.
+        let seen = (at.distance(self.eye) / (size * 6.0)).clamp(0.12, 1.0);
+        // The larger, the longer until the water is back.
+        let shuts = 0.16 + 0.016 * size;
+        let base = Puff {
+            kind: Kind::Hollow,
+            born,
+            life: shuts,
+            at,
+            velocity: Vec3::ZERO,
+            drag: 2.0,
+            size: Vec2::ONE,
+            color: FOAM,
+            hide: seen.sqrt(),
+            seed: dice.unit(),
+            weight: 0.0,
+        };
+        let flash = Puff { kind: Kind::Glow, life: 0.17, hide: 0.0, color: Vec3::new(3.6, 3.3, 2.5) * seen, ..base };
+        self.sink(Puff { size: Vec2::new(size * 2.7, size * 1.5), ..flash });
+        self.sink(Puff { kind: Kind::Star, life: 0.1, size: Vec2::new(size * 1.1, size * 1.5), ..flash });
+        self.puffs.push(Puff { size: Vec2::new(size * 0.3, size * 1.15), ..base });
+        self.puffs.push(Puff { born: born + shuts, life: shuts * 0.7, size: Vec2::new(size * 1.15, size * 0.24), ..base });
+        let again = born + shuts * 1.7;
+        self.sink(Puff {
+            born: again,
+            life: 0.12,
+            size: Vec2::new(size * 1.3, size * 0.9),
+            color: Vec3::new(1.4, 2.2, 2.6) * seen,
+            ..flash
+        });
+        self.puffs.push(Puff {
+            born: again,
+            life: shuts * 0.8,
+            size: Vec2::new(size * 0.24, size * 0.72),
+            hide: 0.8 * seen,
+            ..base
+        });
+        // The blow itself, which is through the water before anything else has moved.
+        self.puffs.push(Puff { life: 0.3, size: Vec2::new(size * 0.8, size * 5.5), hide: 0.13 * seen, ..base });
+        for index in 0..13 {
+            let way = dice.ball();
+            self.puffs.push(Puff {
+                kind: Kind::Bubbles,
+                born: if index < 5 { born + shuts * 0.5 } else { again + dice.range(0.0, 0.18) },
+                at: at + way * size * 0.55,
+                velocity: way * size * dice.range(0.8, 2.6) + Vec3::Y * size * 0.25,
+                drag: 1.9,
+                life: dice.range(1.4, 3.4),
+                size: Vec2::new(size * 0.28, size * dice.range(0.5, 1.05)),
+                hide: 0.8,
+                seed: dice.unit(),
+                weight: -dice.range(4.0, 9.0),
+                ..base
+            });
+        }
+        for _ in 0..14 {
+            let way = dice.ball().normalize_or_zero();
+            self.puffs.push(Puff {
+                kind: Kind::Streak,
+                velocity: way * size * dice.range(8.0, 20.0),
+                drag: 7.0,
+                life: dice.range(0.2, 0.5),
+                size: Vec2::new(size * 0.03, size * 0.01),
+                color: Vec3::new(8.0, 4.6, 1.8),
+                hide: 0.0,
+                seed: dice.unit(),
+                ..base
+            });
+        }
+    }
+
+    /// How well something is seen down there that has no light of its own.
+    fn lit(&self, at: Vec3) -> f32 {
+        let mut bright = 0.16;
+        if let Some((from, way, strong)) = self.lamp {
+            let off = at - from;
+            let far = off.length().max(0.1);
+            bright += 1.15 * strong * smoothstep(0.86, 0.96, off.dot(way) / far) * (-far / 95.0).exp();
+        }
+        for (from, born, size) in &self.flashes {
+            let fades = 1.0 - (self.now - born) / FLASHES;
+            let reach = size * 2.2;
+            bright += 1.9 * fades.clamp(0.0, 1.0).powi(2) * reach * reach / (reach * reach + from.distance_squared(at));
+        }
+        bright
     }
 
     /// What burns and smokes this near is older by so many seconds all at once, so that it is soon gone.
@@ -225,15 +379,58 @@ impl Fx {
     }
 
     pub fn streak(&mut self, tail: Vec3, head: Vec3, width: f32, color: Vec3) {
+        // Whatever goes this fast through water leaves a thread of bubbles.
+        let dice = (self.now * 60.0 + head.x * 3.7 + head.z * 1.3).rem_euclid(1.0);
+        if self.drowned && dice < 0.45 && tail.distance_squared(head) > 1.0 {
+            self.puffs.push(Puff {
+                kind: Kind::Bubbles,
+                born: self.now,
+                life: 0.45 + dice,
+                at: tail.lerp(head, dice * 2.0),
+                velocity: Vec3::ZERO,
+                drag: 1.0,
+                size: Vec2::new(width * 1.5 + 0.1, width * 2.5 + 0.7),
+                color: FOAM,
+                hide: 0.55,
+                seed: dice * 2.0,
+                weight: -3.0,
+            });
+        }
         self.push(Kind::Streak, (tail + head) / 2.0, width, Shape::Along(tail, head), color.extend(0.0), 0.0, 0.0);
     }
 
     pub fn beam(&mut self, from: Vec3, to: Vec3, width: f32, color: Vec3, time: f32) {
+        if self.drowned {
+            // Each part of it is as far off as it is, and the water round it boils.
+            const PARTS: usize = 10;
+            for part in 0..PARTS {
+                let [a, b] = [part, part + 1].map(|end| from.lerp(to, end as f32 / PARTS as f32));
+                self.push(Kind::Beam, (a + b) / 2.0, width, Shape::Along(a, b), (color * 0.8).extend(0.0), 0.3, time);
+                let dice = (self.now * 97.0 + part as f32 * 0.37 + from.x).rem_euclid(1.0);
+                if dice < 0.3 && from.distance_squared(to) > 400.0 {
+                    self.puffs.push(Puff {
+                        kind: Kind::Bubbles,
+                        born: self.now,
+                        life: 0.9 + 3.0 * dice,
+                        at: a.lerp(b, dice * 3.3),
+                        velocity: Vec3::Y * 2.0,
+                        drag: 1.0,
+                        size: Vec2::new(width * 0.8, width * 1.6 + 2.4),
+                        color: FOAM,
+                        hide: 0.7,
+                        seed: dice * 3.3,
+                        weight: -8.0,
+                    });
+                }
+            }
+            return;
+        }
         self.push(Kind::Beam, from.lerp(to, 0.1), width, Shape::Along(from, to), color.extend(0.0), 0.3, time);
     }
 
     /// A ribbon of smoke through points from newest to oldest.
     pub fn trail(&mut self, points: Vec<Vec3>, width: Vec2, color: Vec3, hide: f32, seed: f32) {
+        let (color, hide) = if self.drowned { (FOAM * self.lit(points[0]) * 0.8, hide * 0.5) } else { (color, hide) };
         self.ribbons.push(Ribbon { points, width, color, hide, seed });
     }
 
@@ -241,6 +438,8 @@ impl Fx {
     /// `white` is how much hotter than usual it burns, from 0 to 1.
     #[allow(clippy::too_many_arguments)]
     pub fn flame(&mut self, at: Vec3, along: Vec3, bore: f32, power: f32, white: f32, time: f32, burns: Burns) {
+        // Under water it is short and nearly white.
+        let (power, white) = if self.drowned { (power * 0.55, white.max(0.35)) } else { (power, white) };
         let burn = |usual: Vec3, hotter: Vec3| burns.light(usual).lerp(hotter, white);
         if power < 0.02 {
             return;
@@ -272,12 +471,16 @@ impl Fx {
     pub fn jet(&mut self, at: Vec3, reach: Vec3, wide: f32, hard: f32, seed: f32, time: f32, burns: Burns) {
         // The seed is also where it is in the clouds, so the fire runs outward as that changes.
         let seed = (seed - time * 0.16).rem_euclid(1.0);
+        let reach = if self.drowned { reach * 0.5 } else { reach };
         let color = burns.fire(1.5 * hard.min(1.2)).extend(0.3 * hard.min(1.0));
         self.push(Kind::Jet, at, wide, Shape::Along(at, at + reach), color, seed, 0.0);
     }
 
     /// A fireball with sparks, smoke, a flash and a shock ring.
     pub fn explosion(&mut self, at: Vec3, size: f32, dice: &mut Dice) {
+        if self.drowned {
+            return self.burst(at, size, dice);
+        }
         let born = self.now;
         let base = Puff {
             kind: Kind::Fire,
@@ -363,7 +566,7 @@ impl Fx {
             _ => (0.5, 1.6),
         };
         let (eye, ahead) = (camera.translation, camera.forward().as_vec3());
-        let cloud = |s: &Sprite| matches!(s.kind, Kind::Smoke | Kind::Fire);
+        let cloud = |s: &Sprite| matches!(s.kind, Kind::Smoke | Kind::Fire | Kind::Bubbles);
         let mut layers = 0.0;
         let thinned = self.thinned;
         sprites.retain_mut(|s| {
@@ -415,11 +618,20 @@ impl Fx {
             let fade = 1.0 - t;
             // Clouds roll over the ground instead of being cut off by it.
             let ground = if p.at.y < -1.0 { self.floor } else { 0.0 };
-            let at = if matches!(p.kind, Kind::Smoke | Kind::Fire) { at.with_y(at.y.max(ground + grown * 0.55)) } else { at };
+            let at = if matches!(p.kind, Kind::Smoke | Kind::Fire | Kind::Bubbles) {
+                at.with_y(at.y.max(ground + grown * 0.55))
+            } else {
+                at
+            };
             match p.kind {
-                Kind::Smoke => {
+                Kind::Smoke | Kind::Bubbles => {
+                    let color = if self.drowned { p.color * self.lit(at) } else { p.color };
                     let show = p.hide * fade.powf(1.2) * (a * 9.0).min(1.0);
-                    self.push(p.kind, at, grown, Shape::Billboard(p.seed * 6.3 + a * 0.2), p.color.extend(show), p.seed, t);
+                    self.push(p.kind, at, grown, Shape::Billboard(p.seed * 6.3 + a * 0.2), color.extend(show), p.seed, t);
+                }
+                Kind::Hollow => {
+                    let bright = (self.lit(at) * 0.8).min(2.0);
+                    self.push(p.kind, at, grown, Shape::Billboard(0.0), (p.color * bright).extend(p.hide), p.seed, t);
                 }
                 Kind::Fire => self.push(
                     p.kind,
@@ -622,6 +834,15 @@ pub fn spawn(
     ));
 }
 
+/// Takes from a sprite what the water between it and the eye swallows. The haze does that for everything else.
+fn drown(sprite: &mut Sprite, eye: Vec3) {
+    let left = (-SWALLOWS * sprite.at.distance(eye)).exp();
+    let color = sprite.color.truncate() * left;
+    // What hides something is the color of water from afar. A flame isn't there for long enough to matter.
+    let hides = matches!(sprite.kind, Kind::Smoke | Kind::Bubbles | Kind::Hollow);
+    sprite.color = if hides { color + WATER * (Vec3::ONE - left) } else { color }.extend(sprite.color.w);
+}
+
 /// How far off each is, squared, and which. In a battle there are thousands, too many to move about while they are
 /// sorted and too many to work out anew how far off they are each time two are compared.
 fn farthest_first(quads: &[([Vec3; 4], Sprite)], eye: Vec3) -> Vec<(f32, u32)> {
@@ -635,6 +856,15 @@ impl Fx {
     pub fn seen_from(&mut self, camera: &Transform, lens: &Projection, seconds: f32) -> Mesh {
         self.live();
         let eye = camera.translation;
+        if self.drowned {
+            let now = self.now;
+            self.flashes.retain(|(_, born, _)| now - born < FLASHES);
+            self.sprites.iter_mut().for_each(|sprite| drown(sprite, eye));
+            for ribbon in &mut self.ribbons {
+                let left = (-SWALLOWS * ribbon.points[0].distance(eye)).exp();
+                ribbon.color = ribbon.color * left + WATER * (Vec3::ONE - left);
+            }
+        }
         self.eye = eye;
         let (right, up) = (camera.right().as_vec3(), camera.up().as_vec3());
         // The sun itself.

@@ -25,7 +25,7 @@ pub const ACTS: [&[MissionKind]; 3] = [
 ];
 
 /// Missions that stand beside the story. Nothing waits for them, and it is over without them.
-pub const BONUS: [MissionKind; 1] = [MissionKind::Whiteout];
+pub const BONUS: [MissionKind; 2] = [MissionKind::Whiteout, MissionKind::Slackwater];
 
 /// What each act is about, in the order of [`ACTS`].
 const TITLES: [&str; ACTS.len()] = ["Act 1: the ground", "Act 2: the way up", "Act 3: the last weapon"];

@@ -12,6 +12,7 @@
 1 enemies  aces::every_ace_can_be_beaten_in_every_mech_and_wins_some
 2 missions blowout::it_can_be_won_with_any_mech_and_lost
 2 missions rearguard::it_can_be_won_with_any_mech
+2 missions slackwater::it_can_be_won_with_every_ready_made_mech
 2 weapons  loadout::every_item_wins_fights_and_loses_some
 3 blades   together::the_brackets_count_the_longer_wind_up
 3 enemies  aces::aces_fight_everywhere

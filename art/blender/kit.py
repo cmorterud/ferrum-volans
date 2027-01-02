@@ -141,6 +141,21 @@ SLOTS = [
     "hearth_lit",  # lamps and windows that are still on
     "hearth_hot",  # wherever the city's heat shows
     "stake_light", # what shines in the color of whoever holds it, at a relay and on a siege gun
+    "abyss",       # the submarine that still hunts: its flanks and back
+    "abyss_dark",  # what is between and under its plates
+    "abyss_belly", # the red below its water line
+    "abyss_trim",  # its worn bands, doors and fins
+    "abyss_lit",   # its windows
+    "abyss_eye",   # its great lamps
+    "abyss_sonar", # what it calls with, which lights up when it does
+    "wreck",       # what is left of ships like it
+    "rest",        # the harbour on the sea floor: concrete and steel with years of silt on them
+    "rest_dark",   # the same in the shade
+    "rest_trim",   # its painted edges
+    "rest_lamp",   # its lamps
+    "mine",        # the iron of a mine
+    "mine_trim",   # its bands, horns and chain
+    "mine_lit",    # and the light that says it is live
 ]
 # The first three halls of the burning ship are painted each in its own way, and the rest of it like the last.
 SLOTS += [f"{name}@{hall}" for name in ("candle", "candle_dark", "candle_deck", "candle_trim", "candle_lit", "candle_room") for hall in range(3)]

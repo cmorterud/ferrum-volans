@@ -839,6 +839,10 @@ fn weather(
     mut suns: Query<(&Light, &mut DirectionalLight, &mut Transform)>,
     mut views: Query<&mut DistanceFog, crate::voyage::Main>,
 ) {
+    // The air of wherever one is by now is none of its business.
+    if suns.is_empty() {
+        return;
+    }
     for (paint, hangs) in [(&paints.lies, false), (&paints.hangs, true)] {
         if let Some(mut paint) = snow.get_mut(paint) {
             let frame = paint.extension.settings.frame;

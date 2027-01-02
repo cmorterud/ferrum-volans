@@ -70,6 +70,10 @@ pub enum FixtureKind {
     /// One of what a siege gun fires with, the first side's and the other's: contest.rs.
     OurCell,
     TheirCell,
+    /// A mine on its chain, over a road on the floor of the sea.
+    Mine,
+    /// What holds a mine down there until it is shot at. Only `deep.rs` says what comes of either.
+    Cradle,
 }
 
 /// How many beams a rake has, and from one to the next where its target is.
@@ -175,6 +179,8 @@ impl FixtureKind {
             Self::Shelf => (15, 14, 7),
             Self::Glare => (6, 12, 6),
             Self::OurCell | Self::TheirCell => (5, 11, 6),
+            Self::Mine => (4, 8, 4),
+            Self::Cradle => (7, 16, 11),
         };
         Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
     }
@@ -192,6 +198,7 @@ impl FixtureKind {
             Self::Mast => tuning.stand_mast,
             Self::Stay => tuning.stand_stay,
             Self::Shelf => tuning.white_shelf,
+            Self::Mine | Self::Cradle => tuning.deep_mine_armor,
             // The great shot's own numbers say how long it lasts.
             Self::Heart | Self::Rocket | Self::Glare => fp_int(1_000),
             Self::Breaker => tuning.breaker_armor,
@@ -235,6 +242,7 @@ impl FixtureKind {
             Self::Glare => Some(Shot { warning: 0, fixed: 0, ..shot(100, LIGHT_BURNS, 0, 9, tuning.white_light, 3_000) }),
             Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
             Self::Ankle | Self::Lock | Self::Furnace | Self::Mast | Self::Stay | Self::Shelf => None,
+            Self::Mine | Self::Cradle => None,
             Self::Dynamo | Self::Brace | Self::Hinge | Self::Lifter | Self::OurCell | Self::TheirCell => None,
         }
     }
@@ -243,6 +251,7 @@ impl FixtureKind {
         !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket)
             && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace | Self::Lifter | Self::Mast | Self::Stay)
             && !matches!(self, Self::Shelf | Self::Glare | Self::OurCell | Self::TheirCell)
+            && !matches!(self, Self::Mine | Self::Cradle)
             && !self.is_held()
     }
 

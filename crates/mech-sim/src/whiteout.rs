@@ -358,13 +358,17 @@ impl World {
         Some((IN_THE_SQUARE, all.filter(|troop| troop.alive()).count()))
     }
 
-    /// What a hit comes to here, and what of its armor it can't take. Cinder only keeps the player busy, and lets them by before
-    /// anything worse happens to either.
-    pub(crate) fn in_the_snow(&self, victim: usize, by: usize, damage: Fp) -> Option<(Fp, Fp)> {
-        self.whiteout()?;
+    /// What a hit comes to where somebody is only on guard, and what of its armor it can't take. Cinder in the snow and Vigil in
+    /// the pens keep the player busy, and let them by before anything worse happens to either.
+    pub(crate) fn on_guard(&self, victim: usize, by: usize, damage: Fp) -> Option<(Fp, Fp)> {
+        let counts = match (self.whiteout(), self.deep()) {
+            (Some(_), _) => self.tuning.white_guard,
+            (_, Some(_)) => self.tuning.deep_guard,
+            _ => return None,
+        };
         let kept = self.rigs[1].body.armor_max / 4;
         match (victim, by) {
-            (0, 1) => Some((mul(damage, self.tuning.white_guard / 100), Fp::ZERO)),
+            (0, 1) => Some((mul(damage, counts / 100), Fp::ZERO)),
             (1, _) => Some((damage, kept.min(self.mechs[1].armor))),
             _ => None,
         }
@@ -372,12 +376,13 @@ impl World {
 
     /// Whether whoever is on guard has enough of it: they have lost so much, or it takes too long.
     pub(crate) fn has_got_past(&self, left: i32) -> bool {
-        let Some(storm) = self.whiteout() else { return false };
-        let since = self.tick - storm.since;
+        let Some(mission) = &self.mission else { return false };
+        let since = self.tick - mission.since;
+        let bored = if mission.deep.is_some() { self.tuning.deep_bored } else { self.tuning.white_bored };
         let here = since > 180 && !self.arrives(1);
         let rival = &self.mechs[1];
         let worn = !rival.alive() || rival.armor <= self.rigs[1].body.armor_max / 100 * left;
-        here && worn || since > u32::from(ticks(self.tuning.white_bored))
+        here && worn || since > u32::from(ticks(bored))
     }
 
     /// Whether this part of it is done.
@@ -638,8 +643,7 @@ impl World {
     }
 
     /// Where the player's shots ended in this tick, each with how far round that it reaches.
-    fn where_shots_ended(&self, mark: Vec3Fp) -> bool {
-        let reach = self.tuning.white_mark;
+    pub(crate) fn where_shots_ended(&self, mark: Vec3Fp, reach: Fp) -> bool {
         // For what goes along a line it is the whole of that.
         let on_the_line = |from: Vec3Fp, to: Vec3Fp, wide: Fp| {
             let size = crate::units::Size { radius: reach, height: reach * 2, middle: reach };
@@ -664,7 +668,7 @@ impl World {
     /// Sees whether a shot of the player's sits. After everybody has fired.
     pub(crate) fn see_what_sits(&mut self) {
         let Some(target) = self.bunker_target() else { return };
-        if !self.mechs[0].alive() || !self.where_shots_ended(target.at) {
+        if !self.mechs[0].alive() || !self.where_shots_ended(target.at, self.tuning.white_mark) {
             return;
         }
         let tick = self.tick;

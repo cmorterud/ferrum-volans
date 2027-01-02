@@ -225,7 +225,7 @@ const WHITE: Vec3 = Vec3::new(1.6, 1.6, 1.6);
 const BEACON: Vec2 = Vec2::new(2.6, 0.12);
 
 /// Every one of them, by its name.
-pub const ALL: [(&str, fn() -> Shape); 29] = [
+pub const ALL: [(&str, fn() -> Shape); 30] = [
     ("frigate", frigate),
     ("cruiser", cruiser),
     ("battleship", battleship),
@@ -255,6 +255,7 @@ pub const ALL: [(&str, fn() -> Shape); 29] = [
     ("lift", lift),
     ("boat", boat),
     ("warship", warship),
+    ("leviathan", leviathan),
 ];
 
 /// An escort, 300 m long.
@@ -732,5 +733,53 @@ pub fn warship() -> Shape {
     s.flash(Vec3::new(0.0, 50.0, 0.0), 3.6, WHITE, BEACON);
     turrets(&mut s, &[(-58.0, 11.0), (-34.0, 14.0), (72.0, 9.0)], 0.8);
     wake(&mut s, 11.0, 95.0, 260.0);
+    s
+}
+
+/// Something that lives in the deep, 88 m long: a slow dark back, two wide fins, and a tail that gets thinner and thinner, with rows
+/// of lights down its sides that run from its head to the end of its tail.
+pub fn leviathan() -> Shape {
+    let mut s = Shape::default();
+    let skin = Paint::plain(0.05, 0.075, 0.085);
+    s.hull(
+        &[
+            (-34.0, 0.6, 0.8, 0.4),
+            (-31.0, 4.2, 3.0, 2.4),
+            (-22.0, 7.4, 5.2, 4.6),
+            (-8.0, 8.2, 5.8, 5.4),
+            (8.0, 6.0, 4.4, 3.8),
+            (24.0, 3.2, 2.6, 2.0),
+            (40.0, 1.3, 1.2, 0.9),
+            (54.0, 0.3, 0.4, 0.3),
+        ],
+        0.34,
+        skin,
+    );
+    s.both(|s, side| {
+        // Its fins lie out to the sides like wings.
+        let fin = [
+            Vec3::new(side * 6.0, -1.0, -19.0),
+            Vec3::new(side * 27.0, 3.0, -2.0),
+            Vec3::new(side * 23.0, 2.2, 5.0),
+            Vec3::new(side * 6.0, -1.0, -4.0),
+        ];
+        s.face(&fin, Vec3::Y, skin);
+        s.face(&fin.map(|at| at - Vec3::Y * 0.3), Vec3::NEG_Y, skin);
+        let tail = [Vec3::new(side * 0.4, 0.2, 34.0), Vec3::new(side * 11.0, 0.8, 49.0), Vec3::new(side * 0.4, 0.2, 43.0)];
+        s.face(&tail, Vec3::Y, skin);
+        s.face(&tail.map(|at| at - Vec3::Y * 0.2), Vec3::NEG_Y, skin);
+        for nth in 0..15 {
+            let along = nth as f32 / 14.0;
+            let z = -29.0 + 80.0 * along;
+            let wide = 8.4 * (1.0 - along).powf(0.8) * (along * 9.0 + 0.35).min(1.0) + 0.4;
+            let color = Vec3::new(0.16, 2.6, 2.9).lerp(Vec3::new(0.5, 0.9, 3.4), along);
+            // Each has a beat of its own, so that the light seems to run along it.
+            s.flash(Vec3::new(side * wide, -0.8, z), 3.6 - 1.9 * along, color, Vec2::new(3.1 + along * 0.4, 0.62));
+            s.lamp(Vec3::new(side * wide, -0.8, z), 1.5 - 0.7 * along, color * 0.5);
+        }
+        s.lamp(Vec3::new(side * 26.5, 3.0, 0.5), 2.6, Vec3::new(0.4, 1.6, 3.2));
+    });
+    // One more hangs out in front of its head.
+    s.lamp(Vec3::new(0.0, 6.4, -41.0), 4.4, Vec3::new(1.4, 3.6, 2.4));
     s
 }

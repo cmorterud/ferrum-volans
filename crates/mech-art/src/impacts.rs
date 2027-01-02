@@ -196,6 +196,12 @@ impl Impacts {
         (NEAR / self.eye.distance(at).max(NEAR)).max(0.35)
     }
 
+    /// The light of something that goes off and isn't a shot: what is round it is lit for as long as that lasts.
+    pub fn light_up(&mut self, now: f32, at: Vec3, color: Vec3, strength: f32) {
+        self.firing = false;
+        self.flash(now, at, color, strength, 0.34);
+    }
+
     fn flash(&mut self, now: f32, at: Vec3, color: Vec3, strength: f32, life: f32) {
         self.flashes.insert(0, Flash { at, color, strength, born: now, life, fire: false });
         if strength >= BLAST {

@@ -164,11 +164,13 @@ pub enum Place {
     Moorings,
     /// A city that is snowed in, with a bunker at the end of its main street. Only a mission goes there.
     Hearthside,
+    /// A harbour on the floor of a sea, and the basin behind it. Only a mission goes there.
+    Keelrest,
 }
 
 impl Place {
     /// The places that only missions go to.
-    pub const OF_MISSIONS: [Self; 12] = [
+    pub const OF_MISSIONS: [Self; 13] = [
         Self::Cape,
         Self::Gravamen,
         Self::Candlemas,
@@ -181,6 +183,7 @@ impl Place {
         Self::Karman,
         Self::Moorings,
         Self::Hearthside,
+        Self::Keelrest,
     ];
 
     /// The places for a duel or a battle, which can be picked by themselves.
@@ -227,6 +230,7 @@ impl Place {
             Self::Karman => "karman",
             Self::Moorings => "moorings",
             Self::Hearthside => "hearthside",
+            Self::Keelrest => "keelrest",
         }
     }
 
@@ -242,6 +246,7 @@ impl Place {
             Self::FrozenSea => false,
             Self::Cape | Self::Gravamen | Self::Candlemas | Self::Bulkhead | Self::Spaceport | Self::Outskirts => false,
             Self::Halyard | Self::Umbra | Self::Cantonment | Self::Karman | Self::Moorings | Self::Hearthside => false,
+            Self::Keelrest => false,
         }
     }
 
@@ -280,6 +285,7 @@ impl Place {
             Self::Karman => crate::places::karman::arena(0),
             Self::Moorings => crate::places::moorings(),
             Self::Hearthside => crate::places::hearthside::hearthside(),
+            Self::Keelrest => crate::places::keelrest::keelrest(),
         }
     }
 }
@@ -323,6 +329,8 @@ pub struct Arena {
     pub surge: Option<Surge>,
     /// There is no ground, and nothing falls.
     pub space: Option<Space>,
+    /// It is at the bottom of a sea: see `water.rs`.
+    pub water: bool,
     /// Wrecks that float in it, at any angle. The blocks of those that are level are among the solids too.
     pub hulks: Vec<Hulk>,
     /// What does. How each is doing is in [`World::props`](crate::World::props).
@@ -415,6 +423,7 @@ impl Arena {
             melts: Vec::new(),
             surge: None,
             space: None,
+            water: false,
             hulks: Vec::new(),
             props: Vec::new(),
             landmarks: Vec::new(),
@@ -455,6 +464,11 @@ impl Arena {
     pub fn ground_at(&self, at: Vec2Fp) -> Fp {
         let covers = |solid: &Solid| solid.max.y == 0 && solid.nearest(at) == at;
         if self.floor == 0 || self.solids.iter().any(covers) { Fp::ZERO } else { self.floor }
+    }
+
+    /// The same arena at the bottom of a sea.
+    pub fn under_water(self) -> Self {
+        Self { water: true, ..self }
     }
 
     /// The same arena with molten metal in these places.

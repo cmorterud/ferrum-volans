@@ -2,9 +2,10 @@
 
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
-    Ace, Blizzard, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, GnomonPhase, LANE_REACH, LIGHT_BREAKS,
-    LIGHT_FINDS, LIGHT_LANDS, LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, News, Outcome, Pour, PropKind, Quill, Slot, Step,
-    StormPart, Strike, Stroke, TICKS_PER_SECOND, Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas, hearthside,
+    Ace, Blizzard, Blow, CoreKind, Current, DeepPart, Event, EventKind, Fate, FixtureKind, Fp, GnomonPhase, LANE_REACH,
+    LIGHT_BREAKS, LIGHT_FINDS, LIGHT_LANDS, LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, News, Outcome, Pour, PropKind, Quill,
+    Slot, Step, StormPart, Strike, Stroke, TICKS_PER_SECOND, Troop, Tuning, Undersea, Vec3Fp, Weapon, World, WreckKind,
+    candlemas, hearthside,
 };
 
 /// Metres walked from one footfall to the next.
@@ -17,6 +18,9 @@ const BREACH: f32 = 900.0;
 
 /// Where the wind of the snowed-in city is heard from: up the street, as it is drawn.
 const UPWIND: [f32; 3] = [-25.0, 8.0, -54.0];
+
+/// How dull everything is under the sea, as a share of how dull it is without any air.
+const UNDER_WATER: f32 = 0.8;
 
 /// How much of an afterburner's roar a held dash has.
 const HELD_DASH: f32 = 0.3;
@@ -45,6 +49,11 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// Where something hangs from the fronts of the snowed-in city.
 fn shelf_at(world: &World, shelf: usize) -> Vec3Fp {
     world.whiteout().and_then(|storm| storm.shelves.get(shelf)).map_or(Vec3Fp::ZERO, |shelf| shelf.at)
+}
+
+/// The middle of the submarine.
+fn hunter_at(world: &World) -> Vec3Fp {
+    world.deep().map_or(Vec3Fp::ZERO, |deep| deep.hunter.at)
 }
 
 /// Something so large that it carries more than twice as far.
@@ -1061,6 +1070,54 @@ impl Director {
                     ]
                 }
             },
+            EventKind::InTheDeep(what) => match what {
+                Undersea::Wakes => {
+                    vec![place(Sound::Bubbles).level(0.8).pitch(0.8), place(Sound::PowerUp).level(0.8).pitch(0.9)]
+                }
+                // The water carries it, and closes over it again behind the first bang.
+                Undersea::MineGoes { at } => vec![
+                    huge(ears, at, Sound::BigBlast).level(1.3).pitch(0.5),
+                    huge(ears, at, Sound::FuelTank).level(0.9).pitch(0.34),
+                    huge(ears, at, Sound::Bubbles).level(1.6).pitch(0.45),
+                ],
+                Undersea::Freed { at } => vec![
+                    there(Sound::Snap, at).level(1.2).pitch(0.7),
+                    there(Sound::Bubbles, at).level(1.5).pitch(0.7),
+                    Play::here(Sound::Pick).level(1.2).pitch(0.8),
+                ],
+                Undersea::Filled { at } => vec![there(Sound::GatesClose, at).level(0.8).pitch(0.7)],
+                Undersea::Pings { at, armed } => {
+                    vec![huge(ears, at, Sound::Sonar).level(if armed { 1.5 } else { 1.2 }).pitch(if armed { 1.0 } else { 0.8 })]
+                }
+                Undersea::Found => vec![Play::here(Sound::LockedBy).level(1.6).pitch(0.8)],
+                Undersea::Missed => vec![],
+                Undersea::ShootsIt { from, .. } => vec![huge(ears, from, Sound::Shell).level(1.1).pitch(0.7)],
+                // Something that large only has to turn to be heard.
+                Undersea::Heard => vec![huge(ears, hunter_at(world), Sound::Groan).level(1.3).pitch(1.25)],
+                Undersea::Launches { at } => vec![
+                    huge(ears, at, Sound::Release).level(1.5).pitch(0.5),
+                    huge(ears, at, Sound::Bubbles).level(1.5).pitch(0.6),
+                ],
+                Undersea::TorpedoGoes { at } => {
+                    vec![huge(ears, at, Sound::BigBlast).level(1.0).pitch(0.7), there(Sound::Bubbles, at).level(1.2).pitch(0.7)]
+                }
+                Undersea::Drops { at } => vec![there(Sound::Release, at).level(1.1).pitch(0.6)],
+                Undersea::ChargeGoes { at } => {
+                    vec![there(Sound::BigBlast, at).level(1.1).pitch(0.6), there(Sound::Bubbles, at).level(1.1).pitch(0.6)]
+                }
+                // Each time it gives a little more.
+                Undersea::Strikes { nth, at } => {
+                    let deep = if nth == 3 { 0.7 } else { 1.0 };
+                    vec![
+                        huge(ears, at, Sound::BigBlast).level(1.7).pitch(0.5 * deep),
+                        huge(ears, at, Sound::Crumple).level(1.6).pitch(0.32 * deep),
+                        huge(ears, hunter_at(world), Sound::Groan).level(2.0).pitch(0.9 * deep),
+                        huge(ears, at, Sound::Bubbles).level(1.8).pitch(0.4),
+                    ]
+                }
+                Undersea::Comes => vec![huge(ears, hunter_at(world), Sound::Groan).level(1.8).pitch(1.5)],
+                Undersea::Rams => vec![Play::here(Sound::Crash).level(1.4).pitch(0.5), Play::here(Sound::Crumple).pitch(0.5)],
+            },
             // Louder and lower the nearer it is to giving way.
             EventKind::PropHit { prop, at } if world.arena.props()[prop].kind == PropKind::Crust => {
                 let worn = float(world.props[prop].damage) / float(world.tuning.crust_armor).max(1.0);
@@ -1451,6 +1508,10 @@ impl Director {
         // It takes the air in the last hall of the burning ship a while to get out.
         let torn = world.blaze().filter(|_| world.ship_goes().is_none()).map_or(0, |blaze| blaze.torn);
         levels.airless = ((torn as f32 / TICKS_PER_SECOND as f32 - 1.0) / 8.0).clamp(0.0, 1.0);
+        // Water swallows all that is sharp in a sound.
+        if world.arena.water {
+            levels.airless = UNDER_WATER;
+        }
         levels
     }
 }
@@ -1650,6 +1711,18 @@ fn roar(world: &World, me: [f32; 3], ears: &Ears) -> (f32, Offset) {
         };
         if level * calms > loudest.0 {
             loudest = (level * calms, at);
+        }
+    }
+    // The submarine's screw is heard long before it is seen, one blade after another. Once it is over the edge that dies away.
+    if let Some(deep) = world.deep() {
+        let at = ears.offset(deep.hunter.at);
+        let near = (1.0 - dot(at, at).sqrt() / 760.0).max(0.0);
+        let now = tick as f32 / TICKS_PER_SECOND as f32;
+        let over = if deep.part == DeepPart::Over { (1.0 - (tick - deep.since) as f32 / 480.0).max(0.0) } else { 1.0 };
+        let beats = 0.72 + 0.28 * (now * 9.4).sin();
+        let level = (0.1 + 0.62 * near.powf(1.4)) * beats * over;
+        if level > loudest.0 {
+            loudest = (level, at.map(|part| part * 0.3));
         }
     }
     loudest

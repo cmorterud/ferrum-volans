@@ -7,8 +7,8 @@ use crate::math::Fp;
 #[derive(Debug)]
 pub struct Param {
     pub name: &'static str,
-    /// What it belongs to: dash, movement, aim, weapons, parry, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, limb, battle, kinds, cover, mission,
-    /// blaze, gale, launch, rend, giant, drop, survival, plunge, stand, white, gnomon or goals.
+    /// What it belongs to: dash, water, movement, aim, weapons, parry, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, limb, battle, kinds, cover, mission,
+    /// blaze, gale, launch, rend, giant, drop, survival, plunge, stand, white, deep, gnomon or goals.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -121,6 +121,25 @@ tuning! {
         blast_dash = "45", "0" ..= "200" by "5" "% of that", "EXHAUST: how strong the flame of a dash is";
         blast_hot = "40", "0" ..= "200" by "5" "%", "EXHAUST: how much stronger all of it is from hot engines";
         dash_bot = "45", "0" ..= "100" by "5" "%", "How often a dash of the bot's is a held one, and not a tap";
+    }
+    water {
+        water_walk = "72", "10" ..= "200" by "1" "% of normal", "UNDER WATER: how fast it walks";
+        water_boost = "65", "10" ..= "200" by "1" "% of normal", "UNDER WATER: how fast it skates and flies";
+        water_push = "62", "10" ..= "200" by "1" "% of normal", "UNDER WATER: how hard its engines get it going, and how fast they turn it";
+        water_burst = "94", "10" ..= "200" by "1" "% of normal", "UNDER WATER: speed of the burst that a dash begins with. It pushes off from the water itself";
+        water_stops = "210", "10" ..= "500" by "5" "% of normal", "UNDER WATER: how hard the water stops that burst, and what is left of a launch";
+        water_rest = "70", "10" ..= "200" by "5" "% of normal", "UNDER WATER: how long until the next burst";
+        water_costs = "80", "0" ..= "200" by "5" "% of normal", "UNDER WATER: what bursts cost";
+        water_dash = "74", "10" ..= "200" by "1" "% of normal", "UNDER WATER: speed of a held dash";
+        water_burn = "78", "10" ..= "200" by "1" "% of normal", "UNDER WATER: speed of the afterburner, which tears a hole in the water and flies in that";
+        water_weight = "24", "0" ..= "200" by "1" "% of normal", "UNDER WATER: how hard it is pulled down";
+        water_sinks = "28", "1" ..= "200" by "1" "% of normal", "UNDER WATER: how fast it sinks at most";
+        water_rise = "66", "10" ..= "200" by "1" "% of normal", "UNDER WATER: how fast it climbs";
+        water_floats = "30", "0" ..= "200" by "5" "% of normal", "UNDER WATER: what climbing and hovering cost";
+        water_cools = "300", "0" ..= "1000" by "10" "% of normal", "UNDER WATER: how fast the engines cool";
+        water_heat = "45", "0" ..= "200" by "5" "% of normal", "UNDER WATER: how much heat they make";
+        water_fills = "135", "10" ..= "500" by "5" "% of normal", "UNDER WATER: how fast the energy comes back, since the engines never run hot";
+        water_blast = "160", "10" ..= "500" by "5" "% of normal", "UNDER WATER: how far a blast reaches";
     }
     movement {
         walk_speed = "22", "0" ..= "150" by "1" "m/s", "Top speed with boost off";
@@ -1130,6 +1149,24 @@ tuning! {
         white_holds = "0.95", "0.1" ..= "10" by "0.05" "s", "THIRD SHOT: how long the light stands still before it fires. Longer on easy, shorter on hard";
         white_ring = "190", "0" ..= "5000" by "10" "armor", "THE SHIELD: damage of a ring that it lets go, right beside it";
         white_light = "420", "0" ..= "5000" by "10" "armor", "THIRD SHOT: damage of the light when it fires";
+    }
+    deep {
+        deep_mine_armor = "40", "1" ..= "5000" by "5" "armor", "MINES: what it takes to set one off, or to open a cradle";
+        deep_mine = "900", "0" ..= "5000" by "10" "armor", "MINES: damage right beside one. It hurts everybody";
+        deep_mine_reach = "46", "5" ..= "300" by "1" "m", "MINES: how far that reaches, and how near another one has to be to go off as well";
+        deep_guard = "60", "1" ..= "500" by "5" "% of normal", "VIGIL: what a hit of theirs does to the player here";
+        deep_bored = "75", "5" ..= "600" by "5" "s", "VIGIL: how long until they let the player by anyway";
+        deep_speed = "42", "5" ..= "200" by "1" "m/s", "SUBMARINE: how fast it goes round with its lamps lit";
+        deep_dark_speed = "50", "5" ..= "200" by "1" "m/s", "SUBMARINE: and with its lamps out";
+        deep_run_speed = "118", "20" ..= "300" by "2" "m/s", "SUBMARINE: how fast it comes at the player";
+        deep_listens = "10", "2" ..= "60" by "0.5" "s", "SONAR: from one ring to the next. Longer on easy, shorter on hard";
+        deep_torpedo = "420", "0" ..= "5000" by "10" "armor", "TORPEDOES: damage of each";
+        deep_torpedo_reach = "26", "1" ..= "200" by "1" "m", "TORPEDOES: how far a burst reaches";
+        deep_torpedo_speed = "88", "10" ..= "300" by "2" "m/s", "TORPEDOES: how fast they run";
+        deep_charge = "620", "0" ..= "5000" by "10" "armor", "CHARGES: damage of each that falls from its belly";
+        deep_charge_reach = "38", "1" ..= "200" by "1" "m", "CHARGES: how far a burst reaches";
+        deep_ram = "700", "0" ..= "5000" by "10" "armor", "SUBMARINE: damage of its bow at speed";
+        deep_crush = "60", "0" ..= "1000" by "5" "armor", "THE TRENCH: what the weight of the water takes three times a second, deep in it";
     }
     rend {
         rend_most = "320", "110" ..= "600" by "10" "m/s", "BLADE IN THE HULL: how fast it goes down the long line";

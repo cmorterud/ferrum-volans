@@ -676,6 +676,10 @@ fn weather(
     mut suns: Query<(&Light, &mut DirectionalLight, &mut Transform)>,
     mut views: Query<&mut DistanceFog, crate::voyage::Main>,
 ) {
+    // The air of wherever one is by now is none of its business.
+    if suns.is_empty() {
+        return;
+    }
     let up = smooth((plunge.height - CLOUDS) / 2_600.0);
     let cloud = cloud(plunge.height);
     if let Some(mut sky) = skies.get_mut(&falling.sky) {

@@ -15,6 +15,7 @@ mod liftoff;
 mod mission;
 mod perigee;
 mod rearguard;
+mod slackwater;
 mod survival;
 mod umbra;
 mod whiteout;

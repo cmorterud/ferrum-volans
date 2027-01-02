@@ -11,6 +11,7 @@ mod last_light;
 mod liftoff;
 mod perigee;
 mod rearguard;
+mod slackwater;
 mod umbra;
 mod whiteout;
 
@@ -124,6 +125,7 @@ fn show(kind: MissionKind) -> &'static Show {
         MissionKind::Freefall => &freefall::SHOW,
         MissionKind::LastLight => &last_light::SHOW,
         MissionKind::Whiteout => &whiteout::SHOW,
+        MissionKind::Slackwater => &slackwater::SHOW,
     }
 }
 

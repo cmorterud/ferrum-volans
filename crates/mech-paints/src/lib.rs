@@ -25,6 +25,7 @@ pub mod headlong;
 pub mod hearthside;
 pub mod heavens;
 pub mod karman;
+pub mod keelrest;
 pub mod reentry;
 pub mod refinery;
 pub mod sky;
@@ -44,7 +45,7 @@ macro_rules! built_in {
 
 /// Keeps the shaders that only other shaders use.
 #[derive(Resource)]
-struct Shared(#[expect(dead_code)] [Handle<Shader>; 4]);
+struct Shared(#[expect(dead_code)] [Handle<Shader>; 5]);
 
 /// Makes every paint known to Bevy, and its shaders. They are found under the name of `mech_art`, as the shaders name each other so,
 /// too.
@@ -61,7 +62,8 @@ pub fn plugin(app: &mut App) {
         "shaders/halyard.wesl" "shaders/rend.wesl" "shaders/umbra.wesl" "shaders/flood.wesl" "shaders/karman.wesl"
         "shaders/plunge.wesl" "shaders/drift.wesl" "shaders/voyage.wesl" "shaders/lens.wesl" "shaders/background.wesl"
         "shaders/snow.wesl" "shaders/flurry.wesl" "shaders/squall.wesl" "shaders/shield.wesl"
-        "shaders/mantle.wesl"
+        "shaders/mantle.wesl" "shaders/undersea.wesl" "shaders/seabed.wesl" "shaders/motes.wesl" "shaders/shaft.wesl"
+        "shaders/fathoms.wesl" "shaders/pens.wesl"
     ] {
         registry.insert_asset(PathBuf::from(file), &Path::new("mech_art").join(file), bytes);
     }
@@ -117,11 +119,16 @@ pub fn plugin(app: &mut App) {
         MaterialPlugin::<hearthside::FlurryMaterial>::default(),
         MaterialPlugin::<hearthside::SquallMaterial>::default(),
         MaterialPlugin::<hearthside::ShieldMaterial>::default(),
+        MaterialPlugin::<keelrest::SeabedMaterial>::default(),
+        MaterialPlugin::<keelrest::MotesMaterial>::default(),
+        MaterialPlugin::<keelrest::ShaftMaterial>::default(),
+        MaterialPlugin::<keelrest::FathomsMaterial>::default(),
+        MaterialPlugin::<keelrest::PensMaterial>::default(),
     ));
     // Other shaders are written with these. They are found by name, once they are loaded.
     let assets = app.world().resource::<AssetServer>();
-    let shared =
-        ["scars", "coats", "sea_mirror", "mantle"].map(|name| assets.load(format!("embedded://mech_art/shaders/{name}.wesl")));
+    let shared = ["scars", "coats", "sea_mirror", "mantle", "undersea"]
+        .map(|name| assets.load(format!("embedded://mech_art/shaders/{name}.wesl")));
     app.insert_resource(Shared(shared));
 }
 

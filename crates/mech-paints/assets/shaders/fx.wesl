@@ -47,6 +47,19 @@ fn burning(usual: vec3<f32>, color: vec3<f32>) -> vec3<f32> {
     return mix(own / bright, vec3(1.0), pale * 0.8) * top * bright;
 }
 
+// Bubbles in a grid, each somewhere in its own cell: how much of a skin there is here, and how much of a glint.
+fn bubbles(p: vec2<f32>, many: f32) -> vec2<f32> {
+    let cell = floor(p);
+    let dice = vec3(hash(cell), hash(cell + 71.0), hash(cell + 137.0));
+    let wide = 0.16 + 0.3 * dice.z * dice.z;
+    let off = fract(p) - wide - dice.xy * (1.0 - 2.0 * wide);
+    let r = length(off) / wide;
+    let there = step(hash(cell + 31.0), many);
+    let skin = smoothstep(1.0, 0.9, r) * (0.14 + 0.86 * smoothstep(0.55, 0.96, r));
+    let glint = smoothstep(0.34, 0.0, length(off / wide + vec2(0.34, 0.4)));
+    return vec2(skin, glint) * there;
+}
+
 // in.color is the light it gives (rgb) and how much it hides (a).
 // in.uv_b is the kind, with a seed in its fraction, and the age from 0 to 1 on top of how many
 // eighths of a meter it takes to fade into the ground: 200 where there is none, as fx.rs has it.
@@ -141,6 +154,32 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let hot = clamp(d, 0.0, 1.0);
         let flame = vec3(1.0, 0.2, 0.03) * smoothstep(0.0, 0.3, hot) + vec3(2.6, 1.2, 0.25) * smoothstep(0.25, 0.7, hot) + vec3(4.0, 3.6, 2.8) * smoothstep(0.6, 1.0, hot);
         return vec4(burning(flame, in.color.rgb), smoothstep(0.0, 0.4, hot) * in.color.a);
+    }
+    if kind == 10u {
+        // Bubbles: a swarm of them in three sizes, thickest in the middle. From far off only the haze of them is left.
+        if r >= 1.0 {
+            return vec4(0.0);
+        }
+        let bend = cloudy(q * 0.9 + seed, level + 3.0);
+        let thick = clamp((1.0 - r * r) * 1.25 + (bend.r - 0.5) * 1.7 - age * 0.55, 0.0, 1.0);
+        let all = bubbles(q * 2.6 + seed, thick * 0.7) + bubbles(q * 5.3 + seed * 1.7, thick * 0.9) * 0.9 + bubbles(q * 10.5 + seed * 2.3, thick) * 0.75;
+        let fine = smoothstep(4.6, 2.6, level);
+        let haze = thick * thick * mix(0.5, 0.13, fine);
+        let a = clamp(mix(haze, haze + all.x * 0.75, fine), 0.0, 1.0) * in.color.a * ground;
+        let top = 0.75 + 0.5 * dot((view.world_from_view * vec4(q.x, -q.y, 0.4, 0.0)).xyz, vec3(0.0, 0.7, 0.0));
+        return vec4(in.color.rgb * (a * top + all.y * fine * in.color.a * ground * 0.9), a * 0.72);
+    }
+    if kind == 11u {
+        // A hollow in the water: its skin catches the light all round its edge, and is rough with what it tears along.
+        let n = cloudy(q * 1.9 + seed, level + 2.0);
+        let edge = r + (n.r - 0.5) * 0.14;
+        if edge >= 1.0 {
+            return vec4(0.0);
+        }
+        let skin = smoothstep(0.5, 0.97, edge) * smoothstep(1.0, 0.97, edge);
+        let inside = smoothstep(1.0, 0.94, edge) * (0.1 + 0.22 * n.a * n.a);
+        let k = (skin * (0.8 + 0.7 * n.r) + inside) * in.color.a;
+        return vec4(in.color.rgb * k * 1.5, clamp(k * 0.55, 0.0, 0.9));
     }
     // Trail: a ribbon of smoke, thinning at the sides.
     let n = cloudy(vec2(q.x * 1.4 + seed, in.uv.y * 0.6 + seed), level).r;

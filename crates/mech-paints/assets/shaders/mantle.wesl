@@ -6,6 +6,7 @@
 
 import mech_art::shaders::coats::{cloud, noise};
 import mech_art::shaders::scars::noise2;
+import mech_art::shaders::undersea::{RINGS, ROCKS, hides, ring_on};
 @if(BINDLESS)
 import bevy_render::bindless::bindless_textures_2d;
 @if(BINDLESS)
@@ -26,15 +27,41 @@ fn dot_at(slot: u32, at: vec2<i32>) -> vec4<f32> {
 
 // Four numbers of the list, a dot to each.
 fn told(slot: u32, which: i32) -> vec4<f32> {
-    let i = which * 4;
+    return four(slot, vec2(which * 4, 0));
+}
+
+fn four(slot: u32, at: vec2<i32>) -> vec4<f32> {
     return bitcast<vec4<f32>>(vec4(
-        pack4x8unorm(dot_at(slot, vec2(i, 0))), pack4x8unorm(dot_at(slot, vec2(i + 1, 0))),
-        pack4x8unorm(dot_at(slot, vec2(i + 2, 0))), pack4x8unorm(dot_at(slot, vec2(i + 3, 0)))));
+        pack4x8unorm(dot_at(slot, at)), pack4x8unorm(dot_at(slot, at + vec2(1, 0))),
+        pack4x8unorm(dot_at(slot, at + vec2(2, 0))), pack4x8unorm(dot_at(slot, at + vec2(3, 0)))));
 }
 
 // What a part of a mech carries: how much lies on it, how wet it is, how much frost is on it, and how much of it still glows.
 fn on_part(slot: u32, part: u32) -> vec4<f32> {
     return dot_at(slot, vec2(i32(part), PARTS));
+}
+
+// What goes on in the water round it, if this is a place on the floor of a sea: the light of a sonar as it runs over it.
+// A picture out of the long list of them must be read where it is taken from, as above. Handed on to a function, as undersea.wesl
+// does with one that stands alone, it crashed NVIDIA's driver while the game loaded.
+fn in_the_water(slot: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    // These rows are where `told` in undersea.wesl finds them.
+    let state = four(slot, vec2(12, 2));
+    var all = vec3(0.0);
+    for (var index = 0; index < RINGS; index++) {
+        let ring = four(slot, vec2(4 + index * 4, 2));
+        let light = ring_on(ring, select(state.zw, state.xy, index == 0), p, n);
+        if light.y <= 0.0 { continue; }
+        var open = 1.0;
+        for (var rock = 0; rock < ROCKS; rock++) {
+            if hides(four(slot, vec2(rock * 8, 3)).xyz, four(slot, vec2(rock * 8 + 4, 3)).xyz, p, ring.xyz - p) {
+                open = 0.0;
+                break;
+            }
+        }
+        all += light * open;
+    }
+    return all;
 }
 
 struct Coat {

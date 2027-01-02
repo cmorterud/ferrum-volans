@@ -44,6 +44,14 @@ pub fn showing(place: Place) -> Showing {
             picture: include_bytes!("../../assets/places/hearthside.jpg"),
             card: include_bytes!("../../assets/places/hearthside-card.jpg"),
         },
+        Place::Keelrest => Showing {
+            name: "Keelrest",
+            about: "A harbour for submarines on the floor of a sea, with its lamps still lit, and the last of its boats, which nobody called home.",
+            from: Vec3::new(-96.0, 34.0, -250.0),
+            to: Vec3::new(60.0, 60.0, -560.0),
+            picture: include_bytes!("../../assets/places/keelrest.jpg"),
+            card: include_bytes!("../../assets/places/keelrest-card.jpg"),
+        },
         Place::Refinery => Showing {
             name: "Refinery",
             about: "Decks on stilts over the storms of a giant planet. Whoever falls into the clouds is struck by lightning and thrown back up.",
@@ -284,6 +292,10 @@ fn mission(kind: MissionKind) -> Briefing {
         MissionKind::Whiteout => Briefing {
             name: "Whiteout",
             about: "Hearthside is freezing, because a bunker that nobody switched off drinks its heat and makes a storm of it. Walk up the one warm street, past whatever sleeps under the snow. Bring the snow on the roofs down on those who get up. Then it is you and the shield, and only three shots count: one in the right place, one at the right moment, and one straight back into its light.",
+        },
+        MissionKind::Slackwater => Briefing {
+            name: "Slackwater",
+            about: "A thousand metres down, a submarine that nobody called home still hunts over its own harbour. Sink to the bottom and follow the lamps, between mines that hang over the road. When it calls out, stand behind a rock. No gun gets through its hull, but its own mines do: let one go as it passes over. Then its lamps go out.",
         },
         MissionKind::LastLight => Briefing {
             name: "Last Light",

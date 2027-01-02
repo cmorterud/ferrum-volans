@@ -77,7 +77,8 @@ pub struct Levels {
     pub roar: (f32, Offset),
     /// How far everything is slowed down for a finishing cut, from 0 to 1. What belongs to that is heard as ever.
     pub slow: f32,
-    /// How much of the air is gone, from 0 to 1. Whatever is left to hear is dull and far off.
+    /// How much of the air is gone, from 0 to 1. Whatever is left to hear is dull and far off. It is much the same under
+    /// water.
     pub airless: f32,
     pub music: MusicLevel,
     /// 1 is as usual, next to the rest.

@@ -305,12 +305,19 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
   it: `cargo test --release -p mech-sim --test missions -- --ignored --nocapture last_light::how_it_goes`, with `LEVEL=easy` or
   `SET="plunge_open=70"` in front.
 
-- The bunker of whiteout has no armor, and its mission is no part of an act: it is the `BONUS` in `mech-app/src/campaign.rs`. `mech-sim/src/whiteout.rs`
+- The bunker of whiteout has no armor, and its mission is no part of an act: it is one of the `BONUS` in `mech-app/src/campaign.rs`. `mech-sim/src/whiteout.rs`
   has who waits under the snow, what hangs from the fronts, and the three shots. `bunker_target` says what there is to hit at any moment, and only
   where a shot ends counts. The city is `mech-sim/src/places/hearthside.rs`. `mech-app/src/blizzard.rs` tells `mech-art/src/places/hearthside.rs` how the
   storm goes, and has its powder and steam, the four shots of the camera and the words that flash up. The snow on the ground is one mesh that is higher the deeper it lies. `shaders/snow.wesl` lowers it by what
   was swept away there, which `mech-art/src/mantle.rs` keeps for every place. Everything in the air is one mesh of dice, in `shaders/flurry.wesl`, and the shield with its patch, its eye and its cracks is
   one ball, in `shaders/shield.wesl`. To balance it: `cargo test --release -p mech-sim --test missions -- --ignored --nocapture whiteout::flights`.
+- The sea of slackwater is two things. What water does to whoever moves in it is `mech-sim/src/water.rs`, and holds in every arena that is made with `under_water`.
+  The mission is `mech-sim/src/deep.rs`: the submarine and its course, its rings of sound, the torpedoes, the mines and the charges. `would_meet` says whether a
+  mine that is let go now meets the submarine. The marks, the music and the scripted pilot all go by it, and a test lets hundreds of mines go to see that it is true.
+  The harbour is `mech-sim/src/places/keelrest.rs`. `mech-app/src/undersea.rs` tells `mech-art/src/places/keelrest.rs` how things stand, and has the bubbles, the shakes, the words that
+  flash up and the shots of the camera. What changes on all surfaces at once (the rings, where the submarine is, which lamps burn, what lives down there and lights up) goes to
+  `shaders/seabed.wesl` in a few spare rows of the picture that `mech-art/src/mantle.rs` keeps of the ground, so it costs no lights. `fx.drowned` turns smoke and fire into hollows,
+  steam and bubbles. To balance it: `cargo test --release -p mech-sim --test missions -- --ignored --nocapture slackwater::flights`, with `MECH=`, `LEVEL=` or `SEEDS=` in front.
 
 ### What is seen in a fight
 

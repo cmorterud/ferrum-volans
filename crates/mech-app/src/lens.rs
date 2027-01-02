@@ -230,6 +230,8 @@ fn lights(place: mech_sim::Place, gloom: &Gloom, fall: &Fall, clears: f32, eye: 
         let (sun, shines) = fall.shines(sun);
         // None gets through the clouds before those tear open.
         let shines = if place == mech_sim::Place::Hearthside { 0.6 * clears } else { shines };
+        // Nor does the sun get to the floor of a sea.
+        let shines = if place == mech_sim::Place::Keelrest { 0.0 } else { shines };
         return vec![(sun, 1.6 * shines * (1.0 - leaves))];
     }
     // There it is behind the planet, and its light is little next to that of a shot.

@@ -18,7 +18,7 @@ use mech_art::background::BackgroundMaterial;
 use mech_art::models::Rehearsal;
 use mech_art::places::{
     self, black_hole, bulkhead, candlemas, cantonment, cape, drift, drum, fireball, forge, frozen_sea, glacier, gravamen,
-    halyard, headlong, hearthside, karman, reentry, refinery, spaceport, tether, umbra,
+    halyard, headlong, hearthside, karman, keelrest, reentry, refinery, spaceport, tether, umbra,
 };
 use mech_art::room;
 use mech_art::shadows::TakeOver;
@@ -72,6 +72,13 @@ pub fn plugin(app: &mut App) {
                 all::<hearthside::FlurryMaterial>,
                 all::<hearthside::SquallMaterial>,
                 all::<hearthside::ShieldMaterial>,
+            ),
+            (
+                all::<keelrest::SeabedMaterial>,
+                all::<keelrest::MotesMaterial>,
+                all::<keelrest::ShaftMaterial>,
+                all::<keelrest::FathomsMaterial>,
+                all::<keelrest::PensMaterial>,
             ),
             readouts,
         )

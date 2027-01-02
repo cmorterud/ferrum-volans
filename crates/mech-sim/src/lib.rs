@@ -28,6 +28,7 @@ mod cores;
 mod cover;
 mod crescent;
 mod crust;
+mod deep;
 mod downpour;
 mod drones;
 mod drop;
@@ -103,6 +104,7 @@ mod twin;
 mod units;
 mod vents;
 mod ward;
+mod water;
 mod whiteout;
 mod world;
 
@@ -126,6 +128,10 @@ pub use contest::{
 };
 pub use cores::{Core, CoreKind};
 pub use crescent::Carving;
+pub use deep::{
+    Charge, Course as HunterCourse, DRAWS_BREATH, Deep, FUSE as CHARGE_FUSE, HULL, Hunter, KEEL, LONG as HUNTER_LONG,
+    Part as DeepPart, Ping, REELS, REFILL, Riser, Torpedo, Undersea, WIDE as HUNTER_WIDE,
+};
 pub use downpour::Pouring;
 pub use drones::{Drone, Volley};
 pub use drop::{COMES_DOWN, Drop, FLIES, Flak, Moment, Ride};
@@ -163,6 +169,7 @@ pub use places::cantonment;
 pub use places::gravamen::{Lies, Section};
 pub use places::halyard::{LEGS, LEVEL as HALYARD_LEVEL, PAIRS, RING, STAYS, Seam};
 pub use places::hearthside;
+pub use places::keelrest;
 pub use places::spaceport::DECKS;
 pub use places::umbra::{BORE, BREECH, LEVEL as UMBRA_LEVEL, MUZZLE, SEAT};
 pub use plunge::{

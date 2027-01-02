@@ -87,6 +87,7 @@ Each has three marks to earn: **won**, **fast** (within a set time) and **unbeat
 | | Rearguard | Marshal, with Marrow as a friend | 85, 140, 155 | 230 s | |
 | | Last Light | Volans | 110, 155, 155 | 150 s | |
 | **Bonus** | Whiteout | Cinder | 40, 58, 75 | 135 s | |
+| | Slackwater | Vigil | 40, 58, 75 | 195 s | |
 
 The percentages can't be compared one to one, because a place may take off more: a duel of blades, for example, halves some hits. They were set by letting scripted pilots fly each mission over and over, so that the campaign gets harder from one to the next.
 
@@ -253,6 +254,23 @@ How far down you are follows **the fight and not a clock**: mostly what Volans h
    - *Both*: a light looks for you, holds still for **0.95 s** (`white_holds`), and burns. Hit it where it comes from while it stands still.
 
 The eye stays open and the light stands still a little longer each time that nobody made it.
+
+### Slackwater
+
+*The bottom of the sea, and a submarine that still keeps its watch with nobody aboard. It stands beside the campaign.*
+
+All of it is [under water](03-movement.md#under-water). You see what your lamp shows and what has lamps of its own.
+
+1. **Sink to the bottom**, while the submarine, 340 m long, crosses over you. This sets the scale.
+2. **Follow the lamps** along a road between pens. Mines hang over it on chains. **40 armor** (`deep_mine_armor`) sets one off, and it does **900** (`deep_mine`) within **46 m** (`deep_mine_reach`) to everybody, and sets off every other mine in that reach 7 ticks later. So one shot can clear a stretch, or end you. Light mechs wake along the road, and the submarine crosses it right overhead, dropping charges in a line that you can see coming.
+3. **Get past Vigil**, who lets you by early, or after **75 s** (`deep_bored`).
+4. to 6. **Three mines.** Guns do nothing to the submarine. On the floor of the basin stand eight cradles with a mine in each. A shot opens one; the mine rises at 48 m/s and is drawn sideways to the steel at up to 18 m/s. It counts if it meets the keel. Seven seconds later the cradle is loaded again.
+   - *While it circles with its lamps lit* at **42 m/s** (`deep_speed`). Every **10 s** (`deep_listens`) it draws breath for 75 ticks and sends out a ring of sound that runs over the floor at 250 m/s. If there is a straight line from it to you as the ring goes by, it launches two to four torpedoes, which are slower than a dash and can be shot down. Rock in between hides you.
+   - *In the dark.* Its lamps are out, and it slips away for seven seconds before it turns back. It no longer sends rings that find you, but it hears the afterburner. What lives in the water lights up where the hull pushes through, and that is how you see it.
+   - *As it comes at you* at **118 m/s** (`deep_run_speed`), low over the floor, where you were as it began. It shoots whatever rises ahead of its bow, so the mine has to be let go when the bow has passed: you need a cradle between the two of you, and have to be out of its way yourself (**700**, `deep_ram`).
+7. **It goes home.** With the third it staggers on over the edge of a trench, and its lamps go out one length after another. Then everything that lives on the floor lights up, from the middle outward. Nobody has to do anything here. It is the reward.
+
+What a player has to know is *when*. So the game works out for every cradle whether a mine let go now would meet the keel, by the same rule that moves both, and shows that on the cradle, in the music, and once with a word on the screen.
 
 ## Hunts
 

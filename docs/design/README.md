@@ -2,7 +2,7 @@
 
 How the whole game works, in plain English, for people who have never seen its code. With these pages you should be able to build the game again in any language and with any engine. They say what each thing does, why it is there, by what rule it works, and which numbers matter.
 
-It describes the game as it was on **January 2, 2027** (commit `c538aa5`). Back to the [main page](../../README.md).
+It describes the game as it was on **January 2, 2027** (commit `c538aa5`, with the mission Slackwater and what water does added later the same day). Back to the [main page](../../README.md).
 
 | If you want to | Read |
 | --- | --- |

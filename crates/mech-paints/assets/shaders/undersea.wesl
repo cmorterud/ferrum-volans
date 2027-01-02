@@ -28,6 +28,8 @@ fn four(map: texture_2d<f32>, at: vec2<i32>) -> vec4<f32> {
 // 4: the middle of the submarine, and how much lights up round it.
 // 5: which way its bow points, and how fast it goes.
 // 6: how bright the lamps in each of its four lengths are.
+// 7, 9, 11: where the lamps are that shine far (the player's own, and the two eyes of the submarine), and how bright.
+// 8, 10, 12: which way each of those shines, and how wide: the cosine of the angle at which its light ends.
 fn told(map: texture_2d<f32>, which: i32) -> vec4<f32> {
     return four(map, vec2(which * 4, 2));
 }
@@ -84,6 +86,30 @@ fn rings(map: texture_2d<f32>, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         all += mix(CALL, HUNTS, armed) * bright * heard(map, p, ring.xyz);
     }
     return all;
+}
+
+// What those lamps throw on a surface. They are worked out here and not as lights of the engine, whose spotlights showed nothing on any
+// surface of ours. So they also cost next to nothing, and the rocks in the basin throw shadows in the light of the submarine.
+fn beams(map: texture_2d<f32>, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var all = 0.0;
+    for (var index = 0; index < 3; index++) {
+        let lamp = told(map, 7 + index * 2);
+        if lamp.w <= 0.0 { continue; }
+        let way = p - lamp.xyz;
+        let out = length(way);
+        if out > 420.0 { continue; }
+        let shines = told(map, 8 + index * 2);
+        let middle = dot(way / max(out, 0.1), shines.xyz);
+        if middle < shines.w { continue; }
+        let soft = smoothstep(shines.w, mix(shines.w, 1.0, 0.75), middle);
+        // Silt throws some of it back however flat it comes in.
+        let faces = 0.16 + 0.84 * max(dot(n, -way / max(out, 0.1)), 0.0);
+        let bright = lamp.w * soft * faces / (1.0 + out * out / 3600.0) * exp(-out * 0.0035);
+        if bright < 0.003 { continue; }
+        // Nobody sees what hides behind something from a lamp that is right beside them, and looking for it costs most of this.
+        if index == 0 { all += bright; } else { all += bright * heard(map, p, lamp.xyz); }
+    }
+    return vec3(0.86, 1.0, 0.94) * all;
 }
 
 // Points that light up where the water is stirred, from 0 to 1. `many` says how stirred it is, `finely` how wide a dot of the

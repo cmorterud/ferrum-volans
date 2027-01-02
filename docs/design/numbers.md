@@ -4,9 +4,9 @@ This list is written by `python3 scripts/design_numbers.py` from the table in th
 that shapes play, with its default and how far it may go. Parts of a mech change some of them, as [the list of parts](parts.md) says.
 A switch is a number too: 1 is on and 0 is off.
 
-There are 1006 of them. The groups are those of the code:
+There are 1039 of them. The groups are those of the code:
 
-[dash](#dash), [movement](#movement), [aim](#aim), [weapons](#weapons), [beam](#beam), [coil](#coil), [hammer](#hammer), [flares](#flares), [scatter](#scatter), [bolts](#bolts), [volley](#volley), [salvo](#salvo), [mortar](#mortar), [cluster](#cluster), [drone](#drone), [ward](#ward), [guard](#guard), [rifle](#rifle), [swell](#swell), [brace](#brace), [cores](#cores), [rail](#rail), [arc](#arc), [sting](#sting), [crescent](#crescent), [harpoon](#harpoon), [lure](#lure), [quill](#quill), [sword](#sword), [twin](#twin), [fan](#fan), [gates](#gates), [moving](#moving), [blade](#blade), [cut](#cut), [parry](#parry), [props](#props), [walls](#walls), [topple](#topple), [acts](#acts), [ice](#ice), [space](#space), [nerve](#nerve), [commit](#commit), [grab](#grab), [joust](#joust), [limb](#limb), [practice](#practice), [bot](#bot), [levels](#levels), [battle](#battle), [kinds](#kinds), [cover](#cover), [mission](#mission), [keep](#keep), [blaze](#blaze), [gale](#gale), [launch](#launch), [stand](#stand), [white](#white), [rend](#rend), [gnomon](#gnomon), [giant](#giant), [drop](#drop), [plunge](#plunge).
+[dash](#dash), [water](#water), [movement](#movement), [aim](#aim), [weapons](#weapons), [beam](#beam), [coil](#coil), [hammer](#hammer), [flares](#flares), [scatter](#scatter), [bolts](#bolts), [volley](#volley), [salvo](#salvo), [mortar](#mortar), [cluster](#cluster), [drone](#drone), [ward](#ward), [guard](#guard), [rifle](#rifle), [swell](#swell), [brace](#brace), [cores](#cores), [rail](#rail), [arc](#arc), [sting](#sting), [crescent](#crescent), [harpoon](#harpoon), [lure](#lure), [quill](#quill), [sword](#sword), [twin](#twin), [fan](#fan), [gates](#gates), [moving](#moving), [blade](#blade), [cut](#cut), [parry](#parry), [props](#props), [walls](#walls), [topple](#topple), [acts](#acts), [ice](#ice), [space](#space), [nerve](#nerve), [commit](#commit), [grab](#grab), [joust](#joust), [limb](#limb), [practice](#practice), [bot](#bot), [levels](#levels), [battle](#battle), [kinds](#kinds), [cover](#cover), [mission](#mission), [keep](#keep), [blaze](#blaze), [gale](#gale), [launch](#launch), [stand](#stand), [white](#white), [deep](#deep), [rend](#rend), [gnomon](#gnomon), [giant](#giant), [drop](#drop), [plunge](#plunge).
 
 ## dash
 
@@ -63,6 +63,28 @@ There are 1006 of them. The groups are those of the code:
 | `blast_dash` | 45 % of that | 0 to 200 | EXHAUST: how strong the flame of a dash is |
 | `blast_hot` | 40 % | 0 to 200 | EXHAUST: how much stronger all of it is from hot engines |
 | `dash_bot` | 45 % | 0 to 100 | How often a dash of the bot's is a held one, and not a tap |
+
+## water
+
+| Name | Default | Range | What it is |
+| --- | --- | --- | --- |
+| `water_walk` | 72 % of normal | 10 to 200 | UNDER WATER: how fast it walks |
+| `water_boost` | 65 % of normal | 10 to 200 | UNDER WATER: how fast it skates and flies |
+| `water_push` | 62 % of normal | 10 to 200 | UNDER WATER: how hard its engines get it going, and how fast they turn it |
+| `water_burst` | 94 % of normal | 10 to 200 | UNDER WATER: speed of the burst that a dash begins with. It pushes off from the water itself |
+| `water_stops` | 210 % of normal | 10 to 500 | UNDER WATER: how hard the water stops that burst, and what is left of a launch |
+| `water_rest` | 70 % of normal | 10 to 200 | UNDER WATER: how long until the next burst |
+| `water_costs` | 80 % of normal | 0 to 200 | UNDER WATER: what bursts cost |
+| `water_dash` | 74 % of normal | 10 to 200 | UNDER WATER: speed of a held dash |
+| `water_burn` | 78 % of normal | 10 to 200 | UNDER WATER: speed of the afterburner, which tears a hole in the water and flies in that |
+| `water_weight` | 24 % of normal | 0 to 200 | UNDER WATER: how hard it is pulled down |
+| `water_sinks` | 28 % of normal | 1 to 200 | UNDER WATER: how fast it sinks at most |
+| `water_rise` | 66 % of normal | 10 to 200 | UNDER WATER: how fast it climbs |
+| `water_floats` | 30 % of normal | 0 to 200 | UNDER WATER: what climbing and hovering cost |
+| `water_cools` | 300 % of normal | 0 to 1000 | UNDER WATER: how fast the engines cool |
+| `water_heat` | 45 % of normal | 0 to 200 | UNDER WATER: how much heat they make |
+| `water_fills` | 135 % of normal | 10 to 500 | UNDER WATER: how fast the energy comes back, since the engines never run hot |
+| `water_blast` | 160 % of normal | 10 to 500 | UNDER WATER: how far a blast reaches |
 
 ## movement
 
@@ -1249,6 +1271,27 @@ There are 1006 of them. The groups are those of the code:
 | `white_holds` | 0.95 s | 0.1 to 10 | THIRD SHOT: how long the light stands still before it fires. Longer on easy, shorter on hard |
 | `white_ring` | 190 armor | 0 to 5000 | THE SHIELD: damage of a ring that it lets go, right beside it |
 | `white_light` | 420 armor | 0 to 5000 | THIRD SHOT: damage of the light when it fires |
+
+## deep
+
+| Name | Default | Range | What it is |
+| --- | --- | --- | --- |
+| `deep_mine_armor` | 40 armor | 1 to 5000 | MINES: what it takes to set one off, or to open a cradle |
+| `deep_mine` | 900 armor | 0 to 5000 | MINES: damage right beside one. It hurts everybody |
+| `deep_mine_reach` | 46 m | 5 to 300 | MINES: how far that reaches, and how near another one has to be to go off as well |
+| `deep_guard` | 60 % of normal | 1 to 500 | VIGIL: what a hit of theirs does to the player here |
+| `deep_bored` | 75 s | 5 to 600 | VIGIL: how long until they let the player by anyway |
+| `deep_speed` | 42 m/s | 5 to 200 | SUBMARINE: how fast it goes round with its lamps lit |
+| `deep_dark_speed` | 50 m/s | 5 to 200 | SUBMARINE: and with its lamps out |
+| `deep_run_speed` | 118 m/s | 20 to 300 | SUBMARINE: how fast it comes at the player |
+| `deep_listens` | 10 s | 2 to 60 | SONAR: from one ring to the next. Longer on easy, shorter on hard |
+| `deep_torpedo` | 420 armor | 0 to 5000 | TORPEDOES: damage of each |
+| `deep_torpedo_reach` | 26 m | 1 to 200 | TORPEDOES: how far a burst reaches |
+| `deep_torpedo_speed` | 88 m/s | 10 to 300 | TORPEDOES: how fast they run |
+| `deep_charge` | 620 armor | 0 to 5000 | CHARGES: damage of each that falls from its belly |
+| `deep_charge_reach` | 38 m | 1 to 200 | CHARGES: how far a burst reaches |
+| `deep_ram` | 700 armor | 0 to 5000 | SUBMARINE: damage of its bow at speed |
+| `deep_crush` | 60 armor | 0 to 1000 | THE TRENCH: what the weight of the water takes three times a second, deep in it |
 
 ## rend
 

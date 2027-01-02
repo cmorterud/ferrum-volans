@@ -9,7 +9,7 @@
 use super::{Backdrop, Block, Picture, Scenery};
 use crate::{
     fx::Dice,
-    heavens, shadows,
+    heavens,
     surfaces::{self, Kind, Textures, lit, works},
 };
 use bevy::{
@@ -59,6 +59,12 @@ pub const EYES: [Vec3; 2] = [Vec3::new(-11.6, 3.0, -168.0), Vec3::new(11.6, 3.0,
 pub const BELLY: [Vec3; 3] = [Vec3::new(0.0, -19.0, -20.0), Vec3::new(0.0, -19.0, -52.0), Vec3::new(0.0, -19.0, 40.0)];
 /// Seconds after the last hit at which each of its lengths gives in, from the bow on. Its lamps go out with it.
 pub const GIVES_IN: [f32; 4] = [6.4, 4.7, 3.3, 7.6];
+
+/// How bright the player's lamp is on what is right in front of it, and at what angle its light ends. The same for the submarine's eyes.
+const LAMP_SHINES: f32 = 2.6;
+const LAMP_ENDS: f32 = 0.42;
+const EYES_SHINE: f32 = 7.0;
+const EYES_END: f32 = 0.3;
 
 pub(super) fn paint(name: &str, t: &Textures) -> Option<StandardMaterial> {
     Some(match name {
@@ -142,8 +148,8 @@ pub(crate) enum Part {
     /// One of the submarine's lengths, from the bow on, and its screw.
     Length(usize),
     Screw,
-    /// The light and the cone of one of its eyes, and the cones under its belly.
-    Eye(usize),
+    /// What lights up whoever is in front of its eyes, their cones, and those under its belly.
+    EyeLight,
     EyeShaft(usize),
     BellyShaft(usize),
     Headlamp,
@@ -874,37 +880,11 @@ fn lights(commands: &mut Commands, parent: Entity) {
     let from = |way: Vec3| Transform::default().looking_to(-way.normalize(), Vec3::X);
     let over = DirectionalLight { color: Color::linear_rgb(0.3, 0.86, 1.0), illuminance: 1_500.0, ..default() };
     commands.spawn((over, from(sun()), ChildOf(parent)));
-    // The one lamp that casts shadows is the player's own, so they move whenever the player does.
-    let head = SpotLight {
-        color: Color::linear_rgb(0.9, 0.97, 1.0),
-        range: 340.0,
-        radius: 0.4,
-        inner_angle: 0.2,
-        outer_angle: 0.5,
-        shadow_maps_enabled: true,
-        ..default()
-    };
-    let test = std::env::var("LAMPTEST").unwrap_or_default();
-    let head = if test.contains('s') { SpotLight { shadow_maps_enabled: false, ..head } } else { head };
-    if test.contains('p') {
-        for z in 0..14 {
-            let at = Vec3::new(0.0, 40.0, 400.0 - 100.0 * z as f32);
-            let spot = SpotLight { intensity: 1.5e9, range: 340.0, outer_angle: 0.5, inner_angle: 0.2, ..default() };
-            commands.spawn((spot, Transform::from_translation(at).looking_to(Vec3::NEG_Y, Vec3::X), ChildOf(parent)));
-        }
-    }
-    commands.spawn((Part::Headlamp, head, shadows::layers(), Transform::default(), ChildOf(parent)));
-    for index in 0..EYES.len() {
-        let eye = SpotLight {
-            color: Color::linear_rgb(0.72, 1.0, 0.9),
-            range: 420.0,
-            radius: 3.0,
-            inner_angle: 0.16,
-            outer_angle: 0.3,
-            intensity: 0.0,
-            ..default()
-        };
-        commands.spawn((Part::Eye(index), eye, Transform::default(), ChildOf(parent)));
+    // What the far lamps throw on the floor and the walls is worked out in undersea.wesl. These light up whoever stands in them: the
+    // player's own, and what shines out of the front of the submarine.
+    for (part, range) in [(Part::Headlamp, 120.0), (Part::EyeLight, 240.0)] {
+        let light = PointLight { color: Color::linear_rgb(0.84, 1.0, 0.95), range, radius: 2.0, intensity: 0.0, ..default() };
+        commands.spawn((part, light, Transform::default(), ChildOf(parent)));
     }
     for index in 0..LIT {
         let light =
@@ -952,7 +932,7 @@ fn pour(
     (mut motes, mut waters): (ResMut<Assets<MotesMaterial>>, ResMut<Assets<FathomsMaterial>>),
     (mut pens, mut shafts): (ResMut<Assets<PensMaterial>>, ResMut<Assets<ShaftMaterial>>),
 ) {
-    let mut told = [Vec4::ZERO; 7];
+    let mut told = [Vec4::ZERO; 13];
     told[0] = Vec4::new(deep.now, deep.alive, deep.lamps, deep.calls);
     for (index, ring) in deep.rings.iter().rev().take(2).enumerate() {
         told[1 + index] = ring.at.extend(ring.far);
@@ -963,6 +943,13 @@ fn pour(
         told[4] = hull.at.translation.extend(hull.glows);
         told[5] = (hull.at.rotation * Vec3::NEG_Z).extend(hull.speed);
         told[6] = Vec4::from_array(lamps_of(hull));
+        for index in 0..EYES.len() {
+            let (from, way) = eye_of(index, hull);
+            (told[9 + index * 2], told[10 + index * 2]) = (from.extend(EYES_SHINE * told[6].x), way.extend(EYES_END.cos()));
+        }
+    }
+    if let Some((from, way, strong)) = deep.lamp {
+        (told[7], told[8]) = (from.extend(LAMP_SHINES * strong), way.extend(LAMP_ENDS.cos()));
     }
     mantle.tell(0, &told);
     // These stay as they are, and are only sent once.
@@ -1013,13 +1000,19 @@ fn eye_way(index: usize, hull: &Hull) -> Vec3 {
     Vec3::new(side * (0.13 + 0.16 * sweeps), -0.34, -1.0).normalize()
 }
 
+/// Where that is, and which way it looks.
+fn eye_of(index: usize, hull: &Hull) -> (Vec3, Vec3) {
+    let whole = hull.at * bent(hull.sinks)[0];
+    (whole.transform_point(EYES[index]), whole.rotation * eye_way(index, hull))
+}
+
 /// Everything that moves, and is gone.
 #[expect(clippy::type_complexity)]
 fn go(
     deep: Res<Deep>,
     paints: Res<Paints>,
     eye: Single<&GlobalTransform, crate::voyage::Main>,
-    mut parts: Query<(&Part, &mut Transform, &mut Visibility, Option<&mut SpotLight>, Option<&mut PointLight>)>,
+    mut parts: Query<(&Part, &mut Transform, &mut Visibility, Option<&mut PointLight>)>,
 ) {
     let eye = eye.translation();
     let hull = deep.hull;
@@ -1029,7 +1022,7 @@ fn go(
     let cone = |at: Vec3, way: Vec3, long: f32, wide: f32| {
         Transform::from_translation(at).looking_to(way, way.any_orthonormal_vector()).with_scale(Vec3::new(wide, wide, long))
     };
-    for (part, mut place, mut visibility, spot, point) in &mut parts {
+    for (part, mut place, mut visibility, point) in &mut parts {
         let mut intensity = 0.0;
         let hidden = (*place, false);
         let here = |at: Option<Vec3>| at.map_or(hidden, |at| (Transform::from_translation(at), true));
@@ -1039,12 +1032,14 @@ fn go(
                 let turned = Transform::from_xyz(0.0, 0.0, 164.0).with_rotation(Quat::from_rotation_z(hull.turned));
                 (hull.at * lengths[3] * turned, true)
             }),
-            Part::Eye(index) | Part::EyeShaft(index) => hull.map_or(hidden, |hull| {
-                intensity = 3.6e9 * bright[0];
-                let whole = hull.at * lengths[0];
-                let (from, way) = (whole.transform_point(EYES[index]), whole.rotation * eye_way(index, &hull));
-                let light = matches!(part, Part::Eye(_));
-                (if light { cone(from, way, 1.0, 1.0) } else { cone(from, way, 300.0, 78.0) }, bright[0] > 0.0)
+            Part::EyeShaft(index) => hull.map_or(hidden, |hull| {
+                let (from, way) = eye_of(index, &hull);
+                (cone(from, way, 300.0, 78.0), bright[0] > 0.0)
+            }),
+            Part::EyeLight => hull.map_or(hidden, |hull| {
+                intensity = 3.0e8 * bright[0];
+                let ((left, way), (right, _)) = (eye_of(0, &hull), eye_of(1, &hull));
+                (Transform::from_translation(left.midpoint(right) + way * 75.0), bright[0] > 0.0)
             }),
             Part::BellyShaft(index) => hull.map_or(hidden, |hull| {
                 let length = if index == 2 { 2 } else { 1 };
@@ -1052,10 +1047,10 @@ fn go(
                 let sways = Vec3::new(0.22 * (hull.turned * 0.023 + index as f32 * 2.1).sin(), -1.0, -0.12);
                 (cone(whole.transform_point(BELLY[index]), whole.rotation * sways.normalize(), 130.0, 30.0), bright[length] > 0.0)
             }),
-            Part::Headlamp | Part::HeadShaft => deep.lamp.map_or(hidden, |(from, way, strong)| {
-                intensity = 1.5e9 * strong;
-                let light = matches!(part, Part::Headlamp);
-                (if light { cone(from, way, 1.0, 1.0) } else { cone(from, way, 170.0, 68.0) }, strong > 0.0)
+            Part::HeadShaft => deep.lamp.map_or(hidden, |(from, way, strong)| (cone(from, way, 170.0, 68.0), strong > 0.0)),
+            Part::Headlamp => deep.lamp.map_or(hidden, |(from, way, strong)| {
+                intensity = 1.1e8 * strong;
+                (Transform::from_translation(from + way * 42.0), strong > 0.0)
             }),
             Part::Mine(index) | Part::Chain(index) => match deep.mines.get(index) {
                 // They sway on their chains.
@@ -1101,9 +1096,6 @@ fn go(
                 })
             }
         };
-        if let Some(mut light) = spot.filter(|light| light.intensity != intensity) {
-            light.intensity = intensity;
-        }
         if let Some(mut light) = point.filter(|light| light.intensity != intensity) {
             light.intensity = intensity;
         }

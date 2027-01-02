@@ -6,7 +6,7 @@ The campaign, mission by mission. It tells what happens in them. Back to the [RE
 
 `cargo run --release -- --mission landfall` skips the menu and starts one, and so do `--mission perigee`,
 `--mission flashover`, `--mission blowout`, `--mission liftoff`, `--mission aftershock`, `--mission breakaway`,
-`--mission umbra`, `--mission freefall`, `--mission rearguard`, `--mission last-light` and the bonus mission, `--mission whiteout`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
+`--mission umbra`, `--mission freefall`, `--mission rearguard`, `--mission last-light` and the bonus missions, `--mission whiteout` and `--mission slackwater`. What to do is at the top of the screen, and orange marks show where. Every goal reached mends some of your armor. Once you are destroyed you can go on from
 the last goal, or start over.
 
 What a mission is about is told over the radio while you fly: a line or two at a time under the middle of the screen, with the
@@ -134,9 +134,9 @@ all of them are won on that. All of it is kept in `garage/campaign.toml`.
   nothing left to fight with but the firebrand, which never goes out in here. Then it throws you apart and you come at each other
   one last time: strike as the ring closes. After that there is one more order, and what you do about it is up to you.
 
-### The bonus mission
+### The bonus missions
 
-It stands below the three acts and can be flown at any time. The campaign is complete without it, and it has the same three marks to earn.
+They stand below the three acts and can be flown at any time. The campaign is complete without them, and they have the same three marks to earn.
 
 - **whiteout**: a city is snowed in, on a night that was meant for a feast, because a command bunker from the war is still on and
   drinks its heat. You stood there so long that you begin under the snow. Your engines are iced, so there is no afterburner until
@@ -148,6 +148,18 @@ It stands below the three acts and can be flown at any time. The campaign is com
   sit**, from any weapon there is, and nothing locks on to them. The first has to hit the bare patch that runs over the shield. The second has to come in the moment in which the eye
   opens, at the end of each breath: a shot that is too early only feeds it, and it lets that go as a ring over the ground that you have to jump over. For the third it
   looks for you with a light, holds it still on you, and burns along it: shoot back into the light while it holds still, and then get out of the way.
+- **slackwater**: a submarine that was written off years ago still keeps its watch round a harbour a thousand meters down, and nobody is
+  aboard. Everything is **heavier in the water**: you skate slowly, sink slowly and hardly ever run hot. But a short dash pushes you off from the
+  water itself and is ready again sooner, so short dashes one after another are how you move. Blasts reach much further than in the
+  air, yours as well. Your lamp shows what is ahead, and the lamps of the old road show the way in. Mines hang over it on chains: one
+  shot sets one off, and it takes those beside it along, and whoever stands under them. Vigil is still on watch at the gate, and lets you by
+  once you have shown them that you mean it. Then the basin, and the submarine over it. No gun of yours does anything to it. **Mines from
+  the cradles on the floor** do: one shot opens a cradle, and the mine rises and is drawn to the steel, so let it go just before the keel is
+  over it. The mark on a cradle grows when the moment is right. The submarine calls out now and then, and a ring of sound runs out
+  over the floor. If it finds you, torpedoes come: shoot them, or **keep a rock between you** as the ring goes by. After the first hit its
+  lamps go out, and it only hears you then, so the afterburner gives you away. Look for what glows in the water round it. After the second it
+  comes straight for you, low and fast, and shoots at whatever rises ahead of it. Keep a loaded cradle between you, step out of its way, and let
+  that mine go when its bow has passed.
 
 ## Mechs in the campaign
 

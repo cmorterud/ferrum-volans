@@ -10,7 +10,7 @@ import bevy_pbr::render::{
     mesh_view_bindings::view,
 };
 import mech_art::shaders::mantle::{Swept, UNTOUCHED, is_mapped, ragged, swept_in};
-import mech_art::shaders::undersea::{LIFE, living, rings, told, four};
+import mech_art::shaders::undersea::{LIFE, beams, living, rings, told, four};
 
 struct Seabed {
     // What it is: 0 for ground and rock, 1 for what was built, 2 for the submarine, 3 for what shines on it. Then how much silt lies on
@@ -151,6 +151,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr.material.reflectance = vec3(0.3);
 
     light += vec3(1.3, 0.92, 0.5) * lamps(p, n) * (color + 0.012) * sea.z;
+    light += beams(swept, p, n) * (color + 0.01);
     let sounds = rings(swept, p, n);
     light += sounds * (0.1 + 0.9 * color * 2.0);
 
@@ -181,7 +182,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let grows = smoothstep(0.42, 0.8, near.r * 0.45 + broad.r * 0.4 + near.b * 0.3);
         let waves = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(out * 0.045 - now * 1.1 + broad.g * 5.0), 2.0);
         let hue = mix(LIFE, vec3(0.06, 0.85, 0.5), smoothstep(0.45, 0.7, broad.b));
-        light += hue * (grows * waves * here * 0.5 + (0.12 + 0.7 * grows) * edge * step(0.0, front + 40.0));
+        light += hue * (grows * waves * here * 0.8 + (0.12 + 0.7 * grows) * edge * step(0.0, front + 40.0));
     }
     if stirred > 0.01 {
         let flows = select(p, own + bow.xyz * now * bow.w * 0.9, kind == 2u);

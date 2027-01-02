@@ -261,7 +261,7 @@ const LOW: i32 = 66;
 /// Ticks for which it only staggers on after a mine has hit it.
 pub const REELS: u32 = 300;
 /// And after the first it stays away for so long.
-const SLIPS_AWAY: u32 = 620;
+const SLIPS_AWAY: u32 = 420;
 /// Whatever rises so near to the tip of its bow, or ahead of it, is in sight of its guns.
 const BLIND: i32 = 26;
 
@@ -705,17 +705,18 @@ impl World {
         for (place, (index, troop)) in troops.enumerate() {
             let since = tick - deep.since;
             if let Some(nth) = place.checked_sub(ON_THE_ROAD) {
-                // One after another out of its back. Only a few of them while it still has its lamps.
+                // One after another out of its back. On hard there are two while it still has its lamps.
                 let most = match (deep.part, level) {
                     (Part::Hunt, Level::Easy) => 0,
                     (Part::Hunt, Level::Normal) => 0,
                     (Part::Hunt, Level::Hard) => 2,
-                    (Part::Dark, Level::Easy) => 3,
-                    (Part::Dark, Level::Normal) => 5,
+                    (Part::Dark, Level::Easy) => 2,
+                    (Part::Dark, Level::Normal) => 3,
                     (Part::Dark, Level::Hard) => ABOARD,
                     _ => 0,
                 };
-                let out = 420 + nth as u32 * 34;
+                // In the dark there is nobody at first, so that it is quiet and one listens. They are for those who take long.
+                let out = if deep.part == Part::Dark { 1_500 } else { 600 } + nth as u32 * 150;
                 let waits = troop.down_ticks > 0 && troop.armor > 0;
                 if !decided && waits && nth < most && since == out {
                     let at = hunter.frame.place(Vec3Fp::ints(0, 46, 20 + nth as i32 * 9));
@@ -726,8 +727,14 @@ impl World {
                 }
                 continue;
             }
-            // Nobody else comes here.
+            // Nobody else comes here. Those at the road stop with Vigil, whose they were.
             troop.down_ticks = if troop.alive() { 0 } else { AWAY };
+            if deep.part >= Part::Hunt {
+                if troop.alive() && !troop.sleeps() {
+                    troop.park(troop.position, troop.yaw);
+                }
+                continue;
+            }
             let near = (troop.position - me).length() < HEARS;
             let shown = swept && (troop.position - me).length() < HEARS * 2;
             if !decided && troop.alive() && troop.sleeps() && (near || shown) {

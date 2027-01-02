@@ -6,6 +6,7 @@ use crate::Draw;
 use crate::art::Exhausts;
 use crate::camera::ChaseCamera;
 use crate::cinema::{self, Plays, Scenery, Shot, smooth};
+use crate::controls::Controls;
 use crate::look::{Look, Style};
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use bevy::prelude::*;
@@ -110,7 +111,7 @@ fn since_the_last(world: &World, now: f32) -> Option<f32> {
 /// What the art has to know in this frame.
 fn tell(
     (time, fixed): (Res<Time>, Res<Time<Fixed>>),
-    (sim, shown): (Res<Sim>, Res<Shown>),
+    (sim, shown, controls): (Res<Sim>, Res<Shown>, Res<Controls>),
     camera: Single<&Transform, With<ChaseCamera>>,
     mut sea: ResMut<Sea>,
     mut deep: ResMut<Deep>,
@@ -177,11 +178,11 @@ fn tell(
         let at = vec3(fixture.position);
         match fixture.kind {
             FixtureKind::Mine => deep.mines.push((at, fixture.standing())),
-            FixtureKind::Cradle => deep.cradles.push((at, fixture.standing() && !fixture.shut)),
+            FixtureKind::Cradle => deep.cradles.push((at, fixture.standing() && (!fixture.shut || controls.idle))),
             _ => {}
         }
     }
-    deep.hull = match world.deep() {
+    deep.hull = match world.deep().filter(|_| !controls.idle) {
         Some(below) => {
             let hunter = &below.hunter;
             deep.rings.extend(below.pings.iter().map(|ping| Ring {
@@ -215,15 +216,16 @@ fn tell(
                 sinks,
             })
         }
-        // Nobody fights here: it is only looked at.
+        // From the menu it is only looked at, and waits over the basin.
         None => {
             sea.turned += step * 2.0;
-            let at = BASIN + Vec3::new(150.0, 105.0, 120.0);
+            let way = Vec3::new(-0.72, -0.02, 0.69);
+            let at = BASIN + Vec3::new(74.0, 84.0, 70.0) + way * 14.0 * (t * 0.05).sin();
             Some(Hull {
-                at: Transform::from_translation(at).looking_to(Vec3::new(-0.5, 0.0, 1.0), Vec3::Y),
-                speed: 20.0,
+                at: Transform::from_translation(at).looking_to(way, Vec3::Y),
+                speed: 6.0,
                 lamps: 1.0,
-                glows: 0.2,
+                glows: 0.25,
                 turned: sea.turned,
                 sinks: None,
             })

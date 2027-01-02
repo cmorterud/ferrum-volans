@@ -332,7 +332,9 @@ fn window_keys(
     let again = *over > SEEN && pads.iter().any(|pad| pad.just_pressed(GamepadButton::South));
     // Nobody who is still learning the keys should lose all they have done to one of them.
     let restarts = again || bindings.tapped(Act::Restart, &keys, &mouse);
-    if controls.playing && sim.lesson().is_none() && sim.far.is_none() && !sim.is_replay() && restarts {
+    // And what was lost on a run stays lost.
+    let can = sim.lesson().is_none() && sim.fight().run().is_none();
+    if controls.playing && can && sim.far.is_none() && !sim.is_replay() && restarts {
         *over = 0.0;
         sim.restart();
         (controls.yaw, controls.pitch) = (0.0, 0.0);

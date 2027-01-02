@@ -4,9 +4,9 @@ This list is written by `python3 scripts/design_numbers.py` from the table in th
 that shapes play, with its default and how far it may go. Parts of a mech change some of them, as [the list of parts](parts.md) says.
 A switch is a number too: 1 is on and 0 is off.
 
-There are 1039 of them. The groups are those of the code:
+There are 1074 of them. The groups are those of the code:
 
-[dash](#dash), [water](#water), [movement](#movement), [aim](#aim), [weapons](#weapons), [beam](#beam), [coil](#coil), [hammer](#hammer), [flares](#flares), [scatter](#scatter), [bolts](#bolts), [volley](#volley), [salvo](#salvo), [mortar](#mortar), [cluster](#cluster), [drone](#drone), [ward](#ward), [guard](#guard), [rifle](#rifle), [swell](#swell), [brace](#brace), [cores](#cores), [rail](#rail), [arc](#arc), [sting](#sting), [crescent](#crescent), [harpoon](#harpoon), [lure](#lure), [quill](#quill), [sword](#sword), [twin](#twin), [fan](#fan), [gates](#gates), [moving](#moving), [blade](#blade), [cut](#cut), [parry](#parry), [props](#props), [walls](#walls), [topple](#topple), [acts](#acts), [ice](#ice), [space](#space), [nerve](#nerve), [commit](#commit), [grab](#grab), [joust](#joust), [limb](#limb), [practice](#practice), [bot](#bot), [levels](#levels), [battle](#battle), [kinds](#kinds), [cover](#cover), [mission](#mission), [keep](#keep), [blaze](#blaze), [gale](#gale), [launch](#launch), [stand](#stand), [white](#white), [deep](#deep), [rend](#rend), [gnomon](#gnomon), [giant](#giant), [drop](#drop), [plunge](#plunge).
+[dash](#dash), [water](#water), [movement](#movement), [aim](#aim), [weapons](#weapons), [beam](#beam), [coil](#coil), [hammer](#hammer), [flares](#flares), [scatter](#scatter), [bolts](#bolts), [volley](#volley), [salvo](#salvo), [mortar](#mortar), [cluster](#cluster), [drone](#drone), [ward](#ward), [guard](#guard), [rifle](#rifle), [swell](#swell), [brace](#brace), [cores](#cores), [rail](#rail), [arc](#arc), [sting](#sting), [crescent](#crescent), [harpoon](#harpoon), [lure](#lure), [quill](#quill), [sword](#sword), [twin](#twin), [fan](#fan), [gates](#gates), [moving](#moving), [blade](#blade), [cut](#cut), [parry](#parry), [props](#props), [walls](#walls), [topple](#topple), [acts](#acts), [ice](#ice), [space](#space), [nerve](#nerve), [commit](#commit), [grab](#grab), [joust](#joust), [limb](#limb), [practice](#practice), [bot](#bot), [levels](#levels), [battle](#battle), [kinds](#kinds), [cover](#cover), [mission](#mission), [keep](#keep), [blaze](#blaze), [gale](#gale), [launch](#launch), [stand](#stand), [white](#white), [deep](#deep), [rend](#rend), [gnomon](#gnomon), [giant](#giant), [drop](#drop), [survival](#survival), [plunge](#plunge).
 
 ## dash
 
@@ -1362,6 +1362,46 @@ There are 1039 of them. The groups are those of the code:
 | `wake_gap` | 6 s | 0.5 to 120 | THE GARRISON: from one row of light mechs that wakes up to the next |
 | `lifter_armor` | 900 armor | 10 to 20000 | THE CARRIER: what one of its engines takes |
 | `start_time` | 50 s | 5 to 600 | THE CARRIER: how long until it goes, whatever is left of it |
+
+## survival
+
+| Name | Default | Range | What it is |
+| --- | --- | --- | --- |
+| `run_easy` | 28 % of normal | 1 to 200 | A RUN: what a hit does to the player in the first fight, on easy |
+| `run_normal` | 34 % of normal | 1 to 200 | A RUN: the same on normal |
+| `run_hard` | 36 % of normal | 1 to 200 | A RUN: the same on hard |
+| `run_grows` | 3 % of normal | 0 to 50 | A RUN: how much more that is with every fight |
+| `run_worn` | 90 % of its armor | 10 to 100 | A RUN: what a full mech has left in the first fight |
+| `run_wears` | 2 % of its armor | 0 to 50 | A RUN: how much more that is with every fight |
+| `run_rival` | 65 % of normal | 1 to 200 | A RUN: what a hit does to a rival who waits at the end of a leg |
+| `run_mends` | 8 % of all armor | 0 to 100 | A RUN: what the player gets back for every fight that is won |
+| `run_repair` | 45 % of all armor | 0 to 100 | A RUN: what a repair gives back, for whoever picks that |
+| `run_hold` | 60 s | 5 to 600 | A RUN: how long a fight lasts that only has to be seen out. It gets longer from one rival to the next |
+| `remora_heavy` | 4 % of all armor | 0 to 100 | REMORA: what a strike with the blade gives back that goes into a full mech |
+| `remora_light` | 1.5 % of all armor | 0 to 100 | REMORA: and into a light one |
+| `moray_near` | 120 m | 10 to 900 | MORAY, ARCHERFISH: nearer than this is close |
+| `moray_far` | 250 m | 10 to 900 | MORAY, ARCHERFISH: further off than this is far |
+| `moray_more` | 40 % more | 0 to 300 | MORAY, ARCHERFISH: how much harder a hit is from where it should come from |
+| `moray_less` | 25 % less | 0 to 100 | MORAY, ARCHERFISH: and how much less from where it shouldn't |
+| `slip_time` | 1.2 s | 0 to 10 | SLIPSTREAM: how long after a dash it lasts |
+| `slip_more` | 50 % more | 0 to 300 | SLIPSTREAM: how much harder a shot hits then |
+| `shrimp_reach` | 75 m | 0 to 300 | PISTOL SHRIMP: how far the air bursts around a launch |
+| `shrimp_damage` | 320 armor | 0 to 2000 | PISTOL SHRIMP: what that does in the middle of it |
+| `firetail_reach` | 180 % of the usual | 100 to 500 | FIRETAIL: how far the flame of the engines reaches |
+| `firetail_burn` | 400 % of the usual | 100 to 1000 | FIRETAIL: how hot it is |
+| `hammer_more` | 220 % of the usual | 100 to 1000 | HAMMERHEAD: what running into somebody does to them |
+| `charge_reach` | 60 m | 0 to 300 | DEPTH CHARGE: how far that which goes up reaches |
+| `charge_damage` | 260 armor | 0 to 2000 | DEPTH CHARGE: what it does in the middle of it |
+| `cold_loads` | 0.35 s | 0 to 10 | COLD BLOOD: how much sooner every gun is loaded for a near miss |
+| `cold_fills` | 14 energy | 0 to 200 | COLD BLOOD: what a near miss puts into the tank |
+| `quake_speed` | 42 m/s | 0 to 300 | BREAKER: coming down at least this fast slams the ground |
+| `quake_reach` | 80 m | 0 to 300 | BREAKER: how far that is felt |
+| `quake_damage` | 300 armor | 0 to 2000 | BREAKER: what it does in the middle of it |
+| `wind_armor` | 40 % of all armor | 1 to 100 | SECOND WIND: what it gets up again with |
+| `corner_armor` | 35 % of all armor | 1 to 100 | CORNERED: with less than this left, every gun loads twice as fast |
+| `husk_time` | 9 s | 0.5 to 60 | HUSK: after so long without a hit, the next one does nothing |
+| `husk_least` | 40 armor | 0 to 2000 | HUSK: less than this isn't worth it |
+| `mirror_more` | 150 % of what it was | 0 to 1000 | MIRROR SCALES: what a shot does that a parry sends back |
 
 ## plunge
 

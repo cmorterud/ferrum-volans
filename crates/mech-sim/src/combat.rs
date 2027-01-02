@@ -448,6 +448,7 @@ impl World {
         // An ace doesn't come back in what they were beaten in.
         let returns = if self.mechs[index].down_ticks == 1 && !self.is_decided() { self.replacement(index) } else { None };
         let fumbles = self.fumbles(index);
+        let sooner = 1 + u16::from(index == 0 && self.is_cornered());
         let mech = &mut self.mechs[index];
         let tuning = &self.rigs[index].body;
         if mech.down_ticks > 0 {
@@ -475,7 +476,7 @@ impl World {
         }
         mech.stagger_ticks = mech.stagger_ticks.saturating_sub(1);
         for mount in &mut mech.weapons {
-            mount.wait = mount.wait.saturating_sub(u16::from(!fumbles));
+            mount.wait = mount.wait.saturating_sub(if fumbles { 0 } else { sooner });
             mount.next = mount.next.saturating_sub(1);
         }
         mech.forget_lost_guns();
@@ -1293,6 +1294,7 @@ impl World {
             return;
         }
         if !self.is_mech(victim) {
+            let damage = self.upgraded(victim, by, damage);
             self.hurt_troop(victim, by, damage, push);
             self.feed_core(by, damage);
             return;
@@ -1301,12 +1303,15 @@ impl World {
         if self.mechs[victim].grab.locked_with().is_some() {
             return;
         }
-        let spared = victim == 0 && (self.spared || self.has_shut_them() || self.rides_the_lift());
+        let spared = victim == 0 && (self.spared || self.has_shut_them() || self.rides_the_lift() || self.is_through());
         if self.flight_is_over() || spared || self.rises(victim).is_some() || self.leads_them_in(victim) {
             return;
         }
         let Rig { body: tuning, lightness, .. } = self.rigs[victim];
-        let damage = if victim == 0 { self.counted(damage) } else { damage };
+        let damage = if victim == 0 { self.counted(damage) } else { self.upgraded(victim, by, damage) };
+        if self.sheds(victim, by, damage) {
+            return;
+        }
         let duel = if self.plunge().is_some() {
             self.in_the_plunge(victim, by, damage)
         } else if self.is_down_to_blades() {
@@ -1342,10 +1347,12 @@ impl World {
         if thrown.length_squared() < wide_mul(FASTEST_THROW, FASTEST_THROW) {
             mech.velocity = mech.velocity.with_flat(thrown);
         }
-        if mech.armor == 0 && !self.gets_up(victim) {
+        if mech.armor == 0 && !self.gets_up(victim) && !self.gets_its_wind(victim) {
             let away = self.beat(victim);
+            // Nobody comes back on a run.
+            let stays = self.survival.is_some().then_some(u16::MAX);
             let mech = &mut self.mechs[victim];
-            mech.down_ticks = away.unwrap_or(ticks(tuning.respawn_time).max(1));
+            mech.down_ticks = away.or(stays).unwrap_or(ticks(tuning.respawn_time).max(1));
             mech.velocity = Vec3Fp::ZERO;
             mech.weapons = Default::default();
             (mech.beam, mech.line) = (None, None);
@@ -1369,6 +1376,7 @@ impl World {
             if mech.impact >= tuning.stagger_limit {
                 mech.stagger(&tuning);
                 self.tell(victim, EventKind::Staggered);
+                self.fells(victim, by);
             }
         }
         if impact > 0 {

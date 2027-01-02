@@ -119,6 +119,7 @@ mod sony_pads;
 mod sound;
 mod stemmed;
 mod strikes;
+mod survival;
 mod targeting;
 mod tempest;
 mod topple;
@@ -300,8 +301,8 @@ fn usage() -> String {
 impl Options {
     /// Whether it starts with a fight and not with the menu: somebody said which.
     pub fn straight(&self) -> bool {
-        // Whoever waits for somebody does so at the title.
-        if self.online.is_some() {
+        // Whoever waits for somebody does so at the title, and a tour goes to its run from there.
+        if self.online.is_some() || self.tour.is_some() && self.fight.run().is_some() {
             return false;
         }
         self.arena_named || self.fight != sim::Fight::default() || self.ace.is_some() || self.designs.iter().any(Option::is_some)
@@ -459,6 +460,11 @@ impl Options {
                         hunt.ok_or("--hunt needs one of: hush, patience, merrin, penitent, verdict, vigil, cinder")?;
                     (options.fight, options.arena) = (fight, place);
                 }
+                "--survival" => {
+                    let stage = args.next().and_then(|name| survival::stage_named(&name));
+                    let stage = stage.ok_or("--survival needs a run and one of its fights, as in 7:4, and then what is carried, as in 7:4:remora,husk")?;
+                    (options.fight, options.arena) = (sim::Fight::Run(stage), stage.place());
+                }
                 "--set" => {
                     let set = args.next().unwrap_or_default();
                     let known = |(name, value): (&str, &str)| {
@@ -514,6 +520,9 @@ impl Options {
                 }
                 _ => return Err(format!("unknown option {arg}")),
             }
+        }
+        if let (sim::Fight::Run(stage), Some(level)) = (&mut options.fight, options.level) {
+            stage.level = level;
         }
         if options.online.is_some() {
             let fits = match options.fight {
@@ -700,7 +709,7 @@ fn main() -> AppExit {
                 hud::plugin,
                 arms::plugin,
                 record::plugin,
-                campaign::plugin,
+                (campaign::plugin, survival::plugin),
                 arrival::plugin,
                 aces::plugin,
                 entrance::plugin,

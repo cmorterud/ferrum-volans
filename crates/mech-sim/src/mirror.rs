@@ -30,7 +30,8 @@ impl World {
     /// belongs to the first.
     pub fn mirrored(&self) -> Self {
         let alike = self.battle.as_ref().map_or(self.mechs.len() == 2, |battle| battle.first_side >= 2);
-        assert!(alike && self.mission.is_none() && self.rivals.is_empty(), "the first two are not alike");
+        let alike = alike && self.mission.is_none() && self.survival.is_none();
+        assert!(alike && self.rivals.is_empty(), "the first two are not alike");
         let mut world = self.clone();
         world.mechs.swap(0, 1);
         // These are empty where nobody has been given any.

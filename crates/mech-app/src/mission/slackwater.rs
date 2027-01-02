@@ -100,12 +100,15 @@ fn passes(now: &radio::Scene) -> bool {
     now.world.deep().is_some_and(|deep| deep.part == Part::Road && deep.hunter.at.x < -60)
 }
 
-/// Quiet on the way down and in the dark. It leads up to every mine that is on its way to the keel.
+/// Quiet on the way down and in the dark. It leads up to every mine that is on its way to the keel, and is as loud as it gets while the
+/// submarine comes at the player.
 fn music(now: &radio::Scene) -> Wish {
     let wish = Wish::NONE;
     let Some(deep) = now.world.deep() else { return wish };
+    // All of it, from when its bow turns to the player until it is by.
+    let comes = matches!(deep.hunter.course, Course::Comes { .. });
     if let Some(left) = undersea::strikes_in(now.world) {
-        return wish.least(1.8).strikes(left);
+        return wish.least(if comes { 2.9 } else { 1.8 }).strikes(left);
     }
     match deep.part {
         Part::Sink => wish.most(0.3),
@@ -113,7 +116,7 @@ fn music(now: &radio::Scene) -> Wish {
         Part::Guard => wish,
         Part::Hunt => wish.least(1.5),
         Part::Dark => wish.most(1.2),
-        Part::Runs => wish.least(2.4),
+        Part::Runs => wish.least(if comes { 2.9 } else { 2.2 }),
         Part::Over => wish.most(0.6),
     }
 }

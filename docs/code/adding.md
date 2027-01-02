@@ -175,6 +175,17 @@ whole entrance as a film, not a picture of it: most of what goes wrong is betwee
 3. Who meets it: `Army` for battles, `foes` in the plan of a mission, or `World::enlist`.
 4. `kinds_table` in `tests/enemies/kinds.rs`, and [Battles](../battles.md#enemies-that-nobody-pilots).
 
+## An upgrade for a survival run
+
+A new one should change what it is good to do, and never only raise a number. It touches five places:
+
+- `Upgrade` and its list `ALL` in `mech-sim/src/survival/upgrades.rs`. A run is kept with their names, so a name that was
+  in a release stays.
+- What it does, in the same file, behind `World::has`. That is false outside of a run, which keeps it out of every other fight.
+- Its numbers in the group `survival` of the tuning.
+- Its name and its one line in `mech-app/src/survival/words.rs`.
+- A test in `mech-sim/tests/missions/survival.rs`, with and without it. Then `survival_table` from the same file says what it does to how far bots get.
+
 ## A key or a button
 
 1. An `Act` in `bindings.rs` with its id, name and key, and its button in `BUTTONS` in `pads.rs`. No key may do two things, and a gamepad

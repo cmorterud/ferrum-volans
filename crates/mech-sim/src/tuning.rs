@@ -8,7 +8,7 @@ use crate::math::Fp;
 pub struct Param {
     pub name: &'static str,
     /// What it belongs to: dash, water, movement, aim, weapons, parry, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, limb, battle, kinds, cover, mission,
-    /// blaze, gale, launch, rend, giant, drop, plunge, stand, white, deep or gnomon.
+    /// blaze, gale, launch, rend, giant, drop, survival, plunge, stand, white, deep or gnomon.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -1225,6 +1225,43 @@ tuning! {
         wake_gap = "6", "0.5" ..= "120" by "0.5" "s", "THE GARRISON: from one row of light mechs that wakes up to the next";
         lifter_armor = "900", "10" ..= "20000" by "10" "armor", "THE CARRIER: what one of its engines takes";
         start_time = "50", "5" ..= "600" by "5" "s", "THE CARRIER: how long until it goes, whatever is left of it";
+    }
+    survival {
+        run_easy = "28", "1" ..= "200" by "2" "% of normal", "A RUN: what a hit does to the player in the first fight, on easy";
+        run_normal = "34", "1" ..= "200" by "2" "% of normal", "A RUN: the same on normal";
+        run_hard = "36", "1" ..= "200" by "2" "% of normal", "A RUN: the same on hard";
+        run_grows = "3", "0" ..= "50" by "0.5" "% of normal", "A RUN: how much more that is with every fight";
+        run_worn = "90", "10" ..= "100" by "5" "% of its armor", "A RUN: what a full mech has left in the first fight";
+        run_wears = "2", "0" ..= "50" by "1" "% of its armor", "A RUN: how much more that is with every fight";
+        run_rival = "65", "1" ..= "200" by "5" "% of normal", "A RUN: what a hit does to a rival who waits at the end of a leg";
+        run_mends = "8", "0" ..= "100" by "2" "% of all armor", "A RUN: what the player gets back for every fight that is won";
+        run_repair = "45", "0" ..= "100" by "5" "% of all armor", "A RUN: what a repair gives back, for whoever picks that";
+        run_hold = "60", "5" ..= "600" by "5" "s", "A RUN: how long a fight lasts that only has to be seen out. It gets longer from one rival to the next";
+        remora_heavy = "4", "0" ..= "100" by "0.5" "% of all armor", "REMORA: what a strike with the blade gives back that goes into a full mech";
+        remora_light = "1.5", "0" ..= "100" by "0.5" "% of all armor", "REMORA: and into a light one";
+        moray_near = "120", "10" ..= "900" by "10" "m", "MORAY, ARCHERFISH: nearer than this is close";
+        moray_far = "250", "10" ..= "900" by "10" "m", "MORAY, ARCHERFISH: further off than this is far";
+        moray_more = "40", "0" ..= "300" by "5" "% more", "MORAY, ARCHERFISH: how much harder a hit is from where it should come from";
+        moray_less = "25", "0" ..= "100" by "5" "% less", "MORAY, ARCHERFISH: and how much less from where it shouldn't";
+        slip_time = "1.2", "0" ..= "10" by "0.1" "s", "SLIPSTREAM: how long after a dash it lasts";
+        slip_more = "50", "0" ..= "300" by "5" "% more", "SLIPSTREAM: how much harder a shot hits then";
+        shrimp_reach = "75", "0" ..= "300" by "5" "m", "PISTOL SHRIMP: how far the air bursts around a launch";
+        shrimp_damage = "320", "0" ..= "2000" by "10" "armor", "PISTOL SHRIMP: what that does in the middle of it";
+        firetail_reach = "180", "100" ..= "500" by "10" "% of the usual", "FIRETAIL: how far the flame of the engines reaches";
+        firetail_burn = "400", "100" ..= "1000" by "20" "% of the usual", "FIRETAIL: how hot it is";
+        hammer_more = "220", "100" ..= "1000" by "10" "% of the usual", "HAMMERHEAD: what running into somebody does to them";
+        charge_reach = "60", "0" ..= "300" by "5" "m", "DEPTH CHARGE: how far that which goes up reaches";
+        charge_damage = "260", "0" ..= "2000" by "10" "armor", "DEPTH CHARGE: what it does in the middle of it";
+        cold_loads = "0.35", "0" ..= "10" by "0.05" "s", "COLD BLOOD: how much sooner every gun is loaded for a near miss";
+        cold_fills = "14", "0" ..= "200" by "1" "energy", "COLD BLOOD: what a near miss puts into the tank";
+        quake_speed = "42", "0" ..= "300" by "2" "m/s", "BREAKER: coming down at least this fast slams the ground";
+        quake_reach = "80", "0" ..= "300" by "5" "m", "BREAKER: how far that is felt";
+        quake_damage = "300", "0" ..= "2000" by "10" "armor", "BREAKER: what it does in the middle of it";
+        wind_armor = "40", "1" ..= "100" by "5" "% of all armor", "SECOND WIND: what it gets up again with";
+        corner_armor = "35", "1" ..= "100" by "5" "% of all armor", "CORNERED: with less than this left, every gun loads twice as fast";
+        husk_time = "9", "0.5" ..= "60" by "0.5" "s", "HUSK: after so long without a hit, the next one does nothing";
+        husk_least = "40", "0" ..= "2000" by "10" "armor", "HUSK: less than this isn't worth it";
+        mirror_more = "150", "0" ..= "1000" by "10" "% of what it was", "MIRROR SCALES: what a shot does that a parry sends back";
     }
     plunge {
         plunge_open = "75", "1" ..= "500" by "5" "% of normal", "THE FALL: what a hit does to the rival while its needles are out and it stands there";

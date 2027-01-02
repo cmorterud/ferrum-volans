@@ -6,7 +6,7 @@ Read this chapter first. The others can then be read in any order.
 
 Ferrum volans is an action game about **giant armed machines that fight at high speed**. You fly a mech that is 17 meters tall, seen from behind. You skate over the ground on jets, dash out of the way of shots, charge an engine that throws you a kilometer across the sky, and come down on somebody with a blade of light.
 
-A fight can be a duel against a bot, a named rival or a friend, a battle with thirty or more machines, or one of twelve missions with goals, which take two to four minutes each.
+A fight can be a duel against a bot, a named rival or a friend, a battle with thirty or more machines, or one of thirteen missions with goals, which take two to four minutes each. Or it can be one of nine in a row, in a mech that keeps its damage.
 
 ## What it should feel like
 
@@ -53,7 +53,8 @@ A mech can do these things. Each is a part of a later chapter.
 | **First flight** | Three minutes that teach the moves |
 | **Duel** | One against one, in any of ten arenas, against a bot on three levels or one of twelve rivals. Also with blades only |
 | **Battle** | Three full mechs and fifteen light ones on each side, over relays to take and siege guns to break |
-| **Campaign** | Eleven missions in three acts, one more beside them, and hunts for the rivals |
+| **Campaign** | Eleven missions in three acts, two more beside them, and hunts for the rivals |
+| **Survival** | Nine fights in a row with the same armor, and something to pick after each |
 | **Online** | A duel with a friend, or a battle at their side |
 | **Practice and free roam** | A target that does what you ask for, or a place to yourself |
 

@@ -19,6 +19,7 @@ use crate::replay::shelf::Shelf;
 use crate::replay::tape::Recorder;
 use crate::resolution::Resolution;
 use crate::sim::{Fight, Sim};
+use crate::survival::Run;
 use crate::view_tuning::{ViewParam, ViewTuning};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -108,6 +109,7 @@ pub struct Knobs<'w, 's> {
     pub bindings: ResMut<'w, Bindings>,
     pub sim: ResMut<'w, Sim>,
     pub campaign: ResMut<'w, Campaign>,
+    pub run: ResMut<'w, Run>,
     pub recorder: Res<'w, Recorder>,
     pub shelf: ResMut<'w, Shelf>,
     pub booth: ResMut<'w, Booth>,
@@ -512,6 +514,7 @@ mod tests {
         world.init_resource::<Graphics>();
         world.init_resource::<Bindings>();
         world.init_resource::<Campaign>();
+        world.init_resource::<Run>();
         world.insert_resource(Designs::named(&[None, None]));
         world.insert_resource(Sim::new(default(), default(), default(), &[default(); 2]));
         world.init_resource::<Options>();

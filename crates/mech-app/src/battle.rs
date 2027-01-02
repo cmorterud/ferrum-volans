@@ -10,6 +10,7 @@ use crate::hud::{self, loud, small};
 use crate::letters::BONE;
 use crate::online::{self, Online};
 use crate::sim::{PLAYER, Shown, Sim, Team};
+use crate::survival;
 use crate::targeting::on_screen;
 use bevy::prelude::*;
 
@@ -39,6 +40,10 @@ enum Piece {
     After,
 }
 
+/// Both bars.
+#[derive(Component)]
+struct Bars;
+
 /// The mark over one unit.
 #[derive(Component)]
 struct Mark(usize);
@@ -67,7 +72,7 @@ fn build(mut commands: Commands) {
             column_gap: px(10),
             ..default()
         };
-        all.spawn(top).with_children(|row| {
+        all.spawn((Bars, top, Visibility::Inherited)).with_children(|row| {
             let number = |side: usize, color: Color| {
                 let justify = if side == 0 { Justify::Right } else { Justify::Left };
                 let node = Node { width: px(54), ..default() };
@@ -106,13 +111,17 @@ fn tell(
     controls: Res<Controls>,
     bindings: Res<Bindings>,
     online: Option<Res<Online>>,
-    mut all: Single<&mut Visibility, With<Readouts>>,
+    mut all: Single<&mut Visibility, (With<Readouts>, Without<Bars>)>,
+    mut row: Single<&mut Visibility, With<Bars>>,
     mut bars: Query<(&Piece, &mut Node)>,
     mut words: Query<(&Piece, &mut Text, &mut TextColor)>,
 ) {
     let battle = sim.world.battle.as_ref().filter(|_| sim.world.mission.is_none());
     all.set_if_neq(if battle.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     let Some(battle) = battle else { return };
+    // A fight of a survival run isn't about what either side has left, and says itself how it ended (`survival.rs`).
+    let run = sim.fight().run().map(|_| survival::words::verdict(&sim.world));
+    row.set_if_neq(if run.is_some() { Visibility::Hidden } else { Visibility::Inherited });
     for (piece, mut node) in &mut bars {
         if let Piece::Strength(side) = piece {
             let left = percent(f32::from(battle.strength[*side]) / f32::from(battle.full_strength[*side].max(1)) * 100.0);
@@ -124,6 +133,14 @@ fn tell(
     let won = battle.winner.map(|side| side == sim.world.side(PLAYER));
     for (piece, mut text, mut color) in &mut words {
         let said = match (piece, won) {
+            (Piece::Verdict | Piece::After, _) if let Some(verdict) = &run => match verdict {
+                Some((won, [loud, small])) if *piece == Piece::Verdict => {
+                    color.set_if_neq(TextColor(if *won { OURS } else { THEIRS }));
+                    loud.clone()
+                }
+                Some((_, [_, small])) => small.clone(),
+                None => String::new(),
+            },
             (Piece::Number(side), _) => battle.strength[*side].to_string(),
             (Piece::Verdict, Some(won)) => {
                 color.set_if_neq(TextColor(if won { OURS } else { THEIRS }));

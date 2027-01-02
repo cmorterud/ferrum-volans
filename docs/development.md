@@ -350,6 +350,20 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
   `holes.rs` opens a hole as wide as a mech in front of the one who is dragged. What is seen of it is `mech-app/src/grab.rs`, and the
   stances are `REACH`, `GRIP`, `HURL` and `LIMP` in `mech-art/src/mech.rs`.
 
+### Survival runs
+
+- Everything about a run is in `mech-sim/src/survival.rs`. A `RunStage` is one fight of a run: which run (`seed`), how many were won before it, the level, and
+  what is carried. It is all that it takes to begin that fight, here and after the game was closed. Where a fight is, what it asks for and what there is to
+  pick after it all follow from the seed, with no other chance in it.
+- What can be picked up is in `survival/upgrades.rs`. The rest of the simulation calls its functions where something happens (`fells`, `chills`, `feed_on`),
+  and each begins with `World::has`, which is false for everybody but the player of a run. So **no upgrade can reach another fight**. A new one is a line
+  in `Upgrade::ALL`, what it does in there, its numbers in the tuning (group `survival`), its words in `mech-app/src/survival/words.rs`, and a test in
+  `mech-sim/tests/missions/survival.rs`.
+- `mech-app/src/survival/mod.rs` keeps the run in `garage/survival.toml` in the tick a fight ends, and `menu/screen/run.rs` draws its pages. Behind the
+  cards the next arena is already put up, and the flight there covers what is left to load, as on the way to any fight.
+- `COUNT=40 LEVEL=normal cargo test --profile ci -p mech-sim --test missions survival_table -- --ignored --nocapture` has bots fly whole runs and prints how
+  far they get. `--survival 7:4:remora,husk` goes right into the fourth fight of run 7 with these two, and with `--tour` through all pages of a run.
+
 ### Replays
 
 - A replay (`mech-app/src/replay/tape.rs`) is how a fight began and what every mech did in each tick, bots included, so it doesn't matter to it

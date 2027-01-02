@@ -506,6 +506,7 @@ impl World {
         if by < self.mechs.len() && self.side(by) != side {
             let mech = &mut self.mechs[by];
             mech.kills = mech.kills.saturating_add(1);
+            self.fells(victim, by);
         }
     }
 
@@ -543,7 +544,7 @@ impl Battle {
     fn come_back(&mut self, index: usize, world: &mut World) {
         let first = world.mechs.len();
         let troop = &mut self.troops[index];
-        if self.winner.is_some() {
+        if self.winner.is_some() || troop.down_ticks == 1 && world.has_run_out(troop.side) {
             return;
         }
         troop.down_ticks -= 1;

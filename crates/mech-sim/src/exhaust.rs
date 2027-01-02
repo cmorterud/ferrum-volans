@@ -72,6 +72,7 @@ impl World {
             });
             let dashes = self.events.iter().filter(mine).any(|event| matches!(event.kind, EventKind::QuickBoost { .. }));
             if let Some(charge) = launch {
+                self.snaps(index, charge);
                 // It looks where it launches, whatever it was doing before.
                 let mech = &self.mechs[index];
                 let way = -crate::mech::look(mech.burn_yaw, mech.burn_pitch);

@@ -7,7 +7,8 @@ use crate::aces::{billing, for_us, hunted, spoils};
 use crate::battle::OURS;
 use crate::design::Designs;
 use crate::entrance;
-use crate::sim::{Fight, Happened, Sim};
+use crate::sim::{Fight, Happened, PLAYER, Sim};
+use crate::survival;
 use bevy::prelude::*;
 use mech_sim::{Ace, EventKind, TICKS_PER_SECOND};
 
@@ -114,6 +115,8 @@ fn announce(
         }
         // And in a hunt there is more to say.
         let says = match event.kind {
+            // On a survival run the player may get up again as well.
+            EventKind::Rises if event.mech == PLAYER => None,
             EventKind::Rises | EventKind::LampOut { found: true, .. } => sim.ace().map(|rival| hunted(rival.ace)[1]),
             EventKind::LampLit { .. } => Some(FOLLOW),
             _ => None,
@@ -191,10 +194,15 @@ fn announce(
         // Who leads the enemy in a battle for two was picked by nobody.
         let led = !matches!(sim.fight(), Fight::Together { .. });
         let there = *side == 0 || (!sim.alone() && ace.is_none() && led);
-        let own = arrived.at[*side].filter(|_| there).map_or(0, left_of);
+        // On a run it says what this fight is, and that has two lines whoever is in it.
+        let opens = sim.fight().run().map(survival::opens);
+        let own = match opens {
+            Some(_) if ace.is_none() => arrived.at[0].map_or(0, left_of),
+            _ => arrived.at[*side].filter(|_| there).map_or(0, left_of),
+        };
         let (left, words, whose) = match &said {
             Some((left, words)) => (*left, words[*side].clone(), 1),
-            None if own > 0 => (own, words(&designs, *side), *side),
+            None if own > 0 => (own, opens.map_or_else(|| words(&designs, *side), |words| words[*side].clone()), *side),
             None => (0, String::new(), *side),
         };
         if text.0 != words {

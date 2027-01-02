@@ -98,6 +98,7 @@ A PlayStation or Xbox controller [works too](docs/controls.md#with-a-controller)
 | [Fighting](docs/fighting.md) | Weapons to dodge, the blade, near misses, grabbing, rivals, and what breaks |
 | [Mechs](docs/mechs.md) | The ready-made mechs, and every part, weapon and color |
 | [Missions](docs/missions.md) | The campaign, one mission at a time. Spoilers! |
+| [Survival](docs/survival.md) | Fight after fight with what is left of your mech, and what you can pick up on the way |
 | [Arenas](docs/arenas.md) | The ten places, and what is dangerous in each |
 | [Battles](docs/battles.md) | How large battles work, and the light mechs in them |
 | [Replays](docs/replays.md) | Watch a fight again from anywhere, and keep the best ones |
@@ -106,6 +107,7 @@ A PlayStation or Xbox controller [works too](docs/controls.md#with-a-controller)
 
 | For people who want to change it | |
 | --- | --- |
+| [The design](docs/design/README.md) | How all of it works, in plain English and without the code: enough to build the game again |
 | [Guide to the code](docs/code/README.md) | Where to begin: a map, the rules a change has to keep, and how to add an arena, a mission, a weapon or a mech |
 | [Development](docs/development.md) | Every part of the code in detail, tuning the game while it runs, frame times, tests and builds |
 | [Models and art](art/README.md) | How the models are made |

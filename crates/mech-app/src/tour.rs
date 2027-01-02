@@ -11,6 +11,7 @@
 //! all others and back.
 //! With `--campaign` it only goes through the campaign's page, and with `--won NAME` through what comes after a mission or a
 //! hunt that was won.
+//! With `--survival RUN:FIGHT` it goes on with that run, wins that fight, takes something along, and goes down in the next.
 //! With `--flight NAME` it shows the way to one fight, and how that begins. Of the first flight also its pages.
 //! With `--watch FILE` it picks that replay from the list and shows what can be done with it.
 //! With `--film` it saves every frame, 30 for each second.
@@ -63,6 +64,8 @@ enum Step {
     Wreck,
     /// Ends the mission or the hunt that is being fought, as if it had been won.
     Win,
+    /// Goes down in a fight of a survival run.
+    Lose,
     /// Waits until a mission that is over has said so. How long that takes is up to the mission.
     Told,
     /// Leaves the fight for the title.
@@ -73,7 +76,7 @@ use KeyCode::{
     ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, KeyD, KeyE, KeyF, KeyH, KeyK, KeyP, KeyS, KeyT, KeyW, ShiftLeft,
     Space, Tab,
 };
-use Step::{Begun, Card, Free, Go, Hold, Leave, Mouse, Page, Press, Ready, Rest, Shot, Told, Turn, Type, Win, Wreck};
+use Step::{Begun, Card, Free, Go, Hold, Leave, Lose, Mouse, Page, Press, Ready, Rest, Shot, Told, Turn, Type, Win, Wreck};
 
 /// At the side of the screen.
 const RIGHT: Vec2 = Vec2::new(0.985, 0.5);
@@ -257,7 +260,7 @@ fn hangar() -> Vec<Step> {
 /// the same.
 fn replay() -> Vec<Step> {
     let mut steps = vec![Ready, Rest(1.0)];
-    steps.extend((0..3).flat_map(|_| [Press(ArrowDown), Rest(0.3)]).chain([Rest(0.7), Shot("title"), Press(Enter)]));
+    steps.extend((0..4).flat_map(|_| [Press(ArrowDown), Rest(0.3)]).chain([Rest(0.7), Shot("title"), Press(Enter)]));
     steps.extend([Rest(1.5), Shot("replays"), Press(Enter), Begun, Turn(90.0, 6.0), Rest(4.0), Shot("around")]);
     // To where somebody goes down, and slower and slower until it stands still.
     steps.extend([
@@ -306,6 +309,19 @@ fn replay() -> Vec<Step> {
     steps.extend([Rest(1.0), Ready, Rest(1.0), Shot("replays-again"), Go(Place::Colony, Fight::Duel), Begun, Rest(3.0)]);
     steps.extend([Press(Escape), Rest(1.0)].into_iter().chain((0..4).flat_map(|_| [Press(ArrowDown), Rest(0.2)])));
     steps.extend([Rest(0.4), Shot("pause"), Press(Enter), Begun, Rest(1.5), Shot("its-replay")]);
+    steps
+}
+
+/// Back into a survival run, through the fight that it is at to what there is to take along, on with that, and down in the
+/// next one. Then the way into another.
+fn survival() -> Vec<Step> {
+    let mut steps = vec![Ready, Rest(1.0), Press(ArrowDown), Rest(0.6), Shot("title"), Press(Enter), Rest(0.6), Ready, Rest(2.0)];
+    steps.extend([Shot("run-on"), Press(Enter), Begun, Rest(3.0), Shot("fight"), Press(Escape), Rest(1.0), Shot("pause")]);
+    steps.extend([Press(Escape), Rest(1.0), Win, Rest(1.5), Shot("fight-won"), Rest(2.6), Ready, Rest(2.0), Shot("offers")]);
+    steps.extend([Press(ArrowRight), Rest(0.6), Shot("offer-in-use"), Press(Enter), Begun, Rest(3.0), Shot("next-fight")]);
+    steps.extend([Lose, Rest(1.5), Shot("fight-lost"), Rest(2.6), Ready, Rest(2.0), Shot("run-over")]);
+    steps.extend([Press(Enter), Rest(0.6), Ready, Rest(2.0), Shot("run"), Press(ArrowDown), Rest(0.3), Press(Enter)]);
+    steps.extend([Rest(2.0), Shot("mechs"), Press(ArrowDown), Rest(0.3), Press(Enter), Rest(2.0), Shot("run-again")]);
     steps
 }
 
@@ -363,6 +379,7 @@ pub fn plugin(app: &mut App) {
                 steps
             }
             None if options.watch.is_some() => replay(),
+            None if options.fight.run().is_some() => survival(),
             None if options.campaign => campaign(),
             None if options.hangar => hangar(),
             // Past the first flight, the campaign and free play.
@@ -513,6 +530,14 @@ fn walk(
                 world.take_arm(mech, Slot::LeftHand, way);
             }
             happened.write_batch(world.events[told..].iter().copied().map(Happened));
+            true
+        }
+        Some(Lose) => {
+            sim.world.end_the_fight(Outcome::Lost);
+            true
+        }
+        Some(Win) if sim.fight().run().is_some() => {
+            sim.world.end_the_fight(Outcome::Won);
             true
         }
         Some(Win) => {

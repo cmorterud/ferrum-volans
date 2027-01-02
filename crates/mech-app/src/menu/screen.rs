@@ -1,6 +1,8 @@
 //! What the menu shows on top of the picture. A page is put together anew whenever something on it
 //! changes. What lights up, fades in or slides is moved along in every frame.
 
+mod run;
+
 use super::strip::{self, CARD, GAP, Long};
 use super::view::{self, Pictures, SHAPE};
 use super::{FIRST_COLUMN, Menu, Page, Press, Row, settings};
@@ -16,6 +18,7 @@ use crate::letters::{BONE, DARK, FAINT, Letters, ORANGE, PLATE, PLATE_LIT};
 use crate::online::{Online, Told};
 use crate::pads::{self, Make};
 use crate::sim::Fight;
+use crate::survival::words as told_of;
 use GamepadButton::{East, LeftTrigger, North, RightTrigger2, South, West};
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
@@ -187,6 +190,8 @@ struct Shows {
     /// Whether the way leads to a fight with somebody at another copy, and what its pages show.
     online: bool,
     meeting: Option<Meeting>,
+    /// How far a survival run is, on its pages.
+    run: Option<run::Journey>,
     /// The keys, which of a row's two is in use, whether it waits for another, and what came of that.
     keys: Option<(Bindings, usize, bool, String)>,
 }
@@ -259,7 +264,11 @@ impl Shows {
 fn level(level: Level, fight: Fight) -> (&'static str, &'static str, &'static str) {
     let battle = matches!(fight, Fight::Battle { .. } | Fight::Together { .. });
     let mission = matches!(fight, Fight::Mission(kind) if !kind.is_a_duel());
+    let run = fight.run().is_some();
     match level {
+        Level::Easy if run => ("Easy", "Run: easy", "Hits cost you less, and everybody you meet gives you time"),
+        Level::Normal if run => ("Normal", "Run: normal", "You won't get through on armor alone, so pick well"),
+        Level::Hard if run => ("Hard", "Run: hard", "Everybody aims well, and few get to the end"),
         Level::Easy if mission => ("Easy", "Mission: easy", "Hits cost you much less, so there is time to look round"),
         Level::Normal if mission => ("Normal", "Mission: normal", "You can take a few hits, but not all of them"),
         Level::Hard if mission => ("Hard", "Mission: hard", "Hits cost you a lot, so don't count on taking many"),
@@ -321,6 +330,7 @@ fn kind(fight: Fight) -> (&'static str, String) {
             ("Battle together", about)
         }
         Fight::Roam => ("Free roam", "Nobody else is there, so take a look around".into()),
+        Fight::Run(_) => ("Survival", "Fight after fight".into()),
         Fight::Mission(_) | Fight::Hunt(_) => ("Mission", view::briefing(fight).name.into()),
     }
 }
@@ -422,6 +432,10 @@ fn draw(
             pilot: if menu.typing { menu.pilot.clone() } else { crate::online::called(&menu, &designs) },
             said: menu.said.clone(),
         }),
+        run: matches!(page, Page::Run | Page::RunOn | Page::Offers(_) | Page::RunOver { .. }).then(|| {
+            let level = menu.about().run().filter(|_| page != Page::Run).map_or(menu.level, |stage| stage.level);
+            run::Journey::new(&knobs.run, level, knobs.sim.own_tuning().run_repair.to_num::<f32>() / 100.0)
+        }),
         keys: (page == Page::Keys).then(|| (knobs.bindings.clone(), menu.slot, menu.is_asking(), menu.said.clone())),
     });
     if *before == now {
@@ -458,6 +472,9 @@ fn draw(
             Page::Pause => pause(page, letters, &shows),
             Page::Flown => flown(page, letters, &shows),
             Page::Won => won(page, letters, &shows),
+            Page::Run | Page::RunOn => run::run(page, letters, &shows),
+            Page::Offers(_) => run::offers(page, letters, &shows),
+            Page::RunOver { .. } => run::over(page, letters, &shows),
             Page::Mechs => mechs(page, letters, &shows),
             Page::Starting => starting(page, letters, &shows),
             Page::Replays(_) => replays(page, letters, &shows),
@@ -499,10 +516,12 @@ fn shade(shows: &Shows) -> BackgroundGradient {
         Page::Pause | Page::Flown | Page::Replay | Page::Replays(_) => vec![left(0.94, 72.0)],
         Page::Mechs => vec![left(0.94, 62.0)],
         Page::Won => vec![left(0.94, 72.0), right()],
+        Page::Run | Page::RunOn => vec![left(0.94, 74.0), up(0.7, 34.0)],
+        Page::RunOver { .. } => vec![left(0.94, 72.0)],
         Page::FreePlay | Page::Options | Page::Online => vec![left(0.92, 66.0), up(0.7, 34.0)],
         // There is more to read on these.
         Page::Host | Page::Join => vec![left(0.94, 86.0), up(0.7, 34.0)],
-        Page::Places | Page::Mission | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
+        Page::Places | Page::Mission | Page::Offers(_) | Page::Starting => vec![left(0.86, 62.0), up(0.92, 62.0)],
     })
 }
 
@@ -545,12 +564,24 @@ fn pause(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         Fight::Roam => "Free roam".into(),
         Fight::Mission(_) => "Mission".into(),
         Fight::Hunt(_) => "Hunt".into(),
+        Fight::Run(stage) => format!("{}: {}", told_of::number(stage), told_of::trial(stage.trial())[0]),
     };
     page.spawn(column(10.0)).with_children(|top| {
         top.spawn((words(name.to_uppercase(), BONE, 0.0), letters.name(84.0)));
         let still =
             if shows.now.is_online() { "The fight goes on, and your mech just stands there" } else { "Everything stands still" };
         top.spawn((words(format!("{against}. {still}."), FAINT, 0.05), letters.plain(24.0)));
+        // Nobody has all of it in mind in the middle of a fight.
+        if let Some(stage) = shows.now.run() {
+            top.spawn(Node { height: px(10), ..default() });
+            for upgrade in stage.carried.upgrades.iter() {
+                let [name, about] = told_of::upgrade(upgrade);
+                top.spawn(Node { column_gap: px(14), ..default() }).with_children(|line| {
+                    line.spawn((words(name, ORANGE, 0.08), letters.strong(21.0), Node { width: px(150), ..default() }));
+                    line.spawn((words(about, BONE.with_alpha(0.86), 0.08), letters.plain(21.0)));
+                });
+            }
+        }
         if shows.lost_pad {
             let gone = "The controller has gone. Connect it again, or go on with the keys and the mouse.";
             top.spawn((words(gone, ORANGE, 0.05), letters.strong(24.0)));
@@ -649,6 +680,19 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
             ("Free play", format!("Right into {what}, or change the place, the fight and your mech first"))
         }
         Row::Campaign => ("Campaign", where_it_stands(shows)),
+        Row::Survival => {
+            ("Survival", "Fight after fight with what is left of your mech, and something to pick after each".into())
+        }
+        Row::NewRun if shows.page == Page::RunOn => ("New run", "Gives up the one that you are on".into()),
+        Row::NewRun => ("New run", "From the first fight, in other places and against others".into()),
+        Row::Go if matches!(shows.page, Page::RunOver { .. }) => {
+            ("Fly on", "It doesn't have to end here. Everybody gets better from now on".into())
+        }
+        Row::Go if shows.page == Page::RunOn => ("Continue", "Right where you left it".into()),
+        Row::Go if shows.page == Page::Run => {
+            ("Launch", "You can leave at any time. It goes on from the fight that you left".into())
+        }
+        Row::Offer(_) => ("", String::new()),
         Row::Online => ("Online", "A duel against a friend at another computer, or a battle with them on your side".into()),
         Row::Host => ("Host", "Wait for your friend here. The game says what they have to type".into()),
         Row::Join => ("Join", "Go to your friend, who hosts".into()),
@@ -682,7 +726,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::YourMech if shows.page == Page::Pause => {
             ("Other mech", format!("You fly {}. Leave this fight to pick another", own(shows)))
         }
-        Row::YourMech if matches!(shows.page, Page::FreePlay | Page::Online | Page::Mission) => {
+        Row::YourMech if matches!(shows.page, Page::FreePlay | Page::Online | Page::Mission | Page::Run) => {
             let about = campaign::mechs().get(shows.flies).map_or("What you built in the hangar", |mech| mech.prize.about);
             ("Mech", about.into())
         }
@@ -693,6 +737,9 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Resume => ("Resume", "Go on where you stopped".into()),
         Row::Restart if shows.page == Page::Won => ("Fly it again", "From the beginning, for the marks that are missing".into()),
         Row::Restart => ("Restart", "From the beginning, in the same place".into()),
+        Row::Leave if shows.now.run().is_some() && shows.page == Page::Pause => {
+            ("Main menu", "The run waits for you, from the beginning of this fight".into())
+        }
         Row::Leave => ("Main menu", "Leave this place".into()),
         Row::Keys if shows.pad.is_some() => ("", "What every button does in a fight".into()),
         Row::Keys => ("", "Pick your own key for everything in a fight".into()),
@@ -815,7 +862,10 @@ fn foot(under: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
         Page::Pause => format!("{pick}  pick        {back}  resume"),
         Page::Mechs => format!("{pick}  fly this one        {}  hangar        {back}  back", shows.is("Tab", North)),
         Page::Flown | Page::Won => format!("{pick}  pick        {back}  main menu"),
-        Page::FreePlay => format!("{pick}  pick        Left and right  change        {back}  back"),
+        Page::FreePlay | Page::Run => format!("{pick}  pick        Left and right  change        {back}  back"),
+        Page::RunOn => format!("{pick}  pick        {back}  back"),
+        Page::Offers(_) => format!("Left and right  look at them        {pick}  take it and go on        {back}  main menu"),
+        Page::RunOver { .. } => format!("{pick}  pick        {back}  main menu"),
         Page::Places => format!("Left and right  look at them        {pick}  pick        {back}  back"),
         Page::Mission => format!("Left and right  other missions        {pick}  launch        {back}  back"),
         Page::Pad(_) => format!("{back}  back"),
@@ -1181,6 +1231,7 @@ fn mechs(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
                 match (shows.campaign, shows.online) {
                     (true, _) => "Your mech for the campaign",
                     (_, true) => "Your mech for a fight online",
+                    _ if shows.fight.run().is_some() => "Your mech for the run",
                     _ => "Your mech for free play",
                 },
                 ORANGE,
@@ -1954,6 +2005,7 @@ mod tests {
     #[test]
     fn every_row_of_a_plain_list_has_a_name() {
         let shows = |page| Shows {
+            run: None,
             page,
             flown: true,
             home: Page::Title,
@@ -2004,6 +2056,10 @@ mod tests {
             (Page::Options, Fight::Duel),
             (Page::Options, Fight::BATTLE),
             (Page::Options, Fight::Practice),
+            (Page::Run, Fight::Duel),
+            (Page::RunOn, Fight::Duel),
+            (Page::RunOver { whole: true }, Fight::Duel),
+            (Page::RunOver { whole: false }, Fight::Duel),
         ]) {
             for row in page.rows(fight, true) {
                 let (name, about) = called(*row, &shows(page));

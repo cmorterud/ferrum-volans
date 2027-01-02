@@ -1,6 +1,6 @@
 """Builds the models and writes them as glTF for Bevy.
 
-python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [verdict] [vigil] [cinder] [marshal] [seawall] [cloudburst] [skipjack] [marlin] [groundswell] [crosscurrent] [carapace] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [keep] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [umbra] [cantonment] [moorings] [hearthside] [bolt_ons] [light] [land] [flyers]
+python export.py <out dir> [mech] [colony] [arena] [props] [parts] [great] [blade] [trestle] [ammonite] [hermit] [thumbsplitter] [man_o_war] [fiddler] [wrecklight] [volans] [penitent] [verdict] [vigil] [cinder] [marshal] [seawall] [cloudburst] [skipjack] [marlin] [groundswell] [crosscurrent] [carapace] [moving] [shipfall] [drum] [refinery] [headlong] [forge] [tether] [drift] [cape] [keep] [gravamen] [candlemas] [bulkhead] [spaceport] [outskirts] [halyard] [umbra] [cantonment] [moorings] [hearthside] [keelrest] [bolt_ons] [light] [land] [flyers]
 Colors in the vertices carry what a texture would: shading in the corners, worn plate edges and
 small differences between plates. Their alpha is how much damage a plate stands before it breaks
 off, halved, so 1 is never. The surface textures repeat, so they stay sharp close up.
@@ -29,7 +29,8 @@ PAINT = {kit.SLOT[s] for s in ("armor", "accent", "bone", "dark", "hull", "hull_
                                 "yard", "yard_dark", "yard_pale", "yard_trim",
                                 "gnomon", "gnomon_dark", "gnomon_brass",
                                 "camp", "camp_dark", "camp_trim", "haul", "haul_dark", "haul_band", "shell", "shell_dark",
-                                "hearth", "hearth_dark", "hearth_pale", "hearth_trim")}
+                                "hearth", "hearth_dark", "hearth_pale", "hearth_trim",
+                                "abyss", "abyss_dark", "abyss_belly", "abyss_trim", "wreck", "rest", "rest_dark", "rest_trim", "mine", "mine_trim")}
 PAINT |= {i for name, i in kit.SLOT.items() if "@" in name}
 BASE = 0.62  # the brightness of a clean plate, which leaves room above it for bare edges
 
@@ -390,6 +391,10 @@ if __name__ == "__main__":
         import hearthside
         reset()
         export(hearthside.build_parts(), out / "hearthside.glb", 12.0, 12, 0.1, apart=True)
+    if "keelrest" in sys.argv[2:]:
+        import keelrest
+        reset()
+        export(keelrest.build_parts(), out / "keelrest.glb", 12.0, 12, 0.1, apart=True)
     if "ideas" in sys.argv[2:]:
         import ideas
         reset()

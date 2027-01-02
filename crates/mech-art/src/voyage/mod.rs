@@ -199,6 +199,8 @@ impl Goal {
             }
             Place::Shipfall => falls(down(Kind::Ice, 0.55, icy), none),
             Place::Hearthside => falls(down(Kind::Ice, 0.35, icy), none),
+            // Nothing but water, by what is left of the day.
+            Place::Keelrest => falls(down(Kind::Sea, 0.1, BLUE), none),
             Place::FrozenSea => {
                 let hole = World {
                     toward: Vec3::new(-0.5, 0.2, -1.0).normalize(),
@@ -221,6 +223,8 @@ impl Goal {
     pub fn bright(&self) -> Color {
         match (self.end, self.first.kind) {
             (End::Falls, Kind::Ice) => Color::linear_rgb(0.78, 0.88, 0.96),
+            // Under the clouds there is nothing but the sea, and it goes on down.
+            (End::Falls, Kind::Sea) => Color::linear_rgb(0.02, 0.06, 0.07),
             (End::Falls, _) => Color::linear_rgb(0.93, 0.92, 0.9),
             (End::Near, Kind::Star) => Color::linear_rgb(1.0, 0.7, 0.42),
             (End::Near, _) => Color::linear_rgb(0.9, 0.95, 1.0),

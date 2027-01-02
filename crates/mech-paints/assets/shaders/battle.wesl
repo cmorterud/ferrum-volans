@@ -310,6 +310,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             metal = now.metal;
             light = now.light;
             pbr.N = normalize(pbr.N + now.tilt);
+            if on.x > 0.0 && mantle::told(slot, 1).z > 0.5 { light += mantle::in_the_water(slot, in.world_position.xyz, steep) * (0.12 + color); }
         }
     }
     light += vec3(9.0, 6.0, 3.5) * tag_flash(tag) * (0.3 + 0.7 * noise(local * 2.0));

@@ -17,6 +17,7 @@ use bevy::{
 use crate::{
     loose,
     models::{BETWEEN_FRAMES, Models},
+    places::keelrest::SeabedMaterial,
     severed,
     surfaces::{BattleMaterial, ColonyMaterial, FrostMaterial},
 };
@@ -93,6 +94,7 @@ type New = (
         With<MeshMaterial3d<ColonyMaterial>>,
         With<MeshMaterial3d<StandardMaterial>>,
         With<MeshMaterial3d<FrostMaterial>>,
+        With<MeshMaterial3d<SeabedMaterial>>,
     )>,
 );
 

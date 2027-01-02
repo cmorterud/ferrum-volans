@@ -74,7 +74,7 @@ pub struct Ping {
     pub at: Vec3Fp,
     pub ticks: u16,
     /// Whether torpedoes come after it if it finds somebody.
-    armed: bool,
+    pub armed: bool,
     /// It has gone by the player.
     passed: bool,
 }

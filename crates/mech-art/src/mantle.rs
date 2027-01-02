@@ -36,6 +36,8 @@ const SQUARES: usize = WIDE / SQUARE;
 const PARTS: usize = 256;
 /// The numbers that say what the place lays.
 const TOLD: usize = 12;
+/// The rows below those that a place can use as it likes.
+const MORE: usize = 3;
 /// How many squares may fill up again in one frame, so that no frame has to do all of them.
 const FILLS: usize = 12;
 
@@ -72,6 +74,8 @@ pub struct Lays {
     pub embers: f32,
     /// What light mechs and everything else without a list of its own carry all the time.
     pub dusting: f32,
+    /// All of it is under water. Then every surface asks for what goes on in that, which is in undersea.wesl.
+    pub drowned: bool,
 }
 
 impl Lays {
@@ -90,6 +94,7 @@ impl Lays {
         returns: 0.0,
         embers: 0.0,
         dusting: 0.0,
+        drowned: false,
     };
 
     pub const SNOW: Self = Self {
@@ -137,6 +142,23 @@ impl Lays {
     };
 
     /// The open sea, or a flooded plain: nothing settles, but everything gets wet.
+    /// On the floor of a sea. What lives in it glows where it was stirred, which is what heat says there.
+    pub const SILT: Self = Self {
+        color: Vec3::new(0.2, 0.2, 0.165),
+        rough: 0.95,
+        thick: 0.5,
+        most: 0.3,
+        at_first: 0.16,
+        gathers: 0.006,
+        clings: 0.15,
+        melts: false,
+        ground: 1.0,
+        returns: 62.0,
+        dusting: 0.3,
+        drowned: true,
+        ..Self::NOTHING
+    };
+    /// A little of what breaks on the rocks is on everybody.
     pub const SPRAY: Self = Self { damp: 0.16, ..Self::NOTHING };
 
     /// In the middle of clouds.
@@ -243,6 +265,9 @@ pub struct Mantle {
     shed: Vec<Shed>,
     dice: Dice,
     image: Handle<Image>,
+    /// What else a place has to say to its surfaces: see [`Mantle::tell`]. And which of it the graphics card hasn't seen.
+    more: [Vec<Vec4>; MORE],
+    more_changed: [bool; MORE],
 }
 
 impl FromWorld for Mantle {
@@ -281,6 +306,8 @@ impl Mantle {
             shed: Vec::new(),
             dice: Dice(41),
             image,
+            more: default(),
+            more_changed: [false; MORE],
         }
     }
 
@@ -297,7 +324,19 @@ impl Mantle {
             Place::Spaceport => Lays::SAND,
             Place::Tether | Place::Moorings | Place::Cape => Lays::SPRAY,
             Place::Refinery => Lays::MIST,
+            // Silt, which any jet blows off.
+            Place::Keelrest => Lays::SILT,
             _ => Lays::NOTHING,
+        }
+    }
+
+    /// Writes numbers into one of the rows that are left for what only one place has. Every surface that has this picture can read
+    /// them, so none of them has to be told by itself. What is the same as before isn't sent again.
+    pub fn tell(&mut self, row: usize, numbers: &[Vec4]) {
+        debug_assert!(numbers.len() * 4 <= WIDE, "a row has room for no more");
+        if self.more[row] != numbers {
+            self.more[row] = numbers.to_vec();
+            self.more_changed[row] = true;
         }
     }
 
@@ -318,6 +357,7 @@ impl Mantle {
     /// Begins anew in a place that goes this far from its middle.
     pub fn go_to(&mut self, lays: Lays, half: f32) {
         self.lays = lays;
+        self.more_changed = [true; MORE];
         // Never finer than a dot for each half a meter: a foot is wider than that.
         self.map.finely = (WIDE as f32 / (half * 2.0 + 8.0)).min(2.0);
         self.map.from = Vec2::splat(-(WIDE as f32) / 2.0 / self.map.finely);
@@ -509,9 +549,10 @@ impl Mantle {
     }
 
     fn told(&self) -> [f32; TOLD] {
-        let Lays { color, rough, thick, ground, .. } = self.lays;
+        let Lays { color, rough, thick, ground, drowned, .. } = self.lays;
+        let drowned = if drowned { 1.0 } else { 0.0 };
         let frame = self.frame();
-        [color.x, color.y, color.z, rough, thick, ground * self.stays, 0.0, 0.0, frame.x, frame.y, frame.z, frame.w]
+        [color.x, color.y, color.z, rough, thick, ground * self.stays, drowned, 0.0, frame.x, frame.y, frame.z, frame.w]
     }
 
     /// The list as the picture has it: a row of numbers, and one of parts.
@@ -533,6 +574,12 @@ impl Mantle {
         let mut all = Vec::new();
         if std::mem::take(&mut self.list_changed) {
             all.push(([0, 0], [PARTS, 2], self.list()));
+        }
+        for row in 0..MORE {
+            if std::mem::take(&mut self.more_changed[row]) && !self.more[row].is_empty() {
+                let dots = self.more[row].iter().flat_map(|four| four.to_array()).flat_map(f32::to_le_bytes).collect();
+                all.push(([0, 2 + row], [self.more[row].len() * 4, 1], dots));
+            }
         }
         for square in 0..self.map.changed.len() {
             if std::mem::take(&mut self.map.changed[square]) {

@@ -6,6 +6,7 @@
 
 import mech_art::shaders::coats::{cloud, noise};
 import mech_art::shaders::scars::noise2;
+import mech_art::shaders::undersea::rings;
 @if(BINDLESS)
 import bevy_render::bindless::bindless_textures_2d;
 @if(BINDLESS)
@@ -35,6 +36,14 @@ fn told(slot: u32, which: i32) -> vec4<f32> {
 // What a part of a mech carries: how much lies on it, how wet it is, how much frost is on it, and how much of it still glows.
 fn on_part(slot: u32, part: u32) -> vec4<f32> {
     return dot_at(slot, vec2(i32(part), PARTS));
+}
+
+// What goes on in the water round it, if this is a place on the floor of a sea: the light of a sonar as it runs over it.
+fn in_the_water(slot: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    @if(BINDLESS)
+    return rings(bindless_textures_2d[kept[slot].mantle], p, n);
+    @else
+    return rings(mantle, p, n);
 }
 
 struct Coat {

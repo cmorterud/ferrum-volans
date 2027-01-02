@@ -25,6 +25,7 @@ pub static FILES: &[(&str, &[u8])] = built_in![
     "models/bulkhead.glb" "models/gravamen.glb" "models/candlemas.glb" "models/spaceport.glb" "models/outskirts.glb"
     "models/halyard.glb" "models/moorings.glb" "models/umbra.glb" "models/cantonment.glb" "models/drift.glb"
     "models/hearthside.glb"
+    "models/keelrest.glb"
     "textures/sea_gas.jpg" "textures/sea_sky.jpg" "textures/storm.jpg" "textures/armor_color.png"
     "textures/armor_normal.png" "textures/armor_orm.png" "textures/hull_color.png" "textures/hull_normal.png"
     "textures/hull_orm.png" "textures/inner_color.png" "textures/inner_normal.png" "textures/inner_orm.png"

@@ -275,7 +275,8 @@ fn mark(
         visibility.set_if_neq(Visibility::Inherited);
         place.translation = Val2::px(on.x.round(), on.y.round());
         if let Some(mut text) = children.get(1).and_then(|text| texts.get_mut(*text).ok()) {
-            text.set_if_neq(Text(distance(at.distance(me))));
+            // In steps, since new words have to be laid out, and nobody reads them that fast.
+            text.set_if_neq(Text(distance((at.distance(me) / 10.0).round() * 10.0)));
         }
     }
 }

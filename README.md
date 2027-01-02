@@ -107,6 +107,7 @@ A PlayStation or Xbox controller [works too](docs/controls.md#with-a-controller)
 
 | For people who want to change it | |
 | --- | --- |
+| [The design](docs/design/README.md) | How all of it works, in plain English and without the code: enough to build the game again |
 | [Guide to the code](docs/code/README.md) | Where to begin: a map, the rules a change has to keep, and how to add an arena, a mission, a weapon or a mech |
 | [Development](docs/development.md) | Every part of the code in detail, tuning the game while it runs, frame times, tests and builds |
 | [Models and art](art/README.md) | How the models are made |

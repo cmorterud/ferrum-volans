@@ -10,6 +10,7 @@ This page is the map. The others say what a change has to keep and how to go abo
 | [Adding things](adding.md) | Every place to touch for a new arena, mission, weapon, mech, rival, enemy, key, setting, line, song or sound |
 | [Drawing](drawing.md) | What a frame may cost, how freezes come about, and what goes wrong with materials and shaders |
 | [Looking and testing](testing.md) | Pictures without a graphics card, balance tables, what the checks do, and what they can't see |
+| [The design](../design/README.md) | What every mechanic does, why, and by which rules and numbers, for people who have never seen the code |
 | [Development](../development.md) | Commands for tuning, timing, the trailer and builds, and [every part of the code](../development.md#how-it-is-put-together) in detail |
 | [Models and art](../../art/README.md) | How models and pictures are made, and how to change them |
 

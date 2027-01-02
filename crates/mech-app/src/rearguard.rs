@@ -206,6 +206,10 @@ fn looks() -> impl Iterator<Item = (Role, &'static Design)> {
 
 /// Whoever the mission brings looks like that, whatever was picked for the rival.
 fn muster(sim: Res<Sim>, editor: Res<Editor>, menu: Res<Menu>, mut designs: ResMut<Designs>) {
+    // A survival run brings others (`survival.rs`).
+    if sim.fight().run().is_some() {
+        return;
+    }
     let there = sim.world.last_stand().is_some() && !menu::on_stage(menu, editor);
     if there == designs.known.is_empty() {
         designs.known = if there { looks().map(|(role, design)| (role, design.clone())).collect() } else { Vec::new() };

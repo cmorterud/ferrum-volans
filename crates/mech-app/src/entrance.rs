@@ -397,7 +397,7 @@ fn start(sim: &Sim, mech: usize) -> (Vec3, Vec3) {
 /// The look at a rival who is about to be there, or has just been beaten, in the middle of a fight.
 pub fn cue(sim: &Sim) -> Option<Shot> {
     // In a battle there is too much else to see to.
-    if !matches!(sim.fight(), Fight::Duel | Fight::Hunt(_) | Fight::Mission(_)) || sim.watching().is_some() {
+    if !matches!(sim.fight(), Fight::Duel | Fight::Hunt(_) | Fight::Mission(_) | Fight::Run(_)) || sim.watching().is_some() {
         return None;
     }
     // Whoever was all that was left to beat is still seen off.
@@ -412,7 +412,7 @@ pub fn cue(sim: &Sim) -> Option<Shot> {
     let nth = |beaten: u32| (beaten.saturating_sub(sim.beaten_before()) as usize).min(COMES.len() - 1);
     if let Some(left) = sim.world.comes_in(mech) {
         // The first one of a duel was looked at before it began.
-        let first = matches!(sim.fight(), Fight::Duel | Fight::Hunt(_)) && nth(rival.beaten) == 0;
+        let first = matches!(sim.fight(), Fight::Duel | Fight::Hunt(_) | Fight::Run(_)) && nth(rival.beaten) == 0;
         if first || left > ticks(ahead_of(ace)) || left < 0 {
             return None;
         }

@@ -45,7 +45,8 @@ impl Bot {
         let own = world.tuning_of(me);
         let other = world.unit(target);
         // With many on each side, blades from everywhere would be more than one can answer.
-        let habits = if world.battle.is_some() && world.survival.is_none() { &Level::Normal.habits(&world.tuning) } else { habits };
+        let habits =
+            if world.battle.is_some() && world.survival.is_none() { &Level::Normal.habits(&world.tuning) } else { habits };
         let far = (other.middle() - mech.middle()).length();
         self.duelist.rest = self.duelist.rest.saturating_sub(1);
         match mech.blade.stance {

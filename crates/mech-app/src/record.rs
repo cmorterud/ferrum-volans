@@ -130,7 +130,10 @@ fn count(sim: Res<Sim>, mut happened: MessageReader<Happened>, mut record: ResMu
             && event.mech != PLAYER;
         if let (EventKind::Withdrew { .. }, Some(rival)) = (event.kind, sim.world.rival(event.mech)) {
             // Where they always come in the same mech, that says nothing about how often they were beaten.
-            let fixed = matches!(sim.fight(), Fight::Mission(kind) if kind.form().is_some());
+            let fixed = match sim.fight() {
+                Fight::Mission(kind) => kind.form().is_some(),
+                fight => fight.run().is_some(),
+            };
             let beaten = if fixed { record.beaten(rival.ace) + 1 } else { rival.beaten };
             record.beat(rival.ace, beaten);
         }

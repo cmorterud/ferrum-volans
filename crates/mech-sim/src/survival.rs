@@ -349,8 +349,7 @@ impl World {
         (battle.strength, battle.full_strength) = ([u16::MAX; 2], [u16::MAX; 2]);
         // Nobody is on the player's side.
         battle.troops.iter_mut().take(light).for_each(|troop| troop.down_ticks = u16::MAX);
-        world.survival =
-            Some(Survival { stage, trial, outcome: None, ended: 0, reserves, kit: upgrades::Kit::default() });
+        world.survival = Some(Survival { stage, trial, outcome: None, ended: 0, reserves, kit: upgrades::Kit::default() });
         if light > 0 {
             world.cover(0, stage.level);
         }
@@ -432,6 +431,20 @@ impl World {
         let armor = self.mechs[0].armor / self.tuning_of(0).armor_max.max(Fp::ONE);
         let mended = armor + self.tuning.run_mends / 100;
         Some(Carried { armor: mended.min(Fp::ONE), ..survival.stage.carried })
+    }
+
+    /// Ends this fight of the run as it stands, for whoever wants to see what comes after it.
+    pub fn end_the_fight(&mut self, outcome: Outcome) {
+        let whole = Fp::MAX / 2;
+        match outcome {
+            Outcome::Lost => self.hurt(0, 1, whole, Fp::ZERO, Vec2Fp::ZERO),
+            Outcome::Won => {
+                self.survival.iter_mut().for_each(|survival| survival.reserves = 0);
+                (1..self.first_fixture()).filter(|unit| self.side(*unit) == 1).collect::<Vec<_>>().into_iter().for_each(|unit| {
+                    self.hurt(unit, 0, whole, Fp::ZERO, Vec2Fp::ZERO);
+                });
+            }
+        }
     }
 
     /// Sees whether this fight of the run is over, and what comes of it.

@@ -308,15 +308,7 @@ impl World {
         if self.has(0, Upgrade::Breaker) && landed.iter().any(|(mech, speed)| *mech == 0 && *speed >= fast) {
             let at = self.mechs[0].position;
             self.tell(0, EventKind::Slams { at });
-            self.blast_units(
-                at,
-                self.tuning.quake_reach,
-                self.tuning.quake_damage,
-                fp_int(55),
-                fp_int(60),
-                0,
-                Some(0),
-            );
+            self.blast_units(at, self.tuning.quake_reach, self.tuning.quake_damage, fp_int(55), fp_int(60), 0, Some(0));
         }
     }
 
@@ -340,7 +332,8 @@ impl World {
 
     /// Sends a shot that was parried back to where it came from, and a little to the side of that from time to time.
     pub(crate) fn sends_back(&mut self, victim: usize, shot: &Projectile, at: Vec3Fp) {
-        let flies_back = !matches!(shot.weapon, Weapon::Ward | Weapon::Harpoon | Weapon::Greatsword | Weapon::Spear | Weapon::Quill);
+        let flies_back =
+            !matches!(shot.weapon, Weapon::Ward | Weapon::Harpoon | Weapon::Greatsword | Weapon::Spear | Weapon::Quill);
         if !flies_back || !self.has(victim, Upgrade::MirrorScales) {
             return;
         }
@@ -360,5 +353,4 @@ impl World {
     pub(crate) fn rams_harder(&self, by: usize, damage: Fp) -> Fp {
         if self.has(by, Upgrade::Hammerhead) { mul(damage, self.tuning.hammer_more / 100) } else { damage }
     }
-
 }

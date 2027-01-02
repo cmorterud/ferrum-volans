@@ -1210,12 +1210,12 @@ tuning! {
         relay_time = "5", "0.5" ..= "60" by "0.5" "s", "A RELAY: how long one full mech takes to make it its side's. Three light ones are as good as that, and with more it goes up to twice as fast";
         goal_charge = "50", "2" ..= "600" by "1" "s", "THE SIEGE GUN: how long a side that holds one relay more than the other takes to call it down. With two more it is half of that";
         goal_comes = "4", "0.5" ..= "30" by "0.5" "s", "THE SIEGE GUN: how long it takes to come down";
-        goal_aims = "34", "2" ..= "300" by "1" "s", "THE SIEGE GUN: how long there is to break it before it fires";
+        goal_aims = "30", "2" ..= "300" by "1" "s", "THE SIEGE GUN: how long there is to break it before it fires";
         goal_field = "42", "20" ..= "150" by "1" "m", "ITS FIELD: this far around it nothing of the other side's gets in that was fired from outside. Half as far again in open space";
-        goal_cell = "150", "5" ..= "5000" by "5" "armor", "ITS CELLS: what each of the three takes";
+        goal_cell = "200", "5" ..= "5000" by "5" "armor", "ITS CELLS: what each of the three takes";
         goal_light = "35", "0" ..= "500" by "5" "% of normal", "ITS CELLS: what light mechs do to one";
         goal_worth = "40", "0" ..= "1000" by "5" "strength", "THE SIEGE GUN: what its shot costs the other side";
-        goal_lost = "10", "0" ..= "1000" by "5" "strength", "THE SIEGE GUN: what losing it costs its own side";
+        goal_lost = "5", "0" ..= "1000" by "5" "strength", "THE SIEGE GUN: what losing it costs its own side";
         goal_strength = "40", "0" ..= "500" by "5" "% more", "A BATTLE WITH THAT: how much more each side can lose";
     }
 }

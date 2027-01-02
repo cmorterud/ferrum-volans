@@ -2040,7 +2040,7 @@ mod tests {
         play.taps([Start, DPadDown, DPadDown, DPadRight, DPadUp, DPadUp]);
         assert_eq!((play.row(), play.menu().fight), (Row::Go, Fight::BATTLE));
         play.open_options();
-        play.tap(DPadDown);
+        play.taps([DPadDown, DPadDown]);
         assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Normal));
         play.taps([South, South]);
         assert_eq!((play.row(), play.menu().level), (Row::Level, Level::Easy));
@@ -2051,6 +2051,23 @@ mod tests {
         play.wait(1);
         play.taps([DPadDown, DPadRight, East]);
         assert!(play.is_on() && play.sim().world.level(foe) == Level::Normal);
+    }
+
+    #[test]
+    fn a_battle_is_over_relays_and_siege_guns_unless_somebody_picks_none() {
+        let mut play = Play::new();
+        play.taps([Start, DPadDown, DPadDown, DPadRight, DPadUp, DPadUp, Start]);
+        assert!(play.is_on() && play.sim().world.contest.is_some());
+
+        let mut play = Play::new();
+        play.taps([Start, DPadDown, DPadDown, DPadRight, DPadUp, DPadUp]);
+        play.open_options();
+        play.tap(DPadDown);
+        assert_eq!((play.row(), play.menu().goals), (Row::Goals, true));
+        play.tap(South);
+        assert_eq!((play.row(), play.menu().goals), (Row::Goals, false));
+        play.tap(Start);
+        assert!(play.is_on() && play.sim().world.battle.is_some() && play.sim().world.contest.is_none());
     }
 
     #[test]

@@ -68,7 +68,7 @@ fn tasks(contest: &Contest, side: u8) -> Vec<Task> {
     let mut tasks = Vec::new();
     if contest.guns[other].matters() {
         let errand = Errand { job: Job::Break, place: other as u8 };
-        tasks.push(Task { errand, at: contest.guns[other].at, worth: 500, full: 2, squads: 1 });
+        tasks.push(Task { errand, at: contest.guns[other].at, worth: 500, full: 1, squads: 1 });
     }
     if contest.guns[own].matters() {
         let errand = Errand { job: Job::Guard, place: side };

@@ -41,11 +41,11 @@ guard, and one of theirs to break. They are never all in one place, and none of 
   twice as fast. A relay stays yours when you leave it, until somebody else comes.
 - **The side with more relays calls down its siege gun**, in 50 seconds with one more than the other side and in half of that with two.
   The thin bars next to the three letters show how far each side is with that.
-- The gun comes down on its own side's half, takes aim for 34 seconds, and fires. **The other side loses 40 of its strength.** The rings along its barrel
+- The gun comes down on its own side's half, takes aim for 30 seconds, and fires. **The other side loses 40 of its strength.** The rings along its barrel
   light up one after another until it does.
 - Until then it can be broken: three glowing **cells** stand round its foot. It is under a dome of light that stops every shot from outside, so somebody has to go in there.
   A cell takes one or two good hits. Light mechs hurt it too, but far less.
-- **Breaking it costs them 10 and the whole charge.** But a gun that fires also burns out the relays that called it, and then whoever is ahead has to begin again like everybody else.
+- **Breaking it costs them 5 and the whole charge.** But a gun that fires also burns out the relays that called it, and then whoever is ahead has to begin again like everybody else.
 - One line at the top says what to do about a gun for as long as one stands, and how long there is. A mark at the edge of the screen shows where it is.
 - **Everybody else fights for them too.** Two out of three full mechs on either side and most squads of light mechs go where they are needed, to a relay, into
   the dome or to their own gun. The rest hunt, as in any battle. Nobody counts on you to go anywhere.

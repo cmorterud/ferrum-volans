@@ -4,7 +4,7 @@
 use super::{Bot, keep_out_of_the_fire, leap};
 use crate::contest::{Contest, Errand, Job};
 use crate::math::{Fp, Vec2Fp, Vec3Fp, fp_int, turn_per_tick};
-use crate::mech::{Buttons, Input};
+use crate::mech::{Buttons, Input, stick_direction};
 use crate::space;
 use crate::storm;
 use crate::style::Manner;
@@ -29,6 +29,14 @@ impl Bot {
                 Some(cell) => {
                     let input = self.fight(world, me, cell);
                     let input = stay(world, me, at, contest.field * 2 / 3, input);
+                    // The cells stand on the ground, and from high over them nobody sees more than one.
+                    let low = world.arena.space.is_some() || mech.position.y < at.y + fp_int(8);
+                    let input = if low { input } else { Input { buttons: input.buttons.without(Buttons::JUMP), ..input } };
+                    let input = if leaves(world, me, at, contest.field, input) {
+                        Input { buttons: input.buttons.without(Buttons::QUICK_BOOST), ..input }
+                    } else {
+                        input
+                    };
                     // Whoever else it has a lock on has to wait.
                     let other = mech.lock_target.is_some_and(|target| usize::from(target) != cell);
                     if other && world.tick.is_multiple_of(8) {
@@ -41,6 +49,8 @@ impl Bot {
                 None => self.wait_there(world, me, at, near, target),
             });
         }
+        // Whoever guards a gun goes for the one that is the nearest to it, not to itself.
+        let target = if errand.job == Job::Guard { intruder(world, me, at, near + NEARLY).or(target) } else { target };
         let close = |target: &usize| {
             let gap = world.unit(*target).middle() - mech.middle();
             gap.length() < MEETS && world.in_sight(mech.middle(), world.unit(*target).middle())
@@ -88,6 +98,17 @@ impl Bot {
             return input;
         }
         self.move_about(world, me, tuning, manner, mech, there, far, &mut input);
+        // Over a storm the straight way mostly ends at an edge, and the bridges lead there too. Nobody stays on them who jumps.
+        let bridges = way_over_the_decks(world, mech.position, at);
+        // Only over what stands in the way.
+        let blocked = mech.velocity.flat().length() < 20;
+        if let Some(next) = bridges {
+            input = storm::steer(input, next);
+            input.buttons = input.buttons.without(Buttons::JUMP);
+            if blocked {
+                input = storm::climb(world, mech, input);
+            }
+        }
         self.dodge(world, me, habits, &mut input);
         self.keep_dashing(mech, &mut input);
         keep_out_of_the_fire(world, mech, &mut input);
@@ -100,8 +121,25 @@ impl Bot {
         if world.arena.space.is_some() {
             return space::pilot(world, me, there, sight, input);
         }
-        storm::mind_the_edge(world, mech, tuning.energy_max, world.keeps_to_the_deck(me, input))
+        let input = storm::mind_the_edge(world, mech, tuning.energy_max, world.keeps_to_the_deck(me, input));
+        // Nor does it leap over an edge that it only passes by.
+        let passes = bridges.is_some() && !blocked;
+        if passes { Input { buttons: input.buttons.without(Buttons::JUMP), ..input } } else { input }
     }
+}
+
+/// Where the decks lead from here on the way to a place, if this is over a storm, with one of them underfoot and the place on another.
+fn way_over_the_decks(world: &World, from: Vec3Fp, to: Vec3Fp) -> Option<Vec2Fp> {
+    let deck = world.arena.storm.and_then(|_| world.arena.deck_under(from.flat(), from.y + fp_int(4)))?;
+    let next = world.arena.next_deck(Vec3Fp::new(from.x, deck, from.z), to.flat())?;
+    Some(next - from.flat()).filter(|way| way.length() > 4)
+}
+
+/// The full mech of the other side that is the nearest to a place, if one is this near.
+fn intruder(world: &World, me: usize, at: Vec3Fp, near: Fp) -> Option<usize> {
+    let foes = (0..world.mechs.len()).filter(|other| world.mechs[*other].alive() && world.side(*other) != world.side(me));
+    let far = |other: &usize| (world.mechs[*other].position - at).length();
+    foes.filter(|other| far(other) < near).min_by_key(far)
 }
 
 /// The cell of a gun that is the least way off, if any of them stands.
@@ -109,6 +147,15 @@ fn next_cell(world: &World, contest: &Contest, side: usize, from: Vec3Fp) -> Opt
     let cells = contest.cells(side as u8).iter().enumerate().filter(|(_, cell)| cell.standing() && !cell.shut);
     let (index, _) = cells.min_by_key(|(_, cell)| (cell.position - from).length_squared())?;
     Some(world.first_fixture() + side * crate::contest::CELLS + index)
+}
+
+/// Whether a dash where the stick points would end outside a field round this place.
+fn leaves(world: &World, me: usize, at: Vec3Fp, field: Fp, input: Input) -> bool {
+    /// How far one takes it, or nearly.
+    const DASH: Fp = fp_int(45);
+    let way = stick_direction(input);
+    let end = world.mechs[me].position.flat() + way.scaled(DASH);
+    world.arena.space.is_none() && way != Vec2Fp::ZERO && (end - at.flat()).length() > field
 }
 
 /// Turns the stick back to a place once it gets too far from there, and keeps it from flying off.

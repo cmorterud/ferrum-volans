@@ -259,9 +259,10 @@ fn is_open_ground(arena: &Arena, at: Vec3Fp, room: Fp) -> bool {
     let corners = [(0, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)].map(|(x, z)| flat + Vec2Fp::new(room * x, room * z));
     let whole = vec![PropState::default(); arena.props().len()];
     let inside = flat.x.abs().max(flat.z.abs()) < arena.half - room * 2;
-    // Over a storm it is the deck that has to be there, and elsewhere the ground.
+    // Over a storm it is the deck that has to be there, and elsewhere the ground. Who fights round a gun needs more of it: nobody
+    // stays close to an edge.
     let firm = if arena.storm.is_some() {
-        arena.holds(flat, at.y, room)
+        arena.holds(flat, at.y, if room > 20 { room + fp_int(20) } else { room })
     } else {
         corners.iter().all(|corner| arena.ground_at(*corner) == 0)
     };

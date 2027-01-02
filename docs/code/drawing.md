@@ -73,6 +73,9 @@ A freeze in a measurement is only real if it comes back at the same tick. Rented
 
 - They are WESL. **A mistake in one doesn't stop the game.** What it paints is black or missing, and the log says `failed to process shader`. `from`
   is a reserved word there.
+- A picture out of a bindless table is read right where it is taken from the table, as `dot_at` in `mantle.wesl` does. Handed on to a function
+  it crashed NVIDIA's driver while the game loaded, in every arena. Nothing on a machine without such a card shows that, so after a change to
+  paint that all mechs share, run "GPU profile" before it is merged.
 - `pow` of a number a hair below 0 is not a number, and one such pixel spreads through the glow over the whole picture. Take `max(x, 0.0)`.
 - Noise made of `fract(sin(x))` looks different on every card. Take the ones that are there, which read a picture or use only
   products.

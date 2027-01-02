@@ -1007,7 +1007,6 @@ fn eye_of(index: usize, hull: &Hull) -> (Vec3, Vec3) {
 }
 
 /// Everything that moves, and is gone.
-#[expect(clippy::type_complexity)]
 fn go(
     deep: Res<Deep>,
     paints: Res<Paints>,

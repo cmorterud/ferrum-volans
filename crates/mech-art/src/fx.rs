@@ -1,6 +1,7 @@
 //! Flames, blasts, smoke and beams. Everything is a quad in one mesh, sorted and rebuilt each
 //! frame, so a sky full of missiles is still a single draw.
 
+use crate::places::keelrest::{SWALLOWS, WATER};
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::NoFrustumCulling,
@@ -130,7 +131,6 @@ pub struct Puff {
 const MOST: usize = 2_600;
 /// The color of bubbles, and of water that has nothing in it, and how much of each color a metre of that swallows.
 const FOAM: Vec3 = Vec3::new(0.5, 0.74, 0.78);
-use crate::places::keelrest::{SWALLOWS, WATER};
 /// How many times over smoke and fire may cover the screen. They are the dearest thing there is to
 /// draw, so when a fight fills the view with them, some of them thin out.
 const LAYERS: f32 = 5.0;
@@ -245,7 +245,9 @@ impl Fx {
             Kind::Fire => {
                 let late = Puff { born: p.born + p.life * 0.2, hide: p.hide * 0.7, size: p.size * 1.05, ..bubbles };
                 self.puffs.push(late);
-                Puff { life: p.life * 0.36, size: p.size * 0.72, drag: p.drag * 1.6, ..p }
+                // No flames: only their light, for a moment, in the middle of the steam.
+                let color = Vec3::new(1.0, 0.44, 0.14) * p.color.max_element().min(2.0) * 0.5;
+                Puff { kind: Kind::Glow, life: p.life * 0.36, size: p.size * 0.9, drag: p.drag * 1.6, hide: 0.0, color, ..p }
             }
             Kind::Streak => Puff { life: p.life * 0.4, drag: p.drag * 3.0 + 4.0, weight: p.weight * 0.15, ..p },
             Kind::Glow | Kind::Star => {

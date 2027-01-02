@@ -141,7 +141,6 @@ impl Lays {
         ..Self::NOTHING
     };
 
-    /// The open sea, or a flooded plain: nothing settles, but everything gets wet.
     /// On the floor of a sea. What lives in it glows where it was stirred, which is what heat says there.
     pub const SILT: Self = Self {
         color: Vec3::new(0.2, 0.2, 0.165),
@@ -158,7 +157,8 @@ impl Lays {
         drowned: true,
         ..Self::NOTHING
     };
-    /// A little of what breaks on the rocks is on everybody.
+
+    /// The open sea, or a flooded plain: nothing settles, but everything gets wet.
     pub const SPRAY: Self = Self { damp: 0.16, ..Self::NOTHING };
 
     /// In the middle of clouds.

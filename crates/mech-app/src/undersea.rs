@@ -167,8 +167,11 @@ fn tell(
     deep.calls = sea.calls;
 
     deep.rings.clear();
-    (deep.mines.clear(), deep.cradles.clear());
-    (deep.risers.clear(), deep.torpedoes.clear(), deep.charges.clear());
+    deep.mines.clear();
+    deep.cradles.clear();
+    deep.risers.clear();
+    deep.torpedoes.clear();
+    deep.charges.clear();
     let back = (part - 1.0) / TICKS_PER_SECOND as f32;
     for fixture in world.fixtures() {
         let at = vec3(fixture.position);
@@ -621,8 +624,9 @@ pub fn shot(world: &World) -> Option<Shot> {
         // The first time that it goes over the road, right over whoever is on it.
         Part::Road => {
             let (at, me) = (vec3(deep.hunter.at), vec3(world.mechs[PLAYER].position));
-            let comes = (40.0..150.0).contains(&at.x) && matches!(deep.hunter.course, Course::Makes { .. });
-            let near = (at.z - me.z).abs() < 260.0 && at.z > 900.0;
+            let inward = (hull_at(&deep.hunter, 0.0).rotation * Vec3::NEG_Z).x * at.x < 0.0;
+            let comes = (40.0..150.0).contains(&at.x.abs()) && inward && matches!(deep.hunter.course, Course::Makes { .. });
+            let near = (at.z - me.z).abs() < 260.0;
             (comes && near).then(|| show("it goes over", 4.4, [0.5, 0.5], Box::new(goes_over))).flatten()
         }
         Part::Hunt if just => show("the hunter", 4.6, [0.0, 0.8], Box::new(the_hunter)),

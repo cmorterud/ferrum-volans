@@ -29,6 +29,7 @@ fn ahead(buttons: Buttons) -> Input {
 }
 
 #[test]
+#[expect(clippy::type_complexity)]
 #[ignore = "prints how each way of moving goes in the air and in the water"]
 fn table() {
     let moves: [(&str, u32, fn(u32) -> Input); 7] = [

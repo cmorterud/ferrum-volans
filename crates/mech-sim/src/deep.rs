@@ -451,7 +451,7 @@ impl Deep {
         sum.vec3(Vec3Fp::new(*speed, *rises, Fp::ZERO));
         holes.iter().for_each(|hole| sum.vec3(*hole));
         let (kind, from, to, more) = match *course {
-            Course::Rounds { middle, out, left } => (0 + i64::from(left), middle, Vec2Fp::new(out, Fp::ZERO), 0),
+            Course::Rounds { middle, out, left } => (i64::from(left), middle, Vec2Fp::new(out, Fp::ZERO), 0),
             Course::Makes { to } => (2, to, Vec2Fp::ZERO, 0),
             Course::Swings => (3, Vec2Fp::ZERO, Vec2Fp::ZERO, 0),
             Course::Turns => (4, Vec2Fp::ZERO, Vec2Fp::ZERO, 0),
@@ -884,7 +884,7 @@ impl World {
                 let over = hunter.at.z < keelrest::TRENCH;
                 let (height, climbs) = if over { (-1_400, 46) } else { (70, 12) };
                 let (speed, turns) = if over { (26, 6) } else { (74, 22) };
-                hunter.steer(Some(to).filter(|_| since > 30 && !over), turns, fp_int(height), climbs, fp_int(speed));
+                hunter.steer((since > 30 && !over).then_some(to), turns, fp_int(height), climbs, fp_int(speed));
             }
         }
     }

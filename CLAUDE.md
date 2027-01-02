@@ -38,6 +38,8 @@ No test draws anything. After a change that shows, [make pictures](docs/code/tes
 ## Writing
 
 - Comments and docs are plain full sentences that say why. Names say what a thing does.
+- A new or changed rule goes into its chapter of [the design](docs/design/README.md) too, which explains the game without the code.
+  `python3 scripts/design_numbers.py` writes its lists of numbers and parts anew, and `--check` finds numbers in the text that are out of date.
 - What a player should know goes on the fitting page in `docs/`. The README stays a short page: no lists of rules or numbers there.
 - A comment at the top of each file says what it is for. Keep it true. When a file or a function that the docs name is moved
   or renamed, `python3 scripts/check_docs.py` says which pages to change.

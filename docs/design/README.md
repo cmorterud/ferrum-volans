@@ -48,15 +48,14 @@ It describes the game as it was on **January 2, 2027** (commit `c538aa5`). Back 
 ## How to read it
 
 - **A bold number with a name behind it**, such as **0.9 s** (`burn_charge_time`), is one that you can look up under that name. All of them together are in [the list](numbers.md). They can be changed while the game runs, so take them as a good start and not as law.
-- **Blocks like this** are rules written as half a program. They leave out what goes without saying.
-
-  ```text
-  if the player presses dash and there is energy:
-      throw the mech the way the stick points
-  ```
-
 - **Units** are meters, seconds and degrees unless it says something else. Up is +y, and +z is toward the player at the start. A **tick** is 1/60 of a second.
 - "You" is the player, and sometimes whoever builds the game. The text makes clear which.
+- **Blocks like the one below** are rules written as half a program. They leave out what goes without saying.
+
+```text
+if the player presses dash and there is energy:
+    throw the mech the way the stick points
+```
 
 ## In what order to build it
 

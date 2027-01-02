@@ -128,7 +128,7 @@ And for some moments the camera has rules of its own:
 - **Grabbing** or being grabbed brings it close.
 - With a gun so wide that it would hide the target, it goes over the head or to the other side.
 - **A finishing cut** (chapter 13), the arrival of a rival, and a few moments of missions have shots that are laid out beforehand. Each blends in from the player's view and back to it, plays once, and ends at a press of any key.
-- A view that turns on its own toward a locked enemy is a choice in the settings, and turns at 7 a second of what is left.
+- At the press of a key the view turns toward the locked enemy by itself and stays on them. It closes the gap smoothly, at a rate of 7 a second. Another press ends that.
 
 **Shake** is one amount from 0 to 1 that events add to and that runs out at 1.5 a second. As it is squared, small knocks hardly show and a few at once do.
 

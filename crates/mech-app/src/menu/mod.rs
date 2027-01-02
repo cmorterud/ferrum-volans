@@ -2023,8 +2023,9 @@ mod tests {
     /// Ends this fight of a run, and waits until the player has seen that.
     fn end_the_fight(play: &mut Play, outcome: Outcome) {
         let mut sim = play.app.world_mut().resource_mut::<Sim>();
-        sim.world.end_the_fight(outcome);
         let still = vec![Input::default(); sim.world.mechs.len()];
+        sim.world.step(&still);
+        sim.world.end_the_fight(outcome);
         (0..survival::SEEN + 10).for_each(|_| sim.world.step(&still));
         play.app.world_mut().run_system_once(survival::judge).unwrap();
         play.wait(12);
@@ -2129,7 +2130,7 @@ mod tests {
     #[test]
     fn two_presses_lead_into_a_fight() {
         let mut play = Play::new();
-        play.app.world_mut().resource_mut::<Menu>().go_to(1);
+        play.app.world_mut().resource_mut::<Menu>().go_to(2);
         play.tap(South);
         assert_eq!((play.menu().page, play.row()), (Some(Page::FreePlay), Row::Go));
         play.tap(South);
@@ -2726,7 +2727,7 @@ mod tests {
     #[test]
     fn the_settings_open_from_the_menu() {
         let mut play = Play::new();
-        play.taps([DPadDown, DPadDown, DPadDown, DPadDown]);
+        play.taps([DPadDown, DPadDown, DPadDown, DPadDown, DPadDown]);
         assert_eq!(play.row(), Row::Settings);
         play.tap(South);
         assert!(play.menu().in_settings());
@@ -2784,7 +2785,7 @@ mod tests {
         };
 
         // By the settings into free play.
-        play.taps([DPadDown, DPadDown, DPadDown, DPadDown, South]);
+        play.taps([DPadDown, DPadDown, DPadDown, DPadDown, DPadDown, South]);
         assert!(play.menu().in_settings());
         play.taps([East, DPadUp, DPadUp, DPadUp, South, Start]);
         assert!(play.is_on() && play.sim().fight() == Fight::Duel);
@@ -2818,7 +2819,7 @@ mod tests {
     #[test]
     fn a_key_is_picked_for_something_else_and_does_nothing_else_meanwhile() {
         let mut play = Play::new();
-        play.taps([DPadDown, DPadDown, DPadDown, DPadDown, South, DPadUp, DPadUp]);
+        play.taps([DPadDown, DPadDown, DPadDown, DPadDown, DPadDown, South, DPadUp, DPadUp]);
         assert_eq!(play.row(), Row::Keys);
         play.tap(South);
         assert_eq!((play.menu().page, play.row()), (Some(Page::Keys), Row::Key(0)));

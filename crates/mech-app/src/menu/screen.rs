@@ -1992,6 +1992,7 @@ mod tests {
     #[test]
     fn every_row_of_a_plain_list_has_a_name() {
         let shows = |page| Shows {
+            run: None,
             page,
             flown: true,
             home: Page::Title,
@@ -2041,6 +2042,10 @@ mod tests {
             (Page::Options, Fight::Duel),
             (Page::Options, Fight::BATTLE),
             (Page::Options, Fight::Practice),
+            (Page::Run, Fight::Duel),
+            (Page::RunOn, Fight::Duel),
+            (Page::RunOver { whole: true }, Fight::Duel),
+            (Page::RunOver { whole: false }, Fight::Duel),
         ]) {
             for row in page.rows(fight, true) {
                 let (name, about) = called(*row, &shows(page));

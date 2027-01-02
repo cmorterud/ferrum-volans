@@ -181,7 +181,9 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
   exit
 fi
 if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
-  missions=$("$(realpath "$branch")" --help 2>&1 | grep -oE -- '--mission [a-z|-]+' | head -1 | cut -d' ' -f2 | tr '|' ' ' || true)
+  missions_of() { ("$(realpath "$1")" --help 2>&1 || true) | grep -oE -- '--mission [a-z|-]+' | head -1 | cut -d' ' -f2 | tr '|' ' ' || true; }
+  missions=$(missions_of "$branch")
+  known=" $(missions_of "$main") "
   declare -A how=([battle]="--battle --autotest 60")
   for mission in $missions; do how[$mission]="--mission $mission --autotest 100"; done
   places=""
@@ -193,6 +195,8 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
   for round in 1 2; do
     for name in $places; do
       for build in "${builds[@]}"; do
+        # Main can't play a mission that comes with this branch.
+        if [[ "$build" == main && " $missions " == *" $name "* && "$known" != *" $name "* ]]; then continue; fi
         echo "Round $round: $name, $build"
         # shellcheck disable=SC2086 # These are several options.
         play "$build" "$out/arena-$name-$build-$round" --no-vsync ${how[$name]} || echo "::warning::The run ended with a failure."

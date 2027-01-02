@@ -316,6 +316,7 @@ impl World {
         }
         self.did_parry(victim, self.tuning.parry_shot);
         self.tell(victim, EventKind::ShotParried { id: shot.id, weapon: shot.weapon, at });
+        self.sends_back(victim, shot, at);
         true
     }
 

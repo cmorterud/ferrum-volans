@@ -662,6 +662,7 @@ impl World {
             // It is the way of the blade that throws them, more than where they stand.
             let thrown = if strike == Strike::Lunge { facing } else { away };
             self.sear(victim, index, Weapon::Blade, at, damage, impact, thrown.scaled(push));
+            self.feed_on(index, victim);
             self.knock_off_the_line(victim);
             let ends = !self.unit(victim).alive;
             let heavy = victim < self.mechs.len() || !self.is_troop(victim);

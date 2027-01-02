@@ -437,7 +437,11 @@ impl World {
     pub fn end_the_fight(&mut self, outcome: Outcome) {
         let whole = Fp::MAX / 2;
         match outcome {
-            Outcome::Lost => self.hurt(0, 1, whole, Fp::ZERO, Vec2Fp::ZERO),
+            Outcome::Lost => {
+                // Whoever could still get up again would only do that, and the fight would go on.
+                self.survival.iter_mut().for_each(|survival| survival.stage.carried.winded = true);
+                self.hurt(0, 1, whole, Fp::ZERO, Vec2Fp::ZERO);
+            }
             Outcome::Won => {
                 self.survival.iter_mut().for_each(|survival| survival.reserves = 0);
                 (1..self.first_fixture()).filter(|unit| self.side(*unit) == 1).collect::<Vec<_>>().into_iter().for_each(|unit| {

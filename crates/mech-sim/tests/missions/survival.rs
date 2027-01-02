@@ -315,6 +315,19 @@ fn a_second_wind_comes_once() {
     assert!(world.carried().unwrap().winded, "and it is known in the next fight");
 }
 
+#[test]
+fn a_fight_that_is_ended_for_a_look_ends_whatever_was_picked_up() {
+    for upgrade in Upgrade::ALL {
+        for outcome in [Outcome::Lost, Outcome::Won] {
+            let mut world = begin(stage(|trial| trial == Trial::Duel, &[upgrade]), mech("seawall"));
+            world.step(&[Input::default(); 2]);
+            world.end_the_fight(outcome);
+            world.step(&[Input::default(); 2]);
+            assert_eq!(world.survival.as_ref().unwrap().outcome, Some(outcome), "{upgrade:?}");
+        }
+    }
+}
+
 /// What the first shot costs the other one, fired right away over this distance.
 fn first_shot(upgrades: &[Upgrade], apart: i32, buttons: Buttons) -> Fp {
     let mut world = face_to_face("seawall", upgrades, apart);

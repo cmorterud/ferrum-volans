@@ -11,6 +11,8 @@ Title
  ├── First flight     at the top until it was flown, later under the practice range
  ├── Campaign         missions and hunts in a row, the next one in the middle
  │     └── Mechs      which one to fly
+ ├── Survival         launch · mech · level, or back into the run that goes on. Only after the first fight
+ │     └── Cards      what there is to pick after each fight, with the next arena behind them
  ├── Free play        Launch · place · kind of fight · mech · more options
  │     ├── Places     a picture of each
  │     └── Options    enemy, level, only blades, the other side's army, what the target does
@@ -66,6 +68,7 @@ Everything is plain text in one folder. A file that can't be read is left alone 
 | --- | --- |
 | Settings | All of the settings, keys that were changed, and what was picked last |
 | Campaign | For each mission and hunt: the highest level it was won on, the best time, whether it was won unbeaten. The mech that is flown |
+| Survival | The run that goes on: its number, the fight, the armor, the upgrades and the mech. The farthest on each level |
 | Record | How many fights were won, and how often each rival was beaten |
 | Designs | Six mechs, and the two of the last fight |
 | Replays | Up to eight, each a file of its own ([chapter 11](11-online.md)) |

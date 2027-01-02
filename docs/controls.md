@@ -11,6 +11,8 @@ It opens with a menu, worked with the mouse, the keys or a gamepad:
 - **Campaign** has the [missions](missions.md), one mech against a place and all that defends it, and the [hunts](missions.md#hunts). It opens
   on the next one, and Enter launches it. A row that has more in it than fits moves along with the arrows, the wheel, a sideways swipe on a trackpad, or the mouse at
   the left or right side of the screen, faster the nearer it is to the edge.
+- **Survival** is [fight after fight](survival.md) in one mech that keeps its damage, with something to pick after each. It is there once you have
+  been in a fight.
 - **Free play** opens on **Launch**, with everything as you had it the last time, so two presses lead into a fight. Below that is
   one line each for the place, the kind of fight and your [mech](mechs.md#build-a-mech). Left and right change a line, and Enter on the
   place shows pictures of all of them. The fight is a duel, a [battle](battles.md), a target to [practice](fighting.md#practice-range) on, or **free

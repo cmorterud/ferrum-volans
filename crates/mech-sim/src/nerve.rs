@@ -12,6 +12,7 @@ use crate::level::Level;
 use crate::loadout::CHEST;
 use crate::math::{Fp, FpWide, Vec3Fp, approach, fp_int, mul, per_tick, radians_per_tick, sqrt_wide, ticks, wide_mul};
 use crate::mech::Mech;
+use crate::survival::Upgrade;
 use crate::tuning::Tuning;
 use crate::units::Unit;
 use crate::world::{EventKind, World};
@@ -184,7 +185,8 @@ impl World {
             return Fp::ZERO;
         }
         let most = self.tuning.momentum_most / 100;
-        self.mechs.get(by).map_or(Fp::ZERO, |mech| mul(damage, mul(mech.nerve.momentum, most)))
+        let adds = self.mechs.get(by).map_or(Fp::ZERO, |mech| mul(damage, mul(mech.nerve.momentum, most)));
+        adds + self.slip_adds(by, damage)
     }
 
     /// How much faster than from a mech that stands this shot hits, as a share of its damage.
@@ -293,6 +295,7 @@ impl World {
         nerve.charge = (nerve.charge + worth / self.tuning.nerve_need.max(Fp::ONE)).min(Fp::ONE);
         let full = nerve.charge == Fp::ONE && !was_full;
         self.cool_blade(index, mul(self.tuning.near_cools / 100, close));
+        self.chills(index);
         self.tell(index, EventKind::NearMiss { at, way, close });
         if full {
             self.tell(index, EventKind::NerveFull);
@@ -313,13 +316,16 @@ impl World {
             return;
         }
         let share = (closing / mul(self.tuning.burn_speed, Fp::lit("0.91")).max(Fp::ONE)).min(Fp::ONE);
-        let damage = mul(self.tuning.ram_damage, share);
+        let damage = self.rams_harder(by, mul(self.tuning.ram_damage, share));
         let at = (self.mechs[by].middle() + self.mechs[victim].middle()).scaled(Fp::lit("0.5"));
         self.tell(by, EventKind::Rammed { other: victim, at, speed: closing });
         let limit = |index: usize| self.rigs[index].body.stagger_limit;
         let (theirs, own) = (limit(victim), limit(by));
         self.tell(victim, EventKind::Blasted { damage, by });
         self.hurt(victim, by, damage, theirs, way.scaled(self.tuning.ram_push));
+        if self.has(by, Upgrade::Hammerhead) {
+            return;
+        }
         let back = mul(damage, self.tuning.ram_costs / 100);
         self.tell(by, EventKind::Blasted { damage: back, by: victim });
         self.hurt(by, victim, back, own, (-way).scaled(self.tuning.ram_push / 3));

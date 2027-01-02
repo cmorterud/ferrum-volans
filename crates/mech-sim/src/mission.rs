@@ -532,8 +532,11 @@ impl World {
         }
     }
 
-    /// What is left of something that hits the player, on this mission's level.
+    /// What is left of something that hits the player, on this mission's level or so far into a run.
     pub(crate) fn counted(&self, damage: Fp) -> Fp {
+        if let Some(damage) = self.counted_on_a_run(damage) {
+            return damage;
+        }
         let Some(mission) = self.mission.as_ref().filter(|_| damage <= ENDS) else { return damage };
         let share = mission.kind.plan().counts[mission.level as usize];
         if share == 100 { damage } else { mul(damage, fp_int(share) / 100) }

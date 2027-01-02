@@ -89,6 +89,7 @@ mod stings;
 mod storm;
 mod style;
 mod surge;
+mod survival;
 mod swath;
 mod swell;
 mod tell;
@@ -175,6 +176,7 @@ pub use stand::{CRAWLERS, Crawler, FIRST_GUN, FIRST_STAY, FRIEND, HEAVIES, Part 
 pub use stature::Steep;
 pub use storm::Storm;
 pub use surge::{Current, Surge};
+pub use survival::{Carried, LAP, LEG, Offer, RunStage, Survival, Trial, Upgrade, Upgrades};
 pub use threat::{Alarm, Heavy, Threat};
 pub use topple::{Fate, Footing, Landmark, Left, STANDS_OUT, Strip, Toppling, Wear};
 pub use tower::{Course, FALLS as TOWER_FALLS, PUSHES as TOWER_PUSHES, Tower};

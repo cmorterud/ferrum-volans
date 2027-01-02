@@ -11,12 +11,12 @@ use crate::lesson::Lesson;
 use crate::online::Online;
 use crate::replay::tape::{Recorder, Start};
 use crate::replay::{self, Plays};
-use crate::{Options, controls::Controls, mission, nerve, rearguard};
+use crate::{Options, controls::Controls, mission, nerve, rearguard, survival};
 use bevy::app::{RunFixedMainLoop, RunFixedMainLoopSystems};
 use bevy::prelude::*;
 use mech_art::places::tether::Surging;
 use mech_sim::{
-    Ace, Army, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, Surge,
+    Ace, Army, Blow, Bot, Current, EventKind, Input, Level, Loadout, Mech, MissionKind, Outcome, Place, Rival, RunStage, Surge,
     TICKS_PER_SECOND, Target, Troop, TroopKind, Tuning, Unit, World as SimWorld,
 };
 use std::f32::consts::TAU;
@@ -53,6 +53,8 @@ pub enum Fight {
     Mission(MissionKind),
     /// A duel against this ace in the last of their mechs, where the campaign says (`campaign::HUNTS`).
     Hunt(Ace),
+    /// One fight of a survival run (`survival.rs`), which says where it is and what it asks for.
+    Run(RunStage),
 }
 
 /// Which mech this is of which side. The first of each side is made of the design picked for it.
@@ -89,6 +91,7 @@ impl Fight {
             Self::Online => "online",
             Self::Together { .. } => "online-battle",
             Self::Mission(kind) => kind.name(),
+            Self::Run(_) => "survival",
             Self::Hunt(ace) => match ace {
                 Ace::Marrow => "hunt-marrow",
                 Ace::Odile => "hunt-odile",
@@ -137,8 +140,19 @@ impl Fight {
         match self {
             Self::Mission(kind) => Some(kind.place()),
             Self::Hunt(ace) => campaign::hunt(ace).map(|hunt| hunt.place),
+            Self::Run(stage) => Some(stage.place()),
             _ => None,
         }
+    }
+
+    /// Whether it is one of those on the campaign's page.
+    pub fn is_of_campaign(self) -> bool {
+        matches!(self, Self::Mission(_) | Self::Hunt(_))
+    }
+
+    /// The survival run that it is a part of, if it is.
+    pub fn run(self) -> Option<RunStage> {
+        if let Self::Run(stage) = self { Some(stage) } else { None }
     }
 
     /// Whether there is a level to pick for it.
@@ -168,7 +182,7 @@ impl Fight {
             Self::Duel | Self::Practice | Self::Roam | Self::Online => !Place::OF_MISSIONS.contains(&place),
             Self::Lesson => place == Place::Colony,
             Self::Battle { .. } | Self::Together { .. } => place.holds_battles(),
-            Self::Mission(_) | Self::Hunt(_) => self.place() == Some(place),
+            Self::Mission(_) | Self::Hunt(_) | Self::Run(_) => self.place() == Some(place),
         }
     }
 
@@ -179,6 +193,7 @@ impl Fight {
             Self::Mission(kind) => kind.crew().0,
             Self::Battle { full, .. } | Self::Together { full, .. } => usize::from(full) * 2,
             Self::Roam => 1,
+            Self::Run(stage) => 1 + stage.trial().foes(),
         }
     }
 
@@ -312,6 +327,10 @@ impl Sim {
             }
             Fight::Mission(kind) => SimWorld::for_mission(kind, tuning, loadouts[0], loadouts[1]),
             Fight::Practice => SimWorld::for_practice(place.arena(), tuning, &loadouts[..2], Target::default()),
+            Fight::Run(stage) => {
+                let foes: Vec<Loadout> = survival::foes(stage).iter().map(|foe| foe.loadout).collect();
+                SimWorld::for_survival(stage, tuning, loadouts[0], &foes)
+            }
             Fight::Lesson => SimWorld::for_practice(place.arena(), tuning, &loadouts[..2], Target::Stands),
             _ => SimWorld::with_loadouts(place.arena(), tuning, &loadouts[..fight.crew()]),
         };
@@ -570,8 +589,11 @@ impl Sim {
         let own = match self.fight {
             Fight::Mission(kind) if kind.is_a_duel() => Some(kind.ace()),
             Fight::Hunt(ace) => Some(ace),
+            Fight::Run(stage) => survival::rival(stage),
             _ => None,
         };
+        // Nobody else turns up on a run.
+        let ace = ace.filter(|_| self.fight.run().is_none());
         let Some(ace) = own.or(ace) else { return self };
         self.guest = Some((ace, beaten));
         let mechs = aces::loadouts(ace, self.player().loadout);
@@ -585,6 +607,13 @@ impl Sim {
             Fight::Hunt(_) => {
                 self.world.cast(1, ace, &mechs, mechs.len() as u32 - 1);
                 self.world.hunt(1);
+                self.before.clone_from(&self.world.mechs);
+                self.opens = true;
+            }
+            // Each time somebody is met on the same run they come in the next of theirs.
+            Fight::Run(_) => {
+                self.world.wait_at_the_end(ace, &mechs);
+                self.guest = self.world.rival(1).map(|rival| (ace, rival.beaten));
                 self.before.clone_from(&self.world.mechs);
                 self.opens = true;
             }
@@ -671,6 +700,11 @@ impl Sim {
     pub fn set_level(&mut self, level: Level) {
         // What is over can't be made any easier.
         if self.is_replay() {
+            return;
+        }
+        // A run is as hard as it was when it began, and its fights see to that themselves.
+        if let Fight::Run(stage) = self.fight {
+            self.level = stage.level;
             return;
         }
         self.level = level;

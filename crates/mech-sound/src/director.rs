@@ -607,6 +607,10 @@ impl Director {
             EventKind::Stopped { at, .. } => {
                 vec![there(Sound::Clash, at).level(0.9).pitch(1.7), there(Sound::Swallow, at).level(0.8).pitch(1.4)]
             }
+            // Something came off instead of armor.
+            EventKind::Shed { at } => {
+                vec![there(Sound::Clash, at).level(0.8).pitch(1.3), there(Sound::Crumple, at).level(0.7).pitch(1.5)]
+            }
             EventKind::ShieldBroken { .. } => vec![place(Sound::Crumple).level(1.1), place(Sound::Gutter).level(1.2).pitch(0.7)],
             // From where the drone is, even one's own.
             EventKind::Launched { weapon: Weapon::Drone, at, .. } => vec![there(Sound::Sting, at)],

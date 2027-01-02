@@ -18,6 +18,7 @@ use crate::look::{Look, Style};
 use crate::online::{self, Online};
 use crate::pads::{self, Names};
 use crate::sim::{Fight, PLAYER, Shown, Sim};
+use crate::survival;
 use crate::words::{self, BOOST_OFF, Words};
 use bevy::prelude::*;
 use mech_sim::{Loadout, Slot, TICKS_PER_SECOND, Weapon};
@@ -334,6 +335,7 @@ fn words(
             Piece::ArmorNumber => format!("{:.0}", mech.armor),
             Piece::Score if sim.alone() => "FREE ROAM".to_string(),
             Piece::Score if sim.fight() == Fight::Practice => format!("PRACTICE RANGE    DESTROYED {}", mech.kills),
+            Piece::Score if let Some(stage) = sim.fight().run() => survival::words::tally(&sim.world, stage),
             // It has readouts of its own (mission.rs).
             Piece::Score if sim.world.mission.is_some() || sim.lesson().is_some() => String::new(),
             Piece::Score if sim.world.battle.is_some() => format!("DESTROYED BY YOU    {}", mech.kills),

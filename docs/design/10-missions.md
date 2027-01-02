@@ -1,4 +1,4 @@
-# 10. First flight, missions and the campaign
+# 10. First flight, missions, the campaign and survival
 
 ## First flight
 
@@ -267,6 +267,71 @@ Seven rivals can be looked up at their own places once a certain mission is won.
 | Verdict | Shipfall | Flashover |
 | Vigil | Headlong | Breakaway |
 | Cinder | Tether | Perigee |
+
+## Survival runs
+
+*Fight after fight in one mech that keeps its damage. It is a reason to keep playing after the campaign, and built so that no two runs ask for the same way to fight.*
+
+A run is **nine fights in nine arenas**, in three legs of three. Each leg ends with a rival. What is lost stays lost: the next fight begins with the armor that was left, and going down ends the run.
+
+**One number makes the whole run.** Order, arenas, enemies and what there is to pick are all drawn from it with a small dice of its own, so a run is the same on every machine, can be stopped and gone on with, and only the number of the fight has to be kept with it.
+
+1. The first two fights are a duel and a swarm, in either order. The third is a rival.
+2. Escort, holdout, blades only and two at once fill the next two legs, shuffled. Two at once never comes first among them.
+3. Each fight gets the next arena in a shuffled list that suits it. Blades and rivals need ground to stand on, and light mechs need an arena that has room for a battle.
+4. The rival of each leg comes from a list of its own, the hardest last, and nobody is met twice. From the second on they fight on once after their armor is gone.
+
+| Fight | Rule |
+| --- | --- |
+| Duel | One full mech |
+| Swarm | 14 light mechs and 3 more for each fight before it, at most 60. 8 to 20 of them at a time |
+| Escort | One full mech with 4 to 12 light ones around it. It is won once the full one is down |
+| Holdout | Light mechs without end, and a full one after 20 s. Won after **60 s** (`run_hold`), a little more in later legs |
+| Blades | One full mech, no guns for either |
+| Two at once | Two full mechs, a level lower than picked (never below easy) and with 70 % of the armor that they would have |
+| Rival | As in [chapter 8](08-enemies.md#rivals). Hits count for **65 %** (`run_rival`), or it would take longer than anything else in the run |
+
+**How it gets harder.** A hit on the player counts for **28 %** (`run_easy`), **34 %** (`run_normal`) or **36 %** (`run_hard`) of what it would in a duel, and for **3** (`run_grows`) points more with each fight. That sounds like little, but one tank of armor has to last for nine fights. Full mechs begin with **90 %** (`run_worn`) of their armor and have **2** (`run_wears`) points more each time. There are more light ones each time too. Enemies who only take longer to destroy are the smallest part of it, on purpose.
+
+**Between two fights** **8 %** (`run_mends`) of all armor comes back, and then the player picks one of four:
+
+- **A repair**: **45 %** (`run_repair`) of all armor.
+- **One of three upgrades** that they don't have yet. They last until the run is over.
+- After a rival there are only two upgrades. The fourth card is **another mech**, with all of its armor. The upgrades stay.
+
+```text
+when a fight is won:
+    armor = armor + 8 %
+    offer a repair, and upgrades drawn by (number of the run, number of the fight)
+    keep the run
+when one is picked:
+    begin the next fight with what is carried now
+```
+
+**The upgrades** each make another way to fight worth it. None of them only makes a number larger.
+
+| Upgrade | Rule |
+| --- | --- |
+| Remora | Each strike of the blade gives back **4 %** (`remora_heavy`) of all armor from a full mech, **1.5 %** (`remora_light`) from a light one |
+| Moray | Shots from within **120 m** (`moray_near`) hit **40 %** (`moray_more`) harder, from beyond **250 m** (`moray_far`) **25 %** (`moray_less`) weaker |
+| Archerfish | The same the other way round. Nobody can have both |
+| Pistol Shrimp | A launch bursts the air within **75 m** (`shrimp_reach`), for up to **320 armor** (`shrimp_damage`), more with a fuller charge |
+| Firetail | The flame behind the engines reaches **180 %** (`firetail_reach`) as far and burns at **400 %** (`firetail_burn`) |
+| Hammerhead | Running into somebody costs nothing and does **220 %** (`hammer_more`) |
+| Depth Charge | Whoever is destroyed or staggered by you goes up a moment later: **60 m** (`charge_reach`), up to **260 armor** (`charge_damage`). That can set off the next |
+| Cold Blood | A near miss loads every gun by **0.35 s** (`cold_loads`) and gives **14 energy** (`cold_fills`) |
+| Breaker | Coming down at **42 m/s** (`quake_speed`) or more hurts and staggers everybody on the ground within **80 m** (`quake_reach`) |
+| Second Wind | Once in a run: get up again with **40 %** (`wind_armor`) |
+| Cornered | Below **35 %** (`corner_armor`) of the armor, every gun loads twice as fast |
+| Slipstream | For **1.2 s** (`slip_time`) after a dash, shots hit **50 %** (`slip_more`) harder |
+| Mirror Scales | A shot that is parried goes back to whoever fired it, with **150 %** (`mirror_more`) |
+| Frenzy | Destroying or staggering somebody loads every gun and fills the tank |
+| Husk | After **9 s** (`husk_time`) without a hit, the next one of at least **40 armor** (`husk_least`) does nothing |
+| Three cores | The cores of [chapter 6](06-mechs.md), one at most |
+
+Three rules keep it honest. **Nothing that is picked up works in any other fight.** The run is kept **in the moment that a fight ends**, so nobody can leave to get out of a loss. And whoever leaves in the middle of a fight **begins that fight again** with what they had at its start.
+
+After the ninth fight the run is complete, and the player may go on. From then on every enemy plays one level better, any rival can come, and the fights go on getting harder until it ends.
 
 ## Why the missions are as they are
 

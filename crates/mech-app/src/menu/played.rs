@@ -33,6 +33,7 @@ impl Play {
             .insert_resource(Time::<Fixed>::from_hz(f64::from(TICKS_PER_SECOND)))
             .init_resource::<Loading>()
             .init_resource::<Record>()
+            .init_resource::<crate::survival::Run>()
             .init_resource::<Campaign>()
             .init_resource::<Editor>()
             .init_resource::<crate::view_tuning::ViewTuning>()

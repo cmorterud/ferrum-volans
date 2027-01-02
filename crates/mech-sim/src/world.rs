@@ -33,6 +33,7 @@ use crate::props::{Ground, PropKind, PropState};
 use crate::rend;
 use crate::salvo::Marked;
 use crate::stand::{FRIEND, Stand};
+use crate::survival::Survival;
 use crate::troops::Battle;
 use crate::tuning::Tuning;
 use crate::units::Size;
@@ -376,6 +377,10 @@ pub enum EventKind {
     BrokeFree {
         from: usize,
     },
+    /// On a run, the husk of this mech took a hit, and is gone.
+    Shed {
+        at: Vec3Fp,
+    },
     /// It was thrown, and is in control again.
     Righted,
     /// What only the snowed-in city has, and its bunker.
@@ -692,6 +697,8 @@ pub struct World {
     pub giant: Option<Giant>,
     /// How a last stand goes, in the mission that is one.
     pub(crate) stand: Option<Stand>,
+    /// How a fight of a survival run goes, if this is one. It is a battle too.
+    pub survival: Option<Survival>,
     /// Nothing hurts the player for now: they watch something else, and can't see what comes at them.
     pub spared: bool,
     /// How each of the arena's props is doing, in the arena's order.
@@ -745,6 +752,7 @@ impl World {
             sabers: false,
             giant: None,
             stand: None,
+            survival: None,
             spared: false,
             props,
             ruins: Ruins::default(),
@@ -763,7 +771,9 @@ impl World {
 
     /// This mech's own numbers, for its body and for each of its weapons.
     pub fn rig(&self, mech: usize) -> Rig {
-        self.mechs[mech].rig(&self.tuning)
+        let mut rig = self.mechs[mech].rig(&self.tuning);
+        self.upgrade(mech, &mut rig);
+        rig
     }
 
     /// This mech's own numbers for its body: its full armor, its energy, how fast it goes.
@@ -777,7 +787,10 @@ impl World {
         self.events.clear();
         self.beams.clear();
         self.rigs.clear();
-        self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
+        for mech in 0..self.mechs.len() {
+            let rig = self.rig(mech);
+            self.rigs.push(rig);
+        }
         if self.steady {
             self.next_id = self.next_id.max(self.tick << 7);
         }
@@ -913,6 +926,7 @@ impl World {
         self.get_away();
         self.tend_the_lamps();
         self.blow_back();
+        self.slam_down(&landed);
         self.weigh_on_ice(&landed);
         self.burn_fuses();
         self.land_buildings();
@@ -940,6 +954,7 @@ impl World {
         self.fight(inputs, &presses, &before);
         self.see_what_sits();
         self.judge();
+        self.run_on();
         self.restock();
         self.tick += 1;
     }
@@ -992,6 +1007,7 @@ impl World {
             "drop" => self.drop().is_some(),
             "plunge" => self.plunge().is_some(),
             "stand" => self.stand.is_some(),
+            "survival" => self.survival.is_some(),
             "white" => self.whiteout().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
@@ -1141,6 +1157,9 @@ impl World {
         }
         if let Some(stand) = &self.stand {
             stand.add_to(&mut sum);
+        }
+        if let Some(survival) = &self.survival {
+            survival.add_to(&mut sum);
         }
         if let Some(target) = self.practice {
             sum.add(target as i64);

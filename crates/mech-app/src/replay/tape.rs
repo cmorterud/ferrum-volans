@@ -37,6 +37,7 @@ pub struct Start {
     pub target: Target,
     pub enemies: Vec<TroopKind>,
     pub army: Army,
+    pub goals: bool,
     pub sabers: bool,
     pub guest: Option<(Ace, u32)>,
     /// The player's side came in flying.
@@ -310,6 +311,7 @@ impl Tape {
         let known = |kind: &TroopKind| TroopKind::NAMES.iter().find(|name| TroopKind::named(name) == Some(*kind)).copied();
         put("enemies", start.enemies.iter().filter_map(known).collect::<Vec<_>>().into());
         put("army", start.army.name().into());
+        put("goals", start.goals.into());
         put("blades_only", start.sabers.into());
         put("flew_in", start.flew_in.into());
         if let Some((ace, beaten)) = start.guest {
@@ -393,6 +395,8 @@ impl Tape {
                 .filter_map(|name| TroopKind::named(name.as_str()?))
                 .collect(),
             army: Army::named(word("army")).ok_or("it is damaged")?,
+            // Those from before there were any say nothing of them.
+            goals: so("goals"),
             sabers: so("blades_only"),
             guest,
             flew_in: so("flew_in"),
@@ -682,7 +686,7 @@ pub(crate) mod tests {
             go("a duel in space", duel(Place::Drift), 20 * SECOND);
             go("blades only", duel(Place::Colony).with_only_sabers(true), 40 * SECOND);
             go("practice", a_fight(Place::Shipfall, Fight::Practice).on(Target::Moves), 25 * SECOND);
-            let battle = a_fight(Place::Colony, Fight::BATTLE).fielding(Army::Mixed).at(Level::Normal);
+            let battle = a_fight(Place::Colony, Fight::BATTLE).fielding(Army::Mixed).with_goals(true).at(Level::Normal);
             go("a battle that an ace comes to", battle.against(Some(Ace::Marrow), 1), 60 * SECOND);
             let mut flown = a_fight(Place::Colony, Fight::BATTLE).at(Level::Easy);
             flown.fly_in();

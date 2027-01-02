@@ -15,6 +15,7 @@
 //! What sets the kinds of light mechs apart, and the moment in which each is easy to beat, is in kinds.rs.
 
 mod kinds;
+mod sent;
 
 use crate::arena::{Arena, Solid};
 use crate::body;
@@ -75,6 +76,8 @@ pub struct Troop {
     asleep: u16,
     /// It fights from where it stands, whatever its squad is up to. Only a mission has any like that.
     pub(crate) stays: bool,
+    /// Its squad was sent somewhere, so it goes after nobody whom it can't see: see [`World::stake_out`].
+    sent: bool,
     pub gun: Mount,
     /// Whom it is after, by [`World::unit`].
     pub target: Option<u8>,
@@ -330,6 +333,7 @@ impl World {
                 down_ticks: 0,
                 asleep: 0,
                 stays: false,
+                sent: false,
                 gun: Mount::default(),
                 target: None,
                 misses: false,
@@ -374,7 +378,14 @@ impl World {
         let (flies, drill) = (self.light_ones_fly(), self.drill());
         let knows = [0, 1].map(|side| self.knows_the_tide(side));
         let fixed = first + battle.troops.len();
-        plans.for_each(|squad| battle.plan(squad, first, &units, &drill, flies, fixed));
+        for squad in plans {
+            if !self.contest.as_ref().is_some_and(|contest| battle.carry_out(squad, contest, first, &units, &self.tuning, flies))
+            {
+                // The cells of a siege gun are for those who are sent there.
+                let units = if self.contest.is_some() { &units[..fixed] } else { &units };
+                battle.plan(squad, first, units, &drill, flies, fixed);
+            }
+        }
         let (mut smashed, mut wrecked) = (Vec::new(), Vec::new());
         for index in 0..battle.troops.len() {
             let me = first + index;
@@ -655,7 +666,7 @@ impl Battle {
             // From further off where it is as large as that.
             let far = troop.kind.range(tuning) + if target >= fixed { ROCKET } else { Fp::ZERO };
             let out = turned(back, degrees(fp_int(round)) as u16).scaled(far);
-            troop.target = Some(target as u8);
+            (troop.target, troop.sent) = (Some(target as u8), false);
             let up = if in_space || troop.kind.flies() { FLOORS[(place + squad) % FLOORS.len()] + shift / 2 } else { 0 };
             let over = if troop.kind.flies() && !in_space { OVER_GROUND } else { Fp::ZERO };
             if !troop.stays {
@@ -702,7 +713,7 @@ impl Battle {
         }
         // Without a line to its target it has to come closer, whatever its post is.
         let middle = troop.unit().middle();
-        let target = troop.target.map(usize::from).filter(|target| world.is_mech(*target));
+        let target = troop.target.map(usize::from).filter(|target| world.is_mech(*target) && !troop.sent);
         let hidden = target.map(|target| world.mechs[target].middle()).filter(|at| !world.in_sight(middle, *at));
         let goal = hidden.unwrap_or(troop.post);
         if world.light_ones_fly() || troop.kind.flies() {
@@ -786,7 +797,7 @@ impl Battle {
         }
         let (from, to) = (troop.unit().middle(), units[target].middle());
         // Nothing hides a rocket.
-        let large = target >= fixed;
+        let large = target >= fixed && world.contest.is_none();
         let reach = troop.kind.range(&tuning) * 3 / 2 + if large { ROCKET } else { Fp::ZERO };
         if (to - from).length_squared() > wide_mul(reach, reach) || !large && !world.in_sight(from, to) {
             // It costs too much to ask in every tick.
@@ -905,6 +916,7 @@ impl Battle {
                 down_ticks,
                 asleep,
                 stays,
+                sent,
                 gun,
                 target,
                 misses,
@@ -916,6 +928,9 @@ impl Battle {
                 sum.add(i64::from(*asleep));
             }
             if *stays {
+                sum.add(1);
+            }
+            if *sent {
                 sum.add(1);
             }
             let Mount { wait, windup, left, next } = gun;

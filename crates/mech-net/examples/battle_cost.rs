@@ -25,6 +25,7 @@ fn main() {
             let own = vec![Loadout::default(); full];
             let mut world = World::for_battle(place.arena(), tuning, [&own, &own], light);
             world.field(Army::Mixed);
+            world.stake_out();
             world.steady_ids();
             world.cover(0, Level::Normal);
             world.cover(1, Level::Normal);

@@ -1,6 +1,8 @@
 //! Drives a mech the way a person does: it looks at the world, turns its aim no faster than its
 //! hands allow, and fills in the same [`Input`]. It can't do anything a player can't.
 
+mod errand;
+
 use crate::acts::Turn;
 use crate::combat::Weapon;
 use crate::cores::CoreKind;
@@ -173,7 +175,13 @@ impl Bot {
     pub fn think(&mut self, world: &World, me: usize) -> Input {
         let mech = &world.mechs[me];
         let idle = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
-        let Some(target) = self.pick(world, me).filter(|_| mech.alive()) else {
+        let target = self.pick(world, me).filter(|_| mech.alive());
+        if let Some(input) =
+            world.errand(me).filter(|_| mech.alive()).and_then(|errand| self.run_errand(world, me, errand, target))
+        {
+            return input;
+        }
+        let Some(target) = target else {
             self.count_down();
             return idle;
         };

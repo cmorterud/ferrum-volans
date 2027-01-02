@@ -3,8 +3,8 @@
 use crate::{EngineLevel, Levels, MOST_ENGINES, Offset, Play, RayLevel, ShipLevel, Sound};
 use mech_sim::{
     Ace, Blizzard, Blow, CoreKind, Current, Event, EventKind, Fate, FixtureKind, Fp, GnomonPhase, LANE_REACH, LIGHT_BREAKS,
-    LIGHT_FINDS, LIGHT_LANDS, LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, Outcome, Pour, PropKind, Quill, Slot, Step, StormPart,
-    Strike, Stroke, TICKS_PER_SECOND, Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas, hearthside,
+    LIGHT_FINDS, LIGHT_LANDS, LIGHT_SPLASHES, MAW_WARNS, MawPhase, Moment, News, Outcome, Pour, PropKind, Quill, Slot, Step,
+    StormPart, Strike, Stroke, TICKS_PER_SECOND, Troop, Tuning, Vec3Fp, Weapon, World, WreckKind, candlemas, hearthside,
 };
 
 /// Metres walked from one footfall to the next.
@@ -50,6 +50,41 @@ fn shelf_at(world: &World, shelf: usize) -> Vec3Fp {
 /// Something so large that it carries more than twice as far.
 fn huge(ears: &Ears, at: Vec3Fp, sound: Sound) -> Play {
     Play::at(sound, ears.offset(at).map(|part| part * 0.45))
+}
+
+/// A relay that goes over to a side, or a siege gun. Good news for whoever listens is a higher note than bad news.
+fn goals(world: &World, me: usize, ears: &Ears, news: News) -> Vec<Play> {
+    let Some(contest) = &world.contest else { return Vec::new() };
+    let ours = |side: u8| world.side(me) == side;
+    let gun = |side: u8| contest.guns[usize::from(side)].at;
+    match news {
+        News::Taken { relay, side } => {
+            let (at, note) = (contest.relays[relay].at, if ours(side) { 1.25 } else { 0.72 });
+            vec![huge(ears, at, Sound::PowerUp).pitch(note), huge(ears, at, Sound::Bell).level(0.8).pitch(note)]
+        }
+        News::Lost { relay } => vec![huge(ears, contest.relays[relay].at, Sound::Burnout).level(0.8)],
+        // It can be heard to come from wherever one is, since there is something to do about it.
+        News::GunComes { side } => vec![
+            huge(ears, gun(side), Sound::Whistle).level(1.2).pitch(0.6),
+            Play::here(Sound::Bell).level(0.8).pitch(if ours(side) { 1.0 } else { 0.6 }),
+        ],
+        News::GunLands { side } => vec![
+            huge(ears, gun(side), Sound::Crash).level(1.3).pitch(0.45),
+            huge(ears, gun(side), Sound::GatesOpen).level(1.1).pitch(0.6),
+        ],
+        News::GunFires { side } => vec![
+            huge(ears, gun(side), Sound::Shell).level(1.5).pitch(0.5),
+            huge(ears, gun(side), Sound::Discharge).level(1.2).pitch(0.6),
+        ],
+        News::GunStrikes { .. } => {
+            vec![Play::here(Sound::BigBlast).level(1.0).pitch(0.42), Play::here(Sound::Rubble).level(0.7).pitch(0.4)]
+        }
+        News::GunBreaks { side } => vec![
+            huge(ears, gun(side), Sound::FuelTank).level(1.5).pitch(0.5),
+            huge(ears, gun(side), Sound::Discharge).level(1.1).pitch(0.8),
+            huge(ears, gun(side), Sound::Crumple).level(1.2).pitch(0.4),
+        ],
+    }
 }
 
 /// The square of how far off something is.
@@ -988,6 +1023,7 @@ impl Director {
                     huge(ears, at, Sound::Rubble).level(1.3).pitch(0.35),
                 ],
             },
+            EventKind::Goals(news) => goals(world, self.me, ears, news),
             EventKind::InTheStorm(what) => match what {
                 // Snow slides off it, and then its engine catches.
                 Blizzard::Wakes => vec![place(Sound::Rubble).level(0.5).pitch(1.5), place(Sound::PowerUp).level(0.8).pitch(1.1)],

@@ -283,8 +283,8 @@ impl Knobs<'_, '_> {
             match (name.as_str(), value.as_bool(), number) {
                 // The fight's, read elsewhere.
                 (
-                    "arena" | "enemy" | "fight" | "level" | "rival" | "army" | "weapons" | "target" | "mech" | "flown" | "joined"
-                    | "pilot" | "online",
+                    "arena" | "enemy" | "fight" | "level" | "rival" | "army" | "goals" | "weapons" | "target" | "mech" | "flown"
+                    | "joined" | "pilot" | "online",
                     ..,
                 ) => {}
                 ("keys", ..) if value.is_table() => {
@@ -407,6 +407,7 @@ pub fn load(
             menu.level = options.level.or(level).unwrap_or(menu.level);
             let army = table.get("army").and_then(|name| name.as_str()).and_then(Army::named);
             menu.army = options.army.or(army).unwrap_or(menu.army);
+            menu.goals = table.get("goals").and_then(|goals| goals.as_bool()).unwrap_or(menu.goals);
             // Whoever has never seen the offer sees it once, new or not.
             menu.flown = table.get("flown").and_then(|flown| flown.as_bool()).unwrap_or(false);
             let text = |name: &str| table.get(name).and_then(|text| text.as_str()).unwrap_or_default().to_owned();
@@ -462,6 +463,7 @@ fn all(knobs: &Knobs, menu: &Menu) -> toml::Table {
     table.insert("level".into(), menu.level.name().into());
     table.insert("target".into(), menu.target.name().into());
     table.insert("army".into(), menu.army.name().into());
+    table.insert("goals".into(), menu.goals.into());
     table.insert("flown".into(), menu.flown.into());
     table.insert("mech".into(), campaign::name_of(menu.mech).into());
     table.insert("weapons".into(), if menu.sabers { BLADES } else { "all" }.into());
@@ -543,6 +545,7 @@ mod tests {
         first.resource_mut::<Menu>().level = Level::Easy;
         first.resource_mut::<Menu>().target = Target::Stands;
         first.resource_mut::<Menu>().army = Army::Rockets;
+        first.resource_mut::<Menu>().goals = false;
         first.resource_mut::<Menu>().rival = Some(Ace::Odile);
         first.resource_mut::<Menu>().sabers = true;
         first.resource_mut::<Menu>().mech = 3;
@@ -568,7 +571,7 @@ mod tests {
         let menu = second.resource::<Menu>();
         assert!(menu.place == Place::Shipfall && menu.fight == Fight::Roam && menu.level == Level::Easy);
         assert_eq!((menu.rival, menu.sabers, menu.target, menu.flown), (Some(Ace::Odile), true, Target::Stands, true));
-        assert_eq!((menu.army, menu.mech), (Army::Rockets, 3));
+        assert_eq!((menu.army, menu.goals, menu.mech), (Army::Rockets, false, 3));
         assert_eq!((&*menu.joins, &*menu.pilot, menu.together), ("100.101.102.103", "Somebody", true));
         assert_eq!(second.resource::<Bindings>(), first.resource::<Bindings>());
         assert_ne!(*second.resource::<Bindings>(), Bindings::default());

@@ -371,7 +371,7 @@ pub fn long_dead(name: &str, t: &Textures, scars: &Scars) -> FrostMaterial {
 pub fn colony(name: &str, t: &Textures, scars: &Scars) -> ColonyMaterial {
     // As colony.wesl has it.
     let kind = match name {
-        "lit" | "lamp" | "sensor" | "glass" | "warning" => 1,
+        "lit" | "lamp" | "sensor" | "glass" | "warning" | "stake_light" | "stake_ours" | "stake_theirs" => 1,
         "decal" => 2,
         _ => 0,
     };
@@ -406,6 +406,10 @@ pub(crate) fn plain_colony(name: &str, t: &Textures) -> StandardMaterial {
         "lamp" => lit(Vec3::new(4.5, 3.4, 2.1)),
         "heat" => lit(Vec3::new(6.0, 0.5, 0.12)),
         "sensor" => lit(Vec3::new(0.5, 3.0, 4.0)),
+        // At a relay and on a siege gun: nobody's, and each side's.
+        "stake_light" => lit(Vec3::new(1.5, 1.35, 1.1)),
+        "stake_ours" => lit(Vec3::new(0.35, 2.4, 5.2)),
+        "stake_theirs" => lit(Vec3::new(6.0, 0.6, 0.2)),
         "glass_day" => lit(Vec3::new(0.62, 0.8, 0.9)),
         "decal" => StandardMaterial { base_color: Color::linear_rgb(0.8, 0.8, 0.8), ..marking(t) },
         "ship" => surface(&t.hull, Vec3::new(0.2, 0.225, 0.26), 0.7, 0.5),

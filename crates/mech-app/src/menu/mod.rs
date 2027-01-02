@@ -125,6 +125,8 @@ pub enum Row {
     Rival,
     /// Who the light mechs of the other side are, for a battle.
     Army,
+    /// Whether a battle has more to it than wearing the other side down.
+    Goals,
     /// How well the bots play, and in a mission how much hurts.
     Level,
     /// Whether a duel is fought with everything there is, or with nothing but blades.
@@ -226,7 +228,7 @@ impl Page {
             Self::Join => &[Row::Address, Row::Knock, Row::Back],
             Self::Options => match fight {
                 Fight::Duel => &[Row::Rival, Row::Level, Row::Weapons, Row::Back],
-                Fight::Battle { .. } => &[Row::Army, Row::Level, Row::Back],
+                Fight::Battle { .. } => &[Row::Army, Row::Goals, Row::Level, Row::Back],
                 Fight::Practice => &[Row::Target, Row::FirstFlight, Row::Back],
                 _ => &[Row::Back],
             },
@@ -336,6 +338,8 @@ pub struct Menu {
     pub target: Target,
     /// What the other side of a battle is made of, besides its full mechs.
     pub army: Army,
+    /// Whether there are relays and siege guns to fight over in a battle.
+    pub goals: bool,
     /// The ace in the bot's place, for a duel.
     pub rival: Option<Ace>,
     /// Whether a duel is one of nothing but blades.
@@ -428,6 +432,7 @@ impl Default for Menu {
             level: Level::Normal,
             target: Target::default(),
             army: Army::default(),
+            goals: true,
             rival: None,
             sabers: false,
             mech: 0,
@@ -642,6 +647,7 @@ impl Menu {
             // They were asked for with one fight, and that isn't the next one that is picked.
             .facing(if last.fight() == fight { last.enemies() } else { &[] })
             .fielding(self.army)
+            .with_goals(self.goals)
             .at(self.level)
             .on(self.target)
             .against(ace, beaten)
@@ -934,6 +940,10 @@ impl Menu {
             }
             Some(Row::Rival) => self.next_rival(steps),
             Some(Row::Army) => self.next_army(steps),
+            Some(Row::Goals) => {
+                self.goals = !self.goals;
+                self.cues.push(Sound::Nudge);
+            }
             Some(Row::Level) => self.next_level(steps),
             Some(Row::Weapons) => self.next_weapons(),
             Some(Row::Target) => self.next_target(),
@@ -1004,7 +1014,7 @@ impl Menu {
                 self.was = (self.place, self.fight);
                 self.turn_page(Page::Places);
             }
-            Row::Fight | Row::Rival | Row::Army => self.turn(row, 1, knobs),
+            Row::Fight | Row::Rival | Row::Army | Row::Goals => self.turn(row, 1, knobs),
             Row::Options => self.turn_page(Page::Options),
             Row::Online => {
                 self.online = true;

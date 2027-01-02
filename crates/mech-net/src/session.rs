@@ -291,6 +291,8 @@ impl Session {
                     }
                 }
             }
+            // Who holds what, and what a siege gun is up to.
+            world.contest.clone_from(&certain.contest);
         }
         if self.seat == 0 { world } else { world.mirrored() }
     }
@@ -320,6 +322,7 @@ fn is_final(kind: EventKind) -> bool {
             | Kind::LandmarkFell { .. }
             | Kind::ShieldBroken { .. }
             | Kind::GuardBroken { .. }
+            | Kind::Goals(..)
     )
 }
 

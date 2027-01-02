@@ -55,6 +55,8 @@ pub struct Models {
     colony: Handle<Gltf>,
     arena: Handle<Gltf>,
     props: Handle<Gltf>,
+    /// What a big battle is fought over.
+    stakes: Handle<Gltf>,
     /// What only the place being fought in needs.
     place: Vec<Handle<Gltf>>,
     pub textures: Textures,
@@ -216,6 +218,7 @@ pub fn load(commands: &mut Commands, assets: &AssetServer, own: Own) {
         colony: assets.load(format!("{ROOT}/models/colony.glb")),
         arena: assets.load(format!("{ROOT}/models/arena.glb")),
         props: assets.load(format!("{ROOT}/models/props.glb")),
+        stakes: assets.load(format!("{ROOT}/models/stakes.glb")),
         place: own.models,
         textures: Textures::new(assets, own.pictures),
         stencils: None,
@@ -260,7 +263,7 @@ pub fn prepare(
     let models = &mut *models;
     let Some(work) = &mut models.work else {
         let textures = if models.pictures { Vec::new() } else { models.textures.all() };
-        let shared = [&models.bolt_ons, &models.colony, &models.arena, &models.props];
+        let shared = [&models.bolt_ons, &models.colony, &models.arena, &models.props, &models.stakes];
         let files = models.of_mechs().chain(&models.light).chain(shared).chain(&models.place);
         let ids: Vec<_> = files.map(|h| h.id()).filter(|id| !models.prepared.contains(id)).collect();
         let files: Vec<_> = ids.iter().map(|id| gltfs.get(*id)).collect();
@@ -1127,6 +1130,16 @@ impl Workshop<'_> {
         material.base.emissive = LinearRgba::rgb(0.02, 0.02, 0.022);
         material.base.base_color = Color::linear_rgb(0.85, 0.9, 0.95);
         self.colony.add(material)
+    }
+
+    /// The meshes of something that a big battle is fought over, each with the name of its material.
+    pub fn stake(&self, name: &str) -> Vec<(Handle<Mesh>, String)> {
+        let file = self.gltfs.get(&self.models.stakes).expect("loaded");
+        let made = file.named_meshes.get(name).and_then(|mesh| self.models.built.get(&mesh.id()));
+        made.map(|(_, pieces)| pieces.clone()).unwrap_or_else(|| {
+            warn!("no model for {name}. art/blender/stakes.py makes them.");
+            Vec::new()
+        })
     }
 
     /// The meshes and materials of something breakable, or of a scrap of it.

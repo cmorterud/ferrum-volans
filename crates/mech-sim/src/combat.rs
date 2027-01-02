@@ -501,7 +501,8 @@ impl World {
         }
         let (edge, _) = cos_sin(degrees(cone.min(fp_int(90))) as u16);
         let on = way.normalized().dot(look(mech.aim_yaw, mech.aim_pitch));
-        (on >= edge && self.in_sight(mech.middle(), other.middle())).then_some(on)
+        let sees = || self.in_sight(mech.middle(), other.middle()) && self.is_within_reach_of(mech.position, target);
+        (on >= edge && sees()).then_some(on)
     }
 
     /// Everybody that `index` can lock on to, and the cosines of their angles off the view.
@@ -1009,6 +1010,7 @@ impl World {
             let drone = self.drone_on(side, from, way, self.half_width(projectile));
             loop {
                 let wall = self.first_touch_nearby(from, way);
+                let wall = self.or_the_field(wall, side, from, way);
                 let first = struck.map(|(share, _)| share).into_iter().chain(wall.map(|(share, _)| share)).min();
                 let wreck = self.wreck_on(from, way, self.half_width(projectile));
                 if let Some((share, wreck)) = wreck.filter(|(share, _)| first.is_none_or(|first| *share <= first)) {

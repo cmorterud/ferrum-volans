@@ -14,7 +14,7 @@ use crate::targeting::on_screen;
 use bevy::prelude::*;
 
 pub const OURS: Color = Color::srgb(0.42, 0.82, 1.0);
-const THEIRS: Color = Color::srgb(1.0, 0.33, 0.22);
+pub const THEIRS: Color = Color::srgb(1.0, 0.33, 0.22);
 /// Each side's bar, in pixels.
 const BAR: Vec2 = Vec2::new(250.0, 8.0);
 /// The mark over a full mech, and over a light one.

@@ -75,4 +75,4 @@ If the sums differ, this build of the game would make another fight of it. Then 
 
 The viewer has three cameras (round a mech, as the player saw it, and one that flies freely), goes from one eighth to four times the speed, and jumps by five seconds or to the next mech that goes down. The last two fights are always there, and eight more can be kept.
 
-Missions, survival runs and online fights can't be watched again: a mission has moments for the camera that aren't written down, a run is kept in a file of its own, and an online fight keeps going back to correct itself.
+Missions and online fights can't be watched again: a mission has moments for the camera that aren't written down, and an online fight keeps going back to correct itself. Fights of a survival run could be, but nobody has built that.

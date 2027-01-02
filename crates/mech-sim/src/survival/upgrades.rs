@@ -346,7 +346,7 @@ impl World {
         let back = self.projectiles.last_mut().expect("just sent off");
         // As hard as what came, whatever a shot of this mech's own would do.
         back.power += damage - own;
-        back.target = Some(shot.owner).filter(|_| shot.weapon == Weapon::Missile);
+        back.target = (shot.weapon == Weapon::Missile).then_some(shot.owner);
     }
 
     /// How a stroke lands that comes with the player's whole weight.

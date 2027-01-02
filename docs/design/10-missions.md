@@ -2,7 +2,7 @@
 
 ## First flight
 
-The first thing that a new player is offered is a lesson on an open practice range, a minute or two long. It hands out the moves one at a time. Each has one line of text and the keys as the player has them, is learned by doing it, and can be skipped. Nothing in it can be lost.
+The first thing that a new player is offered is a lesson on an open practice range, about three minutes long. It hands out the moves one at a time. Each has one line of text and the keys as the player has them, is learned by doing it, and can be skipped. Nothing in it can be lost.
 
 | Step | What to do | What it says |
 | --- | --- | --- |

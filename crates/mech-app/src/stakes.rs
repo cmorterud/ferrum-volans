@@ -86,6 +86,12 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (strike, burn).chain().in_set(Draw::Effects).before(crate::combat::draw));
 }
 
+/// For one timing only: the same fight without any of this drawn.
+pub fn bare() -> bool {
+    static BARE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BARE.get_or_init(|| std::env::var_os("FV_BARE").is_some())
+}
+
 fn seconds(ticks: f32) -> f32 {
     ticks / TICKS_PER_SECOND as f32
 }
@@ -224,7 +230,7 @@ fn stand(
     mut away: Local<bool>,
 ) {
     let world = &sim.world;
-    let Some(contest) = &world.contest else {
+    let Some(contest) = world.contest.as_ref().filter(|_| !bare()) else {
         if !std::mem::replace(&mut *away, true) {
             pieces.iter_mut().for_each(|(.., mut visibility)| *visibility = Visibility::Hidden);
         }
@@ -489,6 +495,9 @@ fn burn(
 
 /// The light of all of it: the ring round each relay, the field round a gun, its hoops as it takes aim, and its shot.
 pub fn draw(sim: &Sim, show: &Lights, part: f32, view: &Transform, glow: &mut Quads) {
+    if bare() {
+        return;
+    }
     let world = &sim.world;
     let Some(contest) = &world.contest else { return };
     let now = seconds(world.tick as f32 + part);

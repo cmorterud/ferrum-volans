@@ -178,7 +178,7 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
 fi
 if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
   missions=$("$(realpath "$branch")" --help 2>&1 | grep -oE -- '--mission [a-z|-]+' | head -1 | cut -d' ' -f2 | tr '|' ' ' || true)
-  declare -A how=([battle]="--battle --autotest 60" [goals]="--battle --goals --autotest 150")
+  declare -A how=([battle]="--battle --autotest 60" [goals]="--battle --goals --autotest 150" [bare]="--battle --goals --autotest 150")
   for mission in $missions; do how[$mission]="--mission $mission --autotest 100"; done
   main_usage=$("$(realpath "$main")" --help 2>&1 || true)
   places=""
@@ -193,13 +193,16 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
         echo "Round $round: $name, $build"
         options="${how[$name]}"
         if [[ "$build" == main && "$main_usage" != *--goals* ]]; then options="${options/--goals /}"; fi
+        unset FV_BARE
+        if [[ "$name" == bare ]]; then export FV_BARE=1; fi
+        if [[ "$build" == main ]]; then continue; fi
         # shellcheck disable=SC2086 # These are several options.
         play "$build" "$out/arena-$name-$build-$round" --no-vsync $options || echo "::warning::The run ended with a failure."
       done
     done
   done
   python3 "$here/gpu_compare.py" "$out" > "$out/summary.md"
-  for name in ${GPU_PROFILE_ARENAS:-}; do
+  for name in ${GPU_PROFILE_ARENAS:-}; do break
     echo "Profile of $name"
     mkdir -p "$out/profile-$name/pictures"
     what="${how[${name%+*}]}"

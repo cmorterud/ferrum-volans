@@ -53,6 +53,9 @@ enum Mark {
 struct Away;
 
 pub fn plugin(app: &mut App) {
+    if crate::stakes::bare() {
+        return;
+    }
     app.add_systems(Startup, build).add_systems(Update, (tell, mark).in_set(Draw::Hud));
 }
 

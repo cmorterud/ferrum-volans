@@ -74,6 +74,8 @@ In slow time everything but the blade is dull and far off. Where the air runs ou
 
 Every event of the simulation has an entry that says what is played. For a weapon it is a pair: what it sounds like when it fires and when the shot goes off. A heavier version of the same weapon is louder and lower, by the square root of how much more damage it does. Steps are played each 6.5 m that a mech walks.
 
+News that is good for the listener is a higher note than bad news. A relay that is taken, for example, rings the same bell for both sides, higher for whoever took it. A siege gun on its way down is heard wherever one is, because there is something to do about it. Under water everything is duller, and the sea has three sounds of its own: the clean note of the sonar, which comes back again and again, the groan of a hull, and bubbles.
+
 ## Music
 
 The music is played by the fight. There are no tracks that start and stop but **one piece whose parts come and go**, and they always fit because they all run in step the whole time.

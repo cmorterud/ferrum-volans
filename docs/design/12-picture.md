@@ -65,7 +65,7 @@ The arena has room for 320 great scars and 704 small ones, and when it is full t
 
 ### What the weather leaves
 
-In some places something lies on the ground and on the mechs: snow on the glacier and the ice moon, ash at the star forge, spray at the tether, mist at the refinery, and snow, sand or sea water in some missions. Each part of a mech has an amount of it, which settles on whatever faces up. It is shaken off by speed, blown off by jets, melted by heat and blasts, and it gathers again slowly, over two to three minutes. The ground has a map of 2,048 × 2,048 dots round the fight that says how much is gone where. Feet, jets up to 45 m above it and blasts all rub it out, and it fills up again. Where snow has just melted, the ground is wet.
+In some places something lies on the ground and on the mechs: snow on the glacier and the ice moon, ash at the star forge, spray at the tether, mist at the refinery, and snow, sand or sea water in some missions. Each part of a mech has an amount of it, which settles on whatever faces up. It is shaken off by speed, blown off by jets, melted by heat and blasts, and it gathers again slowly, over two to three minutes. The ground has a map of 2,048 × 2,048 dots round the fight that says how much is gone where. Feet, jets up to 45 m above it and blasts all rub it out, and it fills up again. Where snow has just melted, the ground is wet. At the bottom of the sea the same map holds silt.
 
 ## Light and sky
 
@@ -89,6 +89,8 @@ Each place has one idea that carries its look:
 | Starship | Stars drawn out into streaks, and rings of light that the ship flies through. |
 | Frozen sea | Waves that froze as they broke, clear black ice with cracks at different depths, and a black hole that pulls a star apart. |
 | Drift | Wrecks of a fleet over a green planet, a white sun at its edge, and no ground at all. |
+
+**The sea of Slackwater** turns this round: only a dim glimmer comes from above, and water swallows what is far away. One sees what the player's own lamp falls on, and what shines by itself: the lamps along the road, the mines, the submarine. Lamps have a cone of light in the water, and specks drift through it. A ring of sonar is drawn as a line of light that runs over the floor and everything on it, and what lives down there lights up where something stirs the water. Both are worked out in the paint of each surface from a few numbers, so they cost no lights. Fire and smoke become hollows, steam and bubbles.
 
 **The black hole** is the one sky that needs an algorithm. Light bends round it, so one sees the disk of gas behind it over the top and under the bottom. Following light through bent space for each dot would cost too much. But how it bends depends on only two numbers: how far beside the hole one looks, and how far round it the light has gone. So each pair is followed once when the game starts, and the results are kept in a small picture. The shader looks up where the light met the disk, and draws the gas there, brighter and whiter on the side that comes toward us.
 

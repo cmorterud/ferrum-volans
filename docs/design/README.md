@@ -2,7 +2,7 @@
 
 How the whole game works, in plain English, for people who have never seen its code. With these pages you should be able to build the game again in any language and with any engine. They say what each thing does, why it is there, by what rule it works, and which numbers matter.
 
-It describes the game as it was on **January 2, 2027** (commit `c538aa5`, with the mission Slackwater and what water does added later the same day). Back to the [main page](../../README.md).
+It describes the game as it was on **January 2, 2027** (commit `27828f2`). Back to the [main page](../../README.md).
 
 | If you want to | Read |
 | --- | --- |
@@ -19,7 +19,7 @@ It describes the game as it was on **January 2, 2027** (commit `c538aa5`, with t
 
 1. [The game in ten minutes](01-overview.md): what it is, how it should feel, and the words used here
 2. [The simulation](02-simulation.md): one step sixty times a second, the same on every machine
-3. [Movement and energy](03-movement.md): cruising, dashing, the afterburner, gliding, heat, open space
+3. [Movement and energy](03-movement.md): cruising, dashing, the afterburner, gliding, heat, open space, and under water
 4. [Aiming, weapons and damage](04-weapons.md): the lock, every kind of weapon, and when to dodge
 5. [The blade](05-blade.md): drawing it, the lunge, parry and block
 6. [Mechs and their parts](06-mechs.md): slots, weight, how parts change numbers, the ready-made mechs
@@ -27,7 +27,7 @@ It describes the game as it was on **January 2, 2027** (commit `c538aa5`, with t
 
 **Who and where**
 
-8. [Bots, rivals and large battles](08-enemies.md): how they think, the levels, twelve pilots, light mechs
+8. [Bots, rivals and large battles](08-enemies.md): how they think, the levels, twelve pilots, light mechs, relays and siege guns
 9. [Arenas and breaking things](09-arenas.md): ten maps, holes in walls, falling towers
 10. [First flight, missions, the campaign and survival](10-missions.md): each mission's goals, rules and timing, and runs of fight after fight
 11. [Online fights and replays](11-online.md): two computers that stay in step, and watching a fight again

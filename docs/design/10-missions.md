@@ -69,7 +69,7 @@ The war is over, and all war machines have been ordered to stand down. **Eight p
 
 ## The campaign
 
-Three acts, eleven missions, in the order below, and one that stands beside them. Every mission can be flown at any time. After the first win of some of them a [ready-made mech](06-mechs.md) is opened, always right before a mission that it is good for.
+Three acts, eleven missions, in the order below, and two that stand beside them. Every mission can be flown at any time. After the first win of some of them a [ready-made mech](06-mechs.md) is opened, always right before a mission that it is good for.
 
 Each has three marks to earn: **won**, **fast** (within a set time) and **unbeaten** (without going on from a goal). What is kept for each: the highest level it was won on, the best time, and whether it was ever done unbeaten.
 
@@ -297,7 +297,7 @@ A run is **nine fights in nine arenas**, in three legs of three. Each leg ends w
 1. The first two fights are a duel and a swarm, in either order. The third is a rival.
 2. Escort, holdout, blades only and two at once fill the next two legs, shuffled. Two at once never comes first among them.
 3. Each fight gets the next arena in a shuffled list that suits it. Blades and rivals need ground to stand on, and light mechs need an arena that has room for a battle.
-4. The rival of each leg comes from a list of its own, the hardest last, and nobody is met twice. From the second on they fight on once after their armor is gone.
+4. The rival of each leg comes from a list of its own, the hardest last, and nobody is met twice in the nine. From the second on they fight on once after their armor is gone.
 
 | Fight | Rule |
 | --- | --- |
@@ -308,6 +308,16 @@ A run is **nine fights in nine arenas**, in three legs of three. Each leg ends w
 | Blades | One full mech, no guns for either |
 | Two at once | Two full mechs, a level lower than picked (never below easy) and with 70 % of the armor that they would have |
 | Rival | As in [chapter 8](08-enemies.md#rivals). Hits count for **65 %** (`run_rival`), or it would take longer than anything else in the run |
+
+**Who waits.** One of these, drawn from the number of the run:
+
+| After fight | Rivals |
+| --- | --- |
+| 3 | Marrow, Odile Tarn, Anneke Twice, Merrin Gale, Old Patience, Hush |
+| 6 | Marrow, Hush, Merrin Gale, Old Patience, Marshal, Cinder, Vigil |
+| 9 | Volans, Penitent, Verdict, Vigil, Cinder, Marshal |
+
+**Light mechs** of a fight come in one of five mixes, so that two swarms are not alike: mostly Lancers, mostly Skates, Stokers with Lancers, Rocketeers with Lancers, or Drummers with Skates. In open space they are Garfish and Groupers.
 
 **How it gets harder.** A hit on the player counts for **28 %** (`run_easy`), **34 %** (`run_normal`) or **36 %** (`run_hard`) of what it would in a duel, and for **3** (`run_grows`) points more with each fight. That sounds like little, but one tank of armor has to last for nine fights. Full mechs begin with **90 %** (`run_worn`) of their armor and have **2** (`run_wears`) points more each time. There are more light ones each time too. Enemies who only take longer to destroy are the smallest part of it, on purpose.
 

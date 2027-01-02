@@ -15,7 +15,7 @@ Title
  │     └── Cards      what there is to pick after each fight, with the next arena behind them
  ├── Free play        Launch · place · kind of fight · mech · more options
  │     ├── Places     a picture of each
- │     └── Options    enemy, level, only blades, the other side's army, what the target does
+ │     └── Options    enemy, level, only blades, the other side's army, relays and siege guns, what the target does
  ├── Online           host · join · name · mech · fight · place
  ├── Replays          the last two fights, and up to eight that were kept
  ├── Settings         └── Keys and buttons

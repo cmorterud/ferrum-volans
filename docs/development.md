@@ -208,6 +208,13 @@ mission, weapon, mech or rival. Here is each part in detail, with the names of i
   missions and battles between bots know none of it. `World::on_course` and `World::heavy_at` in `threat.rs` say what is about to
   hit a mech. `mech-app/src/heed.rs` makes shots bright or dim by the first, and `targeting.rs` draws the arrows by the second.
 
+- What a battle is fought over is a `Contest` in `mech-sim/src/contest.rs`, which `World::stake_out` sets up once both sides have all they bring. Without that call
+  there is none, so the plain battles and their checksums know nothing of it. Its numbers are the `[goals]` part of the tuning. It looks for open ground in the arena by itself,
+  so a new place needs no list. `contest/errands.rs` sends bots and squads out, once every half second for a whole side, and `bot/errand.rs` and `troops/sent.rs` have
+  them go there. The cells of a gun are fixtures, like the guns of a base. In the app `stakes.rs` draws all of it, from the models of
+  `art/blender/stakes.py`, and `goals.rs` has the row at the top, the line and the marks.
+  `FIGHTS=8 PLACE=forge cargo test --release -p mech-sim --test enemies goals::goals_table -- --ignored --nocapture` plays battles between bots and lists how often each thing happens.
+
 ### Missions
 
 - A mission is a `World` made with `World::for_mission`. Each has two files of its own. `mech-sim/src/mission/<name>.rs` has its

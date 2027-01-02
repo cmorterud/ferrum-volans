@@ -17,7 +17,7 @@ use mech_sim::{CELLS, Contest, GUN_COOLS, GunPhase, Relay, SiegeGun, TICKS_PER_S
 const PALE: Color = Color::srgb(0.92, 0.9, 0.84);
 const DARK: Color = Color::srgba(0.0, 0.0, 0.0, 0.55);
 /// How large a relay is in the row and in the picture, and each gun's bar, in pixels.
-const PIP: f32 = 24.0;
+const PIP: f32 = 26.0;
 const MARK: f32 = 22.0;
 const BAR: Vec2 = Vec2::new(150.0, 5.0);
 /// Seconds that it says at the start what the relays are for.
@@ -89,7 +89,8 @@ fn build(mut commands: Commands) {
             ..default()
         };
         let order = (Piece::Order, Text::default(), small(19.0), TextColor(PALE), TextLayout::no_wrap());
-        all.spawn((row(hud::TOP - 2.0), children![order]));
+        // Over the bars it says how many the player has destroyed.
+        all.spawn((row(hud::TOP + 96.0), children![order]));
         // Both bars fill toward the relays.
         let bar = |side: usize| {
             let justify_content = if side == 0 { JustifyContent::FlexStart } else { JustifyContent::FlexEnd };
@@ -249,7 +250,7 @@ fn mark(
     let (camera, view, projection) = *camera;
     let (Some(size), Projection::Perspective(lens)) = (camera.logical_viewport_size(), projection) else { return };
     let me = shown.player().position;
-    let over = if sim.in_space() { 12.0 } else { 42.0 };
+    let over = if sim.in_space() { 12.0 } else { 50.0 };
     for (mark, mut place, mut visibility, children) in &mut marks {
         let seen = match *mark {
             Mark::Relay(relay) => {

@@ -28,8 +28,9 @@ use std::f32::consts::{PI, TAU};
 pub const LIGHTS: [Vec3; 2] = [Vec3::new(0.16, 0.6, 1.0), Vec3::new(1.0, 0.2, 0.07)];
 /// And of what nobody holds.
 const NOBODYS: Vec3 = Vec3::new(0.75, 0.68, 0.55);
-/// How high over its foot a relay hangs, and over the ground what a barrel turns in. art/blender/stakes.py has the same.
-const HANGS: f32 = 26.0;
+/// How high over its foot a relay hangs, which is over the head of whoever looks past it, and over the ground what a barrel
+/// turns in. art/blender/stakes.py has the same.
+const HANGS: f32 = 34.0;
 const YOKE: f32 = 24.0;
 /// How far from there the barrel ends, and where its hoops are: the first, and from one to the next.
 const MUZZLE: f32 = 47.5;
@@ -567,7 +568,7 @@ fn draw_relay(
     let middle = vec3(relay.at);
     let away = view.translation.distance(middle);
     // Thin lines on the ground, wider from afar so that they don't flicker.
-    let half = 0.35 + away * 0.0012;
+    let half = 0.55 + away * 0.0013;
     let owner = light_of(relay.owner);
     let pull = relay.pull.to_num::<f32>();
     let whose = light_of((pull != 0.0).then_some(u8::from(pull < 0.0)));
@@ -580,7 +581,7 @@ fn draw_relay(
     };
     for step in 0..PIECES {
         let full = (filled - step as f32).clamp(0.0, 1.0);
-        let color = (owner * 0.3).lerp(whose * 1.5 * beats, full) + light_of(by) * 2.0 * flare;
+        let color = (owner * 0.55).lerp(whose * 1.5 * beats, full) + light_of(by) * 2.0 * flare;
         let half = half * (1.0 + 1.4 * full + 2.0 * flare);
         let corners =
             [edge(step, ring - half), edge(step, ring + half), edge(step + 1, ring + half), edge(step + 1, ring - half)];

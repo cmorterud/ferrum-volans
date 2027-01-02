@@ -31,6 +31,29 @@ are bright blue, your friends' a paler teal, and the enemy's red.
 - **Easy, normal and hard** are under **More options** in **Free play** and in the pause, or `--level easy`. They set how well the bots of both sides
   play, and how many of the enemies turn to you. Every other friend plays one level better.
 
+## Relays and siege guns
+
+There is more to fight over than each other. Three things decide a battle besides who goes down: **relays** to take, a **siege gun** of your own to
+guard, and one of theirs to break. They are never all in one place, and none of them takes long to shoot through. What they take is to be there in time.
+
+- **Three relays** hang over the field, **A** near your side, **B** in the middle and **C** near theirs. Whoever has more of their own inside the ring round one
+  takes it over, in five seconds for a full mech alone. Three light mechs count as much as a full one, and with more of them it goes up to
+  twice as fast. A relay stays yours when you leave it, until somebody else comes.
+- **The side with more relays calls down its siege gun**, in 50 seconds with one more than the other side and in half of that with two.
+  The thin bars next to the three letters show how far each side is with that.
+- The gun comes down on its own side's half, takes aim for 34 seconds, and fires. **The other side loses 40 of its strength.** The rings along its barrel
+  light up one after another until it does.
+- Until then it can be broken: three glowing **cells** stand round its foot. It is under a dome of light that stops every shot from outside, so somebody has to go in there.
+  A cell takes one or two good hits. Light mechs hurt it too, but far less.
+- **Breaking it costs them 10 and the whole charge.** But a gun that fires also burns out the relays that called it, and then whoever is ahead has to begin again like everybody else.
+- One line at the top says what to do about a gun for as long as one stands, and how long there is. A mark at the edge of the screen shows where it is.
+- **Everybody else fights for them too.** Two out of three full mechs on either side and most squads of light mechs go where they are needed, to a relay, into
+  the dome or to their own gun. The rest hunt, as in any battle. Nobody counts on you to go anywhere.
+- In the Drift the rings and the domes hang in open space, and everything within 70 m above or below a ring counts.
+
+Each side can lose 40 % more with this. **Goals** under **More options** turns it off, and a battle is then only about wearing the other side down. From the command line
+it is the other way round: `--battle` is plain, and `--battle --goals` has them.
+
 A friend at another computer can be [on your side](online.md#a-battle-together).
 
 `--battle-of 4x30` sets how many full and how many light mechs each side has.

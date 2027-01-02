@@ -8,6 +8,7 @@ use crate::blade::{Blade, Strike};
 use crate::combat::Presses;
 use crate::combat::{Projectile, Weapon};
 use crate::commit::Commit;
+use crate::contest::{Contest, News};
 use crate::cores::CoreKind;
 use crate::cover::Cover;
 use crate::drones::Drone;
@@ -385,6 +386,8 @@ pub enum EventKind {
     Righted,
     /// What only the snowed-in city has, and its bunker.
     InTheStorm(crate::whiteout::Blizzard),
+    /// Something about what a battle is fought over.
+    Goals(News),
     /// What only the harbour on the floor of the sea has, and its submarine.
     InTheDeep(crate::deep::Undersea),
     /// This mech and another flew at each other, and here they are locked.
@@ -689,6 +692,8 @@ pub struct World {
     pub(crate) hunt: Option<Hunt>,
     /// The light mechs and how it stands, if this is a battle and not a duel.
     pub battle: Option<Battle>,
+    /// What there is to fight over in it, if there is anything. See [`World::stake_out`].
+    pub contest: Option<Contest>,
     /// How the mission is going, if this is one. It is a battle too.
     pub mission: Option<Mission>,
     /// What there is to practice on, if this is a range.
@@ -749,6 +754,7 @@ impl World {
             rivals: Vec::new(),
             hunt: None,
             battle: None,
+            contest: None,
             mission: None,
             practice: None,
             sabers: false,
@@ -958,6 +964,7 @@ impl World {
         let presses = Presses { switches, gates, cores, blades, reprisals };
         self.finish_rips(inputs);
         self.fight(inputs, &presses, &before);
+        self.contend();
         self.see_what_sits();
         self.see_what_gets_them();
         self.press();
@@ -1003,6 +1010,7 @@ impl World {
             "space" => self.arena.space.is_some(),
             "water" => self.arena.water,
             "battle" => self.battle.is_some(),
+            "goals" => self.contest.is_some(),
             "kinds" => self.battle.as_ref().is_some_and(Battle::has_new_kinds),
             "cover" => !self.covers.is_empty(),
             "mission" => self.mission.is_some(),
@@ -1158,6 +1166,9 @@ impl World {
         }
         if let Some(battle) = &self.battle {
             battle.add_to(&mut sum);
+        }
+        if let Some(contest) = &self.contest {
+            contest.add_to(&mut sum);
         }
         if let Some(mission) = &self.mission {
             mission.add_to(&mut sum);

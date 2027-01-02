@@ -38,6 +38,7 @@ use crate::rearguard;
 use crate::rip;
 use crate::sever::Severed;
 use crate::sim::{CREW, Fight, Happened, PLAYER, Shown, ShownMech, Sim, vec3};
+use crate::stakes;
 use crate::view_tuning::ViewTuning;
 use crate::wrecks;
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -281,6 +282,7 @@ fn build(
     scenery.raise(&mut commands, root, place, &arena);
     commands.run_system_cached(props_art::dress);
     commands.run_system_cached(fortress::dress);
+    commands.run_system_cached(stakes::dress);
     commands.run_system_cached(light::dress);
     commands.run_system_cached(beacon::dress);
     commands.run_system_cached(rearguard::dress);

@@ -65,16 +65,20 @@ fn a_tick_comes_out_the_same_with_the_mechs_in_each_others_place() {
 #[test]
 fn a_battle_comes_out_the_same_for_either_of_two_friends() {
     let all = [
-        ("falconer", "groundswell", Place::Colony),
-        ("lamplighter", "skipjack", Place::Glacier),
-        ("wrecklight", "seawall", Place::Drift),
+        ("falconer", "groundswell", Place::Colony, false),
+        ("lamplighter", "skipjack", Place::Glacier, false),
+        ("wrecklight", "seawall", Place::Drift, false),
+        ("cloudburst", "falconer", Place::Forge, true),
     ];
     std::thread::scope(|scope| {
-        for (one, other, place) in all {
+        for (one, other, place, goals) in all {
             scope.spawn(move || {
                 let side = [one, other, "standard"].map(|name| crate::common::design(name).expect("a design"));
                 let mut world = World::for_battle(place.arena(), tuning(Strikes::Parry), [&side, &side], 15);
                 world.field(Army::Mixed);
+                if goals {
+                    world.stake_out();
+                }
                 world.steady_ids();
                 [0, 1].into_iter().for_each(|mech| world.cover(mech, Level::Normal));
                 (2..6).for_each(|mech| world.set_level(mech, Level::Normal));

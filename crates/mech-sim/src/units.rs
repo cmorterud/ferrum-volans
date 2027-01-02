@@ -94,7 +94,10 @@ impl World {
         match (&self.battle, unit.checked_sub(self.mechs.len())) {
             (None, _) => unit as u8,
             (Some(battle), None) => u8::from(unit >= battle.first_side),
-            (Some(battle), Some(troop)) => battle.troops.get(troop).map_or(1, |troop| troop.side),
+            (Some(battle), Some(troop)) => match battle.troops.get(troop) {
+                Some(troop) => troop.side,
+                None => self.fixtures().get(troop - battle.troops.len()).map_or(1, |fixture| fixture.kind.side()),
+            },
         }
     }
 }

@@ -132,6 +132,44 @@ All the others shoot at somebody else, or **on purpose wide of the player**, 15 
 
 On top of that, **speed is cover**: light mechs aim at where a fast mech *was*, by up to **80 %** of the way that it goes (`troop_lag`) at cruising speed and more above that.
 
+### Relays and siege guns
+
+A battle that is only about who loses fewer mechs has no reason to be in one place rather than another. So there is something to be early for. It is on unless the player turns it off, and each side can then lose **40 %** more (`goal_strength`).
+
+**Three relays** float over the field: A near the first side, B in the middle, C across from A. Each has an owner and a *pull* between -1 and 1:
+
+```text
+each tick, for each relay:
+    weight of a side = 3 for each full mech and 1 for each light one within 55 m and not more than 70 m above or below
+    difference = weight of the first side - weight of the second, held within -6 to 6
+    pull moves toward the side that is ahead: all the way from the middle in 5 s at a difference of 3, in half of that at 6
+    at the end of the way it belongs to that side. When the pull passes the middle it belongs to nobody
+    with nobody there it drifts back to its owner, half as fast
+```
+
+It stays with its owner when they leave, so a side can't hold all three and attack as well. The ring is `relay_ring` and the time `relay_time`.
+
+**The siege gun.** A side that owns more relays than the other charges its gun: **50 s** at a lead of one (`goal_charge`), half of that with two more. What a side has charged stays. Once it is full, the gun falls from the sky in 4 s (`goal_comes`) to a fixed place on its own half, and aims for **30 s** (`goal_aims`). Then it fires, and the other side loses **40** of its strength (`goal_worth`), as much as ten full mechs. All relays of the side that fired belong to nobody afterwards, so a lead doesn't feed itself.
+
+**How it is broken.** Three cells stand 15 m from its foot, each with **200** armor (`goal_cell`), which is one or two good hits. What makes it hard is the way there: a field of **42 m** (`goal_field`, half as far again in open space) lets no shot in from outside. Somebody has to go in, where its guards are. Without its cells the gun is gone, with all that was charged, and its side loses **5** (`goal_lost`).
+
+**Who goes where.** Twice a second each side sends its bots out, all at once, so that they don't run to the same place:
+
+```text
+tasks, with what each is worth in metres of way:
+    break their gun, if one stands          500     one full mech and one squad
+    guard our own gun, if one stands        350     one full mech and one squad
+    hold a relay of ours that is attacked   260     one full mech and one squad
+    take a relay that isn't ours            200     one full mech and one squad
+    stay at a relay of ours                   0     one squad
+    the relay in the middle                 +60
+    going on with the same thing           +120
+give the nearest and most worthwhile pair of bot and task away first, and go on until
+    two thirds of the full mechs and all squads on foot have one
+```
+
+The others hunt as in any battle. A person gets no errand and isn't counted on. On the way a bot stops for an enemy within 150 m, unless it goes for a gun. In a field it stays low, goes for the nearest cell and never dashes back out. Whoever guards goes for the enemy nearest to the gun. In fights between bots about half of all guns get to fire.
+
 ### In the crowd
 
 - A bolt goes on through light mechs that it destroys, a barrage shares itself out, a lunge goes from one to the next, and an afterburner at **95 m/s** or more (`troop_trample`) goes straight through them.

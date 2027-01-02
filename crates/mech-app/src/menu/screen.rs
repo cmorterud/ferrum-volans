@@ -161,6 +161,7 @@ struct Shows {
     target: Target,
     rival: Option<Ace>,
     army: Army,
+    goals: bool,
     /// Whether a duel is one of nothing but blades, and whether those can parry.
     sabers: bool,
     parries: bool,
@@ -298,6 +299,15 @@ fn army(army: Army) -> (&'static str, &'static str) {
     }
 }
 
+/// The same for what else there is to a battle.
+fn goals(goals: bool) -> (&'static str, &'static str) {
+    if goals {
+        ("Relays and siege guns", "Take relays to call down your gun, and break theirs before it fires")
+    } else {
+        ("None", "It is only about wearing the other side down")
+    }
+}
+
 /// The same for who a duel is against.
 fn rival(shows: &Shows) -> (&'static str, String) {
     match shows.rival {
@@ -391,6 +401,7 @@ fn draw(
         target: menu.target,
         rival: menu.rival,
         army: menu.army,
+        goals: menu.goals,
         sabers: menu.sabers,
         parries: knobs.sim.world.tuning.parries(),
         against: knobs.sim.ace().map(|rival| (rival.ace, rival.beaten)),
@@ -744,6 +755,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Weapons => ("Weapons", weapons(shows).1),
         Row::Rival => ("Enemy", rival(shows).1),
         Row::Army => ("Enemy army", army(shows.army).1.into()),
+        Row::Goals => ("Goals", goals(shows.goals).1.into()),
         Row::Target => {
             let (_, name, about) = target(shows.target);
             (name, about.into())
@@ -756,7 +768,7 @@ fn called(row: Row, shows: &Shows) -> (&'static str, String) {
         Row::Options => {
             let about = match shows.fight {
                 Fight::Duel => "Who the enemy is, how well they play, and what you both fight with",
-                Fight::Battle { .. } => "Who the enemy army is, and how well everybody plays",
+                Fight::Battle { .. } => "Who the enemy army is, what you fight over, and how well everybody plays",
                 _ => "What the target does, and the first flight, to learn the moves again",
             };
             ("More options", about.into())
@@ -1047,6 +1059,7 @@ fn options(page: &mut ChildSpawnerCommands, letters: &Letters, shows: &Shows) {
                 let (name, value, turns) = match row {
                     Row::Rival => ("Enemy", rival(shows).0, true),
                     Row::Army => ("Enemy army", army(shows.army).0, true),
+                    Row::Goals => ("Goals", goals(shows.goals).0, true),
                     Row::Level => ("Difficulty", level(shows.level, shows.fight).0, true),
                     Row::Weapons => ("Weapons", weapons(shows).0, true),
                     Row::Target => ("Target", target(shows.target).0, true),
@@ -2015,6 +2028,7 @@ mod tests {
             flies: 0,
             rebuilds: false,
             army: Army::Mixed,
+            goals: true,
             settings: Vec::new(),
             pad: None,
             lost_pad: false,

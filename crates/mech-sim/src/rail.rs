@@ -83,6 +83,9 @@ impl World {
         let Blow { damage, impact, push, .. } = Weapon::Rail.blow(&tuning);
         let line = way.scaled(tuning.rail_reach);
         let ground = self.arena.floor_touch(from, line);
+        // A siege gun's field is as good as the ground to it.
+        let field = self.field_on(self.side(index), from, line);
+        let ground = ground.into_iter().chain(field).min();
         // It goes through walls, but not through a shield.
         let shield =
             self.shield_on(self.side(index), from, line).filter(|(share, _)| ground.is_none_or(|ground| *share < ground));

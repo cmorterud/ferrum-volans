@@ -7,7 +7,7 @@ use crate::bout::{Rules, Together};
 use mech_sim::{Buttons, Input, Level, Loadout, Place, Strikes};
 
 /// Goes up with every change to what is sent, and with a change to the rules that the fight in `fingerprint` may not show.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 /// From this version on, a knock and a refusal say which build they come from, at the same place in every version.
 const TELLS_ITS_BUILD: u32 = 4;
 /// Where somebody waits for the other one, unless they say otherwise.
@@ -218,9 +218,10 @@ impl In<'_> {
         let strikes = Strikes::ALL.get(usize::from(self.byte()?)).copied()?;
         let wins = Some(self.byte()?).filter(|wins| (1..=9).contains(wins))?;
         // No full mechs is no battle.
-        let [full, light, level] = self.take()?;
+        let [full, light, level, goals] = self.take()?;
+        let goals = [false, true].get(usize::from(goals)).copied()?;
         let level = Level::ALL.get(usize::from(level)).copied()?;
-        let battle = Together { full, light, level };
+        let battle = Together { full, light, goals, level };
         let battle = match full {
             0 => None,
             _ => Some(Some(battle).filter(|battle| battle.is_possible() && place.holds_battles())?),
@@ -267,7 +268,9 @@ impl Message {
                 out.byte(rules.place.index() as u8);
                 out.byte(rules.strikes as u8);
                 out.byte(rules.wins);
-                out.put(rules.battle.map_or([0; 3], |battle| [battle.full, battle.light, battle.level as u8]));
+                out.put(
+                    rules.battle.map_or([0; 4], |battle| [battle.full, battle.light, battle.level as u8, battle.goals.into()]),
+                );
                 out.pilot(who);
             }
             Self::Refused { token, why, made } => {
@@ -387,7 +390,7 @@ mod tests {
             inputs: vec![input; MOST_INPUTS],
         };
         let made = Made { at: 1_798_000_000, commit: 0x1A2_7F5D };
-        let battle = Some(Together { full: 4, light: 30, level: Level::Hard });
+        let battle = Some(Together { full: 4, light: 30, goals: false, level: Level::Hard });
         let (together, nobody) = (Rules { battle, ..Rules::default() }, Pilot { name: String::new(), ..who.clone() });
         vec![
             Message::Knock { print: 1, token: 2, pass: 3, made, who: who.clone() },

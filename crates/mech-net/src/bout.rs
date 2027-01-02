@@ -30,6 +30,8 @@ pub struct Together {
     /// How many full mechs each side has, with the two of them among those of the first, and how many light ones.
     pub full: u8,
     pub light: u8,
+    /// Whether there are relays and siege guns to fight over.
+    pub goals: bool,
     /// How well everybody else plays, and how many of the enemy turn to the two.
     pub level: Level,
 }
@@ -50,7 +52,7 @@ impl Default for Rules {
 
 impl Default for Together {
     fn default() -> Self {
-        Self { full: 3, light: 15, level: Level::Normal }
+        Self { full: 3, light: 15, goals: true, level: Level::Normal }
     }
 }
 
@@ -80,6 +82,9 @@ impl Rules {
                 let [ours, theirs] = sides.each_ref().map(|side| &side[..usize::from(battle.full)]);
                 let mut world = World::for_battle(arena, tuning, [ours, theirs], battle.light.into());
                 world.field(Army::Mixed);
+                if battle.goals {
+                    world.stake_out();
+                }
                 battle.level_out(&mut world);
                 world
             }
@@ -294,7 +299,7 @@ mod tests {
 
     #[test]
     fn a_battle_is_won_by_both_and_the_next_one_has_other_bots() {
-        let rules = Rules { battle: Some(Together { full: 2, light: 5, level: Level::Normal }), ..Rules::default() };
+        let rules = Rules { battle: Some(Together { full: 2, light: 5, ..Together::default() }), ..Rules::default() };
         let mut bout = Bout::new(rules, [Loadout::default(); 2], &nobody());
         let rest = [0, 1].map(|seat| bout.at_rest(seat));
         assert_eq!([0, 1, 2, 3].map(|mech| bout.world.side(mech)), [0, 0, 1, 1], "the two are on the same side");

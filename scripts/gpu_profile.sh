@@ -32,7 +32,8 @@
 #
 # GPU_PROFILE_WHAT=battles times main and the branch in turns in what costs the most: a battle, and Freefall with its base full
 # of enemies. For a change that is meant to make them cheaper. GPU_PROFILE_ARENAS names other places for the two to take turns in:
-# arenas, missions, and battle-<arena> for a battle there. The branch then profiles itself in each of those,
+# arenas, missions, battle-<arena> for a battle there, and goals for one over relays and siege guns, which takes longer, since the
+# first gun comes after a minute or two (a main that doesn't know them yet plays a plain one for as long). The branch then profiles itself in each of those,
 # and with a number after it, as in whiteout+2900, in moments that many ticks later as well.
 #
 # GPU_PROFILE_WHAT=background times arenas and missions with and without what goes on far from the fight, in turns: the
@@ -181,11 +182,10 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == mechs ]]; then
   exit
 fi
 if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
-  missions_of() { ("$(realpath "$1")" --help 2>&1 || true) | grep -oE -- '--mission [a-z|-]+' | head -1 | cut -d' ' -f2 | tr '|' ' ' || true; }
-  missions=$(missions_of "$branch")
-  known=" $(missions_of "$main") "
-  declare -A how=([battle]="--battle --autotest 60")
+  missions=$("$(realpath "$branch")" --help 2>&1 | grep -oE -- '--mission [a-z|-]+' | head -1 | cut -d' ' -f2 | tr '|' ' ' || true)
+  declare -A how=([battle]="--battle --autotest 60" [goals]="--battle --goals --autotest 150")
   for mission in $missions; do how[$mission]="--mission $mission --autotest 100"; done
+  main_usage=$("$(realpath "$main")" --help 2>&1 || true)
   places=""
   for name in ${GPU_PROFILE_ARENAS:-battle freefall}; do [[ "$name" == *+* ]] || places="$places $name"; done
   for name in $places; do
@@ -196,10 +196,12 @@ if [[ "${GPU_PROFILE_WHAT:-arenas}" == battles ]]; then
     for name in $places; do
       for build in "${builds[@]}"; do
         # Main can't play a mission that comes with this branch.
-        if [[ "$build" == main && " $missions " == *" $name "* && "$known" != *" $name "* ]]; then continue; fi
+        if [[ "$build" == main && " $missions " == *" $name "* && ! "$main_usage" =~ --mission\ [a-z|-]*$name ]]; then continue; fi
         echo "Round $round: $name, $build"
+        options="${how[$name]}"
+        if [[ "$build" == main && "$main_usage" != *--goals* ]]; then options="${options/--goals /}"; fi
         # shellcheck disable=SC2086 # These are several options.
-        play "$build" "$out/arena-$name-$build-$round" --no-vsync ${how[$name]} || echo "::warning::The run ended with a failure."
+        play "$build" "$out/arena-$name-$build-$round" --no-vsync $options || echo "::warning::The run ended with a failure."
       done
     done
   done

@@ -140,6 +140,7 @@ SLOTS = [
     "hearth_trim", # painted edges, and the city's copper
     "hearth_lit",  # lamps and windows that are still on
     "hearth_hot",  # wherever the city's heat shows
+    "stake_light", # what shines in the color of whoever holds it, at a relay and on a siege gun
     "abyss",       # the submarine that still hunts: its flanks and back
     "abyss_dark",  # what is between and under its plates
     "abyss_belly", # the red below its water line

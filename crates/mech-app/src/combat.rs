@@ -35,6 +35,7 @@ use crate::river::{self, Flow, River};
 use crate::sever::Severed;
 use crate::shots::{self, Flying};
 use crate::sim::{Happened, PLAYER, Shown, Sim, Team, step, vec3};
+use crate::stakes;
 use crate::stemmed::{self, Contact, Parts};
 use crate::strikes;
 use crate::tempest::{self, Tempest};
@@ -1729,7 +1730,7 @@ pub(crate) fn draw(
         Res<Lines>,
         Res<Plan>,
     ),
-    (lanes, seams, gaits): (Res<Lanes>, Res<Seams>, Res<light::Gaits>),
+    (lanes, seams, gaits, shines): (Res<Lanes>, Res<Seams>, Res<light::Gaits>, stakes::Shines),
     mut passing: ResMut<Passing>,
     (look, heed, set): (Res<look::Look>, Res<Heed>, Res<ViewTuning>),
     guns: Guns,
@@ -1804,6 +1805,7 @@ pub(crate) fn draw(
         }
     }
     glow.brighter = 0.0;
+    stakes::draw(&sim, &shines.lights(), fixed.overstep_fraction() - 1.0, view, &mut glow);
     // It is for whoever has to dodge, and not for somebody who watches that later from over there.
     let dodge_ring = if sim.is_replay() && !controls.as_flown { 0.0 } else { set.dodge_ring };
     if sim.world.jousts() {

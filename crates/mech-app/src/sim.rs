@@ -237,6 +237,8 @@ pub struct Sim {
     enemies: Vec<TroopKind>,
     /// And what the battle has there, if it is.
     army: Army,
+    /// Whether a battle has relays and siege guns to fight over.
+    goals: bool,
     /// Whether the duel is one of nothing but blades.
     sabers: bool,
     /// What the picked mech of each side was made of, whoever flies it by now.
@@ -354,6 +356,7 @@ impl Sim {
             target: Target::default(),
             enemies: Vec::new(),
             army: Army::Rockets,
+            goals: false,
             sabers: false,
             built: loadouts.to_vec(),
             guest: None,
@@ -381,6 +384,7 @@ impl Sim {
             target: self.target,
             enemies: self.enemies.clone(),
             army: self.army,
+            goals: self.goals,
             sabers: self.sabers,
             guest: self.guest,
             flew_in: self.flew_in,
@@ -398,6 +402,7 @@ impl Sim {
         let mut sim = Self::new(start.place, start.fight, start.tuning, loadouts)
             .facing(&start.enemies)
             .fielding(start.army)
+            .with_goals(start.goals)
             .at(start.level)
             .on(start.target)
             .against(ace, beaten.unwrap_or(0))
@@ -537,6 +542,15 @@ impl Sim {
             self.light_before = light(&self.world).to_vec();
         }
         self.army = army;
+        self
+    }
+
+    /// The same with relays and siege guns to fight over, if it is a battle. Both sides have to have all that they bring by then.
+    pub fn with_goals(mut self, goals: bool) -> Self {
+        if goals && matches!(self.fight, Fight::Battle { .. }) {
+            self.world.stake_out();
+        }
+        self.goals = goals;
         self
     }
 
@@ -792,6 +806,7 @@ impl Sim {
         *self = Self::new(self.place(), self.fight, self.world.tuning, loadouts)
             .facing(&self.enemies)
             .fielding(self.army)
+            .with_goals(self.goals)
             .at(self.level)
             .on(self.target)
             .against(ace, beaten.unwrap_or(0))
@@ -1016,6 +1031,7 @@ pub fn plugin(app: &mut App) {
             .facing(&options.enemies)
             // Scripted battles are compared with each other, and stay as they were.
             .fielding(options.army.unwrap_or(Army::Rockets))
+            .with_goals(options.goals)
             .against(options.ace, options.beaten)
             .with_only_sabers(options.blades_only)
             .fencing(options.blades)

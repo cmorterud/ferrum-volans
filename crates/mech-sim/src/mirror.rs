@@ -51,6 +51,9 @@ impl World {
         if let Some(battle) = &mut world.battle {
             battle.mirror();
         }
+        if let Some(contest) = &mut world.contest {
+            contest.mirror();
+        }
         for mech in &mut world.mechs {
             let Blade { target, cut, .. } = &mut mech.blade;
             let line = mech.line.as_mut().and_then(|line| line.to.as_mut());

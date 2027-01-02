@@ -115,6 +115,9 @@ fn play(stays: Stays, level: Option<Level>, people: usize, seed: u32, seconds: u
             world.enlist(index, TroopKind::named(name).expect("an army, or kinds of light mechs"));
         }),
     }
+    if std::env::var_os("GOALS").is_some() {
+        world.stake_out();
+    }
     // A person: neither as quick nor as sure as a bot at its best.
     let good = if std::env::var_os("GOOD").is_some() { Level::Hard } else { Level::Normal };
     (people..6).for_each(|mech| world.set_rewards(mech, Level::Normal));
@@ -203,7 +206,7 @@ fn fights(stays: Stays, level: Option<Level>, people: usize, count: u32, seconds
 }
 
 /// `cargo test --release -p mech-sim --test enemies crowd:: -- --ignored --nocapture`, with SET, and with ONLY="Front normal" for some of it.
-/// PEOPLE=2 has two of them side by side. FIGHTS=48 is surer. ARMY=mixed is the other army, ARMY=lancer,stoker is of those, and PLACE=drift is elsewhere.
+/// PEOPLE=2 has two of them side by side. FIGHTS=48 is surer. ARMY=mixed is the other army, ARMY=lancer,stoker is of those, PLACE=drift is elsewhere, and GOALS=1 is over relays and siege guns.
 #[test]
 #[ignore = "prints what a player has to dodge in a battle, by where they are, to tune by"]
 fn crowd_table() {

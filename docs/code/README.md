@@ -69,6 +69,7 @@ Slow time, as in a finishing cut, is only a clock that hands out ticks more slow
 | The blade | `blade.rs` and what it names |
 | Bots, levels, rivals | `bot.rs`, `level.rs`, `style.rs`, `aces.rs`, `acts.rs` |
 | Battles and light mechs | `troops.rs` and `troops/` |
+| Relays and siege guns in a battle | `contest.rs` and `contest/` in `mech-sim`, `stakes.rs` and `goals.rs` in `mech-app` |
 | Missions | `mission.rs` and `mission/` in `mech-sim` for the rules, and the same names in `mech-app` for what is shown |
 | Arenas | `arena.rs` and `places/` in `mech-sim`, `places/` in `mech-art` |
 | The menu and the hangar | `menu/` and `editor/` in `mech-app` |

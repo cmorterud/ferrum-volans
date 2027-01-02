@@ -98,6 +98,8 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Shelf => (15.0, 12.0),
         FixtureKind::Glare => (6.0, 12.0),
         FixtureKind::Mine | FixtureKind::Cradle => (5.0, 10.0),
+        // stakes.rs draws those.
+        FixtureKind::OurCell | FixtureKind::TheirCell => (5.0, 11.0),
     }
 }
 
@@ -118,7 +120,9 @@ fn put_up(
     let root = commands.spawn((Plain, Transform::default(), Visibility::default())).id();
     *built = Some((sim.place(), root));
     let paint = |color: Color| StandardMaterial { base_color: color, perceptual_roughness: 0.8, ..default() };
-    for (of, fixture) in sim.world.fixtures().iter().enumerate() {
+    // What a battle is fought over isn't of the place, and stakes.rs has it.
+    let of_the_place = sim.world.fixtures().iter().enumerate().filter(|_| sim.world.contest.is_none());
+    for (of, fixture) in of_the_place {
         let (radius, height) = size(fixture);
         let color = if fixture.kind.is_gun() { Color::srgb(0.5, 0.16, 0.1) } else { Color::srgb(0.62, 0.42, 0.1) };
         let material = MeshMaterial3d(materials.add(paint(color)));
@@ -173,6 +177,8 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             | FixtureKind::Glare
             | FixtureKind::Mine
             | FixtureKind::Cradle => &[],
+            // They come down in the middle of a battle. stakes.rs has them.
+            FixtureKind::OurCell | FixtureKind::TheirCell => &[],
         };
         for &(name, moves, stays) in parts {
             let at = vec3(if moves == Points { fixture.muzzle() } else { fixture.position });
@@ -332,6 +338,8 @@ fn catch_fire(time: Res<Time>, sim: Res<Sim>, mut happened: MessageReader<Happen
             FixtureKind::Furnace => (5.0, 14, 12.0),
             FixtureKind::Mast => (1.8, 7, 2.0),
             FixtureKind::Stay => (1.6, 6, 5.0),
+            // The rest of the gun goes up soon after the last of them.
+            FixtureKind::OurCell | FixtureKind::TheirCell => (1.5, 4, 4.0),
             _ => (1.0, 2, if sim.in_space() { 5.0 } else { BURNS }),
         };
         let up = match fixture.kind {

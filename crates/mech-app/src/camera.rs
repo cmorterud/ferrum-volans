@@ -20,7 +20,7 @@ use crate::scene::Sky;
 use crate::sim::{Happened, PLAYER, Shown, Sim, vec3};
 use crate::view_tuning::ViewTuning;
 use crate::wrecks::{self, Wreck};
-use crate::{blizzard, candlemas, ostinato, rearguard, ruins, topple, umbra, undersea};
+use crate::{blizzard, candlemas, ostinato, rearguard, ruins, stakes, topple, umbra, undersea};
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -236,6 +236,7 @@ pub fn follow(
         chase.trauma += topple::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += blizzard::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += undersea::shakes(&sim.world, &event.kind, shown.position);
+        chase.trauma += stakes::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += ostinato::shakes(&sim.world, &event.kind, shown.position);
         chase.trauma += rearguard::shakes(&event.kind, shown.position);
         chase.trauma += umbra::shakes(&sim.world, &event.kind, shown.position);

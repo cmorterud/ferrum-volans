@@ -7,6 +7,7 @@ mod aces;
 mod acts;
 mod battle;
 mod crowd;
+mod goals;
 mod hunt;
 mod kinds;
 mod level;

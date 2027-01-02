@@ -45,6 +45,7 @@ mod foresee;
 mod fortress;
 mod frame_stats;
 mod freefall;
+mod goals;
 mod gpu_times;
 mod grab;
 mod graphics;
@@ -117,6 +118,7 @@ mod sim;
 #[cfg(any(target_os = "macos", test))]
 mod sony_pads;
 mod sound;
+mod stakes;
 mod stemmed;
 mod strikes;
 mod survival;
@@ -182,6 +184,8 @@ pub struct Options {
     pub enemies: Vec<mech_sim::TroopKind>,
     /// The army on the other side of a battle, if one was asked for.
     pub army: Option<mech_sim::Army>,
+    /// A scripted battle has relays and siege guns. For a player the menu says so.
+    pub goals: bool,
     /// What there is to practice on, on a practice range.
     pub target: mech_sim::Target,
     /// How well the bot plays in a duel. Unless it is named, a scripted run has the best there is, so that runs
@@ -288,7 +292,7 @@ fn usage() -> String {
     let presets = graphics::Preset::NAMES.join("|");
     format!(
         "usage: mech-app [--mech DESIGN] [--rival DESIGN | --ace {aces} [--beaten TIMES]] [--arena {arenas}] [--level {levels}] [--blades-only]
-    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
+    [--roam | --first-flight | --practice {targets} | --battle | --battle-of FULLxLIGHT [--enemies {armies} | --enemies {kinds}[,...]] [--goals] | --mission {missions}] [--plain] [--nerve] [--finishes] [--commit] [--breaks] [--hews] [--bursts] [--grab] [--joust] [--topples] [--acts] [--limbs] [--parry] [--pad] [--no-vsync] [--graphics {presets}] [--autotest SECONDS [--shots FOLDER [--only-shots]
     [--every TICKS] [--from TICK] [--check]] [--seed NUMBER] [--no-window WIDTHxHEIGHT] [--keep-up] [--blades] [--keep FILE | --watch FILE]] [--set NAME=NUMBER] [--crash SECONDS]
        mech-app --profile [--later TICKS] [--arena ARENA | --mission MISSION] [--no-window WIDTHxHEIGHT] [--shots FOLDER]
        mech-app --tour FOLDER [--hangar | --campaign | --won MISSION|hunt-ACE | --settings | --online | --fights | --flight MISSION|ARENA|ARENA-battle|first-flight | --watch FILE] [--film] [--no-window WIDTHxHEIGHT]
@@ -511,6 +515,7 @@ impl Options {
                     let after = args.next().and_then(|value| value.parse().ok());
                     options.crash = Some(after.ok_or("--crash needs after how many seconds")?);
                 }
+                "--goals" => options.goals = true,
                 "--keep-up" => options.keep_up = true,
                 "--blades" => options.blades = true,
                 "--blades-only" => options.blades_only = true,
@@ -530,7 +535,7 @@ impl Options {
                 // Whoever joins gets what the host has.
                 sim::Fight::Battle { full, light } => {
                     let level = options.level.unwrap_or_default();
-                    online.join.is_none() && mech_net::Together { full, light, level }.is_possible()
+                    online.join.is_none() && mech_net::Together { full, light, level, ..default() }.is_possible()
                 }
                 _ => false,
             };
@@ -691,7 +696,7 @@ fn main() -> AppExit {
                     halyard::plugin,
                     (rearguard::plugin, umbra::plugin),
                     freefall::plugin,
-                    (plunge::plugin, blizzard::plugin, undersea::plugin),
+                    (plunge::plugin, blizzard::plugin, stakes::plugin, undersea::plugin),
                 ),
             ),
             (props::plugin, props_art::plugin, background::plugin),
@@ -699,7 +704,7 @@ fn main() -> AppExit {
                 words::plugin,
                 radio::plugin,
                 targeting::plugin,
-                battle::plugin,
+                (battle::plugin, goals::plugin),
                 nerve::plugin,
                 heed::plugin,
                 practice::plugin,

@@ -186,7 +186,7 @@ hurt(victim, by, damage, impact, push):
     if armor <= 0: destroyed
 ```
 
-- A mech has **2,400 armor** (`armor_max`). Nothing repairs it in a duel. So three or four good hits are a quarter of somebody's life, and a duel lasts a minute or two.
+- A mech has **2,400 armor** (`armor_max`). Nothing repairs it in a duel. So nine plain bolts of the laser cannon end somebody, and each one that is dodged matters.
 - **Impact** builds up to **100** (`stagger_limit`) and fades by **24 a second** (`stagger_fade`). At the limit the mech **staggers** for **1.1 s** (`stagger_time`): it can't walk, jump or shoot. **A dash still works.** Nobody is ever held helpless. That is a promise to the player.
 - Each hit is also counted for the part of the body that it struck: the head above 14 m, legs below 8 m, arms, engines at the back, or torso. This changes nothing in a duel, but it is where scars show, and light mechs lose arms by it.
 

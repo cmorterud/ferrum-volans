@@ -22,6 +22,7 @@ use crate::math::{Fp, Vec2Fp, Vec3Fp, approach, fp_int, mul, per_tick, ticks, tu
 use crate::mech::{self, forward};
 use crate::mission::AWAY;
 use crate::places::keelrest::{self, ABOARD, BASIN, CIRCLE, CLIFF, ON_THE_ROAD};
+use crate::tuning::Tuning;
 use crate::units::{Size, Unit};
 use crate::world::{Checksum, EventKind, World};
 
@@ -295,7 +296,7 @@ impl Hunter {
             rises: Fp::ZERO,
             frame,
             before: frame,
-            lit: false,
+            lit: true,
             hits: 0,
             hit: None,
             holes: [Vec3Fp::ZERO; 3],
@@ -318,6 +319,35 @@ impl Hunter {
             let off = own - part.closest(own);
             off.length_squared() < wide_mul(room, room)
         })
+    }
+
+    /// One tick of coming straight at somebody: down to where they were, and up again behind that. It is so heavy that it has to begin
+    /// with both long before.
+    fn comes_on(&mut self, tuning: &Tuning) {
+        const BEFORE: Fp = fp_int(120);
+        const LEVEL: Fp = fp_int(50);
+        let Course::Comes { from, at, .. } = self.course else { return };
+        let gone = (self.at.flat() - at).dot((at - from).normalized()) + BEFORE;
+        let share = ((gone.abs() - LEVEL) / 420).clamp(Fp::ZERO, Fp::ONE);
+        let height = fp_int(LOW) + mul(share, share) * (OVER_ROCK - LOW);
+        self.steer(None, 0, height, 62, tuning.deep_run_speed);
+    }
+
+    /// One tick of a mine's way up, which is drawn in by all that steel.
+    fn draws_up(&self, mine: &mut Vec3Fp) {
+        *mine = *mine + Vec3Fp::up(RISES).per_tick();
+        let own = self.frame.own(*mine);
+        if own.z.abs() < LONG && own.x.abs() < FROM && own.y < 0 {
+            // It can't be drawn into what it has to go up past.
+            let side = self.frame.axes[0].scaled(-own.x.clamp(-DRAWN, DRAWN));
+            *mine = *mine + side.per_tick();
+        }
+    }
+
+    /// Whether its guns see a mine: ahead of its bow.
+    fn has_in_sight(&self, mine: Vec3Fp) -> bool {
+        let own = self.frame.own(mine);
+        own.z < -fp_int(LONG - BLIND) && own.z > -fp_int(560) && own.x.abs() < 90
     }
 
     fn is_near(&self, at: Vec3Fp, room: i32) -> bool {
@@ -497,23 +527,18 @@ impl World {
 
     /// Whether a mine from this cradle would meet the submarine if it was let go in so many ticks.
     pub fn would_meet(&self, cradle: Vec3Fp, later: u16) -> bool {
-        let Some(deep) = self.deep() else { return false };
+        // While it still staggers from the last one, another does nothing to it.
+        let Some(deep) = self.deep().filter(|deep| deep.reels(self.tick).is_none()) else { return false };
         let hunter = &deep.hunter;
-        // While it comes at somebody it is soon lower than it is now.
-        let comes = matches!(hunter.course, Course::Comes { .. });
-        let height = if comes { hunter.at.y.min(fp_int(LOW + 12)) } else { hunter.at.y };
-        let up = height - fp_int(KEEL) - cradle.y - fp_int(12);
+        if matches!(hunter.course, Course::Comes { .. }) {
+            return self.would_run_onto(hunter.clone(), cradle, later);
+        }
+        let up = hunter.at.y - fp_int(KEEL) - cradle.y - fp_int(12);
         if up <= 0 {
             return false;
         }
         let waits = Fp::from_num(later) / crate::TICKS_PER_SECOND;
         let seconds = up / RISES + waits;
-        if comes {
-            // Its bow has to be over it before it leaves, and its stern not yet when it gets there.
-            let own = hunter.frame.own(cradle);
-            let (leaves, meets) = (own.z + mul(hunter.speed, waits), own.z + mul(hunter.speed, seconds));
-            return own.x.abs() < 34 && leaves > -fp_int(LONG - BLIND - 8) && meets < 120;
-        }
         // It goes round as it goes on.
         let turn = match hunter.course {
             Course::Rounds { out, left, .. } => {
@@ -526,6 +551,27 @@ impl World {
         let at = hunter.at + Vec3Fp::ZERO.with_flat(forward(half).scaled(mul(hunter.speed, seconds)));
         let own = pose(at, hunter.yaw.wrapping_add(turn as u16), Fp::ZERO).own(cradle);
         own.x.abs() < 24 && own.z > -fp_int(110) && own.z < fp_int(95)
+    }
+
+    /// The same while it comes at somebody, when it goes down and up again on its way: both are followed until they meet.
+    fn would_run_onto(&self, mut hunter: Hunter, cradle: Vec3Fp, later: u16) -> bool {
+        /// Ticks after which the mine is over the submarine, wherever that was.
+        const AT_MOST: u16 = 190;
+        let mut mine = cradle + Vec3Fp::up(fp_int(12));
+        for tick in 0..later + AT_MOST {
+            hunter.comes_on(&self.tuning);
+            if tick < later {
+                continue;
+            }
+            hunter.draws_up(&mut mine);
+            if tick > later + 14 && hunter.has_in_sight(mine) {
+                return false;
+            }
+            if hunter.meets(mine, MINE) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether this part of it is done.
@@ -574,7 +620,7 @@ impl World {
         let Some(mission) = &mut self.mission else { return };
         let Some(deep) = &mut mission.deep else { return };
         (deep.part, deep.since) = (part, tick);
-        deep.hunter.lit = matches!(part, Part::Road | Part::Guard | Part::Hunt | Part::Runs);
+        deep.hunter.lit = matches!(part, Part::Sink | Part::Road | Part::Guard | Part::Hunt | Part::Runs);
         deep.listens = 200;
         for fixture in mission.fixtures.iter_mut().filter(|fixture| fixture.kind == FixtureKind::Cradle) {
             fixture.shut = !matches!(part, Part::Hunt | Part::Dark | Part::Runs);
@@ -758,7 +804,7 @@ impl World {
             (Part::Sink, course) => course,
             (Part::Road, course) => {
                 // Over the road ahead of whoever comes along it, and later back again.
-                let crosses = [(1_120, -900, 980), (850, 900, 700)];
+                let crosses = [(1_290, -900, 980), (850, 900, 700)];
                 match crosses.get(usize::from(deep.crossed)) {
                     Some((z, x, to)) if me.z < *z => {
                         deep.crossed += 1;
@@ -824,14 +870,7 @@ impl World {
             }
             Course::Swings => hunter.steer(Some(Vec2Fp::ZERO - off), 20, height, 34, fp_int(90)),
             Course::Turns => hunter.steer(Some(off), 24, height, 18, fp_int(62)),
-            Course::Comes { from, at, .. } => {
-                let way = (at - from).normalized();
-                let gone = (hunter.at.flat() - at).dot(way);
-                // Down to where the player was, and up again behind that.
-                let share = (gone.abs() / 420).min(Fp::ONE);
-                let height = fp_int(LOW) + mul(share, share) * (OVER_ROCK - LOW);
-                hunter.steer(None, 0, height, 62, tuning.deep_run_speed);
-            }
+            Course::Comes { .. } => hunter.comes_on(tuning),
             Course::Sinks => {
                 let since = tick - deep.since;
                 let to = flat(0, -1_640) - hunter.at.flat();
@@ -938,15 +977,8 @@ impl World {
         let (mut struck, mut shot) = (None, None);
         deep.risers.retain_mut(|riser| {
             riser.ticks += 1;
-            riser.at = riser.at + Vec3Fp::up(RISES).per_tick();
-            let own = hunter.frame.own(riser.at);
-            if own.z.abs() < LONG && own.x.abs() < FROM && own.y < 0 {
-                let side = hunter.frame.axes[0].scaled(-own.x.clamp(-DRAWN, DRAWN));
-                // It can't be drawn into what it has to go up past.
-                riser.at = riser.at + side.per_tick();
-            }
-            let ahead = own.z < -fp_int(LONG - BLIND) && own.z > -fp_int(560) && own.x.abs() < 90;
-            if ahead && riser.ticks > 14 && matches!(hunter.course, Course::Comes { .. }) {
+            hunter.draws_up(&mut riser.at);
+            if riser.ticks > 14 && matches!(hunter.course, Course::Comes { .. }) && hunter.has_in_sight(riser.at) {
                 shot = Some(riser.at);
                 return false;
             }

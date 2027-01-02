@@ -303,6 +303,31 @@ pub mod whiteout {
     ];
 }
 
+/// A harbour on the floor of a sea, beside the story, and the last boat that still hunts over it.
+pub mod slackwater {
+    use super::*;
+    const VIGIL: Ace = Ace::Vigil;
+
+    /// On the way down, as the lamps come on.
+    pub const BEGINS: &[Line] = &[registrar("Keelrest, a thousand metres down. Somebody has left the lamps on.")];
+    pub const THE_ROAD: &[Line] = &[registrar("Follow the lamps in. Mind what hangs over the road.")];
+    /// It goes by right overhead.
+    pub const SHE_PASSES: &[Line] = &[registrar("That is the Coelacanth. I have her down as lost with all hands.")];
+    pub const VIGIL_COMES: &[Line] = &[rival(VIGIL, "You came by the road. Then you must be my relief.")];
+    pub const VIGIL_LEAVES: &[Line] = &[
+        rival(VIGIL, "The harbour is yours. She isn't. She never comes when I call."),
+        registrar("There is nobody aboard her. There is only the last thing she was told."),
+    ];
+    pub const THE_MINES: &[Line] = &[registrar("She sank half a fleet with those. Let one go as she passes over it.")];
+    /// Torpedoes, for the first time.
+    pub const HEARD: &[Line] = &[registrar("She calls out, and listens for what answers. Put rock between you.")];
+    pub const ONE: &[Line] = &[registrar("All her lamps are out. She is still there. Watch the water.")];
+    pub const TWO: &[Line] = &[registrar("She has stopped hiding. I think she is coming for you.")];
+    pub const SHE_GOES: &[Line] = &[friend(VIGIL, "She's going home. Then my watch is over.")];
+    /// Everything lights up.
+    pub const WON: &[Line] = &[registrar("So that is what it looks like down there when nobody is shooting.")];
+}
+
 /// Two mechs on their way down through the edge of the air.
 pub mod last_light {
     use super::*;

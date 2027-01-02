@@ -265,6 +265,8 @@ impl Fx {
     /// second time, and then a cloud of bubbles on its way up.
     fn burst(&mut self, at: Vec3, size: f32, dice: &mut Dice) {
         let born = self.now;
+        // Right beside whoever looks, it must not take all of the picture.
+        let seen = (at.distance(self.eye) / (size * 6.0)).clamp(0.12, 1.0);
         // The larger, the longer until the water is back.
         let shuts = 0.16 + 0.016 * size;
         let base = Puff {
@@ -276,12 +278,12 @@ impl Fx {
             drag: 2.0,
             size: Vec2::ONE,
             color: FOAM,
-            hide: 1.0,
+            hide: seen.sqrt(),
             seed: dice.unit(),
             weight: 0.0,
         };
-        let flash = Puff { kind: Kind::Glow, life: 0.17, hide: 0.0, color: Vec3::new(4.6, 4.3, 3.3), ..base };
-        self.sink(Puff { size: Vec2::new(size * 3.3, size * 1.7), ..flash });
+        let flash = Puff { kind: Kind::Glow, life: 0.17, hide: 0.0, color: Vec3::new(3.6, 3.3, 2.5) * seen, ..base };
+        self.sink(Puff { size: Vec2::new(size * 2.7, size * 1.5), ..flash });
         self.sink(Puff { kind: Kind::Star, life: 0.1, size: Vec2::new(size * 1.1, size * 1.5), ..flash });
         self.puffs.push(Puff { size: Vec2::new(size * 0.3, size * 1.15), ..base });
         self.puffs.push(Puff { born: born + shuts, life: shuts * 0.7, size: Vec2::new(size * 1.15, size * 0.24), ..base });
@@ -290,12 +292,18 @@ impl Fx {
             born: again,
             life: 0.12,
             size: Vec2::new(size * 1.3, size * 0.9),
-            color: Vec3::new(1.6, 2.5, 3.0),
+            color: Vec3::new(1.4, 2.2, 2.6) * seen,
             ..flash
         });
-        self.puffs.push(Puff { born: again, life: shuts * 0.8, size: Vec2::new(size * 0.24, size * 0.72), hide: 0.8, ..base });
+        self.puffs.push(Puff {
+            born: again,
+            life: shuts * 0.8,
+            size: Vec2::new(size * 0.24, size * 0.72),
+            hide: 0.8 * seen,
+            ..base
+        });
         // The blow itself, which is through the water before anything else has moved.
-        self.puffs.push(Puff { life: 0.3, size: Vec2::new(size * 0.8, size * 5.5), hide: 0.13, ..base });
+        self.puffs.push(Puff { life: 0.3, size: Vec2::new(size * 0.8, size * 5.5), hide: 0.13 * seen, ..base });
         for index in 0..13 {
             let way = dice.ball();
             self.puffs.push(Puff {

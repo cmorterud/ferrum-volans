@@ -355,7 +355,8 @@ impl Pilot {
         // While there is nothing to do about it, there are its divers.
         let light =
             world.units().take(world.first_fixture()).skip(world.mechs.len()).filter(|(_, unit)| unit.alive && unit.side == 1);
-        let light = light.filter(|(_, unit)| far(unit.position) < 360);
+        // Those that lead away from the floor are left alone.
+        let light = light.filter(|(_, unit)| far(unit.position) < 360 && unit.position.y < 110 && me.y < 110);
         let runs = matches!(hunter.course, deep::Course::Comes { .. } | deep::Course::Turns);
         if ripe.is_none()
             && !runs

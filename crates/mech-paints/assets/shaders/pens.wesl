@@ -80,7 +80,7 @@ fn vertex(v: Vertex) -> Pen {
     var color = mix(vec3(0.16, 0.1, 0.085), vec3(0.3, 0.2, 0.17), up) * (0.05 + cone);
     let hue = mix(LIFE, vec3(0.1, 0.9, 0.62), smoothstep(0.6, 0.9, own));
     color += hue * (tip * (0.06 + 3.4 * wakes * beats) + wakes * up * 0.12);
-    let gone = exp(-far * vec3(0.011, 0.0052, 0.0045));
+    let gone = exp(-far * vec3(0.0098, 0.0042, 0.0036));
 
     var result: Pen;
     result.position = position_world_to_clip(p);

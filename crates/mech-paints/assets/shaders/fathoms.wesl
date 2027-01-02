@@ -26,6 +26,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color += vec3(0.02, 0.15, 0.16) * day * smoothstep(0.66, 0.97, d.y) * (0.25 + 2.2 * waves);
     }
     // What shines from the ground at the end is in the water too.
-    color += LIFE * 0.018 * smoothstep(0.0, 1200.0, fathoms.y) * smoothstep(0.35, -0.1, abs(d.y));
+    color += LIFE * 0.06 * smoothstep(0.0, 1200.0, fathoms.y) * smoothstep(0.35, -0.1, abs(d.y));
     return vec4(color, 1.0);
 }

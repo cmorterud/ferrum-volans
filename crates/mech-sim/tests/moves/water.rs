@@ -59,3 +59,25 @@ fn table() {
         );
     }
 }
+
+#[test]
+fn water_is_slower_but_not_when_it_is_swum_in_strokes() {
+    let far = |water: bool, ticks: u32, input: fn(u32) -> Input| goes(water, ticks, input).0.far;
+    let skates: fn(u32) -> Input = |_| ahead(Buttons::default());
+    assert!(far(true, 180, skates) < 0.75 * far(false, 180, skates));
+    // One short dash after another is as good as on land.
+    let strokes: fn(u32) -> Input = |tick| ahead(if tick % 4 == 0 { Buttons::QUICK_BOOST } else { Buttons::default() });
+    assert!(far(true, 180, strokes) > 0.9 * far(false, 180, strokes));
+}
+
+#[test]
+fn nobody_falls_fast_in_water() {
+    let falls = |water: bool| {
+        let arena = Arena::flat(900);
+        let mut world = World::new(if water { arena.under_water() } else { arena }, Tuning::default(), 1);
+        world.mechs[0].position.y = mech_sim::fp_int(200);
+        (0..90).for_each(|_| world.step(&[Input::default()]));
+        200.0 - world.mechs[0].position.y.to_num::<f64>()
+    };
+    assert!(falls(true) < 0.6 * falls(false), "{} and {}", falls(true), falls(false));
+}

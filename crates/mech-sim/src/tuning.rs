@@ -1159,7 +1159,7 @@ tuning! {
         deep_speed = "42", "5" ..= "200" by "1" "m/s", "SUBMARINE: how fast it goes round with its lamps lit";
         deep_dark_speed = "50", "5" ..= "200" by "1" "m/s", "SUBMARINE: and with its lamps out";
         deep_run_speed = "118", "20" ..= "300" by "2" "m/s", "SUBMARINE: how fast it comes at the player";
-        deep_listens = "8", "2" ..= "60" by "0.5" "s", "SONAR: from one ring to the next. Longer on easy, shorter on hard";
+        deep_listens = "10", "2" ..= "60" by "0.5" "s", "SONAR: from one ring to the next. Longer on easy, shorter on hard";
         deep_torpedo = "420", "0" ..= "5000" by "10" "armor", "TORPEDOES: damage of each";
         deep_torpedo_reach = "26", "1" ..= "200" by "1" "m", "TORPEDOES: how far a burst reaches";
         deep_torpedo_speed = "88", "10" ..= "300" by "2" "m/s", "TORPEDOES: how fast they run";

@@ -8,7 +8,7 @@
 const RINGS: i32 = 2;
 const ROCKS: i32 = 14;
 // The color of water with nothing in it, as deep as this is. keelrest.rs has the same.
-const WATER: vec3<f32> = vec3(0.0058, 0.0235, 0.0305);
+const WATER: vec3<f32> = vec3(0.0085, 0.041, 0.051);
 // What sound looks like, and sound that somebody is after you with.
 const CALL: vec3<f32> = vec3(0.16, 0.95, 0.8);
 const HUNTS: vec3<f32> = vec3(1.6, 0.42, 0.07);

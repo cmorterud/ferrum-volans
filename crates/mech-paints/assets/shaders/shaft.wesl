@@ -24,6 +24,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let drift = textureSampleLevel(clouds, clouds_sampler, p.xz / 130.0 + vec2(p.y / 90.0 + globals.time * 0.006, globals.time * 0.004), 2.0).r;
     let bright = shaft[0].a * body * fades * mix(1.0, 0.35 + 1.3 * drift, shaft[1].y);
     // Whoever is in it isn't blinded by it, and what is far off drowns.
-    let seen = smoothstep(shaft[1].z * 0.3, shaft[1].z, far) * exp(-far * 0.0055);
+    let seen = smoothstep(shaft[1].z * 0.3, shaft[1].z, far) * exp(-far * 0.0042);
     return vec4(shaft[0].rgb * bright * seen, 0.0);
 }

@@ -164,6 +164,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             // It streams along the hull, most where that pushes the water aside.
             let skims = pow(1.0 - abs(dot(pbr.V, flat)), 2.0);
             let pushes = max(dot(flat, bow.xyz), 0.0);
+            light += LIFE * hunter.w * (0.03 + 0.34 * skims * skims + 0.16 * pushes) * (0.35 + 0.65 * broad.r);
             stirred = hunter.w * clamp(0.16 + 0.75 * skims + 0.9 * pushes, 0.0, 1.0);
         } else {
             stirred = max(stirred, hunter.w * 0.9 * smoothstep(130.0, 25.0, near_it));
@@ -173,13 +174,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if sea.y > 0.0 {
         let out = length(p.xz - vec2(0.0, -640.0));
         let front = sea.y - out + (broad.r - 0.5) * 120.0;
-        stirred = max(stirred, smoothstep(0.0, 160.0, front) * 0.62 + 0.5 * exp(-abs(front) / 30.0));
+        let here = smoothstep(0.0, 160.0, front);
+        let edge = exp(-abs(front) / 30.0);
+        stirred = max(stirred, here * 0.62 + 0.5 * edge);
+        // It grows in patches, and light runs over those in slow waves.
+        let grows = smoothstep(0.42, 0.8, near.r * 0.45 + broad.r * 0.4 + near.b * 0.3);
+        let waves = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(out * 0.045 - now * 1.1 + broad.g * 5.0), 2.0);
+        let hue = mix(LIFE, vec3(0.06, 0.85, 0.5), smoothstep(0.45, 0.7, broad.b));
+        light += hue * (grows * waves * here * 0.5 + (0.12 + 0.7 * grows) * edge * step(0.0, front + 40.0));
     }
     if stirred > 0.01 {
         let flows = select(p, own + bow.xyz * now * bow.w * 0.9, kind == 2u);
         let points = living(flows, now, clamp(stirred, 0.0, 1.0), finely);
         let veil = smoothstep(0.3, 0.9, broad.r * 0.6 + near.r * 0.6) * 0.05;
-        light += LIFE * (points * 2.6 + veil) * smoothstep(0.0, 0.25, stirred) * mix(1.0, 0.5, stirred * 0.5);
+        light += LIFE * (points * 4.0 + veil) * smoothstep(0.0, 0.25, stirred) * mix(1.0, 0.5, stirred * 0.5);
     }
     pbr.material.emissive = vec4(light, pbr.material.emissive.a);
 

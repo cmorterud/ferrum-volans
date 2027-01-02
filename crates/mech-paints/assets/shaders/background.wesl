@@ -170,7 +170,8 @@ fn hazed(color: vec3<f32>, p: vec3<f32>, puts: f32) -> vec3<f32> {
 @if(DISTANCE_FOG) {
     let way = p - view.world_position;
     let far = length(way);
-    let left = exp(-far * fog.be.x);
+    // Water swallows one color sooner than another.
+    let left = exp(-far * select(vec3(fog.be.x), fog.be, fog.be.y > 0.0));
     var air = fog.base_color.rgb;
     if fog.directional_light_color.a > 0.0 {
         for (var i = 0u; i < lights.n_directional_lights; i++) {

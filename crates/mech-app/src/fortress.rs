@@ -97,6 +97,7 @@ fn size(fixture: &Fixture) -> (f32, f32) {
         FixtureKind::Stay => (8.0, 16.0),
         FixtureKind::Shelf => (15.0, 12.0),
         FixtureKind::Glare => (6.0, 12.0),
+        FixtureKind::Mine | FixtureKind::Cradle => (5.0, 10.0),
     }
 }
 
@@ -166,7 +167,12 @@ pub fn dress(mut commands: Commands, sim: Res<Sim>, root: Res<Root>, mut worksho
             FixtureKind::Mast => &[("mast", Round, false)],
             FixtureKind::Stay => &[("stay", Along, false)],
             // It is a part of what the place is made of.
-            FixtureKind::Rocket | FixtureKind::Lifter | FixtureKind::Shelf | FixtureKind::Glare => &[],
+            FixtureKind::Rocket
+            | FixtureKind::Lifter
+            | FixtureKind::Shelf
+            | FixtureKind::Glare
+            | FixtureKind::Mine
+            | FixtureKind::Cradle => &[],
         };
         for &(name, moves, stays) in parts {
             let at = vec3(if moves == Points { fixture.muzzle() } else { fixture.position });

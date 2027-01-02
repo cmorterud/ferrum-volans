@@ -43,47 +43,52 @@ fn hash3(p: vec3<f32>) -> vec3<f32> {
     return vec3(f32(h & 1023u), f32((h >> 10u) & 1023u), f32((h >> 20u) & 1023u)) / 1023.0;
 }
 
+// Whether a rock that reaches from `low` to `high` is between `p` and where `way` leads from there.
+fn hides(low: vec3<f32>, high: vec3<f32>, p: vec3<f32>, way: vec3<f32>) -> bool {
+    let inverse = 1.0 / select(way, vec3(0.001), abs(way) < vec3(0.001));
+    let a = (low - p) * inverse;
+    let b = (high - p) * inverse;
+    let near = min(a, b);
+    let far = max(a, b);
+    let enters = max(max(near.x, near.y), near.z);
+    let leaves = min(min(far.x, far.y), far.z);
+    // What is on the rock itself doesn't count as behind it.
+    return leaves > enters && leaves > 0.02 && enters < 0.98 && leaves - max(enters, 0.0) > 0.004;
+}
+
 // How much of a ring gets here past the rocks in the basin: nothing, if one of them is in between. That is where to stand.
 fn heard(map: texture_2d<f32>, p: vec3<f32>, at: vec3<f32>) -> f32 {
-    let way = at - p;
-    let inverse = 1.0 / select(way, vec3(0.001), abs(way) < vec3(0.001));
     for (var index = 0; index < ROCKS; index++) {
-        let low = four(map, vec2(index * 8, 3)).xyz;
-        let high = four(map, vec2(index * 8 + 4, 3)).xyz;
-        let a = (low - p) * inverse;
-        let b = (high - p) * inverse;
-        let near = min(a, b);
-        let far = max(a, b);
-        let enters = max(max(near.x, near.y), near.z);
-        let leaves = min(min(far.x, far.y), far.z);
-        // What is on the rock itself doesn't count as behind it.
-        if leaves > enters && leaves > 0.02 && enters < 0.98 && leaves - max(enters, 0.0) > 0.004 { return 0.0; }
+        if hides(four(map, vec2(index * 8, 3)).xyz, four(map, vec2(index * 8 + 4, 3)).xyz, p, at - p) { return 0.0; }
     }
     return 1.0;
 }
 
-// The light that the rings throw on a surface as they run over it: a hard front, and lines behind that which follow its shape until they
-// have faded.
+// The light that one ring throws on a surface as it runs over it: a hard front, and lines behind that which follow its shape until they
+// have faded. `state` says whether something comes after it, and how much of it is left.
+fn ring_on(ring: vec4<f32>, state: vec2<f32>, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if ring.w <= 0.0 { return vec3(0.0); }
+    let way = ring.xyz - p;
+    let out = length(way);
+    let behind = ring.w - out;
+    if behind < -4.0 || behind > 150.0 { return vec3(0.0); }
+    // Only what faces it throws it back.
+    let faces = 0.25 + 0.75 * max(dot(n, way / max(out, 0.1)), 0.0);
+    let front = exp(-abs(behind) * 0.55) * 1.7;
+    let wash = exp(-max(behind, 0.0) / 34.0) * smoothstep(-1.0, 1.0, behind);
+    let lines = smoothstep(0.72, 1.0, abs(fract(p.y / 5.0) * 2.0 - 1.0)) * (1.0 - abs(n.y)) + smoothstep(0.86, 1.0, abs(fract(out / 11.0) * 2.0 - 1.0)) * abs(n.y);
+    let bright = (front + wash * (0.09 + 0.5 * lines)) * faces * state.y;
+    return mix(CALL, HUNTS, state.x) * select(bright, 0.0, bright < 0.004);
+}
+
+// All the rings on a surface. mantle.wesl has the same for mechs, whose pictures come in one long list.
 fn rings(map: texture_2d<f32>, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let state = told(map, 3);
     var all = vec3(0.0);
     for (var index = 0; index < RINGS; index++) {
         let ring = told(map, 1 + index);
-        if ring.w <= 0.0 { continue; }
-        let way = ring.xyz - p;
-        let out = length(way);
-        let behind = ring.w - out;
-        if behind < -4.0 || behind > 150.0 { continue; }
-        let armed = state[index * 2];
-        let left = state[index * 2 + 1];
-        // Only what faces it throws it back.
-        let faces = 0.25 + 0.75 * max(dot(n, way / max(out, 0.1)), 0.0);
-        let front = exp(-abs(behind) * 0.55) * 1.7;
-        let wash = exp(-max(behind, 0.0) / 34.0) * smoothstep(-1.0, 1.0, behind);
-        let lines = smoothstep(0.72, 1.0, abs(fract(p.y / 5.0) * 2.0 - 1.0)) * (1.0 - abs(n.y)) + smoothstep(0.86, 1.0, abs(fract(out / 11.0) * 2.0 - 1.0)) * abs(n.y);
-        let bright = (front + wash * (0.09 + 0.5 * lines)) * faces * left;
-        if bright < 0.004 { continue; }
-        all += mix(CALL, HUNTS, armed) * bright * heard(map, p, ring.xyz);
+        let light = ring_on(ring, select(state.zw, state.xy, index == 0), p, n);
+        if light.y > 0.0 { all += light * heard(map, p, ring.xyz); }
     }
     return all;
 }

@@ -51,6 +51,8 @@ With **Battle together** under **Fight**, the two of you are on the same side of
   your friend doesn't bring their enemies down on you.
 - What isn't aimed at either of you goes to the others on your side, and so they fall more often. Your side can lose 12 of 100 more for
   that.
+- There are [relays to take and siege guns](battles.md#relays-and-siege-guns) to break and to guard, unless the host has turned **Goals** off under **More options** in **Free play**.
+  Both of you count at a relay, so one can hold what the other has just taken, or both can go for a gun at once.
 - You win or lose together. The next battle begins eight seconds after that, with other bots, until one of you leaves.
 - It can be fought wherever battles can. No rival turns up in it, and it can't be watched again.
 

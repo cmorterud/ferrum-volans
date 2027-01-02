@@ -140,6 +140,7 @@ SLOTS = [
     "hearth_trim", # painted edges, and the city's copper
     "hearth_lit",  # lamps and windows that are still on
     "hearth_hot",  # wherever the city's heat shows
+    "stake_light", # what shines in the color of whoever holds it, at a relay and on a siege gun
 ]
 # The first three halls of the burning ship are painted each in its own way, and the rest of it like the last.
 SLOTS += [f"{name}@{hall}" for name in ("candle", "candle_dark", "candle_deck", "candle_trim", "candle_lit", "candle_room") for hall in range(3)]

@@ -23,6 +23,7 @@ mod coil;
 mod collapse;
 mod combat;
 mod commit;
+mod contest;
 mod cores;
 mod cover;
 mod crescent;
@@ -119,6 +120,10 @@ pub use burst::{Bore, Burst, Meets, Passage, WIDE as BURST_WIDE};
 pub use collapse::Falling;
 pub use combat::{Projectile, Weapon};
 pub use commit::Commit;
+pub use contest::{
+    BURNS as GUN_BURNS, CELL_OUT, CELLS, COOLS as GUN_COOLS, Contest, Errand, FALLS_FROM as GUN_FALLS_FROM, Job, News,
+    Phase as GunPhase, Relay, STRIKES as GUN_STRIKES, SiegeGun,
+};
 pub use cores::{Core, CoreKind};
 pub use crescent::Carving;
 pub use downpour::Pouring;

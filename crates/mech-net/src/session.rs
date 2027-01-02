@@ -291,6 +291,8 @@ impl Session {
                     }
                 }
             }
+            // Who holds what, and what a siege gun is up to.
+            world.contest.clone_from(&certain.contest);
         }
         if self.seat == 0 { world } else { world.mirrored() }
     }
@@ -320,6 +322,7 @@ fn is_final(kind: EventKind) -> bool {
             | Kind::LandmarkFell { .. }
             | Kind::ShieldBroken { .. }
             | Kind::GuardBroken { .. }
+            | Kind::Goals(..)
     )
 }
 
@@ -415,7 +418,10 @@ mod tests {
                 let before = shown[tick - 1].world.units();
                 for ((mech, was), (_, is)) in before.zip(one.world.units()) {
                     let (was, is) = (was.alive, is.alive);
-                    assert!(is || !was || gone(mech), "{mech} went down untold at {tick}");
+                    // A cell is out of reach again once its gun has fired, and that is told of the gun.
+                    let shut =
+                        mech.checked_sub(one.world.first_fixture()).is_some_and(|cell| one.world.fixtures()[cell].standing());
+                    assert!(is || !was || shut || gone(mech), "{mech} went down untold at {tick}");
                     assert!(!gone(mech) || !is, "{mech} was told to go down and stands at {tick}");
                 }
             }

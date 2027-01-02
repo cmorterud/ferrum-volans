@@ -177,7 +177,7 @@ fn main() {
     let mut rules = Rules { battle: Some(Together { level: Level::Normal, ..Together::default() }), ..Rules::default() };
     for asked in std::env::args().skip(1) {
         if let Some((full, light)) = asked.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))) {
-            rules.battle = Some(Together { full, light, level: Level::Normal });
+            rules.battle = Some(Together { full, light, ..Together::default() });
         } else {
             rules.place = Place::named(&asked).expect("a place");
         }

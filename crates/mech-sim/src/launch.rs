@@ -265,6 +265,9 @@ impl World {
 
     /// The units that light mechs may go for: everybody but what stands fixed, and the rocket, which is the first of that.
     pub(crate) fn sought(&self) -> usize {
+        if self.contest.is_some() {
+            return self.crowd();
+        }
         self.first_fixture() + if self.rocket().is_some() { PARTS } else { 0 }
     }
 

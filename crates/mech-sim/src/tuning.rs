@@ -8,7 +8,7 @@ use crate::math::Fp;
 pub struct Param {
     pub name: &'static str,
     /// What it belongs to: dash, movement, aim, weapons, parry, moving, props, walls, topple, ice, space, bot, levels, commit, grab, joust, limb, battle, kinds, cover, mission,
-    /// blaze, gale, launch, rend, giant, drop, survival, plunge, stand, white or gnomon.
+    /// blaze, gale, launch, rend, giant, drop, survival, plunge, stand, white, gnomon or goals.
     pub group: &'static str,
     pub unit: &'static str,
     pub help: &'static str,
@@ -1241,6 +1241,19 @@ tuning! {
         plunge_burn = "60", "0" ..= "20000" by "5" "armor/s", "THE FIRE AROUND THEM: what it does to whoever is deep in it";
         pass_window = "0.7", "0.05" ..= "1.6" by "0.05" "s", "THE LAST PASS: how long before they meet a strike goes in";
         pass_costs = "260", "0" ..= "5000" by "10" "armor", "THE LAST PASS: what it costs to have missed it. It never ends the player";
+    }
+    goals {
+        relay_ring = "55", "10" ..= "200" by "5" "m", "A RELAY: whoever is this near it counts there";
+        relay_time = "5", "0.5" ..= "60" by "0.5" "s", "A RELAY: how long one full mech takes to make it its side's. Three light ones are as good as that, and with more it goes up to twice as fast";
+        goal_charge = "50", "2" ..= "600" by "1" "s", "THE SIEGE GUN: how long a side that holds one relay more than the other takes to call it down. With two more it is half of that";
+        goal_comes = "4", "0.5" ..= "30" by "0.5" "s", "THE SIEGE GUN: how long it takes to come down";
+        goal_aims = "30", "2" ..= "300" by "1" "s", "THE SIEGE GUN: how long there is to break it before it fires";
+        goal_field = "42", "20" ..= "150" by "1" "m", "ITS FIELD: this far around it nothing of the other side's gets in that was fired from outside. Half as far again in open space";
+        goal_cell = "200", "5" ..= "5000" by "5" "armor", "ITS CELLS: what each of the three takes";
+        goal_light = "35", "0" ..= "500" by "5" "% of normal", "ITS CELLS: what light mechs do to one";
+        goal_worth = "40", "0" ..= "1000" by "5" "strength", "THE SIEGE GUN: what its shot costs the other side";
+        goal_lost = "5", "0" ..= "1000" by "5" "strength", "THE SIEGE GUN: what losing it costs its own side";
+        goal_strength = "40", "0" ..= "500" by "5" "% more", "A BATTLE WITH THAT: how much more each side can lose";
     }
 }
 

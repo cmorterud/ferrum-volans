@@ -195,7 +195,7 @@ fn inward(deck: &Solid, at: Vec2Fp, room: Fp) -> Vec2Fp {
 }
 
 /// Holds jump, letting go now and then on the ground since a jump takes a new press.
-fn climb(world: &World, mech: &Mech, mut input: Input) -> Input {
+pub(crate) fn climb(world: &World, mech: &Mech, mut input: Input) -> Input {
     if !(mech.grounded && world.tick.is_multiple_of(12)) {
         input.buttons = input.buttons.with(Buttons::JUMP);
     }

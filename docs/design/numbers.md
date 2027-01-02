@@ -4,9 +4,9 @@ This list is written by `python3 scripts/design_numbers.py` from the table in th
 that shapes play, with its default and how far it may go. Parts of a mech change some of them, as [the list of parts](parts.md) says.
 A switch is a number too: 1 is on and 0 is off.
 
-There are 1041 of them. The groups are those of the code:
+There are 1052 of them. The groups are those of the code:
 
-[dash](#dash), [movement](#movement), [aim](#aim), [weapons](#weapons), [beam](#beam), [coil](#coil), [hammer](#hammer), [flares](#flares), [scatter](#scatter), [bolts](#bolts), [volley](#volley), [salvo](#salvo), [mortar](#mortar), [cluster](#cluster), [drone](#drone), [ward](#ward), [guard](#guard), [rifle](#rifle), [swell](#swell), [brace](#brace), [cores](#cores), [rail](#rail), [arc](#arc), [sting](#sting), [crescent](#crescent), [harpoon](#harpoon), [lure](#lure), [quill](#quill), [sword](#sword), [twin](#twin), [fan](#fan), [gates](#gates), [moving](#moving), [blade](#blade), [cut](#cut), [parry](#parry), [props](#props), [walls](#walls), [topple](#topple), [acts](#acts), [ice](#ice), [space](#space), [nerve](#nerve), [commit](#commit), [grab](#grab), [joust](#joust), [limb](#limb), [practice](#practice), [bot](#bot), [levels](#levels), [battle](#battle), [kinds](#kinds), [cover](#cover), [mission](#mission), [keep](#keep), [blaze](#blaze), [gale](#gale), [launch](#launch), [stand](#stand), [white](#white), [rend](#rend), [gnomon](#gnomon), [giant](#giant), [drop](#drop), [survival](#survival), [plunge](#plunge).
+[dash](#dash), [movement](#movement), [aim](#aim), [weapons](#weapons), [beam](#beam), [coil](#coil), [hammer](#hammer), [flares](#flares), [scatter](#scatter), [bolts](#bolts), [volley](#volley), [salvo](#salvo), [mortar](#mortar), [cluster](#cluster), [drone](#drone), [ward](#ward), [guard](#guard), [rifle](#rifle), [swell](#swell), [brace](#brace), [cores](#cores), [rail](#rail), [arc](#arc), [sting](#sting), [crescent](#crescent), [harpoon](#harpoon), [lure](#lure), [quill](#quill), [sword](#sword), [twin](#twin), [fan](#fan), [gates](#gates), [moving](#moving), [blade](#blade), [cut](#cut), [parry](#parry), [props](#props), [walls](#walls), [topple](#topple), [acts](#acts), [ice](#ice), [space](#space), [nerve](#nerve), [commit](#commit), [grab](#grab), [joust](#joust), [limb](#limb), [practice](#practice), [bot](#bot), [levels](#levels), [battle](#battle), [kinds](#kinds), [cover](#cover), [mission](#mission), [keep](#keep), [blaze](#blaze), [gale](#gale), [launch](#launch), [stand](#stand), [white](#white), [rend](#rend), [gnomon](#gnomon), [giant](#giant), [drop](#drop), [survival](#survival), [plunge](#plunge), [goals](#goals).
 
 ## dash
 
@@ -1378,3 +1378,19 @@ There are 1041 of them. The groups are those of the code:
 | `plunge_burn` | 60 armor/s | 0 to 20000 | THE FIRE AROUND THEM: what it does to whoever is deep in it |
 | `pass_window` | 0.7 s | 0.05 to 1.6 | THE LAST PASS: how long before they meet a strike goes in |
 | `pass_costs` | 260 armor | 0 to 5000 | THE LAST PASS: what it costs to have missed it. It never ends the player |
+
+## goals
+
+| Name | Default | Range | What it is |
+| --- | --- | --- | --- |
+| `relay_ring` | 55 m | 10 to 200 | A RELAY: whoever is this near it counts there |
+| `relay_time` | 5 s | 0.5 to 60 | A RELAY: how long one full mech takes to make it its side's. Three light ones are as good as that, and with more it goes up to twice as fast |
+| `goal_charge` | 50 s | 2 to 600 | THE SIEGE GUN: how long a side that holds one relay more than the other takes to call it down. With two more it is half of that |
+| `goal_comes` | 4 s | 0.5 to 30 | THE SIEGE GUN: how long it takes to come down |
+| `goal_aims` | 30 s | 2 to 300 | THE SIEGE GUN: how long there is to break it before it fires |
+| `goal_field` | 42 m | 20 to 150 | ITS FIELD: this far around it nothing of the other side's gets in that was fired from outside. Half as far again in open space |
+| `goal_cell` | 200 armor | 5 to 5000 | ITS CELLS: what each of the three takes |
+| `goal_light` | 35 % of normal | 0 to 500 | ITS CELLS: what light mechs do to one |
+| `goal_worth` | 40 strength | 0 to 1000 | THE SIEGE GUN: what its shot costs the other side |
+| `goal_lost` | 5 strength | 0 to 1000 | THE SIEGE GUN: what losing it costs its own side |
+| `goal_strength` | 40 % more | 0 to 500 | A BATTLE WITH THAT: how much more each side can lose |

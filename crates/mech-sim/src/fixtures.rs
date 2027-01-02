@@ -67,6 +67,9 @@ pub enum FixtureKind {
     Shelf,
     /// The light that looks for the player out of the bunker's shield. Only `whiteout.rs` says when.
     Glare,
+    /// One of what a siege gun fires with, the first side's and the other's: contest.rs.
+    OurCell,
+    TheirCell,
 }
 
 /// How many beams a rake has, and from one to the next where its target is.
@@ -171,6 +174,7 @@ impl FixtureKind {
             Self::Stay => (11, 24, 12),
             Self::Shelf => (15, 14, 7),
             Self::Glare => (6, 12, 6),
+            Self::OurCell | Self::TheirCell => (5, 11, 6),
         };
         Size { radius: fp_int(radius), height: fp_int(height), middle: fp_int(middle) }
     }
@@ -199,6 +203,7 @@ impl FixtureKind {
             Self::Dynamo => tuning.dynamo_armor,
             Self::Brace => tuning.brace_armor,
             Self::Hinge => tuning.hinge_armor,
+            Self::OurCell | Self::TheirCell => tuning.goal_cell,
         }
     }
 
@@ -230,15 +235,20 @@ impl FixtureKind {
             Self::Glare => Some(Shot { warning: 0, fixed: 0, ..shot(100, LIGHT_BURNS, 0, 9, tuning.white_light, 3_000) }),
             Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket => None,
             Self::Ankle | Self::Lock | Self::Furnace | Self::Mast | Self::Stay | Self::Shelf => None,
-            Self::Dynamo | Self::Brace | Self::Hinge | Self::Lifter => None,
+            Self::Dynamo | Self::Brace | Self::Hinge | Self::Lifter | Self::OurCell | Self::TheirCell => None,
         }
     }
 
     pub fn is_gun(self) -> bool {
         !matches!(self, Self::Generator | Self::Drive | Self::Heart | Self::Anchor | Self::Ram | Self::Rocket)
             && !matches!(self, Self::Ankle | Self::Lock | Self::Furnace | Self::Lifter | Self::Mast | Self::Stay)
-            && !matches!(self, Self::Shelf | Self::Glare)
+            && !matches!(self, Self::Shelf | Self::Glare | Self::OurCell | Self::TheirCell)
             && !self.is_held()
+    }
+
+    /// Whom it is there for.
+    pub(crate) fn side(self) -> u8 {
+        u8::from(!matches!(self, Self::Rocket | Self::OurCell))
     }
 
     /// Whether it is a part of what the fortress on the cape stands and falls with.
@@ -288,13 +298,7 @@ impl Fixture {
 
     pub(crate) fn unit(&self) -> Unit {
         let alive = self.standing() && !self.shut;
-        Unit {
-            position: self.position,
-            velocity: self.velocity,
-            side: u8::from(self.kind != FixtureKind::Rocket),
-            size: self.kind.size(),
-            alive,
-        }
+        Unit { position: self.position, velocity: self.velocity, side: self.kind.side(), size: self.kind.size(), alive }
     }
 
     /// Whether the breech of a siege gun is open: while it burns, and for a while after that.
@@ -453,9 +457,13 @@ impl Fixture {
 }
 
 impl World {
-    /// The guns, generators and lamp of a mission.
+    /// The guns, generators and lamp of a mission, or the cells of both sides' siege guns in a battle that has some.
     pub fn fixtures(&self) -> &[Fixture] {
-        self.mission.as_ref().map_or(&[], |mission| &mission.fixtures)
+        match (&self.mission, &self.contest) {
+            (Some(mission), _) => &mission.fixtures,
+            (None, Some(contest)) => &contest.cells,
+            (None, None) => &[],
+        }
     }
 
     /// The number of the first fixture as a unit. They come after everybody else.
@@ -647,10 +655,13 @@ impl World {
         fixtures[chosen].take_aim(Vec3Fp::ZERO.with_flat(off), tuning);
     }
 
-    /// What a blade takes off a joint or a lock of the fortress that walks: all there is, with one stroke.
+    /// What a blade takes off a joint or a lock of the fortress that walks, or a cell of a siege gun: all there is, with one
+    /// stroke.
     pub(crate) fn takes_a_stroke(&self, victim: usize) -> Option<Fp> {
         let fixture = self.fixtures().get(victim.checked_sub(self.first_fixture())?)?;
-        matches!(fixture.kind, FixtureKind::Ankle | FixtureKind::Lock).then_some(fixture.armor)
+        let gives =
+            matches!(fixture.kind, FixtureKind::Ankle | FixtureKind::Lock | FixtureKind::OurCell | FixtureKind::TheirCell);
+        gives.then_some(fixture.armor)
     }
 
     /// How many times over this does its damage to what is mostly armor: a joint, a lock or the furnace of the fortress that
@@ -664,12 +675,16 @@ impl World {
             Some(FixtureKind::Breaker | FixtureKind::Drive | FixtureKind::Lifter) if weapon == Weapon::Slug => fp_int(3),
             Some(FixtureKind::Dynamo | FixtureKind::Brace | FixtureKind::Hinge) if weapon == Weapon::Slug => fp_int(3),
             Some(FixtureKind::Mast | FixtureKind::Stay) if weapon == Weapon::Slug => fp_int(3),
+            Some(FixtureKind::OurCell | FixtureKind::TheirCell) if weapon == Weapon::Slug => fp_int(3),
             _ => Fp::ONE,
         }
     }
 
     /// Damages a gun, a generator or the lamp.
     pub(crate) fn hurt_fixture(&mut self, victim: usize, by: usize, damage: Fp) {
+        if self.hurt_cell(victim, by, damage) {
+            return;
+        }
         let first = self.first_fixture();
         let damage = self.through_the_shutters(victim - first, damage);
         let Some(mission) = &mut self.mission else { return };

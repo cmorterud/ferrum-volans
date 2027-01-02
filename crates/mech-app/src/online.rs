@@ -264,8 +264,8 @@ impl Online {
         };
         let (level, usual) = (options.level.unwrap_or(Level::Normal), Together::default());
         let size = if let Fight::Battle { full, light } = options.fight { Some((full, light)) } else { None };
-        let size = size.filter(|(full, light)| Together { full: *full, light: *light, level }.is_possible());
-        let battle = size.map(|(full, light)| Together { full, light, level });
+        let size = size.filter(|(full, light)| Together { full: *full, light: *light, ..usual }.is_possible());
+        let battle = size.map(|(full, light)| Together { full, light, level, ..usual });
         Self {
             rules: Rules { place: options.arena, strikes: options.strikes(), battle, ..default() },
             size: size.unwrap_or((usual.full, usual.light)),
@@ -482,7 +482,7 @@ fn offer(online: &Online, designs: &Designs, menu: &Menu, options: &Options, sim
     let fight = if menu.together { Fight::TOGETHER } else { Fight::Online };
     let place = if fight.fits(picked) { picked } else { default() };
     let (full, light) = online.size;
-    let battle = menu.together.then_some(Together { full, light, level: menu.level });
+    let battle = menu.together.then_some(Together { full, light, goals: menu.goals, level: menu.level });
     (pilot, Rules { place, strikes: sim.own_tuning().strikes(), battle, ..online.rules })
 }
 

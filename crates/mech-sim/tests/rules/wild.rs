@@ -183,6 +183,10 @@ fn begin(dice: &mut Dice) -> Fight {
                 1 => (light..light * 2).for_each(|index| world.enlist(index, dice.pick(&TroopKind::ALL))),
                 _ => {}
             }
+            if (full + light).is_multiple_of(2) {
+                name += " over relays";
+                world.stake_out();
+            }
             world.cover(0, level);
             if dice.one_in(2) {
                 world.expect(full + usize::from(full > 1)..full * 2, ace, &forms(ace), dice.to(3) as u32, 600);

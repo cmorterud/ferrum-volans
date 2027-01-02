@@ -49,7 +49,8 @@ impl World {
         let shield = self.shield_on(self.side(index), from, line);
         // What gives way doesn't stop it.
         let wall = loop {
-            let wall = self.first_touch(from, line).filter(|(share, _)| shield.is_none_or(|(stands, _)| *share < stands));
+            let wall = self.or_the_field(self.first_touch(from, line), self.side(index), from, line);
+            let wall = wall.filter(|(share, _)| shield.is_none_or(|(stands, _)| *share < stands));
             let Some((share, Some(prop))) = wall else { break wall };
             if !self.hit_prop(prop, damage * CUTS, from + line.scaled(share), line, index) {
                 break wall;

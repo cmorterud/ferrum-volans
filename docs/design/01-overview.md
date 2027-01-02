@@ -52,7 +52,7 @@ A mech can do these things. Each is a part of a later chapter.
 | --- | --- |
 | **First flight** | Three minutes that teach the moves |
 | **Duel** | One against one, in any of ten arenas, against a bot on three levels or one of twelve rivals. Also with blades only |
-| **Battle** | Three full mechs and fifteen light ones on each side |
+| **Battle** | Three full mechs and fifteen light ones on each side, over relays to take and siege guns to break |
 | **Campaign** | Eleven missions in three acts, one more beside them, and hunts for the rivals |
 | **Online** | A duel with a friend, or a battle at their side |
 | **Practice and free roam** | A target that does what you ask for, or a place to yourself |

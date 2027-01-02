@@ -171,7 +171,8 @@ impl World {
             self.beyond(lee, from, line, radius)
         } else {
             loop {
-                let wall = self.first_touch(from, line).filter(|(share, _)| shield.is_none_or(|(stands, _)| *share < stands));
+                let wall = self.or_the_field(self.first_touch(from, line), side, from, line);
+                let wall = wall.filter(|(share, _)| shield.is_none_or(|(stands, _)| *share < stands));
                 let Some((share, Some(prop))) = wall.filter(|_| bites) else { break wall };
                 if !self.hit_prop(prop, damage * CUTS, from + line.scaled(share), line, index) {
                     break wall;

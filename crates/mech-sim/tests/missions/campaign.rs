@@ -12,8 +12,8 @@ use mech_sim::{
 };
 
 /// The missions in the order they are flown in, and the mech that the first win of each opens. As in the app's campaign.rs. The
-/// last of them isn't a part of the campaign.
-const ORDER: [(MissionKind, &str); 12] = [
+/// last two of them aren't a part of the campaign.
+const ORDER: [(MissionKind, &str); 13] = [
     (MissionKind::Freefall, "skipjack"),
     (MissionKind::Landfall, "cloudburst"),
     (MissionKind::Aftershock, "crosscurrent"),
@@ -26,6 +26,7 @@ const ORDER: [(MissionKind, &str); 12] = [
     (MissionKind::Rearguard, ""),
     (MissionKind::LastLight, ""),
     (MissionKind::Whiteout, ""),
+    (MissionKind::Slackwater, ""),
 ];
 const FIRST: &str = "seawall";
 

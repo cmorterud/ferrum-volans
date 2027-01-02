@@ -380,6 +380,8 @@ pub enum EventKind {
     Righted,
     /// What only the snowed-in city has, and its bunker.
     InTheStorm(crate::whiteout::Blizzard),
+    /// What only the harbour on the floor of the sea has, and its submarine.
+    InTheDeep(crate::deep::Undersea),
     /// This mech and another flew at each other, and here they are locked.
     HeadOn {
         with: usize,
@@ -763,7 +765,7 @@ impl World {
 
     /// This mech's own numbers, for its body and for each of its weapons.
     pub fn rig(&self, mech: usize) -> Rig {
-        self.mechs[mech].rig(&self.tuning)
+        self.arena.soaked(self.mechs[mech].rig(&self.tuning), &self.tuning)
     }
 
     /// This mech's own numbers for its body: its full armor, its energy, how fast it goes.
@@ -777,7 +779,7 @@ impl World {
         self.events.clear();
         self.beams.clear();
         self.rigs.clear();
-        self.rigs.extend(self.mechs.iter().map(|mech| mech.rig(&self.tuning)));
+        self.rigs.extend((0..self.mechs.len()).map(|mech| self.arena.soaked(self.mechs[mech].rig(&self.tuning), &self.tuning)));
         if self.steady {
             self.next_id = self.next_id.max(self.tick << 7);
         }
@@ -805,6 +807,7 @@ impl World {
         self.walk_on();
         self.roll_on();
         self.snow_on();
+        self.dive_on();
         let swept = (!self.mechs.is_empty()).then(|| self.with_iced_engines(self.swept_along(inputs[0])));
         let stands = self.has_just_landed();
         let kept: Vec<_> = self.mechs.iter().map(rend::kept).collect();
@@ -843,11 +846,14 @@ impl World {
                 let tower = self.mission.as_ref().and_then(|mission| mission.gale.as_ref()).map(|gale| &gale.tower);
                 let rides = tower.and_then(|tower| tower.carry(index, &mut mech.position, &mut mech.velocity));
                 let carried = self.stand.as_ref().map(|stand| stand.carry(&mut mech.position, &mut mech.velocity));
+                let hunter = self.mission.as_ref().and_then(|mission| mission.deep.as_ref()).map(|deep| &deep.hunter);
+                let carried = carried.or_else(|| hunter.map(|hunter| hunter.carry(&mut mech.position, &mut mech.velocity)));
                 let mut ground = Ground::new(&self.arena, &mut self.props, &self.tuning, Size::MECH);
                 ground.deck = self.giant.as_ref().and_then(|giant| giant.footing(mech.position));
                 ground.deck = ground.deck.or_else(|| tower.and_then(|tower| tower.deck(mech.position)));
                 ground.through = &through[index];
                 ground.deck = ground.deck.or_else(|| self.stand.as_ref().and_then(|stand| stand.footing(mech.position)));
+                ground.deck = ground.deck.or_else(|| hunter.and_then(|hunter| hunter.deck(mech.position)));
                 ground.floor = sunk.unwrap_or(ground.floor);
                 let rig = &self.rigs[index];
                 let mut input = input;
@@ -939,6 +945,8 @@ impl World {
         self.finish_rips(inputs);
         self.fight(inputs, &presses, &before);
         self.see_what_sits();
+        self.see_what_gets_them();
+        self.press();
         self.judge();
         self.restock();
         self.tick += 1;
@@ -978,6 +986,7 @@ impl World {
             "levels" => eased || paid,
             "ice" => thin,
             "space" => self.arena.space.is_some(),
+            "water" => self.arena.water,
             "battle" => self.battle.is_some(),
             "kinds" => self.battle.as_ref().is_some_and(Battle::has_new_kinds),
             "cover" => !self.covers.is_empty(),
@@ -993,6 +1002,7 @@ impl World {
             "plunge" => self.plunge().is_some(),
             "stand" => self.stand.is_some(),
             "white" => self.whiteout().is_some(),
+            "deep" => self.deep().is_some(),
             "beam" => carried(Weapon::Beam) || carried(Weapon::Rail),
             "coil" => carried(Weapon::Coil),
             "hammer" => carried(Weapon::Hammer),

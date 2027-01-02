@@ -17,6 +17,7 @@ pub(crate) mod halyard;
 mod headlong;
 pub mod hearthside;
 pub(crate) mod karman;
+pub mod keelrest;
 pub(crate) mod outskirts;
 mod refinery;
 mod shipfall;

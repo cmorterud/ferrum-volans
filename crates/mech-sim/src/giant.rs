@@ -1117,7 +1117,11 @@ impl World {
         let stand = self.stand.as_ref().and_then(|stand| stand.first_touch(from, way));
         let tower = self.tower().and_then(|tower| tower.first_touch(from, way));
         let shield = self.whiteout().and_then(|storm| storm.first_touch(from, way));
-        first.into_iter().chain(giant.into_iter().chain(tower).chain(stand).chain(shield).map(|share| (share, None))).min()
+        let hunter = self.deep().and_then(|deep| deep.hunter.first_touch(from, way));
+        first
+            .into_iter()
+            .chain(giant.into_iter().chain(tower).chain(stand).chain(shield).chain(hunter).map(|share| (share, None)))
+            .min()
     }
 }
 

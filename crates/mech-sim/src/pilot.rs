@@ -4,6 +4,7 @@
 use crate::blade::Stance;
 use crate::bot::{Bot, threatened};
 use crate::combat::Weapon;
+use crate::deep;
 use crate::fall::Breath;
 use crate::fixtures::FixtureKind;
 use crate::gale::Stretch;
@@ -14,7 +15,7 @@ use crate::mech::{Buttons, Input, Mech, forward, look, stick};
 use crate::mission::{MissionKind, Objective};
 use crate::places::halyard::LEGS;
 use crate::places::spaceport::DECKS;
-use crate::places::{bulkhead, gravamen, halyard, hearthside};
+use crate::places::{bulkhead, gravamen, halyard, hearthside, keelrest};
 use crate::props::PropKind;
 use crate::rend::{Drag, next_leg};
 use crate::stand::{CRAWLERS, FIRST_GUN, FIRST_STAY, Part, SWEPT};
@@ -50,6 +51,11 @@ const REACTION: u16 = 9;
 const GATE: Vec3Fp = Vec3Fp::ints(0, 34, -5_040);
 /// This close to a line it is hit.
 const ON_IT: Fp = fp_int(13);
+
+/// The same, but nothing that runs on into a mine.
+fn without_engines(input: Input) -> Input {
+    Input { buttons: input.buttons.without(Buttons::AFTERBURNER), ..input }
+}
 
 impl Pilot {
     pub fn new(seed: u32) -> Self {
@@ -109,13 +115,17 @@ impl Pilot {
                 let buttons = if world.is_iced() { Buttons::QUICK_BOOST } else { input.buttons };
                 Input { buttons, ..input }
             }
+            Objective::Reach(z) if mission.kind == MissionKind::Slackwater => self.down_the_road(world, z),
             Objective::Reach(_) => self.cross(world),
             Objective::Beat(_) if world.giant.is_some() => self.guns_down(world),
             // The light ones only look on, and so there is one to go for.
-            Objective::Beat(_) if world.duels_on_the_cliff() || world.whiteout().is_some() => self.bot.fight(world, 0, 1),
+            Objective::Beat(_) if world.duels_on_the_cliff() || world.whiteout().is_some() || world.deep().is_some() => {
+                self.bot.fight(world, 0, 1)
+            }
             Objective::Beat(_) => self.bot.think(world, 0),
             Objective::Stand(part) => self.stand_fast(world, part),
             Objective::Storm(part) => self.brave_the_storm(world, part),
+            Objective::Deep(part) => self.hunt_the_hunter(world, part),
             Objective::Hold if world.drop().is_some() => self.bot.think(world, 0),
             // Straight up the avenue, low, and out of the way of what comes down it.
             Objective::Upwind(z) => self.burn_to(world, Vec3Fp::ints(0, 24, z + 90), true),
@@ -268,6 +278,162 @@ impl Pilot {
         if storm.gaze == Gaze::Holds && self.looks_in > 34 && !self.stubborn {
             (input.move_right, input.move_forward) = (127, 0);
             input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+        }
+        input
+    }
+
+    /// On the floor of the sea, along the lamps: a shot at a mine is worth more than one at whoever stands under it.
+    fn down_the_road(&mut self, world: &World, z: i32) -> Input {
+        let mech = &world.mechs[0];
+        let first = world.first_fixture();
+        let light = || world.units().take(first).skip(world.mechs.len()).filter(|(_, unit)| unit.alive && unit.side == 1);
+        let mines =
+            world.fixtures().iter().enumerate().filter(|(_, fixture)| fixture.kind == FixtureKind::Mine && fixture.standing());
+        let under = |at: Vec3Fp| light().any(|(_, unit)| (unit.position - at).length() < 44);
+        let far = |at: Vec3Fp| (at - mech.position).length();
+        let worth = mines.filter(|(_, mine)| far(mine.position) > 75 && far(mine.position) < 260 && under(mine.position));
+        let seen = |at: Vec3Fp| world.in_sight(mech.middle(), at + Vec3Fp::up(fp_int(4)));
+        if let Some((mine, _)) = worth.filter(|(_, mine)| seen(mine.position)).min_by_key(|(_, mine)| far(mine.position))
+            && !self.stubborn
+        {
+            return without_engines(self.bot.fight(world, 0, first + mine));
+        }
+        let near = light().filter(|(_, unit)| far(unit.position) < 190 && seen(unit.position));
+        if let Some((target, _)) = near.min_by_key(|(_, unit)| far(unit.position)) {
+            return without_engines(self.bot.fight(world, 0, target));
+        }
+        // From one bend to the next, low under what hangs there.
+        let to = (mech.position.z.to_num::<i32>() - 60).max(z - 60);
+        let (left, right) = keelrest::sides(to);
+        let blocked = |x: i32| {
+            keelrest::WRECKS.iter().any(|wreck| {
+                let at = Vec2Fp::new(fp_int(x), fp_int(to));
+                wreck.under(at, fp_int(14))
+            })
+        };
+        let middle = (left + right) / 2;
+        let x = [0, 26, -26, 44, -44].into_iter().map(|off| middle + off).find(|x| !blocked(*x)).unwrap_or(middle);
+        let input = self.burn_to(world, Vec3Fp::ints(x, 6, to), false);
+        let strokes = if world.tick.is_multiple_of(40) { Buttons::QUICK_BOOST } else { Buttons::default() };
+        // Up over whatever lies across the road.
+        let stuck = mech.velocity.flat().length() < 9 || mech.position.y > 2 && self.climbs;
+        self.climbs = stuck && mech.position.y < 30;
+        Input { buttons: if self.climbs { Buttons::JUMP } else { strokes }, ..input }
+    }
+
+    /// Down to the floor of the sea, and then a mine under the submarine, three times.
+    fn hunt_the_hunter(&mut self, world: &World, part: deep::Part) -> Input {
+        let mech = &world.mechs[0];
+        let Some(deep) = world.deep().filter(|_| part != deep::Part::Sink) else {
+            return Input { yaw: self.yaw, pitch: -0x0600, move_forward: 127, ..Input::default() };
+        };
+        let (hunter, me) = (&deep.hunter, mech.position);
+        // Torpedoes are stepped out of the way of, late.
+        let comes = deep.torpedoes.iter().find(|torpedo| {
+            let to = mech.middle() - torpedo.at;
+            to.length() < 95 && to.dot(torpedo.way) > 0
+        });
+        let dodges = comes.filter(|_| !self.stubborn).map(|torpedo| {
+            let way = torpedo.way.flat();
+            Vec2Fp::new(-way.z, way.x)
+        });
+        let cradles: Vec<(usize, Vec3Fp)> = world.loaded_cradles().collect();
+        let top = |at: Vec3Fp| at + Vec3Fp::up(fp_int(11));
+        let seen = |at: Vec3Fp| world.in_sight(mech.middle(), top(at));
+        let far = |at: Vec3Fp| (at - me).length();
+        // How long a shot takes from the trigger to there.
+        let own = world.tuning_of(0);
+        let weapon = mech.loadout.weapon(Slot::RightHand);
+        let speed = match weapon {
+            Weapon::Slug | Weapon::Shell => own.shell_speed,
+            Weapon::Rotary => own.rotary_speed,
+            _ => fp_int(900),
+        };
+        let later = |at: Vec3Fp| ticks(far(at) / speed) + 8;
+        let ripe = cradles.iter().copied().filter(|(_, at)| seen(*at) && far(*at) < 420 && far(*at) > 24);
+        let ripe = ripe.filter(|(_, at)| world.would_meet(*at, later(*at))).min_by_key(|(_, at)| far(*at));
+        // While there is nothing to do about it, there are its divers.
+        let light =
+            world.units().take(world.first_fixture()).skip(world.mechs.len()).filter(|(_, unit)| unit.alive && unit.side == 1);
+        let light = light.filter(|(_, unit)| far(unit.position) < 360);
+        let runs = matches!(hunter.course, deep::Course::Comes { .. } | deep::Course::Turns);
+        if ripe.is_none()
+            && !runs
+            && comes.is_none()
+            && let Some((target, _)) = light.min_by_key(|(_, unit)| far(unit.position))
+        {
+            return without_engines(self.bot.fight(world, 0, target));
+        }
+        // Otherwise the one that it comes to next.
+        let bow = hunter.frame.own(me);
+        let ahead = cradles.iter().copied().filter(|(_, at)| seen(*at)).min_by_key(|(_, at)| {
+            let own = hunter.frame.own(*at);
+            let gone = -own.z + own.x.abs();
+            (if gone > -40 { gone.abs() } else { fp_int(3_000) }) + far(*at) / 3
+        });
+        let look = ripe.or(ahead).map_or(hunter.at, |(_, at)| top(at));
+        let way = look - mech.middle();
+        self.yaw = turn_toward(self.yaw, yaw_of(way.flat()), turn_per_tick(fp_int(210)));
+        self.pitch = angle_of(way.flat().length(), way.y) as i16;
+        let post = match (part, hunter.course) {
+            (deep::Part::Runs, deep::Course::Comes { from, at, .. }) => {
+                // Off its line, to the side that is nearer.
+                let along = (at - from).normalized();
+                let aside = Vec2Fp::new(-along.z, along.x);
+                let off = (me.flat() - at).dot(aside);
+                let side = if off < 0 { -Fp::ONE } else { Fp::ONE };
+                let gone = (me.flat() - at).dot(along);
+                (bow.z < 560 && bow.z > -560).then(|| at + along.scaled(gone) + aside.scaled(side * 95))
+            }
+            (deep::Part::Runs, _) => {
+                // So that a cradle is between the two.
+                let near = cradles.iter().min_by_key(|(_, at)| far(*at) + (*at - keelrest::BASIN).length() / 2);
+                near.map(|(_, at)| {
+                    let out = (*at - hunter.at).flat().normalized();
+                    at.flat() + out.scaled(fp_int(44))
+                })
+            }
+            _ => {
+                let due = deep.listens < 150 && hunter.lit || deep.pings.iter().any(|ping| !ping.goes_by());
+                let hides = if due && !self.stubborn { world.behind_a_rock(me) } else { None };
+                hides.map(Vec3Fp::flat).or_else(|| {
+                    // Near the middle there is always one in reach.
+                    Some(keelrest::BASIN.flat() + Vec2Fp::new(fp_int(36), fp_int(120)))
+                })
+            }
+        };
+        let mut input = Input { yaw: self.yaw, pitch: self.pitch, ..Input::default() };
+        if let Some(post) = post {
+            let gap = post - me.flat();
+            if gap.length() > 9 {
+                input = steer(input, gap);
+            }
+            if gap.length() > 46 && world.tick.is_multiple_of(36) {
+                input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+            }
+        }
+        if let Some(way) = dodges {
+            input = steer(input, way);
+            if world.tick.is_multiple_of(4) {
+                input.buttons = input.buttons.with(Buttons::QUICK_BOOST);
+            }
+        }
+        // A person is a little late.
+        self.looks_in = if ripe.is_some() { self.looks_in.saturating_add(1) } else { 0 };
+        let aims = self.yaw.wrapping_sub(yaw_of(way.flat())) as i16;
+        let now = ripe.is_some() && aims.abs() < 400 && self.looks_in > 6;
+        for slot in Slot::MOUNTS {
+            let weapon = mech.loadout.weapon(slot);
+            let pulls = match weapon {
+                Weapon::Brace | Weapon::Guard | Weapon::Ward => false,
+                // These go off when they are let go.
+                Weapon::Swell => !(now && mech.swelling(&world.rig(0)) == Some(Fp::ONE)),
+                Weapon::Coil => !now,
+                _ => now,
+            };
+            if pulls && (world.tick.is_multiple_of(2) || weapon != Weapon::Slug) {
+                input.buttons = input.buttons.with(slot.button());
+            }
         }
         input
     }

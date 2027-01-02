@@ -115,7 +115,12 @@ for round in 1 2; do
     # The "run" line is the last thing written, so with it nothing is missing, even if the
     # graphics driver then crashes the game as it exits (Calculus Belli's does on the T4).
     if ! play "$build" "$folder" --no-vsync --autotest "$seconds"; then
-      if ! grep -q '^[0-9]*,[^,]*,run,' "$folder/logs/frame-times.csv" 2> /dev/null; then tail -40 "$folder/log.txt"; exit 1; fi
+      if ! grep -q '^[0-9]*,[^,]*,run,' "$folder/logs/frame-times.csv" 2> /dev/null; then
+        tail -40 "$folder/log.txt"
+        # How far it came tells a crash in the fight from one while it loaded.
+        tail -3 "$folder/logs/frame-times.csv" || true
+        exit 1
+      fi
       echo "::warning::The game failed as it exited, after its last time was taken. The times are complete."
     fi
   done

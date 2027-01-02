@@ -110,6 +110,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
+                burn_on,
                 rebuild,
                 kindle,
                 pose.run_if(not(menu::on_stage)),
@@ -1329,7 +1330,6 @@ fn pose(
     let seconds = time.delta_secs();
     let happened: Vec<mech_sim::Event> = happened.read().map(|Happened(event)| *event).collect();
     let fx = &mut *effects;
-    fx.now = time.elapsed_secs();
     owed.0 = (owed.0 + seconds).min(0.1);
     let steps = (owed.0 / STEP) as u32;
     owed.0 -= steps as f32 * STEP;
@@ -1649,6 +1649,11 @@ fn pose(
             }
         }
     }
+}
+
+/// Fire and sparks age behind the menu too, or the first shots fired there would flash forever.
+fn burn_on(time: Res<Time>, mut effects: ResMut<Fx>) {
+    effects.now = time.elapsed_secs();
 }
 
 /// Behind the menu the player's mech stands still. In the editor it is the one that is worked on, and it
